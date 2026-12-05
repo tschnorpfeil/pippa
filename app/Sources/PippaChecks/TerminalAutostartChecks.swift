@@ -271,6 +271,70 @@ HTTPServer(("127.0.0.1", settings["server"]["port"]), Handler).serve_forever()
         } catch { await server.stop(); throw error }
     }
 
+    await checkAsync("Prewarming: 507 or an oMLX memory text means not enough memory, other failures stay generic, 200 loads") {
+        let script = dir("ta-warm-oom-script").appendingPathComponent("fake-omlx.py")
+        write(#"""
+import json, sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+base = sys.argv[sys.argv.index("--base-path") + 1]
+settings = json.load(open(base + "/settings.json"))
+answers = [
+    (507, b'{"error": "Model needs 40 GB and does not fit under the dynamic memory ceiling of 24 GB"}'),
+    (500, b'{"error": "internal error"}'),
+    (503, b'{"error": "busy"}'),
+    (500, b'{"error": "request aborted: process memory limit exceeded"}'),
+    (200, b'{}'),
+]
+loads = 0
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200); self.end_headers(); self.wfile.write(b"{}")
+    def do_POST(self):
+        global loads
+        status, body = answers[min(loads, len(answers) - 1)]
+        loads += 1
+        self.send_response(status); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+    def log_message(self, *args): pass
+HTTPServer(("127.0.0.1", settings["server"]["port"]), Handler).serve_forever()
+"""#, script)
+        let (roots, env) = try setup("ta-warm-oom", runtimeScript: "#!/bin/sh\nexec /usr/bin/python3 '\(script.path)' \"$@\"\n")
+        let plan = try PiLocalServer.plan(roots: roots, modelID: ornith, physicalMemory: 16 << 30, environment: env)
+        let server = PiLocalServer.server(plan, logDirectory: roots.support)
+        func outcome() async -> String {
+            do { try await server.prewarm(); return "ok" }
+            catch PippaError.notEnoughMemory { return "memory" }
+            catch PippaError.modelFailed { return "failed" }
+            catch { return "other: \(error)" }
+        }
+        do {
+            try await server.ensureRunning()
+            var outcomes: [String] = []
+            for _ in 0..<5 { outcomes.append(await outcome()) }
+            await server.stop()
+            let expected = ["memory", "failed", "failed", "memory", "ok"]
+            if outcomes != expected { print("    outcomes \(outcomes), expected \(expected)") }
+            return outcomes == expected
+        } catch { await server.stop(); throw error }
+    }
+
+    check("Prewarm gate: 30 s after a try or an ordinary failure, 120 s after running out of memory, open again after a reset") {
+        let start = ContinuousClock.now
+        var gate = OMLXPrewarmGate()
+        let first = gate.begin(at: start)
+        let tooSoon = gate.begin(at: start + .seconds(29))
+        let ordinary = gate.failed(PippaError.modelFailed, at: start + .seconds(1))
+        let afterNormal = gate.begin(at: start + .seconds(30))
+        let memory = gate.failed(PippaError.notEnoughMemory, at: start + .seconds(31))
+        let blockedAt60 = !gate.begin(at: start + .seconds(61))
+        let blockedAt150 = !gate.begin(at: start + .seconds(150))
+        let afterMemory = gate.begin(at: start + .seconds(151))
+        _ = gate.failed(PippaError.notEnoughMemory, at: start + .seconds(152))
+        gate.reset()
+        let afterReset = gate.nextAllowed == nil && gate.begin(at: start + .seconds(153))
+        return first && !tooSoon && !ordinary && afterNormal && memory && blockedAt60 && blockedAt150 && afterMemory && afterReset
+            && OMLXPrewarmGate.cooldown == .seconds(30) && OMLXPrewarmGate.outOfMemoryCooldown == .seconds(120)
+    }
+
     await checkAsync("App starts its own server: an orphaned lock is replaced, lock \"app\" with the server's PID, gone after stop") {
         guard fm.isExecutableFile(atPath: "/usr/bin/python3") else { print("    no /usr/bin/python3, skipped"); return true }
         let script = dir("ta-own-script").appendingPathComponent("fake-omlx.py")

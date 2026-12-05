@@ -72,7 +72,7 @@ final class PiSession {
     private var pendingPrompt: PiRPCPromptAdmission?
     private var startupTask: Task<(PiRPCClient, LaunchRoute, String), Error>?
     private var preloadTask: Task<Void, Never>?
-    private var lastPrewarmAttempt: ContinuousClock.Instant?
+    private var prewarmGate = OMLXPrewarmGate()
     private var sessionID: String?
     private var launchKey: String?
     private var needsFreshClient = false
@@ -451,7 +451,7 @@ final class PiSession {
         settingsRevision += 1
         needsFreshClient = true
         preloadTask?.cancel()
-        lastPrewarmAttempt = nil
+        prewarmGate.reset()
     }
 
     // MARK: Starting Pi
@@ -708,9 +708,7 @@ final class PiSession {
         let settings = SettingsModel.shared.inferenceSettings
         guard settings.activePiModel == nil, PiOnlineProvider.activeConnection(settings) == nil,
               SetupModel.shared.isReady, !ChatModel.shared.isAnswering, preloadTask == nil else { return }
-        let now = ContinuousClock.now
-        if let lastPrewarmAttempt, now - lastPrewarmAttempt < .seconds(30) { return }
-        lastPrewarmAttempt = now
+        guard prewarmGate.begin() else { return }
         preloadTask = Task {
             defer { preloadTask = nil }
             do {
@@ -723,7 +721,9 @@ final class PiSession {
             } catch is CancellationError {
             } catch {
                 // Best effort: a failed speculative load must not block sending the real question.
-                DiagnosticsLog.shared.event("model-prewarm-failed", [:])
+                // A load refused for memory waits longer before the next try; a reset meanwhile (cancelled) keeps its clean gate.
+                let outOfMemory = !Task.isCancelled && prewarmGate.failed(error)
+                DiagnosticsLog.shared.event("model-prewarm-failed", outOfMemory ? ["reason": "oom"] : [:])
             }
         }
     }
