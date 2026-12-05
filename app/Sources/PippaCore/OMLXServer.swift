@@ -63,8 +63,13 @@ public actor OMLXServer {
             var request = URLRequest(url: url, timeoutInterval: 120)
             request.httpMethod = "POST"
             request.setValue("Bearer \(plan.key)", forHTTPHeaderField: "Authorization")
-            let (_, response) = try await URLSession.shared.data(for: request)
-            guard let response = response as? HTTPURLResponse, response.statusCode == 200 else {
+            let (body, response) = try await URLSession.shared.data(for: request)
+            guard let response = response as? HTTPURLResponse else { throw PippaError.modelFailed }
+            guard response.statusCode == 200 else {
+                // oMLX refuses a model that does not fit right now with 507, or its memory guard names the limit in the body.
+                if response.statusCode == 507 || OMLXServer.isOutOfMemory(String(decoding: body, as: UTF8.self)) {
+                    throw PippaError.notEnoughMemory
+                }
                 throw PippaError.modelFailed
             }
         }
@@ -156,4 +161,31 @@ public actor OMLXServer {
         let me = getpid()
         _ = PiServerLock.remove(plan.lockFile) { $0.holder == me }
     }
+}
+
+/// When the app may start the next speculative load while someone types. After a load oMLX refused for memory it waits
+/// longer, so typing does not keep pushing a model that does not fit. Sending a question never waits for this gate.
+public struct OMLXPrewarmGate: Sendable {
+    public static let cooldown: Duration = .seconds(30)
+    public static let outOfMemoryCooldown: Duration = .seconds(120)
+    public private(set) var nextAllowed: ContinuousClock.Instant?
+
+    public init() {}
+
+    /// Whether a speculative load may start at `now`; if so, the next one waits the normal cooldown.
+    public mutating func begin(at now: ContinuousClock.Instant = .now) -> Bool {
+        if let nextAllowed, now < nextAllowed { return false }
+        nextAllowed = now + Self.cooldown
+        return true
+    }
+
+    /// Records a failed load. Returns whether it failed for memory, which then pushes the next load out to the longer cooldown.
+    @discardableResult
+    public mutating func failed(_ error: Error, at now: ContinuousClock.Instant = .now) -> Bool {
+        guard case PippaError.notEnoughMemory = error else { return false }
+        nextAllowed = now + Self.outOfMemoryCooldown
+        return true
+    }
+
+    public mutating func reset() { nextAllowed = nil }
 }

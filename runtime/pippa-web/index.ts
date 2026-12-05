@@ -34,10 +34,17 @@
  * browser cookies, curator), ~1,500 tokens, more than all of Pippa's other tools together. Most are switched off in
  * `SETTINGS` anyway. `leanDeclarations` sends the model only what Pippa uses; pi-web-access still accepts its full
  * input, so nothing about running a call changes.
+ *
+ * Focused page reads (`focus`): a long page cut at `maxInlineContentChars` often ends before the part the model needs.
+ * `fetch_content` takes an optional `focus` (a topic); `withFocus` removes it before pi-web-access runs, then
+ * `applyFocusToFetchResult` picks the paragraphs that match it from the full page text pi-web-access returns in
+ * `structuredContent`, with their headings and `[…]` where text was left out, within the same character limit. Plain
+ * word matching on this Mac: no other model, nothing extra goes online.
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { Type } from "typebox";
 
 type ExtensionAPI = any;
 
@@ -78,7 +85,7 @@ export const DECLARATIONS: Record<string, { description: string; parameters: Rec
 	},
 	fetch_content: {
 		description: "Read a web page as text; urls for several at once.",
-		parameters: { type: "object", properties: { url: text, urls: texts } },
+		parameters: { type: "object", properties: { url: text, urls: texts, focus: { ...text, description: "Topic: return only the parts about it." } } },
 	},
 };
 
@@ -261,6 +268,179 @@ export function webGuard(save: (data: { v: 1; search: boolean; pages: string[] }
 	};
 }
 
+export const MAX_FOCUS_CHARS = 200;
+const OMITTED = "[…]";
+const STOPWORDS = new Set(["der", "die", "das", "den", "dem", "des", "und", "oder", "ein", "eine", "einer", "eines", "einem", "einen", "mit", "von", "fuer", "zum", "zur", "ist", "sind", "wie", "was", "wann", "auf", "bei", "the", "and", "for", "with", "what", "how", "when", "where", "are", "about"]);
+
+/** Lower case, NFC-normalized umlauts as ae/oe/ue/ss and no accents, so "Kündigung", NFD "Ku\u0308ndigung", and "Kuendigung" match. */
+function fold(value: string): string {
+	return value.normalize("NFC").toLowerCase().replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss")
+		.normalize("NFKD").replace(/\p{M}/gu, "");
+}
+
+/** The words of a focus worth looking for, shortened a little so "Kündigungsfristen" also finds "Kündigungsfrist". */
+function focusTerms(focus: string): string[] {
+	const words = fold(focus).split(/[^\p{L}\p{N}]+/u).filter((word) => word.length >= 3 && !STOPWORDS.has(word));
+	return [...new Set(words.map((word) => (word.length >= 6 ? word.slice(0, Math.max(5, word.length - 3)) : word)))].slice(0, 12);
+}
+
+type Block = { text: string; paragraph: number; path: string[] };
+
+/** The page as paragraphs (long ones as groups of sentences), each with the Markdown headings above it. */
+function pageBlocks(content: string): Block[] {
+	const blocks: Block[] = [];
+	const path: string[] = [];
+	const levels: number[] = [];
+	let paragraph = 0;
+	const push = (lines: string[]) => {
+		const text = lines.join("\n").trim();
+		if (!text) return;
+		paragraph++;
+		const pieces = text.length <= 800 ? [text] : text.split(/(?<=[.!?…])\s+|\n+/).reduce((groups: string[], sentence) => {
+			const last = groups.length - 1;
+			if (last >= 0 && groups[last].length + sentence.length < 400) groups[last] += " " + sentence;
+			else groups.push(sentence);
+			return groups;
+		}, []);
+		for (const piece of pieces) if (piece.trim()) blocks.push({ text: piece.trim(), paragraph, path: [...path] });
+	};
+	let lines: string[] = [];
+	for (const line of content.split("\n")) {
+		const heading = line.match(/^(#{1,6})\s+\S/);
+		if (heading || !line.trim()) {
+			push(lines);
+			lines = [];
+		}
+		if (heading) {
+			const level = heading[1].length;
+			while (levels.length && levels[levels.length - 1] >= level) { levels.pop(); path.pop(); }
+			levels.push(level);
+			path.push(line.trim());
+		} else if (line.trim()) lines.push(line);
+	}
+	push(lines);
+	return blocks;
+}
+
+/** The chosen blocks in page order, with their headings where they change and `[…]` for every gap. */
+function renderBlocks(blocks: Block[], chosen: number[]): string {
+	const out: string[] = [];
+	let shown: string[] = [];
+	let previous = -1;
+	for (const index of chosen) {
+		const block = blocks[index];
+		if (index !== previous + 1) out.push(OMITTED);
+		let same = 0;
+		while (same < block.path.length && shown[same] === block.path[same]) same++;
+		const headings = block.path.slice(same);
+		out.push(...headings);
+		if (!headings.length && previous === index - 1 && blocks[previous]?.paragraph === block.paragraph) out[out.length - 1] += " " + block.text;
+		else out.push(block.text);
+		shown = block.path;
+		previous = index;
+	}
+	if (previous < blocks.length - 1) out.push(OMITTED);
+	return out.join("\n\n");
+}
+
+/**
+ * The parts of one page that match `focus`, at most `budget` characters: a source line, a note, then the matching
+ * paragraphs with their headings. A page that fits comes back whole; a page without a match comes back from its start.
+ */
+export function extractFocusedContent(page: { url?: string; title?: string; content: string }, focus: string, budget: number): string {
+	const content = String(page.content ?? "");
+	const source = page.url ? `Source: ${page.url}\n` : "";
+	const cap = (value: string) => (value.length <= budget ? value : value.slice(0, Math.max(0, budget - OMITTED.length - 1)).trimEnd() + "\n" + OMITTED).slice(0, Math.max(0, budget));
+	if ((source + content).length <= budget) return source + content;
+	const blocks = pageBlocks(content);
+	const terms = focusTerms(focus);
+	const phrase = fold(focus).trim();
+	const scores = blocks.map((block) => {
+		const body = fold(block.text);
+		const headings = fold(block.path.join(" "));
+		let score = 0;
+		for (const term of terms) {
+			if (body.includes(term)) score += 10 + Math.min(4, body.split(term).length - 2);
+			if (headings.includes(term)) score += 4;
+		}
+		if (phrase.length >= 3 && body.includes(phrase)) score += 20;
+		return score;
+	});
+	const ranked = scores.map((score, index) => ({ score, index })).filter((x) => x.score > 0)
+		.sort((a, b) => b.score - a.score || a.index - b.index).slice(0, 200).map((x) => x.index);
+	if (!ranked.length) {
+		const head = `${source}Focus "${focus}" not found on this page; showing its start.\n\n`;
+		return cap(head + content);
+	}
+	const head = `${source}Focus "${focus}": matching parts of ${content.length} chars; ${OMITTED} marks left-out text.\n\n`;
+	const room = budget - head.length;
+	let chosen: number[] = [];
+	let body = "";
+	for (const index of ranked) {
+		const next = [...chosen, index].sort((a, b) => a - b);
+		const rendered = renderBlocks(blocks, next);
+		if (rendered.length <= room) { chosen = next; body = rendered; }
+	}
+	if (!chosen.length) body = renderBlocks(blocks, [ranked[0]]);
+	return cap(head + body);
+}
+
+/** One block of text in a tool result: the text blocks joined, other blocks (images) dropped from the count. */
+function resultText(result: any): string {
+	return (Array.isArray(result?.content) ? result.content : []).filter((part: any) => part?.type === "text").map((part: any) => String(part.text ?? "")).join("\n");
+}
+
+/**
+ * A `fetch_content` result narrowed to `focus`: the matching parts of each page from `structuredContent.urls` (or the
+ * result's text when that is missing), at most `limit` characters in all, shared fairly between the pages; failed
+ * addresses keep their error line. No focus, an error result or nothing to narrow: the result as it is.
+ */
+export function applyFocusToFetchResult(result: any, focus: unknown, limit = SETTINGS.maxInlineContentChars): any {
+	const wanted = typeof focus === "string" ? focus.replace(/\s+/g, " ").trim().slice(0, MAX_FOCUS_CHARS).trim() : "";
+	if (!wanted || !result || typeof result !== "object" || result.isError) return result;
+	const listed = Array.isArray(result.structuredContent?.urls) ? result.structuredContent.urls.filter((page: any) => page && typeof page === "object") : [];
+	const pages: { url?: string; title?: string; content?: string; error?: string }[] = listed.length ? listed : [{ content: resultText(result) }];
+	const separator = "\n\n---\n\n";
+	const errors = new Map<number, string>();
+	pages.forEach((page, index) => {
+		if (page.error || typeof page.content !== "string") errors.set(index, `${page.url ? `Source: ${page.url}\n` : ""}Error: ${page.error ?? "no text"}`.slice(0, 300));
+	});
+	const readable = pages.map((_, index) => index).filter((index) => !errors.has(index));
+	if (!readable.length) return result;
+	const texts = new Map(errors);
+	let room = limit - separator.length * (pages.length - 1) - [...errors.values()].reduce((sum, line) => sum + line.length, 0);
+	// Shortest pages first, so the room a short page leaves goes to the longer ones.
+	const order = [...readable].sort((a, b) => String(pages[a].content).length - String(pages[b].content).length || a - b);
+	order.forEach((index, position) => {
+		const share = Math.max(0, Math.floor(room / (order.length - position)));
+		const text = extractFocusedContent(pages[index] as any, wanted, share);
+		texts.set(index, text);
+		room -= text.length;
+	});
+	const textOut = pages.map((_, index) => texts.get(index) ?? "").join(separator).slice(0, limit);
+	const others = (Array.isArray(result.content) ? result.content : []).filter((part: any) => part?.type !== "text");
+	return { ...result, content: [...others, { type: "text", text: textOut }] };
+}
+
+/** pi-web-access's `fetch_content` with Pippa's optional `focus`; pi-web-access gets its own parameters only. */
+export function withFocus(tool: any): any {
+	return {
+		...tool,
+		// The same schema with one more optional property; its `required` list stays as pi-web-access made it.
+		parameters: {
+			...tool.parameters,
+			properties: {
+				...tool.parameters?.properties,
+				focus: Type.Optional(Type.String({ description: "Topic or question: return only the parts of the page about it." })),
+			},
+		},
+		async execute(toolCallId: string, params: any, ...rest: any[]) {
+			const { focus, ...input } = params ?? {};
+			return applyFocusToFetchResult(await tool.execute(toolCallId, input, ...rest), focus);
+		},
+	};
+}
+
 export default async function (pi: ExtensionAPI) {
 	const { home, configDirectory } = writeSettings(process.env);
 	const saved = process.env.XDG_CONFIG_HOME;
@@ -268,7 +448,14 @@ export default async function (pi: ExtensionAPI) {
 	if (!process.env.PI_WEB_ACCESS_CACHE_ROOT) process.env.PI_WEB_ACCESS_CACHE_ROOT = configDirectory;
 	try {
 		const { default: webAccess } = await import("pi-web-access/dist/index.js");
-		await webAccess(pi);
+		// Only `fetch_content` changes (see `withFocus`); every other call goes to Pi as it is.
+		await webAccess(new Proxy(pi, {
+			get(target, key) {
+				if (key === "registerTool") return (tool: any) => target.registerTool(tool?.name === "fetch_content" ? withFocus(tool) : tool);
+				const value = Reflect.get(target, key);
+				return typeof value === "function" ? value.bind(target) : value;
+			},
+		}));
 	} finally {
 		if (saved === undefined) delete process.env.XDG_CONFIG_HOME;
 		else process.env.XDG_CONFIG_HOME = saved;
