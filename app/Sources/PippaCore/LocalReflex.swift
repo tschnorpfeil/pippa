@@ -511,17 +511,24 @@ public struct AppleFoundationReflex: LocalReflexModel {
     }
 
     public var availability: LocalReflexAvailability {
+        availability(for: nil)
+    }
+
+    /// Availability for a specific BCP-47 language code, or `Locale.current` when `language` is empty or `nil`.
+    public func availability(for language: String?) -> LocalReflexAvailability {
         let disabled = respectDisableEnv && ProcessInfo.processInfo.environment["PIPPA_NO_SYSTEM_MODEL"] == "1"
         if disabled {
             return .disabledByEnvironment
         }
         #if canImport(FoundationModels)
         let model = Self.makeModel()
+        let code = language?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let locale = code.isEmpty ? Locale.current : Locale(identifier: code)
         return LocalReflexAvailability.resolve(
             disabledByEnvironment: false,
             frameworkSupported: true,
             systemState: Self.systemState(model.availability),
-            localeSupported: model.supportsLocale(Locale.current)
+            localeSupported: model.supportsLocale(locale)
         )
         #else
         return .unsupportedOS
@@ -529,7 +536,7 @@ public struct AppleFoundationReflex: LocalReflexModel {
     }
 
     public func conversationTitle(for prompt: String, language: String) async -> String? {
-        guard isAvailable else { return nil }
+        guard availability(for: language) == .available else { return nil }
         #if canImport(FoundationModels)
         let bounded = LocalReflexInputBudget.truncate(prompt, contextSize: Self.contextSize(of: Self.makeModel()))
         guard !bounded.isEmpty else { return nil }
@@ -548,7 +555,7 @@ public struct AppleFoundationReflex: LocalReflexModel {
     }
 
     public func triage(_ input: LocalReflexTriageInput, timeout: Duration) async -> LocalReflexTriageResult? {
-        guard isAvailable else { return nil }
+        guard availability(for: input.language) == .available else { return nil }
         #if canImport(FoundationModels)
         let boundedExcerpt = LocalReflexInputBudget.truncate(input.excerpt, contextSize: Self.contextSize(of: Self.makeModel()))
         guard !boundedExcerpt.isEmpty else { return nil }

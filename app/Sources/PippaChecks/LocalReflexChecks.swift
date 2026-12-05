@@ -145,11 +145,15 @@ func runLocalReflexChecks() async {
         let input = LocalReflexTriageInput(fileName: "Rechnung.pdf", fileExtension: "pdf", excerpt: "Bitte zahlen bis 12.12.")
         let result = await reflex.triage(input, timeout: .milliseconds(200))
         let ignoringEnv = AppleFoundationReflex(timeout: .milliseconds(200), respectDisableEnv: false)
+        let bogusLocale = ignoringEnv.availability(for: "xx_XX")
+        let bogusOK = ignoringEnv.availability == .available ? bogusLocale == .unsupportedLocale : bogusLocale != .disabledByEnvironment
         return reflex.availability == .disabledByEnvironment
+            && reflex.availability(for: "de") == .disabledByEnvironment
             && !reflex.isAvailable
             && result == nil
             && ignoringEnv.availability != .disabledByEnvironment
             && ignoringEnv.isAvailable == (ignoringEnv.availability == .available)
+            && bogusOK
     }
 
     check("LocalReflex: availability resolution keeps environment, OS, system and locale reasons apart") {
