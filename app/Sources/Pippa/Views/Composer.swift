@@ -140,7 +140,7 @@ struct Composer: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .disabled(chat.isAnswering || voice.state == .stopping)
+        .disabled((!active && chat.isAnswering) || voice.state == .stopping)
         .help(active ? T("Stop dictation and keep the words", table: "App")
               : T("Dictate on this Mac; nothing is sent until you press Send", table: "App"))
         .accessibilityLabel(active ? T("Stop dictation", table: "App") : T("Dictate", table: "App"))
