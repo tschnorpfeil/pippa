@@ -85,6 +85,7 @@ await focused("PIPPA_MCP_CHECKS", "MCP") {
 await focused("PIPPA_MEMORY_PROBE_CHECKS", "Memory probe") { await runMemoryProbeChecks() }
 await focused("PIPPA_UPDATE_CHECKS", "Update action") { runUpdateActionChecks() }
 await focused("PIPPA_PROACTIVITY_CHECKS", "Proactivity") { await runProactivityChecks(); await runRoutineChecks() }
+await focused("PIPPA_VOICE_CHECKS", "Voice") { await runVoiceDictationChecks() }
 
 func dir(_ name: String) -> URL {
     let u = root.appendingPathComponent(name, isDirectory: true)
@@ -488,6 +489,7 @@ await runLocalReflexChecks()
 runUpdateActionChecks()
 await runProactivityChecks()
 await runRoutineChecks()
+await runVoiceDictationChecks()
 
 print(failures == 0 ? "All checks passed." : "\(failures) check(s) failed.")
 exit(failures == 0 ? 0 : 1)

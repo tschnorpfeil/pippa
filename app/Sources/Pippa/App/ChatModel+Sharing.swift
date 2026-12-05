@@ -79,6 +79,7 @@ extension ChatModel {
     /// Opens the review for the conversation shown, resuming one parked there with its edits (`ShareDesk.open`), and
     /// reads the files it does not have yet. `composer`: what it is made from, the composer itself unless a retry says.
     func startReview(_ destination: ShareDestination, handoff: Bool, composer: ShareComposer? = nil, explicit: Bool = false) {
+        if VoiceInputModel.shared.isActive { VoiceInputModel.shared.stopForImmediateAction() }
         if currentID == nil {
             let id = UUID().uuidString.lowercased()
             let words = (composer?.text ?? draft).trimmingCharacters(in: .whitespacesAndNewlines)

@@ -39,8 +39,19 @@ final class ChatWindow: NSObject, NSWindowDelegate {
     }
 
     var isKey: Bool { window?.isKeyWindow == true }
-    func hide() { window?.orderOut(nil) }
+    func hide() {
+        stopDictationIfWindowOwned()
+        window?.orderOut(nil)
+    }
     func windowDidBecomeKey(_ notification: Notification) { ChatModel.shared.unseen = nil }
+    func windowWillClose(_ notification: Notification) { stopDictationIfWindowOwned() }
+    func windowWillMiniaturize(_ notification: Notification) { stopDictationIfWindowOwned() }
+
+    private func stopDictationIfWindowOwned() {
+        if !Island.shared.isOpen, VoiceInputModel.shared.isActive {
+            VoiceInputModel.shared.stop()
+        }
+    }
 }
 
 /// What the shortcut, the island, the menu and the Dock icon do.

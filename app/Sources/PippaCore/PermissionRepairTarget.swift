@@ -2,7 +2,7 @@ import Foundation
 
 /// A code-verified access denial may offer one known macOS privacy pane. No model text or URL is accepted.
 public enum PermissionRepairTarget: String, Codable, Sendable, CaseIterable {
-    case filesAndFolders, removableVolumes, photos, automation, calendar, reminders, accessibility, contacts
+    case filesAndFolders, removableVolumes, photos, automation, calendar, reminders, accessibility, contacts, microphone
 
     public var settingsURL: URL {
         let anchor = switch self {
@@ -14,6 +14,7 @@ public enum PermissionRepairTarget: String, Codable, Sendable, CaseIterable {
         case .reminders: "Privacy_Reminders"
         case .accessibility: "Privacy_Accessibility"
         case .contacts: "Privacy_Contacts"
+        case .microphone: "Privacy_Microphone"
         }
         return URL(string: "x-apple.systempreferences:com.apple.preference.security?\(anchor)")!
     }

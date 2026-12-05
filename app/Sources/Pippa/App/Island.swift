@@ -98,8 +98,17 @@ final class Island: ObservableObject {
     private func makePresenter() -> IslandPresenter {
         let presenter = IslandPresenter(island: self)
         presenter.sourceRect = { [weak self] in self?.statusButtonFrame ?? .zero }
-        presenter.onEscape = { [weak self] in self?.declineQuestion() ?? false }
+        presenter.onEscape = { [weak self] in
+            // Escape while dictating ends the dictation and keeps the words; the next Escape closes the island.
+            if VoiceInputModel.shared.isActive {
+                VoiceInputModel.shared.stop()
+                return true
+            }
+            return self?.declineQuestion() ?? false
+        }
         presenter.onClosed = { [weak self] in
+            // The microphone never stays open behind a closed island.
+            if VoiceInputModel.shared.isActive { VoiceInputModel.shared.stop() }
             guard let self else { return }
             isOpen = false
             dropMode = false
@@ -403,6 +412,8 @@ final class Island: ObservableObject {
     /// conversation.
     func send() {
         let chat = ChatModel.shared
+        // The microphone closes before the words go anywhere; what is in the field stays as it is.
+        if VoiceInputModel.shared.isActive { VoiceInputModel.shared.stopForImmediateAction() }
         let text = chat.draft, files = chat.attachments
         // While she answers here, typed words go into that answer: Pi reads them after its current step.
         if chat.isAnswering {

@@ -126,14 +126,15 @@ something was denied, a blocked action offers **Open System Settings** too.
 | Reminders | Reads open and due reminders when you ask; adds reminders and deadlines from your letters when you ask. |
 | Photos | Shows the matching photos from your library. She doesn't change or upload anything. |
 | Automation (Mail and others) | Searches and reads your mail and lists your Mail folders, reads what's open in the app in front when you ask about it, saves unsent drafts, moves inbox mails into existing folders, and sends a draft after you press **Send** on its card. |
+| Microphone | Only while you click the microphone button to dictate: Pippa transcribes your voice directly on this Mac (using Apple's on-device `SpeechAnalyzer`) into the editable input field. Nothing listens in the background and nothing is sent until you press **Send**. |
 | Accessibility | Only when you ask about the app in front and it can't hand over its content any other way: Pippa reads the text its front window hands to Accessibility, which can include text scrolled out of view. Read only: she never clicks, types or changes anything there, and skips password fields. Pippa explains this before macOS asks. |
 
 ## Why she runs outside the App Sandbox
 
 Pippa runs outside Apple's App Sandbox so she can work with your folders and Mac apps; a sandboxed app couldn't, and it
 couldn't set up and start Pi, her assistant core, in your home folder either. Released copies are signed with a
-Developer ID and notarized by Apple. The app uses the Hardened Runtime with three extra rights: Automation, Calendars
-(which covers Reminders) and Photos. The bundled Node.js that runs Pi has two more: just-in-time compilation
+Developer ID and notarized by Apple. The app uses the Hardened Runtime with five extra rights: Automation, Microphone
+(audio input), Contacts, Calendars (which covers Reminders) and Photos. The bundled Node.js that runs Pi has two more: just-in-time compilation
 and loading code libraries not signed by Pippa's developer.
 
 Instead of the App Sandbox, Pippa has her own controls:

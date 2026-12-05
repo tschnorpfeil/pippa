@@ -161,3 +161,5 @@
 "Off unless you turn it on. Built-in routines work without AI. A check with the local AI runs only if you choose it for a routine, and it only reads: it never sends, changes files or goes online. Notices wait during quiet hours, a Focus and while the screen is locked." = "Off unless you turn it on. Built-in routines work without AI. A check with the local AI runs only if you choose it for a routine, and it only reads: it never sends, changes files or goes online. Notices wait during quiet hours, a Focus and while the screen is locked.";
 "Open For You…" = "Open For You…";
 "to" = "to";
+
+"Microphone" = "Microphone";
