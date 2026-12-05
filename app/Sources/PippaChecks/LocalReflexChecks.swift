@@ -144,7 +144,7 @@ func runLocalReflexChecks() async {
         let reflex = AppleFoundationReflex(timeout: .milliseconds(200))
         let input = LocalReflexTriageInput(fileName: "Rechnung.pdf", fileExtension: "pdf", excerpt: "Bitte zahlen bis 12.12.")
         let result = await reflex.triage(input, timeout: .milliseconds(200))
-        let ignoringEnv = AppleFoundationReflex(timeout: .milliseconds(200), respectDisableEnv: false)
+        let ignoringEnv: any LocalReflexModel = AppleFoundationReflex(timeout: .milliseconds(200), respectDisableEnv: false)
         let bogusLocale = ignoringEnv.availability(for: "xx_XX")
         let bogusOK = ignoringEnv.availability == .available ? bogusLocale == .unsupportedLocale : bogusLocale != .disabledByEnvironment
         return reflex.availability == .disabledByEnvironment

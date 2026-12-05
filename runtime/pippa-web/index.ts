@@ -272,9 +272,9 @@ export const MAX_FOCUS_CHARS = 200;
 const OMITTED = "[…]";
 const STOPWORDS = new Set(["der", "die", "das", "den", "dem", "des", "und", "oder", "ein", "eine", "einer", "eines", "einem", "einen", "mit", "von", "fuer", "zum", "zur", "ist", "sind", "wie", "was", "wann", "auf", "bei", "the", "and", "for", "with", "what", "how", "when", "where", "are", "about"]);
 
-/** Lower case, umlauts as ae/oe/ue/ss and no accents, so "Kündigung" and "Kuendigung" match. */
+/** Lower case, NFC-normalized umlauts as ae/oe/ue/ss and no accents, so "Kündigung", NFD "Ku\u0308ndigung", and "Kuendigung" match. */
 function fold(value: string): string {
-	return value.toLowerCase().replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss")
+	return value.normalize("NFC").toLowerCase().replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss")
 		.normalize("NFKD").replace(/\p{M}/gu, "");
 }
 

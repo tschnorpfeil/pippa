@@ -76,6 +76,8 @@ public protocol LocalReflexModel: Sendable {
     var isAvailable: Bool { get }
     /// Granular reason behind `isAvailable`; models that do not know more report `.available` or `.unavailable`.
     var availability: LocalReflexAvailability { get }
+    /// Granular availability for a requested BCP-47 language code, or `Locale.current` when empty or `nil`.
+    func availability(for language: String?) -> LocalReflexAvailability
     /// Generates a short, single-line conversation title for the user's opening prompt, or `nil` on fallback.
     func conversationTitle(for prompt: String, language: String) async -> String?
     /// Classifies whether a bounded watched-file excerpt merits a calm proactive notice, or `nil` on fallback.
@@ -85,6 +87,10 @@ public protocol LocalReflexModel: Sendable {
 public extension LocalReflexModel {
     var availability: LocalReflexAvailability {
         isAvailable ? .available : .unavailable
+    }
+
+    func availability(for language: String?) -> LocalReflexAvailability {
+        availability
     }
 
     func triage(_ input: LocalReflexTriageInput, timeout: Duration) async -> LocalReflexTriageResult? {
@@ -522,8 +528,7 @@ public struct AppleFoundationReflex: LocalReflexModel {
         }
         #if canImport(FoundationModels)
         let model = Self.makeModel()
-        let code = language?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let locale = code.isEmpty ? Locale.current : Locale(identifier: code)
+        let locale = Self.resolvedLocale(for: language)
         return LocalReflexAvailability.resolve(
             disabledByEnvironment: false,
             frameworkSupported: true,
@@ -606,12 +611,15 @@ public struct AppleFoundationReflex: LocalReflexModel {
         }
     }
 
-    /// Re-checks readiness inside the timed call and, for a non-empty language code, that the model supports it.
+    private static func resolvedLocale(for language: String?) -> Locale {
+        let code = language?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return code.isEmpty ? Locale.current : Locale(identifier: code)
+    }
+
+    /// Re-checks readiness inside the timed call for the requested language (or `Locale.current` when empty).
     private static func canAnswer(_ model: SystemLanguageModel, language: String) -> Bool {
         guard case .available = model.availability else { return false }
-        let code = language.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !code.isEmpty else { return true }
-        return model.supportsLocale(Locale(identifier: code))
+        return model.supportsLocale(Self.resolvedLocale(for: language))
     }
 
     /// Context size in tokens; SDKs before macOS 26.4 (Swift 6.3) lack `contextSize`, so they use the fallback.

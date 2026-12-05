@@ -56,7 +56,7 @@ extension ChatModel {
     ) -> Task<Void, Never>? {
         TitleRefinementRegistry.cancel(for: self, conversationID: conversationID)
         let boundedPrompt = LocalReflexTitleSanitizer.truncateInput(prompt)
-        guard !boundedPrompt.isEmpty, reflex.isAvailable else { return nil }
+        guard !boundedPrompt.isEmpty, reflex.availability(for: language).isAvailable else { return nil }
         return TitleRefinementRegistry.start(for: self, conversationID: conversationID) { [weak self] in
             let refined = await reflex.conversationTitle(for: boundedPrompt, language: language)
             guard !Task.isCancelled, let self else { return }

@@ -77,8 +77,8 @@ test("a focus finds the notice period deep in a long page, with its heading and 
 	assert.match(out, /Kündigungsfrist: 3 Monate zum Quartalsende/);
 	assert.match(out, /## Vertragslaufzeit und Kündigung\n\nKündigungsfrist/);
 	assert.ok(out.includes("[…]"));
-	// Other spellings and word forms: umlaut written out, plural, a question.
-	for (const focus of ["Kuendigungsfristen", "Wie lange ist die Kündigungsfrist?", "notice: kündigung"]) {
+	// Other spellings and word forms: umlaut written out, NFD decomposed umlaut, plural, a question.
+	for (const focus of ["Kuendigungsfristen", "Ku\u0308ndigungsfrist", "Wie lange ist die Kündigungsfrist?", "notice: kündigung"]) {
 		assert.match(extractFocusedContent({ content }, focus, 6000), /3 Monate zum Quartalsende/, focus);
 	}
 	// The whole tool path: pi-web-access cuts its text at 6,000 chars; structuredContent has the whole page.
