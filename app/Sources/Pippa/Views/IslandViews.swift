@@ -154,6 +154,8 @@ struct IslandPanelView: View {
     @FocusState private var fieldFocused: Bool
     @ObservedObject private var drop = DropFeedback.island
     @ObservedObject private var proactivity = ProactivityCoordinator.shared
+    /// Dictation into the field, started only by the microphone button beside it.
+    @ObservedObject private var voice = VoiceInputModel.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     struct MenuBarRow: Equatable {
@@ -335,13 +337,94 @@ struct IslandPanelView: View {
         } else {
             VStack(alignment: .leading, spacing: IslandStyle.gap) {
                 if !chat.attachments.isEmpty { files }
+                if voice.state != .idle { voiceRow.transition(.opacity) }
                 HStack(spacing: IslandStyle.buttonGap) {
                     field
+                    micButton
                     IslandAIBadge(setup: setup)
                     IslandOpenButton(hint: true) { island.openChat(in: conversationToOpen) }
                 }
             }
         }
+    }
+
+    /// Beside the field, as quiet as the AI badge; red with a stop square while it listens.
+    private var micButton: some View {
+        let active = voice.isActive
+        return Button { voice.toggle(into: chat) } label: {
+            Image(systemName: active ? "stop.fill" : "mic.fill")
+                .font(.system(size: active ? 10 : 12, weight: .semibold))
+                .foregroundStyle(active ? IslandStyle.bad : IslandStyle.white(IslandStyle.secondary))
+                .contentTransition(.symbolEffect(.replace))
+                .frame(width: 28, height: IslandStyle.controlHeight)
+                .background(Circle().fill(active ? IslandStyle.bad.opacity(0.16) : Color.clear).frame(width: 28, height: 28))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(chat.isAnswering)
+        .help(active ? T("Stop dictation and keep the words", table: "App")
+              : T("Dictate on this Mac; nothing is sent until you press Send", table: "App"))
+        .accessibilityLabel(active ? T("Stop dictation", table: "App") : T("Dictate", table: "App"))
+    }
+
+    /// Over the field while dictating: what happens, Done to keep the words, Cancel to put back what was typed.
+    private var voiceRow: some View {
+        HStack(spacing: IslandStyle.buttonGap) {
+            switch voice.state {
+            case .idle:
+                EmptyView()
+            case .preparing:
+                ProgressView().controlSize(.mini)
+                Text(T("Getting ready…", table: "App")).foregroundStyle(IslandStyle.white(IslandStyle.secondary))
+                Spacer(minLength: 0)
+                Button(T("Cancel", table: "App")) { voice.cancel() }.buttonStyle(IslandButtonStyle())
+            case .listening:
+                Circle().fill(IslandStyle.bad).frame(width: 7, height: 7).accessibilityHidden(true)
+                Text(T("Listening…", table: "Island")).foregroundStyle(IslandStyle.white(IslandStyle.primary))
+                Spacer(minLength: 0)
+                Button(T("Cancel", table: "App")) { voice.cancel() }
+                    .buttonStyle(IslandButtonStyle())
+                    .help(T("Drop the dictated words", table: "App"))
+                Button(T("Done", table: "Island")) { voice.stop() }
+                    .buttonStyle(IslandButtonStyle(prominent: true))
+                    .help(T("Stop dictation and keep the words", table: "App"))
+            case .stopping:
+                ProgressView().controlSize(.mini)
+                Text(T("Writing down the last words…", table: "App")).foregroundStyle(IslandStyle.white(IslandStyle.secondary))
+                Spacer(minLength: 0)
+            case .denied:
+                Image(systemName: "mic.slash").foregroundStyle(IslandStyle.bad).accessibilityHidden(true)
+                Text(T("Pippa may not use the microphone.", table: "App"))
+                    .foregroundStyle(IslandStyle.white(IslandStyle.primary))
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Button(T("Open System Settings…", table: "App")) {
+                    NSWorkspace.shared.open(PermissionRepairTarget.microphone.settingsURL)
+                }
+                .buttonStyle(IslandButtonStyle())
+                voiceDismiss
+            case .failed(let error):
+                Image(systemName: "exclamationmark.circle").foregroundStyle(IslandStyle.bad).accessibilityHidden(true)
+                Text(VoiceInputModel.message(error))
+                    .foregroundStyle(IslandStyle.white(IslandStyle.primary))
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                voiceDismiss
+            }
+        }
+        .font(IslandStyle.small)
+        .accessibilityElement(children: .contain)
+    }
+
+    private var voiceDismiss: some View {
+        Button { voice.dismissError() } label: {
+            Image(systemName: "xmark").font(.system(size: 10, weight: .bold))
+                .foregroundStyle(IslandStyle.white(IslandStyle.secondary))
+                .frame(width: 24, height: 24).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(T("Close", table: "App"))
+        .accessibilityLabel(T("Close", table: "App"))
     }
 
     private var conversationToOpen: String? {

@@ -8,6 +8,8 @@ import SwiftUI
 struct Composer: View {
     @ObservedObject var chat: ChatModel
     @ObservedObject var setup: SetupModel
+    /// Dictation into the field, started only by the microphone button.
+    @ObservedObject var voice: VoiceInputModel = .shared
     @FocusState private var focused: Bool
     @Environment(\.openRoutineEditor) private var openRoutineEditor
     /// The Photos picker for one picture to share (its text, read on this Mac).
@@ -103,12 +105,14 @@ struct Composer: View {
                 Text(problem).font(Typo.footnote).foregroundStyle(Theme.need).fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, Space.xs)
             }
+            if voice.state != .idle { voiceRow.transition(.opacity) }
             HStack(spacing: Space.m) {
                 addButton
                 Spacer(minLength: Space.m)
                 if let recipient = chat.handoffDestination { askOnlineButton(recipient) }
                 if offersRoutine { routineButton.transition(.opacity) }
                 AIBadge(setup: setup)
+                micButton
                 if canSteer { steerButton.transition(.scale.combined(with: .opacity)) }
                 sendButton
             }
@@ -119,6 +123,85 @@ struct Composer: View {
         .animation(Theme.quick, value: canSteer)
         .animation(Theme.quick, value: offersRoutine)
         .animation(Theme.quick, value: chat.queuedHere)
+        .animation(Theme.quick, value: voice.state)
+    }
+
+    /// A quiet 28 pt circle: a click starts dictating after what is typed, the next one keeps the words and stops.
+    /// While it listens it turns red with a stop square, so an open microphone is never easy to miss.
+    private var micButton: some View {
+        let active = voice.isActive
+        return Button { voice.toggle(into: chat) } label: {
+            Image(systemName: active ? "stop.fill" : "mic.fill")
+                .font(active ? Typo.caption.weight(.bold) : Typo.callout.weight(.semibold))
+                .foregroundStyle(active ? Theme.bad : Theme.ink2)
+                .contentTransition(.symbolEffect(.replace))
+                .frame(width: 28, height: 28)
+                .background(active ? Theme.badTint : Theme.rowHover, in: Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .disabled(chat.isAnswering || voice.state == .stopping)
+        .help(active ? T("Stop dictation and keep the words", table: "App")
+              : T("Dictate on this Mac; nothing is sent until you press Send", table: "App"))
+        .accessibilityLabel(active ? T("Stop dictation", table: "App") : T("Dictate", table: "App"))
+    }
+
+    /// What the dictation does right now, with the way out: Done keeps the words, Cancel puts back what was typed.
+    @ViewBuilder private var voiceRow: some View {
+        HStack(spacing: Space.m) {
+            switch voice.state {
+            case .idle:
+                EmptyView()
+            case .preparing:
+                ProgressView().controlSize(.mini)
+                Text(T("Getting the microphone ready…", table: "App")).foregroundStyle(Theme.ink2)
+                Spacer(minLength: Space.m)
+                Button(T("Cancel", table: "App")) { voice.cancel() }.controlSize(.small)
+            case .listening:
+                Circle().fill(Theme.bad).frame(width: 8, height: 8).accessibilityHidden(true)
+                Text(T("Listening on this Mac…", table: "App")).foregroundStyle(Theme.ink)
+                Spacer(minLength: Space.m)
+                Button(T("Cancel", table: "App")) { voice.cancel() }
+                    .controlSize(.small)
+                    .help(T("Drop the dictated words", table: "App"))
+                Button(T("Done", table: "App")) { voice.stop() }
+                    .controlSize(.small)
+                    .help(T("Stop dictation and keep the words", table: "App"))
+            case .stopping:
+                ProgressView().controlSize(.mini)
+                Text(T("Writing down the last words…", table: "App")).foregroundStyle(Theme.ink2)
+                Spacer(minLength: Space.m)
+            case .denied:
+                Image(systemName: "mic.slash").foregroundStyle(Theme.need).accessibilityHidden(true)
+                Text(T("Pippa may not use the microphone.", table: "App")).foregroundStyle(Theme.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: Space.m)
+                Button(T("Open System Settings…", table: "App")) {
+                    NSWorkspace.shared.open(PermissionRepairTarget.microphone.settingsURL)
+                }
+                .controlSize(.small)
+                voiceDismiss
+            case .failed(let error):
+                Image(systemName: "exclamationmark.circle").foregroundStyle(Theme.need).accessibilityHidden(true)
+                Text(VoiceInputModel.message(error)).foregroundStyle(Theme.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: Space.m)
+                voiceDismiss
+            }
+        }
+        .font(Typo.footnote)
+        .padding(.horizontal, Space.xs)
+        .accessibilityElement(children: .contain)
+    }
+
+    private var voiceDismiss: some View {
+        Button { voice.dismissError() } label: {
+            Image(systemName: "xmark").font(Typo.caption.weight(.bold)).imageScale(.small).foregroundStyle(Theme.ink3)
+                .frame(width: 24, height: 24).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(T("Close", table: "App"))
+        .accessibilityLabel(T("Close", table: "App"))
     }
 
     /// The message waiting here while another conversation answers: it goes out once that answer ends, or comes back.

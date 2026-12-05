@@ -161,3 +161,5 @@
 "Off unless you turn it on. Built-in routines work without AI. A check with the local AI runs only if you choose it for a routine, and it only reads: it never sends, changes files or goes online. Notices wait during quiet hours, a Focus and while the screen is locked." = "Aus, bis du es einschaltest. Die eingebauten Routinen arbeiten ohne KI. Eine Prüfung mit der lokalen KI läuft nur, wenn du sie für eine Routine wählst, und sie liest nur: Sie sendet nichts, ändert keine Dateien und geht nicht online. Hinweise warten während der Ruhezeiten, eines Fokus und solange der Bildschirm gesperrt ist.";
 "Open For You…" = "„Für dich“ öffnen …";
 "to" = "bis";
+
+"Microphone" = "Mikrofon";

@@ -353,3 +353,20 @@
 "Send when Pippa has finished the other answer" = "Send when Pippa has finished the other answer";
 "Files for the online AI need a check first. Send them once Pippa has finished the other answer." = "Files for the online AI need a check first. Send them once Pippa has finished the other answer.";
 "The AI settings changed while your message waited. Check it and send it again." = "The AI settings changed while your message waited. Check it and send it again.";
+
+/* Voice dictation */
+"Dictate" = "Dictate";
+"Stop dictation" = "Stop dictation";
+"Stop dictation and keep the words" = "Stop dictation and keep the words";
+"Dictate on this Mac; nothing is sent until you press Send" = "Dictate on this Mac; nothing is sent until you press Send";
+"Getting the microphone ready…" = "Getting the microphone ready…";
+"Listening on this Mac…" = "Listening on this Mac…";
+"Drop the dictated words" = "Drop the dictated words";
+"Writing down the last words…" = "Writing down the last words…";
+"Pippa may not use the microphone." = "Pippa may not use the microphone.";
+"Open System Settings…" = "Open System Settings…";
+"Close" = "Close";
+"Dictation isn't available in this language on this Mac." = "Dictation isn't available in this language on this Mac.";
+"The speech files for dictation couldn't be loaded. Try again later." = "The speech files for dictation couldn't be loaded. Try again later.";
+"No microphone found. Check the input in System Settings → Sound." = "No microphone found. Check the input in System Settings → Sound.";
+"Dictation stopped unexpectedly. Try again." = "Dictation stopped unexpectedly. Try again.";

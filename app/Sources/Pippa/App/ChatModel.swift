@@ -238,6 +238,8 @@ final class ChatModel: ObservableObject {
 
     func newConversation() {
         if let current, current.messages.isEmpty && !hasReviewHere && queuedSends[current.id] == nil { return }
+        // Dictation never runs on into another conversation.
+        if VoiceInputModel.shared.isActive { VoiceInputModel.shared.stopForImmediateAction() }
         if let currentID { saveComposer(for: currentID) }
         desk.select(nil)
         currentID = nil
@@ -253,6 +255,8 @@ final class ChatModel: ObservableObject {
     /// Opening an Island result carries ordinary unsent input. A reviewed draft always belongs to its source chat.
     func select(_ id: String, carryingIslandDraft: Bool = false) {
         if currentID != id {
+            // Dictation never runs on into another conversation.
+            if VoiceInputModel.shared.isActive { VoiceInputModel.shared.stopForImmediateAction() }
             let carry = carryingIslandDraft && !hasReviewHere && (!draft.isEmpty || !attachments.isEmpty)
             if let currentID {
                 if carry { composers[currentID] = nil } else { saveComposer(for: currentID) }
@@ -280,7 +284,10 @@ final class ChatModel: ObservableObject {
         cancelTitleRefinement(for: id)
         unseenIDs.remove(id)
         conversations.removeAll { $0.id == id }
-        if currentID == id { currentID = nil; draft = ""; attachments = [] }
+        if currentID == id {
+            if VoiceInputModel.shared.isActive { VoiceInputModel.shared.stopForImmediateAction() }
+            currentID = nil; draft = ""; attachments = []
+        }
         composers[id] = nil
         undoneNotes[id] = nil
         desk.forget(id)
@@ -313,6 +320,8 @@ final class ChatModel: ObservableObject {
     // MARK: Asking
 
     func send() {
+        // The microphone closes before the words go out; the draft stays as it is until it is sent.
+        if VoiceInputModel.shared.isActive { VoiceInputModel.shared.stopForImmediateAction() }
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard review == nil, !text.isEmpty || !attachments.isEmpty else { return }
         if isAnswering {
@@ -427,6 +436,7 @@ final class ChatModel: ObservableObject {
     func steer() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard canSteerHere, !text.isEmpty else { return }
+        if VoiceInputModel.shared.isActive { VoiceInputModel.shared.stopForImmediateAction() }
         let targetID = answeringID ?? currentID
         let turn = generation
         let immediate = Approvals.shared.hasOpenQuestions(in: targetID)

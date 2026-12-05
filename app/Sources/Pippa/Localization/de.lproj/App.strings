@@ -353,3 +353,20 @@
 "Send when Pippa has finished the other answer" = "Senden, sobald Pippa mit der anderen Antwort fertig ist";
 "Files for the online AI need a check first. Send them once Pippa has finished the other answer." = "Dateien für die Online-KI prüfst du erst. Schick sie, sobald Pippa mit der anderen Antwort fertig ist.";
 "The AI settings changed while your message waited. Check it and send it again." = "Die KI-Einstellungen haben sich geändert, während deine Nachricht gewartet hat. Prüf sie und schick sie noch einmal.";
+
+/* Voice dictation */
+"Dictate" = "Diktieren";
+"Stop dictation" = "Diktat beenden";
+"Stop dictation and keep the words" = "Diktat beenden und Text behalten";
+"Dictate on this Mac; nothing is sent until you press Send" = "Auf diesem Mac diktieren – gesendet wird erst, wenn du auf Senden drückst";
+"Getting the microphone ready…" = "Mikrofon wird vorbereitet …";
+"Listening on this Mac…" = "Hört zu, nur auf diesem Mac …";
+"Drop the dictated words" = "Diktierten Text verwerfen";
+"Writing down the last words…" = "Die letzten Worte werden geschrieben …";
+"Pippa may not use the microphone." = "Pippa darf das Mikrofon nicht verwenden.";
+"Open System Settings…" = "Systemeinstellungen öffnen …";
+"Close" = "Schließen";
+"Dictation isn't available in this language on this Mac." = "Diktieren ist in dieser Sprache auf diesem Mac nicht verfügbar.";
+"The speech files for dictation couldn't be loaded. Try again later." = "Die Sprachdateien fürs Diktieren konnten nicht geladen werden. Versuch es später noch einmal.";
+"No microphone found. Check the input in System Settings → Sound." = "Kein Mikrofon gefunden. Prüf den Eingang in den Systemeinstellungen unter „Ton“.";
+"Dictation stopped unexpectedly. Try again." = "Das Diktat wurde unerwartet beendet. Versuch es noch einmal.";
