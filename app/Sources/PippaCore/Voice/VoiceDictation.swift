@@ -391,6 +391,7 @@ public actor AppleDictationTranscriber: VoiceTranscribing {
     private var resultsTask: Task<Void, Never>?
     private var generation = 0
     private var running = false
+    private var stopping = false
 
     public init() {}
 
@@ -513,7 +514,8 @@ public actor AppleDictationTranscriber: VoiceTranscribing {
     }
 
     public func stop() async {
-        guard running else { return }
+        guard running, !stopping else { return }
+        stopping = true
         generation += 1
         stopAudio()
         if let analyzer {
@@ -539,6 +541,7 @@ public actor AppleDictationTranscriber: VoiceTranscribing {
         resultsTask = nil
         outputContinuation?.finish()
         outputContinuation = nil
+        stopping = false
         running = false
     }
 
@@ -598,6 +601,7 @@ private final class VoiceBufferFeeder: @unchecked Sendable {
     }
 
     func feed(_ buffer: AVAudioPCMBuffer) {
+        guard buffer.frameLength > 0, buffer.format.sampleRate > 0 else { return }
         let ratio = format.sampleRate / buffer.format.sampleRate
         let capacity = AVAudioFrameCount((Double(buffer.frameLength) * ratio).rounded(.up)) + 1
         guard let converted = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: capacity) else { return }
