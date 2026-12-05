@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-const { DECLARATIONS, SETTINGS, WEB_DECLINED_REASON, WEB_NO_ONE_TO_ASK_REASON, addressesIn, leanDeclarations, localAddress, repairQueries, webAskText, webGuard, writeSettings } = await import("../index.ts");
+const { DECLARATIONS, MAX_FOCUS_CHARS, SETTINGS, WEB_DECLINED_REASON, WEB_NO_ONE_TO_ASK_REASON, addressesIn, applyFocusToFetchResult, extractFocusedContent, leanDeclarations, localAddress, repairQueries, webAskText, webGuard, withFocus, writeSettings } = await import("../index.ts");
 const here = fileURLToPath(new URL(".", import.meta.url));
 const extension = join(here, "..", "index.ts");
 
@@ -56,6 +56,110 @@ test("the model sees short web declarations; other tools, other payloads and a s
 	const anthropic = leanDeclarations({ tools: [{ name: "fetch_content", description: "long", input_schema: long }] });
 	assert.equal(anthropic.tools[0].input_schema, DECLARATIONS.fetch_content.parameters);
 	assert.equal(leanDeclarations({ messages: [] }), undefined);
+});
+
+/** A long contract page (~18,000 chars) whose notice period only comes at ~14,000 chars, under its own heading. */
+function longPage() {
+	const filler = (topic, n) => Array.from({ length: n }, (_, i) => `${topic} Absatz ${i + 1}: Allgemeine Hinweise zu Leistungen, Preisen und Service, die mit der gesuchten Frage nichts zu tun haben und nur Platz füllen.`).join("\n\n");
+	let content = "# Mitgliedsvertrag Fitnessstudio\n\n## Leistungen\n\n" + filler("Leistungen", 50) + "\n\n## Preise\n\n" + filler("Preise", 45);
+	const before = content.length;
+	content += "\n\n## Vertragslaufzeit und Kündigung\n\nKündigungsfrist: 3 Monate zum Quartalsende. Die Kündigung muss schriftlich erfolgen.\n\n## Datenschutz\n\n" + filler("Datenschutz", 25);
+	return { content, before };
+}
+
+test("a focus finds the notice period deep in a long page, with its heading and […], within the limit", () => {
+	const { content, before } = longPage();
+	assert.ok(content.length > 17_000 && content.length < 20_000, String(content.length));
+	assert.ok(before > 13_000, String(before));
+	const out = extractFocusedContent({ url: "https://example.org/vertrag", content }, "Kündigungsfrist", 6000);
+	assert.ok(out.length <= 6000, String(out.length));
+	assert.match(out, /Source: https:\/\/example\.org\/vertrag/);
+	assert.match(out, /Kündigungsfrist: 3 Monate zum Quartalsende/);
+	assert.match(out, /## Vertragslaufzeit und Kündigung\n\nKündigungsfrist/);
+	assert.ok(out.includes("[…]"));
+	// Other spellings and word forms: umlaut written out, plural, a question.
+	for (const focus of ["Kuendigungsfristen", "Wie lange ist die Kündigungsfrist?", "notice: kündigung"]) {
+		assert.match(extractFocusedContent({ content }, focus, 6000), /3 Monate zum Quartalsende/, focus);
+	}
+	// The whole tool path: pi-web-access cuts its text at 6,000 chars; structuredContent has the whole page.
+	const result = { content: [{ type: "text", text: content.slice(0, 6000) + "\n\n---\nShowing 6000 of …" }], structuredContent: { responseId: "r", urls: [{ url: "https://example.org/vertrag", title: "Vertrag", content }] }, details: { urlCount: 1 } };
+	const focused = applyFocusToFetchResult(result, "Kündigungsfrist");
+	assert.equal(focused.content.length, 1);
+	assert.ok(focused.content[0].text.length <= SETTINGS.maxInlineContentChars);
+	assert.match(focused.content[0].text, /3 Monate zum Quartalsende/);
+	assert.equal(focused.details, result.details);
+	assert.equal(focused.structuredContent, result.structuredContent);
+});
+
+test("no focus, an empty focus or an error result: pi-web-access's result as it is", () => {
+	const result = { content: [{ type: "text", text: "page" }], structuredContent: { urls: [{ url: "https://a.example", content: "x".repeat(9000) }] } };
+	for (const focus of [undefined, "", "   \n ", 42]) assert.equal(applyFocusToFetchResult(result, focus), result);
+	const failed = { isError: true, content: [{ type: "text", text: "Error: 404" }], structuredContent: { urls: [{ url: "https://a.example", content: "", error: "404" }] } };
+	assert.equal(applyFocusToFetchResult(failed, "Preise"), failed);
+	assert.equal(applyFocusToFetchResult(undefined, "Preise"), undefined);
+	assert.equal(SETTINGS.maxInlineContentChars, 6000);
+	assert.equal(SETTINGS.image.enabled, false);
+});
+
+test("a focus without a match, a very long focus, several pages or no structuredContent never break the limit", () => {
+	const { content } = longPage();
+	const none = extractFocusedContent({ url: "https://example.org/vertrag", content }, "Zahnarzt Öffnungszeiten", 6000);
+	assert.ok(none.length <= 6000);
+	assert.match(none, /not found on this page; showing its start/);
+	assert.ok(none.includes("# Mitgliedsvertrag Fitnessstudio"));
+	assert.ok(none.endsWith("[…]"));
+
+	const long = "Kündigungsfrist " + "sehr ".repeat(100);
+	const viaResult = applyFocusToFetchResult({ content: [], structuredContent: { urls: [{ url: "https://example.org/vertrag", content }] } }, long);
+	assert.ok(viaResult.content[0].text.length <= 6000);
+	assert.match(viaResult.content[0].text, /3 Monate zum Quartalsende/);
+	const shown = viaResult.content[0].text.match(/Focus "([^"]*)"/)[1];
+	assert.ok(shown.length <= MAX_FOCUS_CHARS, String(shown.length));
+
+	const several = applyFocusToFetchResult({
+		content: [{ type: "text", text: "## Fetched URLs\n\n- a\n- b\n- c" }],
+		structuredContent: { urls: [
+			{ url: "https://a.example/vertrag", content },
+			{ url: "https://b.example/kurz", content: "Kurz: Kündigungsfrist 1 Monat." },
+			{ url: "https://c.example/weg", content: "", error: "HTTP 404" },
+			{ url: "https://d.example/vertrag", content: content.replace("3 Monate", "6 Wochen") },
+		] },
+	}, "Kündigungsfrist");
+	const text = several.content[0].text;
+	assert.ok(text.length <= 6000, String(text.length));
+	assert.match(text, /3 Monate zum Quartalsende/);
+	assert.match(text, /6 Wochen zum Quartalsende/);
+	assert.match(text, /Kündigungsfrist 1 Monat/);
+	assert.match(text, /Source: https:\/\/c\.example\/weg\nError: HTTP 404/);
+	assert.ok(text.indexOf("a.example") < text.indexOf("b.example") && text.indexOf("c.example") < text.indexOf("d.example"), "page order kept");
+
+	for (const limit of [6000, 900, 50, 0]) {
+		const out = applyFocusToFetchResult({ content: [{ type: "text", text: content }] }, "Kündigungsfrist", limit);
+		assert.ok(out.content[0].text.length <= limit, `${limit}: ${out.content[0].text.length}`);
+	}
+	const fallback = applyFocusToFetchResult({ content: [{ type: "image", data: "x", mimeType: "image/png" }, { type: "text", text: content }] }, "Kündigungsfrist");
+	assert.deepEqual(fallback.content.map((part) => part.type), ["image", "text"]);
+	assert.match(fallback.content[1].text, /3 Monate zum Quartalsende/);
+	const empty = { content: [], structuredContent: { urls: "nope" } };
+	assert.ok(applyFocusToFetchResult(empty, "x").content[0].text.length <= 6000);
+});
+
+test("withFocus gives pi-web-access its own parameters and narrows the result; the declaration grows by less than 120 bytes", async () => {
+	const { content } = longPage();
+	const seen = [];
+	const tool = { name: "fetch_content", parameters: { type: "object", properties: { url: { type: "string" } } }, async execute(id, params) {
+		seen.push(params);
+		return { content: [{ type: "text", text: content.slice(0, 6000) }], structuredContent: { urls: [{ url: params.url, content }] } };
+	} };
+	const wrapped = withFocus(tool);
+	assert.equal(wrapped.parameters.properties.focus.type, "string");
+	assert.deepEqual(wrapped.parameters.required ?? [], []);
+	const out = await wrapped.execute("1", { url: "https://example.org/vertrag", focus: "Kündigungsfrist" }, undefined, undefined, {});
+	assert.deepEqual(seen[0], { url: "https://example.org/vertrag" });
+	assert.match(out.content[0].text, /3 Monate zum Quartalsende/);
+	const plain = await wrapped.execute("2", { url: "https://example.org/vertrag" });
+	assert.equal(plain.content[0].text, content.slice(0, 6000));
+	assert.ok(JSON.stringify(DECLARATIONS.fetch_content).length - 188 < 120, String(JSON.stringify(DECLARATIONS.fetch_content).length));
 });
 
 /** A UI that answers every question with `answer` and remembers what it was asked. */
@@ -203,6 +307,12 @@ test("the real Pi loads it: only search and read page; settings outside ~/.pi; e
 	const { home, probe } = await realPi();
 	const web = probe.tools.filter((name) => ["web_search", "fetch_content", "get_search_content", "source_check", "web_enable"].includes(name));
 	assert.deepEqual(web.sort(), ["fetch_content", "web_search"]);
+	assert.equal(probe.schemas.fetch_content.properties.focus?.type, "string", "fetch_content takes Pippa's focus");
+	// Pi checks every call against this schema before it runs; a call with focus passes, as does one without.
+	const { validateToolArguments } = await import("@earendil-works/pi-ai");
+	const call = (args) => validateToolArguments({ parameters: probe.schemas.fetch_content }, { name: "fetch_content", arguments: args });
+	assert.deepEqual(call({ url: "https://example.org/a", focus: "Kündigungsfrist" }), { url: "https://example.org/a", focus: "Kündigungsfrist" });
+	assert.deepEqual(call({ urls: ["https://example.org/a"] }), { urls: ["https://example.org/a"] });
 	assert.equal(probe.xdg, null, "bash commands must not inherit Pippa's config folder");
 	assert.ok(existsSync(join(home, "pippa-web", "pi", "web-search.json")));
 	assert.ok(!existsSync(join(home, ".pi", "agent", "web-search.json")), "the person's Pi settings stay untouched");
