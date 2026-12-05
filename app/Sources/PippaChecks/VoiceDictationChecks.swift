@@ -134,32 +134,56 @@ private func voiceStreamEndsByItself() async -> Bool {
 /// Transcriber that holds `stop()` until resumed, to verify an overlapping `cancel()` + restart is never clobbered.
 private actor SuspendedStopTranscriber: VoiceTranscribing {
     private var stopGate: CheckedContinuation<Void, Never>?
+    private var stopEntered: CheckedContinuation<Void, Never>?
+    private var stopWaiting = false
+    private var stopReleased = false
     private var continuation: AsyncThrowingStream<VoiceTranscriptSegment, any Error>.Continuation?
+    private var generation = 0
     var starts = 0
     var cancels = 0
 
     func start(locale: Locale) async throws -> AsyncThrowingStream<VoiceTranscriptSegment, any Error> {
         starts += 1
+        generation += 1
         let (stream, cont) = AsyncThrowingStream<VoiceTranscriptSegment, any Error>.makeStream()
         continuation = cont
         return stream
     }
 
     func stop() async {
-        await withCheckedContinuation { cont in stopGate = cont }
-        continuation?.finish()
-        continuation = nil
+        let current = generation
+        let cont = continuation
+        if !stopReleased {
+            await withCheckedContinuation { gate in
+                stopGate = gate
+                stopWaiting = true
+                stopEntered?.resume()
+                stopEntered = nil
+            }
+        }
+        cont?.finish()
+        if generation == current { continuation = nil }
     }
 
     func cancel() async {
         cancels += 1
+        generation += 1
         continuation?.finish()
         continuation = nil
     }
 
+    func waitUntilStopEntered() async {
+        guard !stopWaiting, !stopReleased else { return }
+        await withCheckedContinuation { cont in stopEntered = cont }
+    }
+
     func releaseStop() {
+        stopReleased = true
+        stopWaiting = false
         stopGate?.resume()
         stopGate = nil
+        stopEntered?.resume()
+        stopEntered = nil
     }
 }
 
@@ -169,15 +193,19 @@ private func voiceStaleStopDoesNotClobberNewSession() async -> Bool {
     let controller = VoiceDictationController(transcriber: transcriber, microphoneAccess: { .granted }, requestMicrophone: { true })
     await controller.start(base: "Alt", locale: german)
     let staleStop = Task { await controller.stop() }
-    for _ in 0..<20 where controller.state != .stopping { await Task.yield() }
+    await transcriber.waitUntilStopEntered()
     await controller.cancel()
     await controller.start(base: "Neu", locale: german)
     await transcriber.releaseStop()
     _ = await staleStop.value
+    for _ in 0..<10 { await Task.yield() }
     let stillListening = controller.state == .listening && controller.draft == "Neu"
+    let cancelsBeforeEnd = await transcriber.cancels
     await controller.cancel()
     let starts = await transcriber.starts
-    return stillListening && controller.state == .idle && starts == 2
+    let cancelsAfterEnd = await transcriber.cancels
+    return stillListening && cancelsBeforeEnd == 1 && cancelsAfterEnd == 2
+        && controller.state == .idle && starts == 2
 }
 
 func runVoiceDictationChecks() async {
