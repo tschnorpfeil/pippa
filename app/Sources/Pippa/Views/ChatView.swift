@@ -67,6 +67,11 @@ struct ChatView: View {
                     .inspectorColumnWidth(min: 240, ideal: Layout.inspector, max: 340)
             }
             .onChange(of: panelState.wrappedValue) { _, open in UserDefaults.standard.set(open, forKey: "contextPanel") }
+            .onChange(of: forYouState.wrappedValue) { _, showing in
+                if showing, !Island.shared.isOpen, VoiceInputModel.shared.isActive {
+                    VoiceInputModel.shared.stop()
+                }
+            }
             .toolbar {
                 ToolbarItem {
                     Button { browser.isOpen.toggle() } label: {

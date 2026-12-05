@@ -260,6 +260,7 @@ public final class VoiceDictationController {
     private var accumulator = VoiceTranscriptAccumulator()
     private var consumer: Task<Void, Never>?
     private var session = 0
+    private var latestStart = 0
 
     public init(transcriber: any VoiceTranscribing,
                 microphoneAccess: @escaping @Sendable () -> IntegrationAccess = { VoiceMicrophoneAccess.accessStatus() },
@@ -274,6 +275,7 @@ public final class VoiceDictationController {
         guard state.canStart else { return }
         session += 1
         let current = session
+        latestStart = current
         self.base = base
         accumulator = VoiceTranscriptAccumulator()
         draft = base
@@ -297,9 +299,9 @@ public final class VoiceDictationController {
             fail(VoiceDictationError.from(error))
             return
         }
-        // Cancelled or stopped while preparing: release whatever the transcriber started.
+        // Cancelled or stopped while preparing: release whatever the transcriber started if no newer start took over.
         guard current == session, state == .preparing else {
-            await transcriber.cancel()
+            if latestStart == current { await transcriber.cancel() }
             return
         }
         set(.listening)
@@ -312,10 +314,15 @@ public final class VoiceDictationController {
                     self.notify()
                 }
                 guard let self, self.session == current, self.state == .listening else { return }
+                await self.transcriber.cancel()
+                guard self.session == current, self.state == .listening else { return }
+                self.consumer = nil
                 self.set(.idle)
             } catch {
                 guard let self, self.session == current, self.state == .listening || self.state == .stopping else { return }
                 await self.transcriber.cancel()
+                guard self.session == current, self.state == .listening || self.state == .stopping else { return }
+                self.consumer = nil
                 self.fail(VoiceDictationError.from(error))
             }
         }
@@ -326,15 +333,16 @@ public final class VoiceDictationController {
     public func stop() async -> String {
         switch state {
         case .listening:
+            let current = session
+            let task = consumer
             set(.stopping)
             await transcriber.stop()
-            await consumer?.value
+            await task?.value
+            guard session == current, state == .stopping else { return draft }
             consumer = nil
-            if state == .stopping {
-                accumulator = accumulatorKeepingFinal()
-                draft = accumulator.draft(base: base)
-                set(.idle)
-            }
+            accumulator = accumulatorKeepingFinal()
+            draft = accumulator.draft(base: base)
+            set(.idle)
         case .preparing:
             await cancel()
         case .idle, .stopping, .denied, .failed:
@@ -347,11 +355,14 @@ public final class VoiceDictationController {
     public func cancel() async {
         guard state == .preparing || state == .listening || state == .stopping else { return }
         session += 1
-        set(.stopping)
-        await transcriber.cancel()
-        consumer?.cancel()
-        await consumer?.value
+        let current = session
+        let task = consumer
         consumer = nil
+        set(.stopping)
+        task?.cancel()
+        await transcriber.cancel()
+        await task?.value
+        guard session == current else { return }
         accumulator = VoiceTranscriptAccumulator()
         draft = base
         set(.idle)
@@ -453,12 +464,14 @@ public actor AppleDictationTranscriber: VoiceTranscribing {
     private func startCapture(locale: Locale, generation current: Int) async throws
         -> AsyncThrowingStream<VoiceTranscriptSegment, any Error> {
         let resolved = try await Self.resolveLocale(locale)
+        try checkCurrent(current)
         let transcriber = DictationTranscriber(locale: resolved, preset: .progressiveLongDictation)
         try await Self.ensureAssets(for: transcriber, locale: resolved)
         try checkCurrent(current)
         guard let analyzerFormat = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]) else {
             throw VoiceDictationError.audioUnavailable
         }
+        try checkCurrent(current)
         let analyzer = SpeechAnalyzer(modules: [transcriber])
         self.analyzer = analyzer
         try await analyzer.prepareToAnalyze(in: analyzerFormat)
@@ -467,7 +480,7 @@ public actor AppleDictationTranscriber: VoiceTranscribing {
         let (output, outputContinuation) = AsyncThrowingStream<VoiceTranscriptSegment, any Error>.makeStream()
         self.outputContinuation = outputContinuation
         let results = transcriber.results
-        resultsTask = Task {
+        resultsTask = Task { [weak self] in
             do {
                 for try await result in results {
                     let text = String(result.text.characters)
@@ -479,6 +492,7 @@ public actor AppleDictationTranscriber: VoiceTranscribing {
             } catch {
                 outputContinuation.finish(throwing: VoiceDictationError.from(error))
             }
+            await self?.resultsEnded(generation: current)
         }
 
         let (input, inputContinuation) = AsyncStream<AnalyzerInput>.makeStream()
@@ -492,6 +506,13 @@ public actor AppleDictationTranscriber: VoiceTranscribing {
         engine.prepare()
         do { try engine.start() } catch { throw VoiceDictationError.audioUnavailable }
         return output
+    }
+
+    private func resultsEnded(generation current: Int) async {
+        guard generation == current, running, !stopping else { return }
+        let analyzer = self.analyzer
+        await teardown(cancel: false)
+        if let analyzer { await analyzer.cancelAndFinishNow() }
     }
 
     private func checkCurrent(_ current: Int) throws {
@@ -516,12 +537,15 @@ public actor AppleDictationTranscriber: VoiceTranscribing {
     public func stop() async {
         guard running, !stopping else { return }
         stopping = true
-        generation += 1
+        let current = generation
+        let analyzer = self.analyzer
+        let task = self.resultsTask
         stopAudio()
         if let analyzer {
             do { try await analyzer.finalizeAndFinishThroughEndOfInput() } catch { await analyzer.cancelAndFinishNow() }
         }
-        await resultsTask?.value
+        await task?.value
+        guard generation == current else { return }
         await teardown(cancel: false)
     }
 
@@ -531,18 +555,20 @@ public actor AppleDictationTranscriber: VoiceTranscribing {
         await teardown(cancel: true)
     }
 
-    /// Idempotent: every end (stop, cancel, error) passes through here.
+    /// Idempotent and re-entrancy-safe: detaches all actor state synchronously before awaiting analyzer cancellation.
     private func teardown(cancel: Bool) async {
         stopAudio()
         let analyzer = self.analyzer
+        let task = self.resultsTask
+        let output = self.outputContinuation
         self.analyzer = nil
-        if cancel, let analyzer { await analyzer.cancelAndFinishNow() }
-        if cancel { resultsTask?.cancel() }
-        resultsTask = nil
-        outputContinuation?.finish()
-        outputContinuation = nil
+        self.resultsTask = nil
+        self.outputContinuation = nil
         stopping = false
         running = false
+        if cancel { task?.cancel() }
+        output?.finish()
+        if cancel, let analyzer { await analyzer.cancelAndFinishNow() }
     }
 
     private func stopAudio() {
@@ -553,38 +579,6 @@ public actor AppleDictationTranscriber: VoiceTranscribing {
         engine = nil
         inputContinuation?.finish()
         inputContinuation = nil
-    }
-
-    // MARK: File transcription (live proof without microphone TCC)
-
-    /// Transcribes an audio file through the same on-device `DictationTranscriber` path. Returns the settled text.
-    public static func transcribeAudioFile(at url: URL, locale: Locale) async throws -> String {
-        let resolved = try await resolveLocale(locale)
-        let transcriber = DictationTranscriber(locale: resolved, preset: .progressiveLongDictation)
-        try await ensureAssets(for: transcriber, locale: resolved)
-        let file: AVAudioFile
-        do { file = try AVAudioFile(forReading: url) } catch { throw VoiceDictationError.audioUnavailable }
-        let results = transcriber.results
-        let collector = Task { () throws -> String in
-            var accumulator = VoiceTranscriptAccumulator()
-            for try await result in results {
-                accumulator.apply(.init(text: String(result.text.characters), isFinal: result.isFinal))
-            }
-            return accumulator.finalized
-        }
-        let analyzer = SpeechAnalyzer(modules: [transcriber])
-        do {
-            if let end = try await analyzer.analyzeSequence(from: file) {
-                try await analyzer.finalizeAndFinish(through: end)
-            } else {
-                await analyzer.cancelAndFinishNow()
-            }
-        } catch {
-            await analyzer.cancelAndFinishNow()
-            collector.cancel()
-            throw VoiceDictationError.from(error)
-        }
-        do { return try await collector.value } catch { throw VoiceDictationError.from(error) }
     }
 }
 

@@ -20,6 +20,9 @@ final class VoiceInputModel: ObservableObject {
     private weak var target: ChatModel?
     /// What this model last wrote into the draft: a different draft means the person typed meanwhile.
     private var written = ""
+    /// Pending start task queued on MainActor, so a same-turn stop/cancel prevents it from opening the microphone.
+    private var startTask: Task<Void, Never>?
+    private var startID = 0
 
     convenience init() {
         self.init(controller: VoiceDictationController(transcriber: AppleDictationTranscriber()))
@@ -34,9 +37,10 @@ final class VoiceInputModel: ObservableObject {
 
     /// Preparing, listening or finishing: the microphone may be open or about to be.
     var isActive: Bool {
+        if startTask != nil { return true }
         switch state {
-        case .preparing, .listening, .stopping: true
-        case .idle, .denied, .failed: false
+        case .preparing, .listening, .stopping: return true
+        case .idle, .denied, .failed: return false
         }
     }
 
@@ -44,6 +48,10 @@ final class VoiceInputModel: ObservableObject {
 
     /// The microphone button: starts dictating after what is already typed, or ends it and keeps the words.
     func toggle(into chat: ChatModel) {
+        if startTask != nil {
+            cancel()
+            return
+        }
         switch state {
         case .idle, .denied, .failed: start(into: chat)
         case .listening: stop()
@@ -53,16 +61,24 @@ final class VoiceInputModel: ObservableObject {
     }
 
     private func start(into chat: ChatModel) {
-        guard controller.state.canStart else { return }
+        guard !isActive, controller.state.canStart else { return }
         target = chat
         written = chat.draft
         let base = chat.draft, locale = locale()
-        Task { await controller.start(base: base, locale: locale) }
+        startID += 1
+        let id = startID
+        startTask = Task { [weak self] in
+            guard let self else { return }
+            if self.startID == id { self.startTask = nil }
+            guard !Task.isCancelled else { return }
+            await self.controller.start(base: base, locale: locale)
+        }
     }
 
     /// Ends listening and keeps the words in the field, editable. Nothing is sent.
     func stop() {
         guard isActive else { return }
+        if cancelPendingStart() { return }
         Task { await controller.stop() }
     }
 
@@ -71,13 +87,24 @@ final class VoiceInputModel: ObservableObject {
     func stopForImmediateAction() {
         guard isActive else { return }
         target = nil
+        if cancelPendingStart() { return }
         Task { await controller.stop() }
     }
 
     /// Drops what was dictated and puts back what was typed before.
     func cancel() {
         guard isActive else { return }
+        if cancelPendingStart() { return }
         Task { await controller.cancel() }
+    }
+
+    /// Cancels a queued start task before `controller.start` has started.
+    private func cancelPendingStart() -> Bool {
+        guard let pending = startTask else { return false }
+        pending.cancel()
+        startTask = nil
+        target = nil
+        return true
     }
 
     /// Closes the note about a refused microphone or a failed dictation.

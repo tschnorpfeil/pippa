@@ -134,8 +134,6 @@ final class Island: ObservableObject {
             SetupModel.shared.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             Approvals.shared.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             DropFeedback.island.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
-            // The dictation line comes and goes above the field: the open island follows its height.
-            VoiceInputModel.shared.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             // A calm notice only changes what the open island shows; it never opens the island.
             ProactivityCoordinator.shared.objectWillChange.map { _ in () }.eraseToAnyPublisher())
         // objectWillChange comes before the change: read the models on the next turn of the run loop.

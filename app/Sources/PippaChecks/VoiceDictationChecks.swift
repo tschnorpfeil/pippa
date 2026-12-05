@@ -126,7 +126,58 @@ private func voiceStreamEndsByItself() async -> Bool {
     let (controller, _) = makeController(stub)
     await controller.start(base: "", locale: german)
     for _ in 0..<100 where controller.state != .idle { await Task.yield() }
+    let counts = await stub.snapshot
     return controller.state == .idle && controller.draft == "fertig"
+        && counts.cancels == 1 && !counts.running
+}
+
+/// Transcriber that holds `stop()` until resumed, to verify an overlapping `cancel()` + restart is never clobbered.
+private actor SuspendedStopTranscriber: VoiceTranscribing {
+    private var stopGate: CheckedContinuation<Void, Never>?
+    private var continuation: AsyncThrowingStream<VoiceTranscriptSegment, any Error>.Continuation?
+    var starts = 0
+    var cancels = 0
+
+    func start(locale: Locale) async throws -> AsyncThrowingStream<VoiceTranscriptSegment, any Error> {
+        starts += 1
+        let (stream, cont) = AsyncThrowingStream<VoiceTranscriptSegment, any Error>.makeStream()
+        continuation = cont
+        return stream
+    }
+
+    func stop() async {
+        await withCheckedContinuation { cont in stopGate = cont }
+        continuation?.finish()
+        continuation = nil
+    }
+
+    func cancel() async {
+        cancels += 1
+        continuation?.finish()
+        continuation = nil
+    }
+
+    func releaseStop() {
+        stopGate?.resume()
+        stopGate = nil
+    }
+}
+
+@MainActor
+private func voiceStaleStopDoesNotClobberNewSession() async -> Bool {
+    let transcriber = SuspendedStopTranscriber()
+    let controller = VoiceDictationController(transcriber: transcriber, microphoneAccess: { .granted }, requestMicrophone: { true })
+    await controller.start(base: "Alt", locale: german)
+    let staleStop = Task { await controller.stop() }
+    for _ in 0..<20 where controller.state != .stopping { await Task.yield() }
+    await controller.cancel()
+    await controller.start(base: "Neu", locale: german)
+    await transcriber.releaseStop()
+    _ = await staleStop.value
+    let stillListening = controller.state == .listening && controller.draft == "Neu"
+    await controller.cancel()
+    let starts = await transcriber.starts
+    return stillListening && controller.state == .idle && starts == 2
 }
 
 func runVoiceDictationChecks() async {
@@ -207,7 +258,8 @@ func runVoiceDictationChecks() async {
     await checkAsync("Voice: unsupported locale fails cleanly") { await voiceUnsupportedLocale() }
     await checkAsync("Voice: missing speech asset fails cleanly") { await voiceAssetUnavailable() }
     await checkAsync("Voice: silence, cancel and repeated stop leave no hanging state") { await voiceSilenceAndCancel() }
-    await checkAsync("Voice: a stream that ends by itself returns to idle") { await voiceStreamEndsByItself() }
+    await checkAsync("Voice: a stream that ends by itself tears down and returns to idle") { await voiceStreamEndsByItself() }
+    await checkAsync("Voice: stale stop never clobbers a restarted session") { await voiceStaleStopDoesNotClobberNewSession() }
 
     check("Voice: microphone repair target opens the microphone privacy pane") {
         let target = PermissionRepairTarget.microphone
