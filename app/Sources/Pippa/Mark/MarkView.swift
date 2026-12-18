@@ -165,11 +165,23 @@ struct PippaMark: NSViewRepresentable {
     var hovered = false
     /// Black or white at rest and still, like a symbol (an empty list); colour only when the state changes.
     var monochrome = false
+    /// Increment to trigger a single celebratory pulse on the living mark.
+    var pulseToken: Int = 0
 
+    final class Coordinator {
+        var lastPulseToken: Int
+        init(pulseToken: Int) { self.lastPulseToken = pulseToken }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(pulseToken: pulseToken) }
     func makeNSView(context: Context) -> MarkNSView { MarkNSView(size: size, monochromeIdle: monochrome) }
     func updateNSView(_ view: MarkNSView, context: Context) {
         view.setState(state)
         view.setHovered(hovered)
+        if context.coordinator.lastPulseToken != pulseToken {
+            context.coordinator.lastPulseToken = pulseToken
+            view.pulse()
+        }
     }
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: MarkNSView, context: Context) -> CGSize? {
         CGSize(width: size, height: size)

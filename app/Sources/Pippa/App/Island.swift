@@ -2,6 +2,14 @@ import AppKit
 import Combine
 import PippaCore
 import PiRPC
+import UniformTypeIdentifiers
+
+/// Summary of files currently being dragged toward Pippa Island (derived from pasteboard metadata only, zero file I/O).
+struct IslandDragPreview: Equatable {
+    enum Kind: Equatable { case pdfReady, mail, files }
+    let count: Int
+    let kind: Kind
+}
 
 /// Pippa Island: a black companion at the notch (or under the menu bar symbol on a display without one). It shows
 /// what Pippa is doing, asks Pi's questions, and takes a quick question or dropped files. At rest it is invisible:
@@ -19,6 +27,12 @@ final class Island: ObservableObject {
     }
     @Published private(set) var status = IslandStatus.rest
     @Published private(set) var isOpen = false
+    /// Pointer is hovering the closed compact wing or resting notch ear (non-activating).
+    @Published private(set) var isCompactHovered = false
+    /// Incremented on answer completion, PDF completion, and file drop acceptance to pulse Pippa's mark.
+    @Published private(set) var pulseToken = 0
+    /// Metadata preview of the active file drag while the magnetic drop tray is shown.
+    @Published private(set) var dragPreview: IslandDragPreview?
     /// Raised to put the keyboard in the question field.
     @Published private(set) var focusToken = 0
     private(set) var wantsFocus = false
@@ -50,6 +64,8 @@ final class Island: ObservableObject {
     private var answeringID: String?
     /// The island opened by itself for a question and closes again once it is answered.
     private var openedForQuestion = false
+    /// True while `openChat()` is closing the island to transition into the chat window (preserves `frontApp`).
+    private var openingChat = false
     private var presenting = false
     /// Files are being dragged in another app with the pointer near the top of the island's display: the island opens
     /// as a large drop tray, so nobody has to open it first.
@@ -58,8 +74,12 @@ final class Island: ObservableObject {
     /// A display came or went: `refresh` asks the displays for the island's place again.
     private var placementStale = false
     private var dragStart = 0
-    static let fileDragTypes: [NSPasteboard.PasteboardType] =
-        [.fileURL] + NSFilePromiseReceiver.readableDraggedTypes.map { NSPasteboard.PasteboardType($0) }
+    private var inspectedDragChangeCount = -1
+    private var cachedDragPreview: IslandDragPreview?
+    private static let promiseDragTypes: [NSPasteboard.PasteboardType] =
+        NSFilePromiseReceiver.readableDraggedTypes.map { NSPasteboard.PasteboardType($0) }
+    static let fileDragTypes: [NSPasteboard.PasteboardType] = [.fileURL] + promiseDragTypes
+    private static let mailExtensions: Set<String> = ["eml", "emlx", "msg"]
     /// How far below the top of the display a drag counts as heading for the island.
     static let dragReach: CGFloat = 160
 
@@ -67,10 +87,16 @@ final class Island: ObservableObject {
     func start() { apply() }
 
     /// Snapshots only (`IslandSnapshots`).
-    func showForSnapshot(_ status: IslandStatus, dropMode: Bool = false, fresh: UUID? = nil) {
+    func showForSnapshot(_ status: IslandStatus, dropMode: Bool = false, fresh: UUID? = nil, dragPreview: IslandDragPreview? = nil) {
         self.status = status
         self.dropMode = dropMode
+        self.dragPreview = dragPreview
         freshAnswer = fresh
+    }
+
+    func setCompactHovered(_ hovered: Bool) {
+        let next = hovered && isShown && !isOpen
+        if isCompactHovered != next { isCompactHovered = next }
     }
 
     private func apply() {
@@ -91,6 +117,7 @@ final class Island: ObservableObject {
             }
             presenter?.place(nil, compactWidth: nil)
             isOpen = false
+            if isCompactHovered { isCompactHovered = false }
             refresh()
         }
     }
@@ -112,6 +139,7 @@ final class Island: ObservableObject {
             guard let self else { return }
             isOpen = false
             dropMode = false
+            dragPreview = nil
             openedForQuestion = false
             wantsFocus = false
             // "New conversation" counts for this opening only, also when it was closed with Escape or a click outside.
@@ -119,7 +147,9 @@ final class Island: ObservableObject {
             continuing = nil
             openedAt = nil
             // Seen: the next time the island opens it starts fresh.
-            if !ChatModel.shared.isAnswering { freshAnswer = nil }
+            let chat = ChatModel.shared
+            if !chat.isAnswering && !chat.isMakingPDF { freshAnswer = nil }
+            if !openingChat && chat.draft.isEmpty && chat.attachments.isEmpty { chat.frontApp = nil }
             statusButton?.highlight(false)
         }
         presenter.onIdle = { [weak self] in self?.refresh() }
@@ -134,12 +164,28 @@ final class Island: ObservableObject {
             SetupModel.shared.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             Approvals.shared.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             DropFeedback.island.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
+            VoiceInputModel.shared.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             // A calm notice only changes what the open island shows; it never opens the island.
             ProactivityCoordinator.shared.objectWillChange.map { _ in () }.eraseToAnyPublisher())
         // objectWillChange comes before the change: read the models on the next turn of the run loop.
         watches.append(changes.receive(on: RunLoop.main).sink { [weak self] in self?.refresh() })
         // Not deduplicated: `unseen` stays `.answer` until the chat is opened, and every later answer flashes too.
         watches.append(chat.$unseen.sink { [weak self] unseen in self?.showFlash(unseen) })
+        // Inline One PDF completion: show the finished card in the island and pulse Pippa's mark.
+        // Receive on RunLoop.main so `ChatModel` has finished updating `isMakingPDF` and conversation messages first.
+        watches.append(chat.$lastCompletedPDF.dropFirst().removeDuplicates().compactMap { $0 }
+            .receive(on: RunLoop.main)
+            .sink { [weak self] completed in
+                self?.pdfEnded(completed)
+            })
+        // Setup finished: celebrate quietly on the notch wing (read after `willSet` commits `justBecameReady`).
+        watches.append(SetupModel.shared.$justBecameReady.dropFirst().removeDuplicates()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] ready in
+                guard let self else { return }
+                if ready { self.pulseToken &+= 1 }
+                self.refresh()
+            })
         // An answer that ends while the chat window is not in front stays in the island until it was seen there.
         watches.append(chat.$answeringID.sink { [weak self] id in
             guard let self else { return }
@@ -174,6 +220,8 @@ final class Island: ObservableObject {
         case .leftMouseDown:
             guard isShown else { return }
             dragStart = NSPasteboard(name: .drag).changeCount
+            inspectedDragChangeCount = -1
+            cachedDragPreview = nil
         case .leftMouseUp where dropMode:
             // The drop reaches the island after this event: a tray that got nothing closes once it would have.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
@@ -185,19 +233,27 @@ final class Island: ObservableObject {
             // Files only (also Mail's promised files): dragged text or a link is not headed for Pippa.
             guard isShown, !isOpen || dropMode, let placement = presenter?.placement else { return }
             let board = NSPasteboard(name: .drag)
-            guard board.changeCount != dragStart, board.availableType(from: Self.fileDragTypes) != nil else { return }
-            let island: CGPoint
-            switch placement {
-            case .notch(let housing, _): island = CGPoint(x: housing.midX, y: housing.midY)
-            case .menuBar(let anchor, _): island = CGPoint(x: anchor.midX, y: anchor.midY)
+            let changeCount = board.changeCount
+            guard changeCount != dragStart else { return }
+            let preview: IslandDragPreview?
+            if inspectedDragChangeCount == changeCount {
+                preview = cachedDragPreview
+            } else {
+                inspectedDragChangeCount = changeCount
+                preview = Self.inspectDragPasteboard(board)
+                cachedDragPreview = preview
             }
-            // Near the top of the display the island is on, not of a neighbour whose top lines up with it.
+            guard let preview else { return }
+            // Horizontal proximity funnel with hysteresis once open, strictly on the display holding the island.
             let point = NSEvent.mouseLocation
             let screen = NSScreen.screens.first { $0.frame.contains(point) }
-            let near = screen.map { $0.frame.contains(island) && point.y >= $0.frame.maxY - Self.dragReach } == true
+            let near = screen.map { IslandGeometry.isNearDrag(point: point, placement: placement, screen: $0.frame, alreadyOpen: dropMode) } == true
             if near, !dropMode {
+                dragPreview = preview
                 dropMode = true
                 open(key: false)
+            } else if near, dropMode, dragPreview != preview {
+                dragPreview = preview
             } else if !near, dropMode {
                 close()
             }
@@ -206,10 +262,59 @@ final class Island: ObservableObject {
         }
     }
 
+    /// Inspects the active drag pasteboard using metadata and URL extensions only (zero file I/O).
+    private static func inspectDragPasteboard(_ board: NSPasteboard) -> IslandDragPreview? {
+        guard board.availableType(from: Self.fileDragTypes) != nil else { return nil }
+        var hasMailType = board.types?.contains { $0.rawValue.localizedCaseInsensitiveContains("com.apple.mail") } == true
+        let urls = (board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
+        if !urls.isEmpty {
+            let extensions = urls.map { $0.pathExtension.lowercased() }
+            if hasMailType || extensions.allSatisfy({ mailExtensions.contains($0) }) {
+                return IslandDragPreview(count: urls.count, kind: .mail)
+            }
+            let allPDFReady = extensions.allSatisfy { ext in
+                guard !ext.isEmpty, let type = UTType(filenameExtension: ext) else { return false }
+                return type.conforms(to: .image) || type.conforms(to: .pdf)
+            }
+            if allPDFReady {
+                return IslandDragPreview(count: urls.count, kind: .pdfReady)
+            }
+            return IslandDragPreview(count: urls.count, kind: .files)
+        }
+        let items = board.pasteboardItems ?? []
+        var promiseCount = 0
+        for item in items {
+            if let promised = item.string(forType: NSPasteboard.PasteboardType("com.apple.pasteboard.promised-file-content-type")) {
+                promiseCount += 1
+                if promised.localizedCaseInsensitiveContains("mail") || promised.localizedCaseInsensitiveContains("email") {
+                    hasMailType = true
+                }
+            } else if item.availableType(from: Self.promiseDragTypes) != nil {
+                promiseCount += 1
+                if item.types.contains(where: { $0.rawValue.localizedCaseInsensitiveContains("mail") || $0.rawValue.localizedCaseInsensitiveContains("email") }) {
+                    hasMailType = true
+                }
+            }
+        }
+        return IslandDragPreview(count: max(1, promiseCount), kind: hasMailType ? .mail : .files)
+    }
+
     private func answerEnded(in conversation: String) {
         let message = ChatModel.shared.conversations.first { $0.id == conversation }?.messages.last { $0.role == .assistant }
         guard let message, isOpen || !ChatWindow.shared.isKey else { return }
         freshAnswer = message.id
+        if message.error == nil, message.stopped != true { pulseToken &+= 1 }
+    }
+
+    private func pdfEnded(_ completed: ChatModel.CompletedPDF) {
+        let message = ChatModel.shared.conversations
+            .first { $0.id == completed.conversationID }?
+            .messages.last { $0.id == completed.messageID && $0.role == .assistant }
+        guard message != nil, isOpen || !ChatWindow.shared.isKey else { return }
+        freshAnswer = completed.messageID
+        showFlash(completed.failed ? .failed : .answer)
+        if !completed.failed { pulseToken &+= 1 }
+        refresh()
     }
 
     private func showFlash(_ unseen: ChatModel.Unseen?) {
@@ -233,6 +338,7 @@ final class Island: ObservableObject {
                                           flash: flash, targeted: DropFeedback.island.targeted)
         if status != self.status { self.status = status }
         guard isShown, let presenter else { return }
+        presenter.setStatusTone(status.tone)
         presenter.view.compact.setAccessibilityValue(status.label)
         // Refreshes come with every token and keystroke: the displays are asked again only when the island has no place
         // yet, a display changed, or it hangs under the menu bar symbol (which moves when other symbols come or go).
@@ -287,7 +393,12 @@ final class Island: ObservableObject {
 
     /// The menu bar symbol, or a click on the island.
     func toggle(fromStatusItem: Bool = false) {
-        if isOpen { close() } else { open(key: true, fromStatusItem: fromStatusItem) }
+        if isOpen {
+            close()
+        } else {
+            AppActions.noteFrontApp(NSWorkspace.shared.frontmostApplication)
+            open(key: true, fromStatusItem: fromStatusItem)
+        }
     }
 
     /// The shortcut: open with the keyboard in the question field. The app in front goes with the next question.
@@ -302,6 +413,7 @@ final class Island: ObservableObject {
         // Open as a drop tray: the question takes its place, and the drag no longer closes it.
         if dropMode {
             dropMode = false
+            dragPreview = nil
             openedForQuestion = true
             return
         }
@@ -311,13 +423,21 @@ final class Island: ObservableObject {
     }
 
     func compactClicked() {
-        // Right after an answer, a click goes to the answer.
-        if !isOpen, status.tone == .done || status.tone == .failed { openChat(); return }
+        // Right after an answer or PDF, expand the island in place so the person can read or drag it right here.
+        if !isOpen, status.tone == .done || status.tone == .failed {
+            if freshAnswer != nil {
+                open(key: true, focus: true)
+            } else {
+                openChat()
+            }
+            return
+        }
         toggle()
     }
 
     private func open(key: Bool, focus: Bool = false, fromStatusItem: Bool = false) {
         guard isShown, let presenter else { return }
+        isCompactHovered = false
         if !isOpen, let placement = placement(fromStatusItem: fromStatusItem), placement != presenter.placement {
             presenter.place(placement, compactWidth: compactWidth(status, placement))
         }
@@ -351,6 +471,8 @@ final class Island: ObservableObject {
 
     /// "Open Pippa" (⌘↩), "Set up my AI", or a click on "Your answer is ready".
     func openChat() {
+        openingChat = true
+        defer { openingChat = false }
         close()
         ProactivityCoordinator.shared.dismissDesk()
         ChatWindow.shared.show()
@@ -373,9 +495,59 @@ final class Island: ObservableObject {
     /// Files dropped on the island go with the next quick question.
     func attach(_ urls: [URL]) {
         dropMode = false
+        dragPreview = nil
         let chat = ChatModel.shared
-        chat.attachments += MailDropIdentity.attachments(urls, excluding: chat.attachments)
+        let added = MailDropIdentity.attachments(urls, excluding: chat.attachments)
+        chat.attachments += added
+        if !added.isEmpty { pulseToken &+= 1 }
         open(key: true, focus: true)
+    }
+
+    /// Combines attached photos or PDFs into one verified PDF right inside Pippa Island (no AI required).
+    func makePDF() {
+        let chat = ChatModel.shared
+        guard chat.canMakePDF, !chat.isMakingPDF else { return }
+        if VoiceInputModel.shared.isActive { VoiceInputModel.shared.stopForImmediateAction() }
+        freshAnswer = nil
+        chat.makePDF()
+        if let id = chat.pdfConversationID { continuing = id }
+    }
+
+    /// Sends a one-tap pill prompt from the island without losing attached files or front-app context.
+    func sendQuickPrompt(_ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, SetupModel.shared.canAnswer else { return }
+        let chat = ChatModel.shared
+        guard !chat.isAnswering else { return }
+        chat.draft = trimmed
+        send()
+    }
+
+    /// Attaches a freshly prepared PDF to the field so the person can ask about it right in the island.
+    func askAboutFile(_ url: URL) {
+        let chat = ChatModel.shared
+        if !chat.attachments.contains(url) { chat.attachments.append(url) }
+        freshAnswer = nil
+        wantsFocus = true
+        focusToken += 1
+    }
+
+    /// Opens a file picker without collapsing Pippa Island, then attaches any chosen files and restores focus.
+    func pickFiles() {
+        guard presenter?.suspendOutsideClose != true else { return }
+        presenter?.suspendOutsideClose = true
+        defer { presenter?.suspendOutsideClose = false }
+        let openPanel = NSOpenPanel()
+        openPanel.allowsMultipleSelection = true
+        openPanel.canChooseDirectories = true
+        openPanel.canChooseFiles = true
+        NSApp.activate()
+        let response = openPanel.runModal()
+        if response == .OK, !openPanel.urls.isEmpty {
+            attach(openPanel.urls)
+        } else if isOpen {
+            open(key: true, focus: true)
+        }
     }
 
     /// The earlier conversation under the empty field: the next question goes on with it in the island. ⌘N starts a

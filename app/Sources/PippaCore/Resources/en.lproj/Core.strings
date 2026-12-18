@@ -47,14 +47,11 @@
 "Something else is in the old place now." = "Something else is in the old place now.";
 "Something else is in it now, so the folder stays." = "Something else is in it now, so the folder stays.";
 "Development" = "Development";
-"That didn’t work just now. Please try again. If it keeps happening, choose “Report a Problem…” in the Help menu." = "That didn’t work just now. Please try again. If it keeps happening, choose “Report a Problem…” in the Help menu.";
 "%@ Check the folder or the free space and try again." = "%@ Check the folder or the free space and try again.";
 "There’s no internet connection right now. Check your Wi-Fi or cable, then try again." = "There’s no internet connection right now. Check your Wi-Fi or cable, then try again.";
 "The connection isn’t working right now. Please try again in a few minutes." = "The connection isn’t working right now. Please try again in a few minutes.";
 "Answer stopped." = "Answer stopped.";
 "The answer didn’t come through just now. Please try again in a moment." = "The answer didn’t come through just now. Please try again in a moment.";
-"The request was turned down. Please check the online AI and address under Settings › Online AI." = "The request was turned down. Please check the online AI and address under Settings › Online AI.";
-"The online AI you chose didn’t let me in. Please check the key under Settings › Online AI." = "The online AI you chose didn’t let me in. Please check the key under Settings › Online AI.";
 "The online AI is busy right now. Your connection works; try again in a moment." = "The online AI is busy right now. Your connection works; try again in a moment.";
 "Your online AI limit is reached for now. Try again later, or check your account." = "Your online AI limit is reached for now. Try again later, or check your account.";
 "Pippa needs a Mac with Apple silicon (M1 or later)." = "Pippa needs a Mac with Apple silicon (M1 or later).";
@@ -122,3 +119,7 @@
 "The online AI couldn’t take this request. Check the AI you chose in Settings, or ask in other words." = "The online AI couldn’t take this request. Check the AI you chose in Settings, or ask in other words.";
 "The online AI you chose can’t work with Pippa’s tools. Choose another one in Settings." = "The online AI you chose can’t work with Pippa’s tools. Choose another one in Settings.";
 "This conversation is too long for the online AI. Start a new chat, or send fewer or smaller files." = "This conversation is too long for the online AI. Start a new chat, or send fewer or smaller files.";
+"Open Notes to check this." = "Open Notes to check this.";
+"That didn’t work just now. Please try again, or restart Pippa if it keeps happening." = "That didn’t work just now. Please try again, or restart Pippa if it keeps happening.";
+"The online AI didn’t let Pippa sign in. Please check your connection in Settings → AI." = "The online AI didn’t let Pippa sign in. Please check your connection in Settings → AI.";
+"The request was turned down. Please check your online AI in Settings → AI." = "The request was turned down. Please check your online AI in Settings → AI.";

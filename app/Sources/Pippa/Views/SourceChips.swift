@@ -11,7 +11,7 @@ struct SourceChips: View {
         HStack(spacing: Space.s) {
             ForEach(sources.prefix(shown), id: \.self) { source in SourceChip(source: source) }
             if sources.count > shown {
-                Text(verbatim: "+\(sources.count - shown)").font(Typo.caption).monospacedDigit().foregroundStyle(Theme.ink3)
+                OverflowSourcesChip(sources: sources, overflowCount: sources.count - shown)
             }
         }
     }
@@ -75,6 +75,119 @@ private struct SourceChip: View {
             if let url = SourceChips.browsable(source) {
                 Button(T("Open in Pippa’s Browser", table: "Views")) {
                     let conversation = ChatModel.shared.currentID
+                    Task { await WKBrowserSession.shared.openFromBridge(url, in: conversation) }
+                }
+            }
+        }
+    }
+}
+
+/// "+N" button opening a popover with every source the answer read.
+private struct OverflowSourcesChip: View {
+    var sources: [ChatSource]
+    var overflowCount: Int
+    private let openState = State(initialValue: false)
+    private let hoverState = State(initialValue: false)
+
+    var body: some View {
+        Button { openState.wrappedValue.toggle() } label: {
+            Text(verbatim: "+\(overflowCount)")
+                .font(Typo.caption.weight(.medium)).monospacedDigit()
+                .foregroundStyle(hoverState.wrappedValue || openState.wrappedValue ? Theme.ink : Theme.ink2)
+                .padding(.horizontal, Space.m).frame(height: 24)
+                .background(hoverState.wrappedValue || openState.wrappedValue ? Theme.rowHover : .clear, in: Capsule())
+                .overlay(Capsule(style: .circular).inset(by: 0.5).stroke(Theme.hairline, lineWidth: 1))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering in withAnimation(Theme.quick) { hoverState.wrappedValue = hovering } }
+        .help(T("Show all sources", table: "Views"))
+        .accessibilityLabel(T("Show all %lld sources", table: "Views", sources.count))
+        .popover(isPresented: openState.projectedValue, arrowEdge: .bottom) {
+            SourcesPopover(sources: sources) { openState.wrappedValue = false }
+        }
+    }
+}
+
+private struct SourcesPopover: View {
+    var sources: [ChatSource]
+    var onClose: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.m) {
+            Text(T("Sources", table: "Views"))
+                .font(Typo.callout.weight(.semibold))
+                .foregroundStyle(Theme.ink)
+                .accessibilityAddTraits(.isHeader)
+            ScrollView {
+                VStack(alignment: .leading, spacing: Space.xxs) {
+                    ForEach(sources, id: \.self) { source in
+                        SourcePopoverRow(source: source, onClose: onClose)
+                    }
+                }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: 280)
+        }
+        .padding(Space.l)
+        .frame(width: 300, alignment: .leading)
+    }
+}
+
+private struct SourcePopoverRow: View {
+    var source: ChatSource
+    var onClose: () -> Void
+    private let hoverState = State(initialValue: false)
+
+    private var canOpen: Bool { !source.location.isEmpty }
+
+    var body: some View {
+        Button {
+            SourceChips.open(source)
+            onClose()
+        } label: {
+            HStack(alignment: .top, spacing: Space.m) {
+                Image(systemName: SourceChips.symbol(source.kind))
+                    .font(Typo.footnote)
+                    .foregroundStyle(Theme.ink3)
+                    .frame(width: 16)
+                    .padding(.top, 1)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(source.name)
+                        .font(Typo.footnote)
+                        .foregroundStyle(Theme.ink)
+                        .lineLimit(2)
+                        .truncationMode(.middle)
+                    if let detail = source.detail, !detail.isEmpty {
+                        Text(detail)
+                            .font(Typo.caption)
+                            .foregroundStyle(Theme.ink3)
+                            .lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 0)
+                if canOpen {
+                    Image(systemName: "arrow.up.forward")
+                        .font(Typo.caption.weight(.semibold)).imageScale(.small)
+                        .foregroundStyle(Theme.ink3)
+                        .padding(.top, 2)
+                        .opacity(hoverState.wrappedValue ? 1 : 0)
+                }
+            }
+            .padding(.horizontal, Space.s).padding(.vertical, Space.s)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(hoverState.wrappedValue ? Theme.rowHover : .clear,
+                        in: RoundedRectangle(cornerRadius: Radius.row, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!canOpen)
+        .onHover { hovering in withAnimation(Theme.quick) { hoverState.wrappedValue = canOpen && hovering } }
+        .contextMenu {
+            if let url = SourceChips.browsable(source) {
+                Button(T("Open in Pippa’s Browser", table: "Views")) {
+                    let conversation = ChatModel.shared.currentID
+                    onClose()
                     Task { await WKBrowserSession.shared.openFromBridge(url, in: conversation) }
                 }
             }

@@ -19,36 +19,107 @@ public struct IslandSilhouette: Equatable, Sendable {
     public var flare: CGFloat
     public var hangsFromTop: Bool
 
+    /// Apple's continuous squircle corner extent factor (`1.52866483 × radius`).
+    private static let continuityFactor: CGFloat = 1.52866483
+    /// Tangential handle ratio for concave notch shoulder flares (slightly softer than a circular quadrant).
+    private static let flareHandle: CGFloat = 0.58
+
     /// The outline in global coordinates; `offset` moves it into a window (pass the window origin).
     public func path(offset: CGPoint = .zero) -> CGPath {
         let r = rect.offsetBy(dx: -offset.x, dy: -offset.y)
         let path = CGMutablePath()
         guard r.width > 0.01, r.height > 0.01 else { return path }
-        let radius = min(radius, r.width / 2, r.height / 2)
         guard hangsFromTop else {
-            path.addRoundedRect(in: r, cornerWidth: radius, cornerHeight: radius)
+            let maxExtent = min(r.width / 2, r.height / 2)
+            let radius = min(self.radius, maxExtent)
+            guard radius > 0.01 else {
+                path.addRect(r)
+                return path
+            }
+            let (extent, smoothness) = Self.cornerProfile(radius: radius, maxExtent: maxExtent)
+            path.move(to: CGPoint(x: r.minX + extent, y: r.maxY))
+            path.addLine(to: CGPoint(x: r.maxX - extent, y: r.maxY))
+            Self.addContinuousCorner(to: path, vertex: CGPoint(x: r.maxX, y: r.maxY),
+                                     inward: CGPoint(x: -1, y: 0), outward: CGPoint(x: 0, y: -1),
+                                     radius: radius, smoothness: smoothness)
+            path.addLine(to: CGPoint(x: r.maxX, y: r.minY + extent))
+            Self.addContinuousCorner(to: path, vertex: CGPoint(x: r.maxX, y: r.minY),
+                                     inward: CGPoint(x: 0, y: 1), outward: CGPoint(x: -1, y: 0),
+                                     radius: radius, smoothness: smoothness)
+            path.addLine(to: CGPoint(x: r.minX + extent, y: r.minY))
+            Self.addContinuousCorner(to: path, vertex: CGPoint(x: r.minX, y: r.minY),
+                                     inward: CGPoint(x: 1, y: 0), outward: CGPoint(x: 0, y: 1),
+                                     radius: radius, smoothness: smoothness)
+            path.addLine(to: CGPoint(x: r.minX, y: r.maxY - extent))
+            Self.addContinuousCorner(to: path, vertex: CGPoint(x: r.minX, y: r.maxY),
+                                     inward: CGPoint(x: 0, y: -1), outward: CGPoint(x: 1, y: 0),
+                                     radius: radius, smoothness: smoothness)
+            path.closeSubpath()
             return path
         }
         let f = min(flare, r.height / 2)
+        let maxExtent = min(r.width / 2, max(0, r.height - f))
+        let radius = min(self.radius, maxExtent)
+        let (extent, smoothness) = Self.cornerProfile(radius: radius, maxExtent: maxExtent)
+        let k = f * Self.flareHandle
+
         path.move(to: CGPoint(x: r.minX - f, y: r.maxY))
         path.addLine(to: CGPoint(x: r.maxX + f, y: r.maxY))
         if f > 0.01 {
-            path.addArc(center: CGPoint(x: r.maxX + f, y: r.maxY - f), radius: f, startAngle: .pi / 2, endAngle: .pi, clockwise: false)
+            path.addCurve(to: CGPoint(x: r.maxX, y: r.maxY - f),
+                          control1: CGPoint(x: r.maxX + f - k, y: r.maxY),
+                          control2: CGPoint(x: r.maxX, y: r.maxY - f + k))
         }
-        path.addLine(to: CGPoint(x: r.maxX, y: r.minY + radius))
+        path.addLine(to: CGPoint(x: r.maxX, y: r.minY + extent))
         if radius > 0.01 {
-            path.addArc(center: CGPoint(x: r.maxX - radius, y: r.minY + radius), radius: radius, startAngle: 0, endAngle: -.pi / 2, clockwise: true)
+            Self.addContinuousCorner(to: path, vertex: CGPoint(x: r.maxX, y: r.minY),
+                                     inward: CGPoint(x: 0, y: 1), outward: CGPoint(x: -1, y: 0),
+                                     radius: radius, smoothness: smoothness)
         }
-        path.addLine(to: CGPoint(x: r.minX + radius, y: r.minY))
+        path.addLine(to: CGPoint(x: r.minX + extent, y: r.minY))
         if radius > 0.01 {
-            path.addArc(center: CGPoint(x: r.minX + radius, y: r.minY + radius), radius: radius, startAngle: -.pi / 2, endAngle: -.pi, clockwise: true)
+            Self.addContinuousCorner(to: path, vertex: CGPoint(x: r.minX, y: r.minY),
+                                     inward: CGPoint(x: 1, y: 0), outward: CGPoint(x: 0, y: 1),
+                                     radius: radius, smoothness: smoothness)
         }
         path.addLine(to: CGPoint(x: r.minX, y: r.maxY - f))
         if f > 0.01 {
-            path.addArc(center: CGPoint(x: r.minX - f, y: r.maxY - f), radius: f, startAngle: 0, endAngle: .pi / 2, clockwise: false)
+            path.addCurve(to: CGPoint(x: r.minX - f, y: r.maxY),
+                          control1: CGPoint(x: r.minX, y: r.maxY - f + k),
+                          control2: CGPoint(x: r.minX - f + k, y: r.maxY))
         }
         path.closeSubpath()
         return path
+    }
+
+    /// Computes clamped corner extent and squircle smoothness `0...1` (0 = circular pill, 1 = full Apple continuous corner).
+    private static func cornerProfile(radius: CGFloat, maxExtent: CGFloat) -> (extent: CGFloat, smoothness: CGFloat) {
+        guard radius > 0.01 else { return (0, 0) }
+        let full = radius * continuityFactor
+        let extent = min(full, maxExtent)
+        let smoothness = min(max((extent / radius - 1) / (continuityFactor - 1), 0), 1)
+        return (extent, smoothness)
+    }
+
+    /// Appends a 3-cubic G2 continuous corner matching `CALayerCornerCurve.continuous` (`smoothness = 1`) and blending
+    /// cleanly to a circular arc (`smoothness = 0`) when constrained to a pill half-height.
+    private static func addContinuousCorner(to path: CGMutablePath, vertex: CGPoint,
+                                            inward: CGPoint, outward: CGPoint,
+                                            radius: CGFloat, smoothness: CGFloat) {
+        func mix(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * smoothness }
+        func pt(_ u: CGFloat, _ v: CGFloat) -> CGPoint {
+            CGPoint(x: vertex.x + (u * inward.x + v * outward.x) * radius,
+                    y: vertex.y + (u * inward.y + v * outward.y) * radius)
+        }
+        // Circular 3-cubic decomposition (0° → 22.5° → 67.5° → 90°) blended toward G2 squircle (extent 1.52866483 R).
+        let c1u = mix(0.868678, 1.062742), c1v: CGFloat = 0
+        let c2u = mix(0.738642, 0.837312), c2v = mix(0.025866, 0)
+        let p1u = mix(0.617317, 0.631494), p1v = mix(0.076120, 0.074912)
+        let c3u = mix(0.372288, 0.372824), c3v = mix(0.177614, 0.169060)
+
+        path.addCurve(to: pt(p1u, p1v), control1: pt(c1u, c1v), control2: pt(c2u, c2v))
+        path.addCurve(to: pt(p1v, p1u), control1: pt(c3u, c3v), control2: pt(c3v, c3u))
+        path.addCurve(to: pt(0, mix(1, continuityFactor)), control1: pt(c2v, c2u), control2: pt(c1v, c1u))
     }
 
     /// Hit area: inside the shape, flares excluded.
@@ -150,13 +221,28 @@ public enum IslandGeometry {
     /// Which of another app's windows (global AppKit frames of on-screen windows at menu bar level or above, none of
     /// Pippa's) is a notch tool right of the housing, like tinyStats: it hangs from the top of the display, starts in the
     /// housing or right at its edge as notch tools do, and continues to its right. Menu bar symbols keep a gap to the
-    /// housing; overlays as wide as half the display are no notch tool. The open panel stays behind it.
+    /// housing; overlays as wide as half the display are no notch tool. Using `lastIndex` orders the open panel behind
+    /// all right-side notch tools (window lists arrive front-to-back).
     public static func notchTool(_ placement: IslandPlacement, windows: [CGRect]) -> Int? {
         guard case .notch(let housing, let screen) = placement else { return nil }
-        return windows.firstIndex { w in
+        return windows.lastIndex { w in
             abs(w.maxY - screen.maxY) <= 2 && w.width < screen.width / 2
                 && w.minX <= housing.maxX + 2 && w.maxX > housing.maxX + 8
         }
+    }
+
+    /// Whether a file drag at `point` (global AppKit coordinates) on `screen` is heading for the island. Uses a
+    /// horizontal proximity funnel centered on the housing or menu bar symbol, with hysteresis once already open.
+    public static func isNearDrag(point: CGPoint, placement: IslandPlacement, screen: CGRect, alreadyOpen: Bool) -> Bool {
+        let anchorPoint: CGPoint
+        switch placement {
+        case .notch(let housing, _): anchorPoint = CGPoint(x: housing.midX, y: housing.midY)
+        case .menuBar(let anchor, _): anchorPoint = CGPoint(x: anchor.midX, y: anchor.midY)
+        }
+        guard screen.contains(point), screen.contains(anchorPoint) else { return false }
+        let reachY: CGFloat = alreadyOpen ? 240 : 150
+        let reachX: CGFloat = alreadyOpen ? 420 : 320
+        return point.y >= screen.maxY - reachY && abs(point.x - anchorPoint.x) <= reachX
     }
 
     private static func clampedX(center: CGFloat, width: CGFloat, in bounds: CGRect) -> CGFloat {
@@ -184,12 +270,18 @@ public enum IslandGeometry {
         }
     }
 
-    /// One window large enough for every shape in `rects` (and the flares beside them), in whole points.
-    public static func windowFrame(_ placement: IslandPlacement, covering rects: [CGRect]) -> CGRect {
+    /// One window large enough for every shape in `rects` (and the flares and optional ambient shadow beside them), in
+    /// whole points. On `.notch`, top stays pinned flush to `screen.maxY` even with `shadowOutset > 0`; on `.menuBar`,
+    /// top outset is capped to `menuBarGap` so the `.statusBar`-level window never overlaps the menu bar, while bottom
+    /// adds extra room for the downward shadow offset.
+    public static func windowFrame(_ placement: IslandPlacement, covering rects: [CGRect], shadowOutset: CGFloat = 0) -> CGRect {
         let union = rects.dropFirst().reduce(rects.first ?? .zero) { $0.union($1) }
-        let outset = placement.isNotch ? flare : 0
-        let minX = (union.minX - outset).rounded(.down), maxX = (union.maxX + outset).rounded(.up)
-        let minY = union.minY.rounded(.down), maxY = union.maxY.rounded(.up)
+        let shadow = max(0, shadowOutset)
+        let sideOutset = (placement.isNotch ? flare : 0) + shadow
+        let topOutset = placement.isNotch ? 0 : min(shadow, menuBarGap)
+        let bottomOutset = shadow > 0 ? shadow + 10 : 0
+        let minX = (union.minX - sideOutset).rounded(.down), maxX = (union.maxX + sideOutset).rounded(.up)
+        let minY = (union.minY - bottomOutset).rounded(.down), maxY = (union.maxY + topOutset).rounded(.up)
         return CGRect(x: minX, y: minY, width: maxX - minX, height: max(1, maxY - minY))
     }
 }

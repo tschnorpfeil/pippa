@@ -327,7 +327,9 @@ public struct WatchedFolderScanner: Sendable {
         case "txt", "md":
             rawText = Self.readBoundedPlainText(url, maxBytes: 65_536) ?? ""
         case "pdf":
-            rawText = TextReader.read(url, options: .init(maxPages: 3, ocr: false)).fullText
+            // `TextReader.readPDF` skips OCR on pages with embedded text (>= 15 chars), so text PDFs stay instant
+            // while scanned invoices and letters get Vision OCR when `enableImageOCR` is on.
+            rawText = TextReader.read(url, options: .init(maxPages: 3, ocr: enableImageOCR)).fullText
         case "rtf", "docx":
             rawText = TextReader.read(url, options: .quick).fullText
         case "png", "jpg", "jpeg":

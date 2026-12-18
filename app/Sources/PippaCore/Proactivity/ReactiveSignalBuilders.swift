@@ -222,8 +222,24 @@ public enum WeeklyReviewBuilder {
             }
             sections.append(lines.joined(separator: "\n"))
         }
-        if !matters.isEmpty {
-            sections.append(RoutineDigestFormat.count(matters.count, de: de, one: ("1 offener Hinweis", "1 open item"),
+        let watchedFiles = matters.filter { $0.kind == .watchedFile }
+        let otherMatters = matters.filter { $0.kind != .watchedFile }
+        if !watchedFiles.isEmpty {
+            var lines = [RoutineDigestFormat.count(
+                watchedFiles.count, de: de,
+                one: ("1 offenes Dokument wartet auf einen Blick", "1 open document waiting for a look"),
+                many: ("offene Dokumente warten auf einen Blick", "open documents waiting for a look")
+            )]
+            lines += watchedFiles.prefix(RoutineDigestFormat.maxListed).map {
+                "• " + RoutineText.cleanLine($0.title, fallback: de ? "Dokument" : "Document")
+            }
+            if watchedFiles.count > RoutineDigestFormat.maxListed {
+                lines.append(RoutineDigestFormat.more(watchedFiles.count - RoutineDigestFormat.maxListed, de: de))
+            }
+            sections.append(lines.joined(separator: "\n"))
+        }
+        if !otherMatters.isEmpty {
+            sections.append(RoutineDigestFormat.count(otherMatters.count, de: de, one: ("1 offener Hinweis", "1 open item"),
                                                       many: ("offene Hinweise", "open items")))
         }
         let summary = sections.joined(separator: "\n\n")
@@ -232,8 +248,8 @@ public enum WeeklyReviewBuilder {
             sourceVersion: RoutineText.sha256([weekKey, title, summary].joined(separator: "\n---\n")),
             title: title, summary: summary,
             preparedPrompt: de
-                ? "Geh mit mir ruhig durch die nächsten sieben Tage: volle Tage, Überschneidungen und was überfällig ist."
-                : "Walk me calmly through the next seven days: busy days, overlaps, and what is overdue.")
+                ? "Geh mit mir ruhig durch die nächsten sieben Tage: volle Tage, Überschneidungen, offene Dokumente und was überfällig ist."
+                : "Walk me calmly through the next seven days: busy days, overlaps, open documents, and what is overdue.")
     }
 }
 
@@ -439,21 +455,38 @@ public enum UpcomingMeetingPrepBuilder {
         let minutesUntil = max(1, Int(ceil(next.start.timeIntervalSince(now) / 60)))
         let title = de ? "In \(minutesUntil) Min: \(cleanTitle)" : "In \(minutesUntil) min: \(cleanTitle)"
 
+        let participants = participantNames(for: next)
+        let joinURL = extractJoinURL(from: next)
+
         var lines: [String] = []
         let startStr = f.time.string(from: next.start)
         let endStr = f.time.string(from: next.end)
         let timeLine = next.end > next.start ? "\(startStr)–\(endStr)" : startStr
-        if let loc = next.location.map({ RoutineText.cleanLine($0, fallback: "", limit: 100) }), !loc.isEmpty {
+        let rawLocTrimmed = next.location?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanedLoc = next.location.map { RoutineText.cleanLine($0, fallback: "", limit: 100) }
+        if let loc = cleanedLoc, !loc.isEmpty, rawLocTrimmed != joinURL, loc != joinURL {
             lines.append("• \(timeLine) · \(loc)")
         } else {
             lines.append("• \(timeLine)")
         }
+        if !participants.isEmpty {
+            let shown = participants.prefix(4).joined(separator: ", ")
+            let extra = participants.count - min(participants.count, 4)
+            let suffix = extra > 0 ? (de ? " +\(extra) weitere" : " +\(extra) more") : ""
+            lines.append((de ? "• Mit: " : "• With: ") + shown + suffix)
+        }
+        if let joinURL {
+            lines.append((de ? "• Link: " : "• Join: ") + joinURL)
+        }
 
-        // Cross-reference open reminders and open matters sharing a meaningful keyword with the appointment title.
-        let keywords = Set(cleanTitle.lowercased()
+        // Cross-reference open reminders and open matters sharing a meaningful keyword with the appointment title or participants.
+        var keywords = Set(cleanTitle.lowercased()
             .split(whereSeparator: { !$0.isLetter && !$0.isNumber })
             .map(String.init)
             .filter { $0.count >= 4 })
+        for name in participants {
+            keywords.formUnion(participantKeywords(from: name))
+        }
         if !keywords.isEmpty {
             let matchingReminders = reminders.filter { item in
                 let hay = item.title.lowercased()
@@ -483,9 +516,150 @@ public enum UpcomingMeetingPrepBuilder {
             summary: summary,
             preparedPrompt: de
                 ? "Hilf mir kurz bei der Vorbereitung auf meinen nächsten Termin: relevante Infos aus meinen Notizen, Mails oder Erinnerungen."
-                : "Help me briefly prepare for my next appointment using any relevant notes, mails or reminders."
+                : "Help me briefly prepare for my next appointment using any relevant notes, emails or reminders."
         )
         return UpcomingMeetingPrepEvaluation(nextSnapshotJSON: json, inputHash: hash, draft: draft)
+    }
+
+    private static func participantNames(for event: CalendarEvent) -> [String] {
+        let selfNames = Set(
+            event.attendees
+                .filter(\.isCurrentUser)
+                .map { RoutineText.cleanLine($0.name, fallback: "", limit: 60).lowercased() }
+                .filter { !$0.isEmpty }
+        )
+        var seen = selfNames
+        var result: [String] = []
+        func appendName(_ raw: String?) {
+            guard let raw else { return }
+            let clean = RoutineText.cleanLine(raw, fallback: "", limit: 60)
+            guard !clean.isEmpty else { return }
+            let key = clean.lowercased()
+            guard seen.insert(key).inserted else { return }
+            result.append(clean)
+        }
+        appendName(event.organizer)
+        for attendee in event.attendees where !attendee.isCurrentUser && attendee.status != .declined {
+            appendName(attendee.name)
+        }
+        return result
+    }
+
+    private static func participantKeywords(from raw: String) -> [String] {
+        let localPart = raw.contains("@") ? String(raw.prefix(while: { $0 != "@" })) : raw
+        return localPart.lowercased()
+            .split(whereSeparator: { !$0.isLetter && !$0.isNumber })
+            .map(String.init)
+            .filter { $0.count >= 4 }
+    }
+
+    /// Whether `host` belongs to a trusted video-conferencing domain (never loopback, `.local`, or raw IP addresses).
+    public static func isVideoCallHost(_ host: String) -> Bool {
+        var lower = host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if lower.hasPrefix("["), lower.hasSuffix("]") { return false }
+        while lower.hasSuffix(".") { lower.removeLast() }
+        guard !lower.isEmpty,
+              !lower.hasPrefix("."),
+              !lower.contains(".."),
+              !lower.contains(":"),
+              !lower.contains(where: { $0.isWhitespace || $0.isNewline })
+        else { return false }
+        let labels = lower.split(separator: ".", omittingEmptySubsequences: false).map(String.init)
+        guard labels.count >= 2,
+              labels.allSatisfy({ label in
+                  !label.isEmpty
+                  && !label.hasPrefix("-") && !label.hasSuffix("-")
+                  && label.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
+              })
+        else { return false }
+        let localNames = ["localhost", "local", "internal", "home.arpa", "lan", "fritz.box", "localdomain", "arpa"]
+        if localNames.contains(where: { lower == $0 || lower.hasSuffix("." + $0) }) { return false }
+        if let last = labels.last,
+           last.allSatisfy({ $0.isASCII && $0.isNumber }) || (last.hasPrefix("0x") && last.dropFirst(2).allSatisfy({ $0.isASCII && $0.isHexDigit })) {
+            return false
+        }
+        let trustedDomains = [
+            "zoom.us", "zoom.com", "zoomgov.com",
+            "teams.microsoft.com", "teams.live.com",
+            "meet.google.com",
+            "webex.com",
+            "meet.jit.si",
+            "facetime.apple.com",
+            "whereby.com",
+            "app.gather.town",
+            "around.co",
+            "huddle.slack.com",
+            "bluejeans.com",
+            "gotomeet.me",
+            "gotomeeting.com",
+            "chime.aws",
+        ]
+        if trustedDomains.contains(where: { lower == $0 || lower.hasSuffix("." + $0) }) {
+            return true
+        }
+        // BigBlueButton instances hosted at `bbb.<domain>.<tld>` (public domain only).
+        return labels.first == "bbb" && labels.count >= 3
+    }
+
+    /// Extracts and validates the video-call join URL from a meeting prep's `• Join: ` or `• Link: ` line only.
+    public static func extractJoinLineURL(from summary: String) -> URL? {
+        let prefixes = ["• Join: ", "• Link: "]
+        for line in summary.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
+            for prefix in prefixes where line.hasPrefix(prefix) {
+                let rest = line.dropFirst(prefix.count).trimmingCharacters(in: .whitespaces)
+                guard let token = rest.split(maxSplits: 1, whereSeparator: { $0.isWhitespace }).first,
+                      let validated = validatedHTTPSURL(String(token))
+                else { continue }
+                return validated.url
+            }
+        }
+        return nil
+    }
+
+    private static func validatedHTTPSURL(_ raw: String) -> (string: String, url: URL, host: String)? {
+        var candidate = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        while let last = candidate.last, ".,;:!?)>]".contains(last) {
+            if last == ")", candidate.filter({ $0 == "(" }).count >= candidate.filter({ $0 == ")" }).count { break }
+            candidate.removeLast()
+        }
+        guard !candidate.isEmpty, candidate.utf8.count <= 500,
+              !candidate.contains(where: { $0.isWhitespace || $0.isNewline }),
+              !candidate.unicodeScalars.contains(where: RoutineText.isUnsafeScalar),
+              let comps = URLComponents(string: candidate),
+              comps.scheme?.lowercased() == "https",
+              comps.user == nil, comps.password == nil,
+              let url = comps.url,
+              url.scheme?.lowercased() == "https",
+              url.user == nil, url.password == nil,
+              PippaMCPBrowserTool.isAllowedURL(url),
+              let host = PippaMCPBrowserTool.normalizedHost(url),
+              isVideoCallHost(host)
+        else { return nil }
+        return (url.absoluteString, url, host)
+    }
+
+    private static func httpsURLs(in text: String) -> [(string: String, url: URL, host: String)] {
+        guard let regex = try? NSRegularExpression(pattern: #"https://[^\s<>"']+"#, options: [.caseInsensitive]) else {
+            return []
+        }
+        let range = NSRange(text.startIndex..., in: text)
+        return regex.matches(in: text, range: range).compactMap { match in
+            guard let r = Range(match.range, in: text) else { return nil }
+            return validatedHTTPSURL(String(text[r]))
+        }
+    }
+
+    private static func extractJoinURL(from event: CalendarEvent) -> String? {
+        if let eventURL = event.url.flatMap(validatedHTTPSURL) {
+            return eventURL.string
+        }
+        for field in [event.location, event.notes] {
+            guard let field, !field.isEmpty else { continue }
+            if let found = httpsURLs(in: field).first {
+                return found.string
+            }
+        }
+        return nil
     }
 
     private static func occurrenceKey(_ event: CalendarEvent) -> String {

@@ -13,6 +13,11 @@ struct ChatView: View {
     @ObservedObject private var browser = WKBrowserSession.shared
     /// Keep the conversation spacious by default; remember an explicit choice to show the inspector.
     private let panelState: State<Bool>
+    /// Hide the sidebar on a brand-new first run so Setup feels spacious and calm; reveal once ready or a chat exists.
+    private let columnVisibilityState: State<NavigationSplitViewVisibility>
+    private let autoHiddenSidebarState: State<Bool>
+    /// Tracks window width so opening Browser and Details never crush the reading column below 1260 pt.
+    private let windowWidthState = State<CGFloat>(initialValue: 1260)
     @ObservedObject private var proactivity = ProactivityCoordinator.shared
     /// "For You" instead of the conversation in the middle.
     private let forYouState: State<Bool>
@@ -27,13 +32,33 @@ struct ChatView: View {
         self.setup = setup
         panelState = State(initialValue: inspector ?? UserDefaults.standard.object(forKey: "contextPanel") as? Bool ?? false)
         forYouState = State(initialValue: showingForYou)
+        let firstRunHidden = chat.conversations.isEmpty && setup.needsAttention && !showingForYou
+        columnVisibilityState = State(initialValue: firstRunHidden ? .detailOnly : .automatic)
+        autoHiddenSidebarState = State(initialValue: firstRunHidden)
     }
 
     private var showingForYou: Bool { forYouState.wrappedValue }
+    private var isShowingTranscript: Bool { !showingForYou && (chat.current?.messages.isEmpty == false) }
+    private var hasConversationBrowserTab: Bool {
+        guard let id = chat.currentID else { return false }
+        return browser.tabItems.contains { $0.id == id }
+    }
+    private var showsBrowserToggle: Bool {
+        isShowingTranscript && (browser.isOpen || browserSuggestion != nil || hasConversationBrowserTab)
+    }
+    private var inspectorBinding: Binding<Bool> {
+        Binding(
+            get: { isShowingTranscript && panelState.wrappedValue },
+            set: { open in
+                guard isShowingTranscript else { return }
+                panelState.wrappedValue = open
+            }
+        )
+    }
 
     var body: some View {
-        NavigationSplitView {
-            Sidebar(chat: chat, search: searchState.projectedValue, showingForYou: forYouState.projectedValue)
+        NavigationSplitView(columnVisibility: columnVisibilityState.projectedValue) {
+            Sidebar(chat: chat, setup: setup, search: searchState.projectedValue, showingForYou: forYouState.projectedValue)
                 .navigationSplitViewColumnWidth(min: 200, ideal: Layout.sidebarIdeal, max: 340)
         } detail: {
             HStack(spacing: 0) {
@@ -60,47 +85,65 @@ struct ChatView: View {
                 }
             }
             .animation(Theme.quick, value: browser.isOpen)
-            // The conversation's title only: which AI answers is said once, in the composer.
+            // The conversation's title only: which AI answers lives quietly in the sidebar footer.
             .navigationTitle(showingForYou ? T("For You", table: "App") : chat.current?.title ?? "Pippa")
-            .inspector(isPresented: panelState.projectedValue) {
+            .inspector(isPresented: inspectorBinding) {
                 ContextPanel(chat: chat, setup: setup)
                     .inspectorColumnWidth(min: 240, ideal: Layout.inspector, max: 340)
             }
-            .onChange(of: panelState.wrappedValue) { _, open in UserDefaults.standard.set(open, forKey: "contextPanel") }
+            .onChange(of: panelState.wrappedValue) { _, open in
+                UserDefaults.standard.set(open, forKey: "contextPanel")
+                if open && windowWidthState.wrappedValue < 1260 && browser.isOpen {
+                    browser.isOpen = false
+                }
+            }
+            .onChange(of: browser.isOpen) { _, open in
+                if open && windowWidthState.wrappedValue < 1260 && panelState.wrappedValue {
+                    panelState.wrappedValue = false
+                }
+            }
             .onChange(of: forYouState.wrappedValue) { _, showing in
                 if showing, !Island.shared.isOpen, VoiceInputModel.shared.isActive {
                     VoiceInputModel.shared.stop()
                 }
+                syncFirstRunSidebar()
             }
             .toolbar {
-                ToolbarItem {
-                    Button { browser.isOpen.toggle() } label: {
-                        Label { Text(T("Browser", table: "App")) } icon: { Image(systemName: "globe") }
-                    }
-                    .help(T("Show or hide Pippa’s browser", table: "App"))
-                }
-                ToolbarItem {
-                    Button { panelState.wrappedValue.toggle() } label: {
-                        Label { Text(T("Context", table: "App")) } icon: {
-                            Image(systemName: "sidebar.right")
-                                .overlay(alignment: .topTrailing) {
-                                    if contextCount > 0 && !panelState.wrappedValue {
-                                        Text(verbatim: "\(min(contextCount, 99))")
-                                            .font(.system(size: 8, weight: .bold)).monospacedDigit()
-                                            .contentTransition(.numericText())
-                                            .foregroundStyle(Theme.ink2)
-                                            .padding(.horizontal, 3)
-                                            .frame(minWidth: 12, minHeight: 12)
-                                            .background(Theme.fill3, in: Capsule())
-                                            .offset(x: 7, y: -6)
-                                    }
-                                }
+                if showsBrowserToggle {
+                    ToolbarItem {
+                        Button { toggleBrowser() } label: {
+                            Label { Text(T("Browser", table: "App")) } icon: { Image(systemName: "globe") }
                         }
+                        .help(T("Show or hide Pippa’s browser", table: "App"))
                     }
-                    .animation(Theme.quick, value: contextCount)
-                    .help(T("Show or hide what Pippa read and did", table: "App"))
+                }
+                if isShowingTranscript {
+                    ToolbarItem {
+                        Button { toggleDetails() } label: {
+                            Label { Text(T("Details", table: "App")) } icon: {
+                                Image(systemName: "sidebar.right")
+                                    .overlay(alignment: .topTrailing) {
+                                        if contextCount > 0 && !panelState.wrappedValue {
+                                            Text(verbatim: "\(min(contextCount, 99))")
+                                                .font(.system(size: 8, weight: .bold)).monospacedDigit()
+                                                .contentTransition(.numericText())
+                                                .foregroundStyle(Theme.ink2)
+                                                .padding(.horizontal, 3)
+                                                .frame(minWidth: 12, minHeight: 12)
+                                                .background(Theme.fill3, in: Capsule())
+                                                .offset(x: 7, y: -6)
+                                        }
+                                    }
+                            }
+                        }
+                        .animation(Theme.quick, value: contextCount)
+                        .help(T("Show or hide what Pippa read and did", table: "App"))
+                    }
                 }
             }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { _, width in
+            windowWidthState.wrappedValue = width
         }
         .sheet(isPresented: Binding(get: { chat.review != nil }, set: { if !$0 { chat.dismissReview() } })) {
             ShareReviewSheet(chat: chat)
@@ -121,12 +164,46 @@ struct ChatView: View {
         }
         // Any explicit chat activation (sidebar conversation, ⌘N, Open in Chat, Island, file drop) leaves "For You".
         // Each conversation has its own browser tab: the panel follows the chat.
-        .onAppear { browser.selectConversation(chat.currentID) }
+        .onAppear {
+            browser.selectConversation(chat.currentID)
+            syncFirstRunSidebar()
+        }
         .onChange(of: chat.currentID) { _, id in
             forYouState.wrappedValue = false
             browser.selectConversation(id)
         }
+        .onChange(of: setup.needsAttention) { _, _ in syncFirstRunSidebar() }
+        .onChange(of: chat.conversations.isEmpty) { _, _ in syncFirstRunSidebar() }
         .onChange(of: proactivity.openChatToken) { _, _ in forYouState.wrappedValue = false }
+    }
+
+    private func toggleBrowser() {
+        let opening = !browser.isOpen
+        if opening && windowWidthState.wrappedValue < 1260 && panelState.wrappedValue {
+            panelState.wrappedValue = false
+        }
+        browser.isOpen = opening
+    }
+
+    private func toggleDetails() {
+        let opening = !panelState.wrappedValue
+        if opening && windowWidthState.wrappedValue < 1260 && browser.isOpen {
+            browser.isOpen = false
+        }
+        panelState.wrappedValue = opening
+    }
+
+    private func syncFirstRunSidebar() {
+        let shouldHide = chat.conversations.isEmpty && setup.needsAttention && !showingForYou
+        if shouldHide {
+            if !autoHiddenSidebarState.wrappedValue {
+                autoHiddenSidebarState.wrappedValue = true
+                withAnimation(Theme.arrive) { columnVisibilityState.wrappedValue = .detailOnly }
+            }
+        } else if autoHiddenSidebarState.wrappedValue {
+            autoHiddenSidebarState.wrappedValue = false
+            withAnimation(Theme.arrive) { columnVisibilityState.wrappedValue = .automatic }
+        }
     }
 
     /// The latest public page the conversation read, offered by the empty browser panel ("Open … in Pippa").
@@ -139,7 +216,7 @@ struct ChatView: View {
 
     /// What the latest answer read and did: shown on the panel button while the panel is closed.
     private var contextCount: Int {
-        guard let answer = chat.current?.messages.last(where: { $0.role == .assistant }) else { return 0 }
+        guard !showingForYou, let answer = chat.current?.messages.last(where: { $0.role == .assistant }) else { return 0 }
         return (answer.sources?.count ?? 0) + answer.receipts.count
     }
 }

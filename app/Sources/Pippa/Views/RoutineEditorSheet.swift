@@ -17,23 +17,35 @@ enum RoutineEditorSeed: Identifiable, Sendable {
     }
 }
 
-/// Create or change a routine in plain sentences: what, when, how, where. Nothing is saved before "Save".
+/// Visual "When → Pippa prepares" builder for creating or editing a routine. Nothing is saved before "Save".
 struct RoutineEditorSheet: View {
     let seed: RoutineEditorSeed
     var onDismiss: () -> Void
     @ObservedObject private var coordinator = ProactivityCoordinator.shared
     @ObservedObject private var setup = SetupModel.shared
     private let formState: State<RoutineForm>
+    private let moreOptionsOpen = State(initialValue: false)
+    private let titleEditedState: State<Bool>
+    private let folderProbeTaskState = State<Task<Void, Never>?>(initialValue: nil)
 
     init(seed: RoutineEditorSeed, onDismiss: @escaping () -> Void) {
         self.seed = seed
         self.onDismiss = onDismiss
-        formState = State(initialValue: RoutineForm(seed: seed))
+        let initial = RoutineForm(seed: seed)
+        formState = State(initialValue: initial)
+        titleEditedState = State(initialValue: !initial.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
 
     private var form: RoutineForm { formState.wrappedValue }
     private var binding: Binding<RoutineForm> { formState.projectedValue }
     private var isEditing: Bool { form.existing != nil }
+
+    private var liveTargetTitle: String {
+        let trimmed = form.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { return trimmed }
+        if form.template == .customCheck { return T("Custom check", table: "Views") }
+        return RoutineUI.title(form.template)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -41,29 +53,27 @@ struct RoutineEditorSheet: View {
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.xl) {
-                    if !isEditing { templates }
-                    whatSection
+                    liveFlowSummary
                     whenSection
-                    howSection
-                    whereSection
+                    whatSection
+                    moreOptionsSection
                 }
                 .padding(Space.xxl)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .scrollBounceBehavior(.basedOnSize)
             Divider()
-            preview
-            Divider()
             footer
         }
         .font(Typo.callout)
         .foregroundStyle(Theme.ink)
         .frame(width: 540)
-        .frame(minHeight: 520, idealHeight: 640)
+        .frame(minHeight: 500, idealHeight: 620)
         .background(Color(nsColor: Theme.chatTint))
+        .onDisappear { folderProbeTaskState.wrappedValue?.cancel() }
     }
 
-    // MARK: Parts
+    // MARK: Header & Live Summary
 
     private var header: some View {
         HStack(spacing: Space.ml) {
@@ -81,49 +91,89 @@ struct RoutineEditorSheet: View {
         .padding(.horizontal, Space.xxl).padding(.vertical, Space.xl)
     }
 
-    private static let templateChoices: [ProactiveRoutineTemplate] = [
-        .customCheck, .morningBrief, .eveningPreview, .meetingPrep, .weeklyReview, .calendarRadar, .reminderRadar, .folderWatch,
-    ]
-
-    private var templates: some View {
-        VStack(alignment: .leading, spacing: Space.m) {
-            Text(T("Start from", table: "Views")).font(Typo.callout.weight(.semibold))
-            FlowRow(spacing: Space.s, maxItemWidth: 220) {
-                ForEach(Self.templateChoices, id: \.self) { template in
-                    TemplateChip(template: template, selected: form.template == template) {
-                        withAnimation(Theme.quick) { binding.wrappedValue.apply(template) }
-                    }
+    /// Top live visual summary pill: "When [X] → Pippa prepares [Y]".
+    private var liveFlowSummary: some View {
+        let triggerText = form.trigger.humanSummary(language: RoutineUI.language)
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: Space.m) {
+                flowPill(label: T("When", table: "Views"), value: triggerText, symbol: form.reactive ? "bolt.fill" : "clock")
+                Image(systemName: "arrow.right")
+                    .font(Typo.caption.weight(.semibold))
+                    .foregroundStyle(Theme.ink3)
+                    .accessibilityHidden(true)
+                flowPill(label: T("Pippa prepares", table: "Views"), value: liveTargetTitle, symbol: RoutineUI.icon(form.template))
+                Spacer(minLength: 0)
+            }
+            VStack(alignment: .leading, spacing: Space.s) {
+                flowPill(label: T("When", table: "Views"), value: triggerText, symbol: form.reactive ? "bolt.fill" : "clock")
+                HStack(spacing: Space.s) {
+                    Image(systemName: "arrow.turn.down.right")
+                        .font(Typo.caption.weight(.semibold))
+                        .foregroundStyle(Theme.ink3)
+                        .accessibilityHidden(true)
+                    flowPill(label: T("Pippa prepares", table: "Views"), value: liveTargetTitle, symbol: RoutineUI.icon(form.template))
                 }
             }
         }
+        .padding(Space.l)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.fill, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+                .strokeBorder(Theme.hairline, lineWidth: 1)
+        }
+        .accessibilityElement(children: .combine)
     }
 
-    private var whatSection: some View {
-        SettingsSection(title: T("What", table: "Views")) {
-            VStack(alignment: .leading, spacing: Space.xs) {
-                Text(T("Name", table: "Views")).font(Typo.footnote).foregroundStyle(Theme.ink2)
-                TextField(T("For example: Check my invoices", table: "Views"), text: binding.title)
-                    .textFieldStyle(.roundedBorder)
-                    .accessibilityLabel(T("Name", table: "Views"))
-            }
-            .settingsBlock()
-            if form.usesOwnWords {
-                SettingsDivider()
-                VStack(alignment: .leading, spacing: Space.xs) {
-                    Text(T("What should Pippa check or prepare?", table: "Views")).font(Typo.footnote).foregroundStyle(Theme.ink2)
-                    TextField(T("In your own words", table: "Views"), text: binding.instruction, axis: .vertical)
-                        .textFieldStyle(.roundedBorder).lineLimit(3...6)
-                        .accessibilityLabel(T("What should Pippa check or prepare?", table: "Views"))
-                }
-                .settingsBlock()
-            }
+    private func flowPill(label: String, value: String, symbol: String) -> some View {
+        HStack(spacing: Space.s) {
+            Image(systemName: symbol)
+                .font(Typo.caption.weight(.semibold))
+                .foregroundStyle(Theme.accent)
+                .accessibilityHidden(true)
+            Text(label)
+                .font(Typo.caption)
+                .foregroundStyle(Theme.ink3)
+            Text(value)
+                .font(Typo.footnote.weight(.semibold))
+                .foregroundStyle(Theme.ink)
+                .monospacedDigit()
+                .lineLimit(1)
         }
+        .padding(.horizontal, Space.ml)
+        .padding(.vertical, Space.s)
+        .background(Theme.chatCard, in: Capsule())
+        .overlay { Capsule().strokeBorder(Theme.hairline, lineWidth: 1) }
     }
 
     // MARK: When
 
     private var whenSection: some View {
         SettingsSection(title: T("When", table: "Views")) {
+            if !isEditing {
+                Picker(T("When", table: "Views"), selection: Binding(
+                    get: { form.reactive },
+                    set: { isEvent in
+                        withAnimation(Theme.quick) {
+                            if isEvent {
+                                if !form.reactive { binding.wrappedValue.apply(.folderWatch) }
+                            } else {
+                                if form.reactive {
+                                    binding.wrappedValue.apply(.customCheck)
+                                    titleEditedState.wrappedValue = false
+                                }
+                            }
+                        }
+                    }
+                )) {
+                    Text(T("On a schedule", table: "Views")).tag(false)
+                    Text(T("When something happens", table: "Views")).tag(true)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .settingsBlock()
+                SettingsDivider()
+            }
             if form.reactive { reactiveRows } else { scheduleRows }
         }
     }
@@ -159,16 +209,10 @@ struct RoutineEditorSheet: View {
             }
         case .once:
             SettingsDivider()
-            SettingsRow(title: T("On", table: "Views")) {
-                if !isEditing || form.onceDate >= Date() {
-                    DatePicker(T("On", table: "Views"), selection: binding.onceDate, in: Date()..., displayedComponents: [.date, .hourAndMinute])
-                        .labelsHidden().datePickerStyle(.field)
-                        .environment(\.locale, RoutineUI.locale)
-                } else {
-                    DatePicker(T("On", table: "Views"), selection: binding.onceDate, displayedComponents: [.date, .hourAndMinute])
-                        .labelsHidden().datePickerStyle(.field)
-                        .environment(\.locale, RoutineUI.locale)
-                }
+            SettingsRow(title: T("Date & time", table: "Views")) {
+                DatePicker(T("Date & time", table: "Views"), selection: binding.onceDate, in: form.minOnceDate..., displayedComponents: [.date, .hourAndMinute])
+                    .labelsHidden().datePickerStyle(.field)
+                    .environment(\.locale, RoutineUI.locale)
             }
         case .daily, .weekdays:
             EmptyView()
@@ -215,21 +259,35 @@ struct RoutineEditorSheet: View {
     }
 
     @ViewBuilder private var reactiveRows: some View {
-        SettingsRow(title: form.event.label) { EmptyView() }
+        if !isEditing {
+            SettingsRow(title: T("Event", table: "Views")) {
+                Picker(T("Event", table: "Views"), selection: Binding(
+                    get: { form.event },
+                    set: { nextEvent in
+                        withAnimation(Theme.quick) {
+                            switch nextEvent {
+                            case .folder: binding.wrappedValue.apply(.folderWatch)
+                            case .calendarChange: binding.wrappedValue.apply(.calendarRadar)
+                            case .upcomingMeeting: binding.wrappedValue.apply(.meetingPrep)
+                            case .reminderDue: binding.wrappedValue.apply(.reminderRadar)
+                            }
+                            titleEditedState.wrappedValue = true
+                        }
+                    }
+                )) {
+                    ForEach(RoutineForm.Event.allCases, id: \.self) { event in
+                        Text(event.label).tag(event)
+                    }
+                }
+                .labelsHidden().fixedSize()
+            }
+        } else {
+            SettingsRow(title: form.event.label) { EmptyView() }
+        }
         SettingsDivider()
         switch form.event {
         case .folder:
-            SettingsRow(title: T("Folder", table: "Views"),
-                        detail: form.folderPath.isEmpty ? T("Choose the folder Pippa should watch.", table: "Views")
-                                                        : URL(fileURLWithPath: form.folderPath).lastPathComponent) {
-                Button(form.folderPath.isEmpty ? T("Choose Folder…", table: "Views") : T("Change…", table: "Views")) {
-                    if let picked = coordinator.chooseFolderForRoutine() {
-                        binding.wrappedValue.folderPath = picked.path
-                        binding.wrappedValue.folderBookmark = picked.bookmark
-                    }
-                }
-                .pippa(.secondary)
-            }
+            folderWatchRow
         case .calendarChange:
             SettingsRow(title: T("Look ahead", table: "Views")) {
                 Picker(T("Look ahead", table: "Views"), selection: binding.lookaheadHours) {
@@ -254,65 +312,205 @@ struct RoutineEditorSheet: View {
         }
     }
 
-    // MARK: How and where
-
-    @ViewBuilder private var howSection: some View {
-        if form.usesOwnWords {
-            SettingsSection(title: T("How", table: "Views")) {
-                ModeRow(title: T("Prepare for chat", table: "Views"),
-                        detail: T("Places a ready card in For You. Runs only when you open it.", table: "Views"),
-                        selected: form.executionMode != .localAIReadOnly) {
-                    binding.wrappedValue.executionMode = .prepareForChat
+    /// 1-click folder presets (Downloads, Desktop, Documents) right alongside Choose….
+    private var folderWatchRow: some View {
+        let presets: [(label: String, symbol: String, url: URL?)] = [
+            (T("Downloads", table: "Views"), "arrow.down.circle", FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first),
+            (T("Desktop", table: "Views"), "menubar.dock.rectangle", FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first),
+            (T("Documents", table: "Views"), "doc.on.doc", FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first),
+        ]
+        let currentPath = form.folderPath.isEmpty ? nil : URL(fileURLWithPath: form.folderPath).standardizedFileURL.path
+        return VStack(alignment: .leading, spacing: Space.m) {
+            HStack(spacing: Space.m) {
+                Text(T("Folder", table: "Views")).font(Typo.callout).foregroundStyle(Theme.ink)
+                Spacer(minLength: Space.s)
+                if !form.folderPath.isEmpty {
+                    Text(URL(fileURLWithPath: form.folderPath).lastPathComponent)
+                        .font(Typo.footnote.weight(.medium))
+                        .foregroundStyle(Theme.ink2)
+                        .lineLimit(1)
+                } else {
+                    Text(T("Pick one below", table: "Views"))
+                        .font(Typo.footnote)
+                        .foregroundStyle(Theme.ink3)
                 }
+            }
+            FlowRow(spacing: Space.s, maxItemWidth: 160) {
+                ForEach(presets, id: \.symbol) { preset in
+                    if let url = preset.url {
+                        let selected = currentPath == url.standardizedFileURL.path
+                        FolderPresetPill(title: preset.label, symbol: preset.symbol, selected: selected) {
+                            selectPresetFolder(url)
+                        }
+                    }
+                }
+                FolderPresetPill(title: T("Choose…", table: "Settings"), symbol: "folder", selected: false) {
+                    folderProbeTaskState.wrappedValue?.cancel()
+                    if let picked = coordinator.chooseFolderForRoutine() {
+                        binding.wrappedValue.folderPath = picked.path
+                        binding.wrappedValue.folderBookmark = picked.bookmark
+                    }
+                }
+            }
+        }
+        .settingsBlock()
+    }
+
+    /// Probes readability off-main so TCC-denied or missing preset folders fall back to `NSOpenPanel` pre-positioned at `url`.
+    private func selectPresetFolder(_ url: URL) {
+        folderProbeTaskState.wrappedValue?.cancel()
+        folderProbeTaskState.wrappedValue = Task {
+            let probe: (readable: Bool, bookmark: Data?) = await Task.detached(priority: .userInitiated) {
+                var isDir: ObjCBool = false
+                let exists = FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir) && isDir.boolValue
+                guard exists, FileManager.default.isReadableFile(atPath: url.path) else {
+                    return (false, nil)
+                }
+                do {
+                    _ = try FileManager.default.contentsOfDirectory(atPath: url.path)
+                } catch {
+                    return (false, nil)
+                }
+                let bookmark = ProactivityCoordinator.folderBookmark(for: url)
+                return (true, bookmark)
+            }.value
+            guard !Task.isCancelled, form.reactive, form.event == .folder else { return }
+            if probe.readable {
+                binding.wrappedValue.folderPath = url.path
+                binding.wrappedValue.folderBookmark = probe.bookmark
+            } else if let picked = coordinator.chooseFolderForRoutine(startingAt: url) {
+                binding.wrappedValue.folderPath = picked.path
+                binding.wrappedValue.folderBookmark = picked.bookmark
+            }
+        }
+    }
+
+    // MARK: What Pippa prepares
+
+    private static let templateChoices: [ProactiveRoutineTemplate] = [
+        .customCheck, .morningBrief, .eveningPreview, .weeklyReview, .folderWatch, .meetingPrep, .calendarRadar, .reminderRadar,
+    ]
+
+    private var whatSection: some View {
+        SettingsSection(title: T("What Pippa prepares", table: "Views")) {
+            if !isEditing {
+                FlowRow(spacing: Space.s, maxItemWidth: 220) {
+                    ForEach(Self.templateChoices, id: \.self) { template in
+                        TemplateChip(template: template, selected: form.template == template) {
+                            withAnimation(Theme.quick) {
+                                binding.wrappedValue.apply(template)
+                                titleEditedState.wrappedValue = template != .customCheck
+                            }
+                        }
+                    }
+                }
+                .settingsBlock()
                 SettingsDivider()
-                ModeRow(title: T("Check quietly with local AI (read-only)", table: "Views"),
-                        detail: setup.isReady
-                            ? T("Uses the AI on this Mac to check files, mail, calendar or reminders. Read-only — never sends, changes files or goes online.", table: "Views")
-                            : T("Set up Pippa’s local AI in Settings to use this.", table: "Views"),
-                        selected: form.executionMode == .localAIReadOnly) {
-                    binding.wrappedValue.executionMode = .localAIReadOnly
+            }
+            if form.usesOwnWords {
+                VStack(alignment: .leading, spacing: Space.xs) {
+                    Text(T("What should Pippa check?", table: "Views")).font(Typo.footnote).foregroundStyle(Theme.ink2)
+                    TextField(T("For example: Check my unread emails for invoices", table: "Views"), text: binding.instruction, axis: .vertical)
+                        .textFieldStyle(.roundedBorder).lineLimit(3...6)
+                        .accessibilityLabel(T("What should Pippa check?", table: "Views"))
+                        .onChange(of: form.instruction) { _, newValue in
+                            guard !titleEditedState.wrappedValue else { return }
+                            binding.wrappedValue.title = RoutineForm.suggestedTitle(from: newValue)
+                        }
                 }
-                .disabled(!setup.isReady)
+                .settingsBlock()
+                SettingsDivider()
+            } else {
+                Text(RoutineUI.explanation(form.template))
+                    .font(Typo.footnote)
+                    .foregroundStyle(Theme.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .settingsBlock()
+                SettingsDivider()
             }
-        } else {
-            SettingsSection(title: T("How", table: "Views")) {
-                SettingsRow(title: T("Runs directly on your Mac without AI.", table: "Views")) { EmptyView() }
+            VStack(alignment: .leading, spacing: Space.xs) {
+                Text(T("Name", table: "Views")).font(Typo.footnote).foregroundStyle(Theme.ink2)
+                TextField(T("For example: Check my invoices", table: "Views"), text: binding.title)
+                    .textFieldStyle(.roundedBorder)
+                    .accessibilityLabel(T("Name", table: "Views"))
+                    .onChange(of: form.title) { _, newValue in
+                        let suggested = RoutineForm.suggestedTitle(from: form.instruction)
+                        if !newValue.isEmpty && newValue != suggested {
+                            titleEditedState.wrappedValue = true
+                        }
+                    }
             }
-        }
-    }
-
-    private var whereSection: some View {
-        SettingsSection(title: T("Where", table: "Views")) {
-            Picker(T("Where", table: "Views"), selection: binding.deliveryMode) {
-                Text(T("For You & Pippa Island", table: "Views")).tag(RoutineDeliveryMode.islandAndDesk)
-                Text(T("Quietly in For You only", table: "Views")).tag(RoutineDeliveryMode.deskOnly)
-            }
-            .pickerStyle(.radioGroup).labelsHidden()
             .settingsBlock()
-            SettingsDivider()
-            SettingsRow(title: T("Only when something is new", table: "Views"),
-                        detail: T("Stays quiet when nothing changed since last time.", table: "Views")) {
-                Toggle(T("Only when something is new", table: "Views"), isOn: binding.onlyWhenNew)
-                    .labelsHidden().toggleStyle(.switch)
+        }
+    }
+
+    // MARK: More options (collapsed by default)
+
+    private var moreOptionsSummary: String {
+        var parts: [String] = []
+        parts.append(form.deliveryMode == .deskOnly ? T("For You only", table: "Views") : T("For You & Pippa Island", table: "Views"))
+        if form.onlyWhenNew {
+            parts.append(T("Only when new", table: "Views"))
+        }
+        if form.usesOwnWords && form.executionMode == .localAIReadOnly {
+            parts.append(T("Checks quietly on this Mac", table: "Views"))
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private var moreOptionsSection: some View {
+        DisclosureGroup(isExpanded: moreOptionsOpen.projectedValue) {
+            VStack(alignment: .leading, spacing: 0) {
+                Picker(T("Where", table: "Views"), selection: binding.deliveryMode) {
+                    Text(T("For You & Pippa Island", table: "Views")).tag(RoutineDeliveryMode.islandAndDesk)
+                    Text(T("For You only", table: "Views")).tag(RoutineDeliveryMode.deskOnly)
+                }
+                .pickerStyle(.radioGroup).labelsHidden()
+                .settingsBlock()
+                SettingsDivider()
+                SettingsRow(title: T("Only when something is new", table: "Views"),
+                            detail: T("Stays quiet when nothing changed since last time.", table: "Views")) {
+                    Toggle(T("Only when something is new", table: "Views"), isOn: binding.onlyWhenNew)
+                        .labelsHidden().toggleStyle(.switch)
+                }
+                if form.usesOwnWords {
+                    SettingsDivider()
+                    SettingsRow(
+                        title: T("Check quietly on this Mac", table: "Views"),
+                        detail: setup.isReady
+                            ? T("Pippa checks your mail, calendar, reminders, or files in the background without sending or changing anything.", table: "Views")
+                            : T("Set up Pippa’s AI on this Mac in Settings to use this.", table: "Views")
+                    ) {
+                        Toggle(T("Check quietly on this Mac", table: "Views"), isOn: Binding(
+                            get: { form.executionMode == .localAIReadOnly },
+                            set: { on in binding.wrappedValue.executionMode = on ? .localAIReadOnly : .prepareForChat }
+                        ))
+                        .labelsHidden().toggleStyle(.switch)
+                        .disabled(!setup.isReady && form.executionMode != .localAIReadOnly)
+                    }
+                }
+            }
+            .padding(.horizontal, Space.xl).padding(.vertical, Space.xs)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.chatCard, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+            .overlay { RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 1) }
+            .padding(.top, Space.m)
+        } label: {
+            HStack(spacing: Space.m) {
+                Text(T("More options", table: "Views"))
+                    .font(Typo.callout.weight(.semibold))
+                    .foregroundStyle(Theme.ink)
+                Text(moreOptionsSummary)
+                    .font(Typo.footnote)
+                    .foregroundStyle(Theme.ink3)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength: 0)
             }
         }
     }
 
-    /// The routine in one sentence, as it will run.
-    private var preview: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Space.m) {
-            Image(systemName: "clock").font(Typo.footnote).foregroundStyle(Theme.accent).accessibilityHidden(true)
-            Text(form.trigger.humanSummary(language: RoutineUI.language)
-                 + " · "
-                 + (form.deliveryMode == .deskOnly ? T("quietly in For You", table: "Views") : T("in For You and Pippa Island", table: "Views")))
-                .font(Typo.footnote.weight(.medium)).foregroundStyle(Theme.ink2).monospacedDigit()
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, Space.xxl).padding(.vertical, Space.ml)
-        .background(Theme.fill)
-        .accessibilityElement(children: .combine)
-    }
+    // MARK: Footer
 
     private var footer: some View {
         HStack(spacing: Space.m) {
@@ -345,6 +543,30 @@ struct RoutineEditorSheet: View {
 
 // MARK: - Pieces
 
+private struct FolderPresetPill: View {
+    var title: String
+    var symbol: String
+    var selected: Bool
+    var action: () -> Void
+    private let hoverState = State(initialValue: false)
+
+    var body: some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol)
+                .font(Typo.footnote.weight(.medium))
+                .foregroundStyle(selected ? Theme.accent : Theme.ink)
+                .lineLimit(1)
+                .padding(.horizontal, Space.ml).frame(height: 28)
+                .background(selected ? Theme.accentTint : (hoverState.wrappedValue ? Theme.fill3 : Theme.fill2), in: Capsule())
+                .overlay { if selected { Capsule().strokeBorder(Theme.accent.opacity(0.5), lineWidth: 1) } }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering in withAnimation(Theme.quick) { hoverState.wrappedValue = hovering } }
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
 private struct TemplateChip: View {
     var template: ProactiveRoutineTemplate
     var selected: Bool
@@ -365,35 +587,6 @@ private struct TemplateChip: View {
         .buttonStyle(.plain)
         .onHover { hovering in withAnimation(Theme.quick) { hoverState.wrappedValue = hovering } }
         .help(RoutineUI.explanation(template))
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-}
-
-/// One of two ways a routine can run: a radio mark, its name and what it means.
-private struct ModeRow: View {
-    var title: String
-    var detail: String
-    var selected: Bool
-    var choose: () -> Void
-    @Environment(\.isEnabled) private var enabled
-
-    var body: some View {
-        Button(action: choose) {
-            HStack(alignment: .top, spacing: Space.ml) {
-                Image(systemName: selected ? "largecircle.fill.circle" : "circle")
-                    .font(Typo.body).foregroundStyle(selected ? Theme.accent : Theme.ink3)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: Space.xxs) {
-                    Text(title).font(Typo.callout).foregroundStyle(enabled ? Theme.ink : Theme.ink3)
-                    Text(detail).font(Typo.footnote).foregroundStyle(Theme.ink2)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 0)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .settingsBlock()
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
@@ -442,6 +635,8 @@ struct RoutineForm {
     var dayOfMonth = 1
     var intervalMinutes = 120
     var onceDate = Date().addingTimeInterval(3600)
+    /// Stable lower bound for the `.once` date picker, computed once in `init` so the picker keeps its identity.
+    private(set) var minOnceDate = Date()
     var event: Event = .folder
     var folderPath = ""
     var folderBookmark: Data?
@@ -452,6 +647,8 @@ struct RoutineForm {
     var onlyWhenNew = true
 
     @MainActor init(seed: RoutineEditorSeed) {
+        let now = Date()
+        onceDate = now.addingTimeInterval(3600)
         switch seed {
         case .blank:
             apply(.customCheck)
@@ -466,6 +663,7 @@ struct RoutineForm {
             } else {
                 apply(.customCheck)
                 instruction = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                title = Self.suggestedTitle(from: instruction)
             }
         case .edit(let routine):
             existing = routine
@@ -477,6 +675,7 @@ struct RoutineForm {
             deliveryMode = routine.deliveryMode
             onlyWhenNew = routine.onlyWhenNew
         }
+        minOnceDate = min(onceDate, now)
     }
 
     /// The person's own words matter only for their own routines; built-in ones have fixed builders.
@@ -495,14 +694,14 @@ struct RoutineForm {
         let language = RoutineUI.language
         if template == .folderWatch {
             let starter = ProactiveRoutine.watchedFolder(path: folderPath, language: language)
-            title = starter.title
+            title = RoutineUI.title(.folderWatch)
             instruction = starter.instruction
             reactive = true
             event = .folder
             executionMode = .deterministic
             deliveryMode = .islandAndDesk
         } else if let starter = ProactiveRoutine.starterPacks(language: language).first(where: { $0.template == template }) {
-            title = starter.title
+            title = RoutineUI.title(template)
             instruction = starter.instruction
             load(starter.trigger)
             executionMode = .deterministic
@@ -516,6 +715,29 @@ struct RoutineForm {
             executionMode = .prepareForChat
             deliveryMode = .islandAndDesk
         }
+    }
+
+    /// Derives a clean, short title from the first clause of a custom instruction.
+    static func suggestedTitle(from instruction: String) -> String {
+        let collapsed = instruction
+            .split(whereSeparator: { $0.isWhitespace || $0.isNewline })
+            .joined(separator: " ")
+            .trimmingCharacters(in: CharacterSet(charactersIn: " .,;:!?"))
+        guard !collapsed.isEmpty else { return "" }
+        let limit = 40
+        let clipped: String
+        if collapsed.count <= limit {
+            clipped = collapsed
+        } else {
+            let prefix = String(collapsed.prefix(limit))
+            if let lastSpace = prefix.lastIndex(of: " "), prefix.distance(from: prefix.startIndex, to: lastSpace) >= 12 {
+                clipped = String(prefix[..<lastSpace])
+            } else {
+                clipped = prefix
+            }
+        }
+        guard let first = clipped.first else { return "" }
+        return first.uppercased() + clipped.dropFirst()
     }
 
     private mutating func load(_ trigger: ProactiveTrigger) {

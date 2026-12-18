@@ -54,6 +54,8 @@ enum Theme {
     // Surface edges and row states (T3-style: hairlines, not borders; hover is a quiet fill, never a border colour).
     /// The 1 pt edge of a raised surface.
     static let hairline = dynamic(light: hex(0x000000, 0.08), dark: NSColor(white: 1, alpha: 0.09))
+    /// The 1 pt edge of a raised surface while hovered or focused.
+    static let hairlineLifted = dynamic(light: hex(0x000000, 0.14), dark: NSColor(white: 1, alpha: 0.16))
     /// Light catching the top edge of a raised surface in dark mode.
     static let topLight = dynamic(light: .clear, dark: NSColor(white: 1, alpha: 0.04))
     static let rowHover = whiteA(0.045, 0.055)
@@ -79,6 +81,35 @@ enum Theme {
     /// Liquid Glass. Snapshots turn it off: drawing a window into an image can't show glass (a tinted one blanks the
     /// whole view), so they show solid surfaces instead.
     @MainActor static var drawsGlass = true
+
+    /// Subtle semantic color pairs reserved for Welcome and Routine discovery cards (transcript cards stay calm & neutral).
+    enum DiscoveryTint: Sendable {
+        case calendar
+        case mail
+        case document
+        case pdf
+        case neutral
+
+        var foreground: Color {
+            switch self {
+            case .calendar: Theme.dynamic(light: Theme.hex(0xC9352B), dark: Theme.hex(0xFF7B72))
+            case .mail: Theme.dynamic(light: Theme.hex(0x1D5FD6), dark: Theme.hex(0x7AB2FF))
+            case .document: Theme.dynamic(light: Theme.hex(0xB25E00), dark: Theme.hex(0xFFB85C))
+            case .pdf: Theme.dynamic(light: Theme.hex(0x0E7C7B), dark: Theme.hex(0x52D1CC))
+            case .neutral: Theme.accent
+            }
+        }
+
+        var background: Color {
+            switch self {
+            case .calendar: Theme.dynamic(light: Theme.hex(0xC9352B, 0.10), dark: Theme.hex(0xFF7B72, 0.14))
+            case .mail: Theme.dynamic(light: Theme.hex(0x1D5FD6, 0.10), dark: Theme.hex(0x7AB2FF, 0.14))
+            case .document: Theme.dynamic(light: Theme.hex(0xB25E00, 0.11), dark: Theme.hex(0xFFB85C, 0.14))
+            case .pdf: Theme.dynamic(light: Theme.hex(0x0E7C7B, 0.10), dark: Theme.hex(0x52D1CC, 0.14))
+            case .neutral: Theme.accentTint
+            }
+        }
+    }
 }
 
 /// The chat's type scale: the system font at fixed sizes, like the rest of macOS. Numbers that change (seconds,
@@ -160,13 +191,12 @@ extension View {
     }
 
     /// A raised surface: the card colour, a 1 pt hairline inside the edge and a soft shadow. `lifted` (hover, focus)
-    /// deepens the shadow and brightens the edge a little.
+    /// deepens the shadow and uses a crisper single-pass hairline.
     func raised(_ radius: CGFloat, lifted: Bool = false) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         return background(Theme.chatCard, in: shape)
             .overlay {
-                shape.strokeBorder(Theme.hairline, lineWidth: 1)
-                    .overlay { if lifted { shape.strokeBorder(Theme.hairline, lineWidth: 1) } }
+                shape.strokeBorder(lifted ? Theme.hairlineLifted : Theme.hairline, lineWidth: 1)
                     .overlay { shape.strokeBorder(LinearGradient(colors: [Theme.topLight, .clear], startPoint: .top, endPoint: .center), lineWidth: 1) }
                     .allowsHitTesting(false)
             }
@@ -177,8 +207,15 @@ extension View {
     /// `interactive`; the raised card surface in snapshots. Content (answers, cards, tables) stays on solid surfaces,
     /// where it reads best.
     @ViewBuilder func glass(_ radius: CGFloat, interactive: Bool = false, lifted: Bool = false) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         if Theme.drawsGlass {
-            glassEffect(interactive ? .regular.interactive() : .regular, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+            glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
+                .overlay {
+                    if lifted {
+                        shape.strokeBorder(Theme.accent.opacity(0.32), lineWidth: 1)
+                            .allowsHitTesting(false)
+                    }
+                }
         } else {
             raised(radius, lifted: lifted)
         }

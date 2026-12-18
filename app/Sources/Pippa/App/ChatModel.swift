@@ -1,4 +1,5 @@
 import AppKit
+import ImageIO
 import UniformTypeIdentifiers
 import PiRPC
 import PippaCore
@@ -117,8 +118,8 @@ final class ChatModel: ObservableObject {
     @Published var draft = ""
     @Published var attachments: [URL] = []
     /// The app that was in front when Pippa was called ("Mail"), told to Pi with the next question so "this mail"
-    /// works; Pi reads it with `front_read`. Not shown: most questions have nothing to do with it.
-    var frontApp: String?
+    /// works; Pi reads it with `front_read`. Shown as a dismissible chip in the composer when set.
+    @Published var frontApp: String?
     /// An answer came in or failed while the chat window was not in front: Pippa Island says so for a moment, the menu
     /// bar symbol and the Dock badge until the chat opens.
     @Published var unseen: Unseen?
@@ -165,8 +166,14 @@ final class ChatModel: ObservableObject {
     /// The Stop clean-up of the ending answer: any queued conversation waits for it before starting Pi.
     private var stopTask: Task<Void, Never>?
     /// One PDF runs on its own, beside any answer: in `pdfConversationID`, writing into `pdfReplyID`.
+    struct CompletedPDF: Equatable, Sendable {
+        let conversationID: String
+        let messageID: UUID
+        let failed: Bool
+    }
     @Published private(set) var isMakingPDF = false
     @Published private(set) var pdfConversationID: String?
+    @Published private(set) var lastCompletedPDF: CompletedPDF?
     private var pdfTask: Task<Void, Never>?
     private var pdfReplyID: UUID?
     private var pdfStarted: Date?
@@ -281,12 +288,13 @@ final class ChatModel: ObservableObject {
         queuedOrder.removeAll { $0 == id }
         queuedProblems[id] = nil
         if pdfConversationID == id { pdfTask?.cancel(); finishPDF() }
+        if lastCompletedPDF?.conversationID == id { lastCompletedPDF = nil }
         cancelTitleRefinement(for: id)
         unseenIDs.remove(id)
         conversations.removeAll { $0.id == id }
         if currentID == id {
             if VoiceInputModel.shared.isActive { VoiceInputModel.shared.stopForImmediateAction() }
-            currentID = nil; draft = ""; attachments = []
+            currentID = nil; draft = ""; attachments = []; frontApp = nil
         }
         composers[id] = nil
         undoneNotes[id] = nil
@@ -643,10 +651,78 @@ final class ChatModel: ObservableObject {
         attachments = message.files.map { URL(fileURLWithPath: $0) }
     }
 
+    /// Stages a picked Photos image into Pippa's Inbox off the main actor and attaches its URL (used in local & Mac-access modes).
+    func attachLocalPhotoData(_ data: Data, suggestedName: String) async {
+        guard !data.isEmpty else { return }
+        let originConversationID = currentID
+        let destination = await Task.detached(priority: .userInitiated) {
+            Self.stageLocalPhotoData(data, suggestedName: suggestedName)
+        }.value
+        guard let destination else {
+            if currentID == originConversationID && !isAnswering {
+                problem = T("Pippa couldn’t read this photo.", table: "App")
+            }
+            return
+        }
+        guard currentID == originConversationID && !isAnswering else {
+            let folder = destination.deletingLastPathComponent()
+            Task.detached(priority: .utility) { try? FileManager.default.removeItem(at: folder) }
+            return
+        }
+        if !attachments.contains(destination) {
+            attachments.append(destination)
+        }
+    }
+
+    private nonisolated static func stageLocalPhotoData(_ data: Data, suggestedName: String) -> URL? {
+        guard !data.isEmpty else { return nil }
+        let rawName = URL(fileURLWithPath: suggestedName).lastPathComponent
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanBase: String
+        if rawName.isEmpty || rawName == "." || rawName == ".." {
+            cleanBase = "Photo"
+        } else {
+            let stem = URL(fileURLWithPath: rawName).deletingPathExtension().lastPathComponent
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            cleanBase = (stem.isEmpty || stem == "." || stem == "..") ? "Photo" : stem
+        }
+        let inferredExt: String? = {
+            guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+                  let cfType = CGImageSourceGetType(source) else { return nil }
+            return UTType(cfType as String)?.preferredFilenameExtension
+        }()
+        let rawFallbackExt = URL(fileURLWithPath: rawName).pathExtension.trimmingCharacters(in: .whitespacesAndNewlines)
+        let safeFallbackExt = rawFallbackExt.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) } ? rawFallbackExt : ""
+        let ext: String
+        if let inferredExt, !inferredExt.isEmpty {
+            ext = inferredExt.lowercased()
+        } else if !safeFallbackExt.isEmpty {
+            ext = safeFallbackExt.lowercased()
+        } else {
+            ext = "jpg"
+        }
+        let fileName = "\(cleanBase).\(ext)"
+
+        let fm = FileManager.default
+        guard let folder = try? Inbox.freshFolder() else { return nil }
+        let destination = folder.appendingPathComponent(fileName)
+        do {
+            try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: Inbox.directory.path)
+            try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+            try data.write(to: destination, options: .atomic)
+            try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: destination.path)
+            return destination
+        } catch {
+            try? fm.removeItem(at: folder)
+            return nil
+        }
+    }
+
     /// Dropped photos or PDFs, one PDF: done by the app itself, no model needed. It runs beside any answer and never
     /// touches it; into a new conversation when the one on screen is answering, so the answer's words stay its own.
     func makePDF() {
         guard !isMakingPDF, !attachments.isEmpty else { return }
+        lastCompletedPDF = nil
         let files = attachments
         attachments = []
         let id: String
@@ -678,6 +754,7 @@ final class ChatModel: ObservableObject {
                 if let card = result.card { message.cards = [card] }
                 if result.failed { message.error = result.text } else if result.card == nil { message.text = result.text }
             }
+            self.lastCompletedPDF = CompletedPDF(conversationID: id, messageID: reply.id, failed: result.failed)
             self.finishPDF()
             self.save(id)
         }
@@ -969,6 +1046,7 @@ final class ChatModel: ObservableObject {
         answerStarted = answering ? Date().addingTimeInterval(-42) : nil
         startingAI = starting
         isWriting = writing
+        lastCompletedPDF = nil
     }
 
     // MARK: Storage

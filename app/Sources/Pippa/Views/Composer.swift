@@ -10,13 +10,20 @@ struct Composer: View {
     @ObservedObject var setup: SetupModel
     /// Dictation into the field, started only by the microphone button.
     @ObservedObject var voice: VoiceInputModel = .shared
+    /// Incrementing this from a parent view (e.g. Welcome task cards) focuses the text field.
+    var focusTrigger: Int = 0
+    @ObservedObject private var settingsModel = SettingsModel.shared
     @FocusState private var focused: Bool
     @Environment(\.openRoutineEditor) private var openRoutineEditor
-    /// The Photos picker for one picture to share (its text, read on this Mac).
+    /// The Photos picker for one picture (attached locally in local/Mac-access mode, or OCR-reviewed in restricted online mode).
     private let pickingPhoto = State(initialValue: false)
     private let pickedPhoto = State<PhotosPickerItem?>(initialValue: nil)
     /// Cached routine detection updated once per draft/answering change so `body` never re-runs regexes repeatedly.
     private let offersRoutineState = State(initialValue: false)
+    /// Dismissed draft text for the contextual routine bar so dismissing stays dismissed until the user changes it.
+    private let dismissedRoutineDraftState = State<String?>(initialValue: nil)
+    /// Whether the active online AI has verified Mac access (resolved off-main).
+    private let resolvedMacAccessState = State(initialValue: false)
 
     /// How far the drawer reaches under the body.
     private let tuck: CGFloat = 16
@@ -29,9 +36,26 @@ struct Composer: View {
     private var canQueue: Bool { setup.canAnswer && chat.canQueueHere }
     /// A follow-up for the answer running here (`ChatModel.canSteerHere`): typed words, nothing attached.
     private var canSteer: Bool { chat.canSteerHere && !chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var isRestrictedOnline: Bool {
+        settingsModel.inferenceSettings.usesOnlineAI && !resolvedMacAccessState.wrappedValue
+    }
+    private var visibleFrontApp: String? {
+        guard !isRestrictedOnline,
+              let app = chat.frontApp?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !app.isEmpty else { return nil }
+        return app
+    }
+    private var showsRoutineBar: Bool {
+        offersRoutine && dismissedRoutineDraftState.wrappedValue != chat.draft
+    }
 
     var body: some View {
         VStack(spacing: 0) {
+            if showsRoutineBar {
+                routineBar
+                    .padding(.bottom, Space.s)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
             if !chat.attachments.isEmpty {
                 drawer
                     .padding(.bottom, -tuck)
@@ -40,6 +64,7 @@ struct Composer: View {
             card.zIndex(1)
         }
         .animation(Theme.arrive, value: chat.attachments.isEmpty)
+        .animation(Theme.arrive, value: showsRoutineBar)
         .frame(maxWidth: Layout.column)
         .padding(.horizontal, Layout.gutter).padding(.top, Space.s).padding(.bottom, Space.xl)
         .frame(maxWidth: .infinity)
@@ -47,16 +72,96 @@ struct Composer: View {
             focused = true
             updateOffersRoutine()
         }
+        .onChange(of: focusTrigger) { _, _ in focused = true }
         .onChange(of: chat.isAnswering) { _, _ in updateOffersRoutine() }
+        .task(id: settingsModel.inferenceSettings) { await resolveMacAccess() }
         .photosPicker(isPresented: pickingPhoto.projectedValue, selection: pickedPhoto.projectedValue, matching: .images,
                       preferredItemEncoding: .compatible)
         .onChange(of: pickedPhoto.wrappedValue) { _, item in
             guard let item else { return }
             pickedPhoto.wrappedValue = nil
-            chat.sharePhoto(type: item.supportedContentTypes.first) {
-                try? await item.loadTransferable(type: Data.self)
+            handlePickedPhoto(item)
+        }
+    }
+
+    private func resolveMacAccess() async {
+        let current = settingsModel.inferenceSettings
+        guard current.usesOnlineAI else {
+            resolvedMacAccessState.wrappedValue = false
+            return
+        }
+        let active = await Task.detached { ShareDestination.active(current) }.value
+        guard !Task.isCancelled, settingsModel.inferenceSettings == current else { return }
+        resolvedMacAccessState.wrappedValue = current.allowsMacAccess(active)
+    }
+
+    private func handlePickedPhoto(_ item: PhotosPickerItem) {
+        let type = item.supportedContentTypes.first
+        let originConversationID = chat.currentID
+        Task {
+            let data = try? await item.loadTransferable(type: Data.self)
+            guard !Task.isCancelled, chat.currentID == originConversationID, !chat.isAnswering else { return }
+            let restricted = await isCurrentlyRestrictedOnline()
+            guard !Task.isCancelled, chat.currentID == originConversationID, !chat.isAnswering else { return }
+            if restricted {
+                chat.sharePhoto(type: type) { data }
+            } else if let data, !data.isEmpty {
+                let ext = type?.preferredFilenameExtension ?? "jpg"
+                let base = T("Photo", table: "App")
+                await chat.attachLocalPhotoData(data, suggestedName: "\(base).\(ext)")
+            } else {
+                chat.problem = T("Pippa couldn’t read this photo.", table: "App")
             }
         }
+    }
+
+    private func isCurrentlyRestrictedOnline() async -> Bool {
+        while true {
+            let current = settingsModel.inferenceSettings
+            guard current.usesOnlineAI else { return false }
+            let active = await Task.detached { ShareDestination.active(current) }.value
+            if Task.isCancelled { return true }
+            if settingsModel.inferenceSettings == current {
+                return !current.allowsMacAccess(active)
+            }
+        }
+    }
+
+    private var routineBar: some View {
+        HStack(spacing: Space.m) {
+            Image(systemName: "repeat")
+                .font(Typo.caption.weight(.semibold))
+                .foregroundStyle(Theme.accent)
+                .accessibilityHidden(true)
+            Text(T("Want Pippa to do this regularly?", table: "App"))
+                .font(Typo.footnote)
+                .foregroundStyle(Theme.ink2)
+                .lineLimit(1)
+            Spacer(minLength: Space.s)
+            ActionPill(title: T("Save as routine…", table: "App")) {
+                openRoutineEditor(.fromText(chat.draft))
+            }
+            .help(T("Let Pippa do this regularly and place the result in For You", table: "App"))
+            Button {
+                withAnimation(Theme.leave) { dismissedRoutineDraftState.wrappedValue = chat.draft }
+            } label: {
+                Image(systemName: "xmark")
+                    .font(Typo.caption.weight(.bold)).imageScale(.small)
+                    .foregroundStyle(Theme.ink3)
+                    .frame(width: 22, height: 22).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(T("Close", table: "App"))
+            .accessibilityLabel(T("Close", table: "App"))
+        }
+        .padding(.horizontal, Space.l)
+        .padding(.vertical, Space.s)
+        .background(Theme.fill, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+                .strokeBorder(Theme.hairline, lineWidth: 1)
+        }
+        .accessibilityElement(children: .contain)
     }
 
     private var drawer: some View {
@@ -71,12 +176,8 @@ struct Composer: View {
                 }
             }
             if chat.canMakePDF && !chat.isMakingPDF {
-                Button { chat.makePDF() } label: {
-                    Label(T("One PDF", table: "App"), systemImage: "doc.richtext").font(Typo.footnote.weight(.medium))
-                }
-                .controlSize(.small)
-                .fixedSize()
-                .help(T("Make one PDF from these files, right here on your Mac", table: "App"))
+                ActionPill(title: T("One PDF", table: "App"), primary: true) { chat.makePDF() }
+                    .help(T("Make one PDF from these files, right here on your Mac", table: "App"))
             }
         }
         .padding(.horizontal, Space.ml).padding(.top, Space.ml).padding(.bottom, Space.ml + tuck)
@@ -89,13 +190,17 @@ struct Composer: View {
         VStack(alignment: .leading, spacing: Space.ml) {
             if chat.review == nil, let parked = chat.parkedReview { parkedRow(parked) }
             if let queued = chat.queuedHere { queuedRow(queued).transition(.opacity) }
+            if let frontApp = visibleFrontApp { frontAppChip(frontApp).transition(.opacity) }
             TextField(setup.canAnswer ? T("Ask Pippa…", table: "App") : T("Drop photos or PDFs for One PDF, or set up an AI above…", table: "App"),
                       text: $chat.draft, axis: .vertical)
                 .textFieldStyle(.plain).font(Typo.body).lineSpacing(4).lineLimit(1...10)
                 .focused($focused)
                 .onChange(of: chat.draft) { _, text in
-                    if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !trimmed.isEmpty {
                         PiSession.shared.prewarmForInput()
+                    } else if dismissedRoutineDraftState.wrappedValue != nil {
+                        dismissedRoutineDraftState.wrappedValue = nil
                     }
                     updateOffersRoutine()
                 }
@@ -109,9 +214,9 @@ struct Composer: View {
             HStack(spacing: Space.m) {
                 addButton
                 Spacer(minLength: Space.m)
-                if let recipient = chat.handoffDestination { askOnlineButton(recipient) }
-                if offersRoutine { routineButton.transition(.opacity) }
-                AIBadge(setup: setup)
+                if let recipient = chat.handoffDestination, hasContent {
+                    askOnlineButton(recipient).transition(.opacity)
+                }
                 micButton
                 if canSteer { steerButton.transition(.scale.combined(with: .opacity)) }
                 sendButton
@@ -121,9 +226,38 @@ struct Composer: View {
         .glass(Radius.chat, lifted: focused)
         .animation(Theme.quick, value: focused)
         .animation(Theme.quick, value: canSteer)
-        .animation(Theme.quick, value: offersRoutine)
+        .animation(Theme.quick, value: visibleFrontApp)
         .animation(Theme.quick, value: chat.queuedHere)
         .animation(Theme.quick, value: voice.state)
+    }
+
+    private func frontAppChip(_ app: String) -> some View {
+        HStack(spacing: Space.xs) {
+            Image(systemName: "macwindow")
+                .font(Typo.caption)
+                .foregroundStyle(Theme.ink3)
+                .accessibilityHidden(true)
+            Text(T("Looking at %@", table: "App", app))
+                .font(Typo.caption.weight(.medium))
+                .foregroundStyle(Theme.ink2)
+                .lineLimit(1)
+            Button {
+                withAnimation(Theme.leave) { chat.frontApp = nil }
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(Theme.ink3)
+                    .frame(width: 16, height: 16)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(T("Remove", table: "App"))
+            .accessibilityLabel(T("Remove", table: "App"))
+        }
+        .padding(.leading, Space.m).padding(.trailing, Space.xs)
+        .frame(height: 22)
+        .background(Theme.fill2, in: Capsule())
+        .padding(.horizontal, Space.xs)
     }
 
     /// A quiet 28 pt circle: a click starts dictating after what is typed, the next one keeps the words and stops.
@@ -164,7 +298,7 @@ struct Composer: View {
                 Button(T("Cancel", table: "App")) { voice.cancel() }
                     .controlSize(.small)
                     .help(T("Drop the dictated words", table: "App"))
-                Button(T("Done", table: "App")) { voice.stop() }
+                Button(T("Done", table: "Views")) { voice.stop() }
                     .controlSize(.small)
                     .help(T("Stop dictation and keep the words", table: "App"))
             case .stopping:
@@ -210,7 +344,7 @@ struct Composer: View {
         return HStack(spacing: Space.m) {
             Image(systemName: "clock").foregroundStyle(Theme.ink3).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(T("Queued", table: "App")).font(Typo.footnote.weight(.medium))
+                Text(T("Waiting", table: "Views")).font(Typo.footnote.weight(.medium))
                 Text(preview).font(Typo.caption).foregroundStyle(Theme.ink2).lineLimit(1).truncationMode(.tail)
             }
             Spacer(minLength: Space.m)
@@ -232,18 +366,6 @@ struct Composer: View {
         if offersRoutineState.wrappedValue != next { offersRoutineState.wrappedValue = next }
     }
 
-    private var routineButton: some View {
-        Button { openRoutineEditor(.fromText(chat.draft)) } label: {
-            Label(T("Save as routine…", table: "App"), systemImage: "repeat")
-                .font(Typo.caption.weight(.medium)).foregroundStyle(Theme.ink2)
-                .padding(.horizontal, 9).frame(height: 24)
-                .background(Theme.rowHover, in: Capsule())
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .help(T("Let Pippa do this regularly and place the result in For You", table: "App"))
-    }
-
     private var plus: some View {
         Image(systemName: "plus").font(Typo.callout.weight(.semibold)).foregroundStyle(Theme.ink2)
             .frame(width: 28, height: 28)
@@ -253,10 +375,11 @@ struct Composer: View {
 
     /// A review cancelled or not answered in this conversation, with every edit: continue it or let it go.
     private func parkedRow(_ parked: ShareReview) -> some View {
-        HStack(spacing: Space.m) {
+        let serviceName = Self.serviceName(for: parked.plan.destination)
+        return HStack(spacing: Space.m) {
             Image(systemName: "cloud").foregroundStyle(Theme.ink2).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(T("Your check for %@ is kept", table: "App", parked.plan.destination.provider)).font(Typo.footnote.weight(.medium))
+                Text(T("Your review for %@ is saved", table: "App", serviceName)).font(Typo.footnote.weight(.medium))
                 if let problem = parked.problem {
                     Text(problem).font(Typo.caption).foregroundStyle(Theme.need).lineLimit(2)
                 }
@@ -278,35 +401,36 @@ struct Composer: View {
         .accessibilityElement(children: .contain)
     }
 
-    /// Files, and with an online AI (or one for single questions) also what Pippa reads for it on this Mac first: each
-    /// opens the review that names the provider. A source set to "Only on this Mac" is shown, but can't be chosen.
-    @ViewBuilder private var addButton: some View {
-        let settings = SettingsModel.shared.inferenceSettings
-        if settings.usesOnlineAI || chat.handoffDestination != nil {
-            let rules = settings.sharing
-            Menu {
-                Button(T("Add Files…", table: "App")) { addFiles() }
+    /// One predictable "+" menu in every mode: Finder files and Photos always available, plus reviewed Mac excerpts
+    /// whenever an online AI or single-question handoff is configured.
+    private var addButton: some View {
+        let settings = settingsModel.inferenceSettings
+        let rules = settings.sharing
+        let showsOnlineExcerpts = settings.usesOnlineAI || chat.handoffDestination != nil
+        let photoTitle = T("Photo from Photos…", table: "App")
+        let photoBlocked = isRestrictedOnline && rules.photos != .ask
+        return Menu {
+            Button(T("Files from Finder…", table: "App")) { addFiles() }
+            Button(photoBlocked ? T("%@ (only on this Mac)", table: "App", photoTitle) : photoTitle) {
+                pickingPhoto.wrappedValue = true
+            }
+            .disabled(photoBlocked)
+            if showsOnlineExcerpts {
                 Divider()
                 if !settings.usesOnlineAI, let recipient = chat.handoffDestination {
-                    Text(T("For one question to %@", table: "App", recipient.provider))
+                    Text(T("For one question to %@", table: "App", Self.serviceName(for: recipient)))
                 }
                 shareItem(T("Selected Email in Mail", table: "App"), .mail, rules)
                 shareItem(T("Calendar, Next 7 Days", table: "App"), .calendar, rules)
-                shareItem(T("Open Reminders", table: "App"), .reminders, rules)
-                let photo = T("Photo from Photos…", table: "App")
-                Button(rules.photos == .ask ? photo : T("%@ (only on this Mac)", table: "App", photo)) { pickingPhoto.wrappedValue = true }
-                    .disabled(rules.photos != .ask)
-            } label: { plus }
-            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-            .disabled(chat.isAnswering)
-            .help(T("Add files, or share something from your Mac after checking it", table: "App"))
-            .accessibilityLabel(T("Add", table: "App"))
-        } else {
-            Button { addFiles() } label: { plus }
-                .buttonStyle(.plain)
-                .help(T("Add Files…", table: "App"))
-                .accessibilityLabel(T("Add Files…", table: "App"))
-        }
+                shareItem(T("Current Reminders", table: "App"), .reminders, rules)
+            }
+        } label: { plus }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        .disabled(chat.isAnswering)
+        .help(showsOnlineExcerpts
+              ? T("Add files, a photo, or share something from your Mac after checking it", table: "App")
+              : T("Add files or a photo", table: "App"))
+        .accessibilityLabel(T("Add", table: "App"))
     }
 
     private func shareItem(_ title: String, _ source: SharingSource, _ rules: SourceSharing) -> some View {
@@ -316,8 +440,9 @@ struct Composer: View {
 
     /// While conversations stay on this Mac: one question to the online AI used before, after the review.
     private func askOnlineButton(_ recipient: ShareDestination) -> some View {
-        Button { chat.askOnline() } label: {
-            Label(T("Ask %@…", table: "App", recipient.provider), systemImage: "cloud")
+        let serviceName = Self.serviceName(for: recipient)
+        return Button { chat.askOnline() } label: {
+            Label(T("Ask %@…", table: "App", serviceName), systemImage: "cloud")
                 .font(Typo.caption.weight(.medium)).foregroundStyle(Theme.ink2)
                 .padding(.horizontal, 9).frame(height: 24)
                 .background(Theme.rowHover, in: Capsule())
@@ -325,7 +450,17 @@ struct Composer: View {
         }
         .buttonStyle(.plain)
         .disabled(chat.isAnswering || !(hasContent || chat.current?.messages.isEmpty == false))
-        .help(T("Check what goes to %@, then send this one question there", table: "App", recipient.label))
+        .help(T("Check what goes to %@, then send this one question there", table: "App", serviceName))
+    }
+
+    private static func serviceName(for destination: ShareDestination) -> String {
+        if destination.key.hasPrefix("pi|") {
+            let parts = destination.key.split(separator: "|")
+            if parts.count >= 2 {
+                return OnlineServiceNames.displayName(for: String(parts[1]), fallback: destination.provider)
+            }
+        }
+        return OnlineServiceNames.displayName(for: destination.provider, fallback: destination.provider)
     }
 
     /// One 32 pt circle in one place: Send (the accent as soon as there is something to send, quiet grey before), or
@@ -425,13 +560,10 @@ struct AIBadge: View {
     /// A laptop for this Mac, a cloud for an online AI; the island's badge uses the same.
     @MainActor static func symbol(_ setup: SetupModel) -> String { setup.usesOnlineAI ? "cloud" : "laptopcomputer" }
 
-    /// Which AI answers: on this Mac, ChatGPT or the connected model, by the names Settings shows ("OpenAI · GPT-6.1
-    /// Terra"); the model's ID only when it has no name. From the settings in memory, never from disk: the composer
-    /// asks for it on every redraw. The only place in the main window that names the model.
+    /// Which AI answers: on this Mac, or the familiar online service name (ChatGPT, Claude, Google Gemini).
     @MainActor static func label(_ setup: SetupModel) -> String {
         let settings = SettingsModel.shared.inferenceSettings
-        if let selected = settings.activePiModel { return selected.providerName + " · " + selected.modelDisplayName }
-        if let connection = PiOnlineProvider.activeConnection(settings) { return connection.displayName }
+        if settings.usesOnlineAI { return OnlineServiceNames.activeLabel(for: settings) }
         switch setup.state {
         case .ready: return T("On this Mac", table: "App")
         case .preparing: return T("Getting ready…", table: "App")

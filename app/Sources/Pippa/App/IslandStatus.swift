@@ -43,12 +43,16 @@ struct IslandStatus: Equatable {
     static func current(chat: ChatModel, setup: SetupModel, questions: Int, flash: ChatModel.Unseen?, targeted: Bool) -> IslandStatus {
         if targeted { return IslandStatus(tone: .working, label: T("Drop something on me!", table: "App"), targeted: true) }
         if questions > 0 { return IslandStatus(tone: .needsYou, label: T("Pippa has a question", table: "Island")) }
+        if VoiceInputModel.shared.isListening { return IslandStatus(tone: .working, label: T("Listening…", table: "Island")) }
         if chat.isAnswering {
             if let wait = chat.retryWait { return IslandStatus(tone: .working, label: ChatModel.retryLabel(wait)) }
             let last = chat.answering?.messages.last
             if let step = last?.steps.last(where: { !$0.done }) { return IslandStatus(tone: .working, label: step.label) }
             if chat.isWriting { return IslandStatus(tone: .working, label: T("Writing…", table: "App"), writing: true) }
             return IslandStatus(tone: .working, label: chat.startingAI ? T("Starting my AI…", table: "App") : T("Thinking…", table: "App"))
+        }
+        if chat.isMakingPDF {
+            return IslandStatus(tone: .working, label: T("Making one PDF…", table: "App"))
         }
         if !setup.usesOnlineAI {
             switch setup.state {
@@ -62,7 +66,9 @@ struct IslandStatus: Equatable {
         switch flash {
         case .answer: return IslandStatus(tone: .done, label: T("Your answer is ready", table: "App"))
         case .failed: return IslandStatus(tone: .failed, label: T("That didn’t work", table: "App"))
-        case nil: return .rest
+        case nil:
+            if setup.justBecameReady { return IslandStatus(tone: .done, label: T("Pippa is ready", table: "App")) }
+            return .rest
         }
     }
 

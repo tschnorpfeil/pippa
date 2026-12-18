@@ -78,7 +78,11 @@ enum AppMover {
             let failed = NSAlert()
             failed.messageText = T("Pippa couldn’t move herself.", table: "App")
             failed.informativeText = T("Drag Pippa into the Applications folder in Finder. Until then she works from here.", table: "App")
-            failed.runModal()
+            failed.addButton(withTitle: T("OK", table: "App"))
+            failed.addButton(withTitle: T("Open Applications Folder", table: "App"))
+            if failed.runModal() == .alertSecondButtonReturn {
+                NSWorkspace.shared.open(URL(fileURLWithPath: "/Applications"))
+            }
             return false
         }
         // The original in Downloads (behind App Translocation) is no longer needed; a disk image is ejected after the

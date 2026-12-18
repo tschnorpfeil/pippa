@@ -32,7 +32,7 @@ final class PiProviderSettingsModel: ObservableObject {
     }
     func refresh(selection: PiModelSelection? = nil, online: Bool = false) {
         guard !busy else { return }
-        guard let client = client() else { problem = T("The provider setup is unavailable. Please reopen Pippa.", table: "Settings"); return }
+        guard let client = client() else { problem = T("Online AI setup isn’t available right now. Please reopen Pippa.", table: "Settings"); return }
         loading = true; problem = nil
         operation = client
         let generation = UUID(); self.generation = generation
@@ -43,7 +43,7 @@ final class PiProviderSettingsModel: ObservableObject {
                 guard self.generation == generation, !Task.isCancelled else { return }
                 providers = PiProvider.ordered(result.providers ?? [])
                 if providers.isEmpty {
-                    problem = T("No providers are available. Try refreshing the list.", table: "Settings")
+                    problem = T("No online AIs are available right now. Try refreshing the list.", table: "Settings")
                     return
                 }
                 let preferred = selection?.providerID ?? selectedID
@@ -129,8 +129,8 @@ final class PiProviderSettingsModel: ObservableObject {
             switch failure {
             case .cancelled: return
             case .portBusy: problem = T("Another sign-in is still open. Close it and try again.", table: "Settings")
-            case .unavailable: problem = T("The provider setup is unavailable. Please reopen Pippa.", table: "Settings")
-            case .signedOut: problem = T("Your sign-in expired. Reconnect this provider and try again.", table: "Settings")
+            case .unavailable: problem = T("Online AI setup isn’t available right now. Please reopen Pippa.", table: "Settings")
+            case .signedOut: problem = T("Your sign-in expired. Sign in again and try once more.", table: "Settings")
             case .failed: problem = T("The connection didn’t work. Please try again.", table: "Settings")
             }
         } else { problem = T("The connection didn’t work. Please try again.", table: "Settings") }

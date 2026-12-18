@@ -157,6 +157,14 @@ public enum NotesScript {
 public struct SystemNotesReader: NotesReading {
     public init() {}
 
+    /// Checks Notes automation permission without launching Notes in the background.
+    public static func nonLaunchingAccess() async -> IntegrationAccess {
+        guard AppleEvents.isRunning(bundle: NotesScript.bundleIdentifier) else {
+            return .unavailable(L("Open Notes to check this.", table: "Core"))
+        }
+        return await AppleEvents.permission(bundle: NotesScript.bundleIdentifier, appName: NotesScript.appName, ask: false)
+    }
+
     public func access(ask: Bool) async -> IntegrationAccess {
         _ = await AppleEvents.launchHidden(bundle: NotesScript.bundleIdentifier)
         return await AppleEvents.permission(bundle: NotesScript.bundleIdentifier, appName: NotesScript.appName, ask: ask)

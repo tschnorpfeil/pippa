@@ -4,229 +4,366 @@ import SwiftUI
 
 struct PiProviderSettings: View {
     @ObservedObject var settings: SettingsModel
+    @ObservedObject private var chat = ChatModel.shared
+    var embedded = false
     private let providerState = StateObject(wrappedValue: PiProviderSettingsModel())
     private var provider: PiProviderSettingsModel { providerState.wrappedValue }
-    private let showProvidersState = State(initialValue: false)
-    private var showProviders: Bool {
-        get { showProvidersState.wrappedValue }
-        nonmutating set { showProvidersState.wrappedValue = newValue }
+    private let showServicesState = State(initialValue: false)
+    private var showServices: Bool {
+        get { showServicesState.wrappedValue }
+        nonmutating set { showServicesState.wrappedValue = newValue }
     }
-    private let providerSearchState = State(initialValue: "")
-    private var providerSearch: String {
-        get { providerSearchState.wrappedValue }
-        nonmutating set { providerSearchState.wrappedValue = newValue }
+    private let serviceSearchState = State(initialValue: "")
+    private var serviceSearch: String {
+        get { serviceSearchState.wrappedValue }
+        nonmutating set { serviceSearchState.wrappedValue = newValue }
     }
-    private let modelSearchState = State(initialValue: "")
-    private var modelSearch: String {
-        get { modelSearchState.wrappedValue }
-        nonmutating set { modelSearchState.wrappedValue = newValue }
+    private let versionSearchState = State(initialValue: "")
+    private var versionSearch: String {
+        get { versionSearchState.wrappedValue }
+        nonmutating set { versionSearchState.wrappedValue = newValue }
     }
     private let confirmDisconnectState = State(initialValue: false)
     private var confirmDisconnect: Bool {
         get { confirmDisconnectState.wrappedValue }
         nonmutating set { confirmDisconnectState.wrappedValue = newValue }
     }
-    private var blocked: Bool { provider.busy || settings.isActiveWork }
+    private let allServicesExpandedState = State(initialValue: false)
+    private var allServicesExpanded: Bool {
+        get { allServicesExpandedState.wrappedValue }
+        nonmutating set { allServicesExpandedState.wrappedValue = newValue }
+    }
+
+    private var blocked: Bool { provider.busy || settings.isActiveWork || chat.isAnswering }
     private var active: PiModelSelection? { settings.inferenceSettings.activePiModel }
-    private var matchingModels: [PiProvider.Model] {
+    private var preferredSelection: PiModelSelection? { active ?? settings.inferenceSettings.handoffModel }
+
+    private var matchingVersions: [PiProvider.Model] {
         (provider.selected?.orderedModels() ?? []).filter {
-            modelSearch.isEmpty || $0.name.localizedCaseInsensitiveContains(modelSearch) || $0.id.localizedCaseInsensitiveContains(modelSearch)
+            versionSearch.isEmpty || $0.name.localizedCaseInsensitiveContains(versionSearch) || $0.id.localizedCaseInsensitiveContains(versionSearch)
         }
     }
 
-    /// The model's display name; the raw ID only when Pi lists no name.
-    private func modelName(_ model: PiProvider.Model) -> String { model.name.isEmpty ? model.id : model.name }
+    /// Friendly everyday name for a service.
+    private func displayName(for item: PiProvider) -> String {
+        OnlineServiceNames.displayName(for: item.id, fallback: item.name)
+    }
 
-    /// The name of the model in use, from the provider list, or as saved with the selection.
-    private func activeModelName(_ selection: PiModelSelection) -> String {
-        provider.providers.first { $0.id == selection.providerID }?.models.first { $0.id == selection.modelID }.map(modelName)
-            ?? selection.modelDisplayName
+    private var selectedDisplayName: String {
+        provider.selected.map(displayName(for:)) ?? T("Online AI", table: "Settings")
+    }
+
+    /// The version's display name; its raw ID only when no name is listed.
+    private func versionName(_ version: PiProvider.Model) -> String {
+        version.name.isEmpty ? version.id : version.name
     }
 
     private var statusLine: String {
-        if let active { return T("Using %@ · %@", table: "Settings", active.providerName, activeModelName(active)) }
-        if let own = PiOnlineProvider.activeConnection(settings.inferenceSettings) {
-            return T("Using %@ · %@", table: "Settings", own.provider.displayName, own.modelID)
+        if settings.inferenceSettings.usesOnlineAI {
+            return T("Using %@", table: "Settings", OnlineServiceNames.activeLabel(for: settings.inferenceSettings))
         }
         return T("Off · Pippa uses the AI on this Mac.", table: "Settings")
     }
 
     var body: some View {
-        SettingsSection(title: T("Online AI", table: "Settings")) {
-            SettingsRow(title: statusLine,
-                        detail: T("Connect an account, choose a model, and use it for conversations. You can switch back at any time.", table: "Settings"),
-                        selectable: true) {
-                if settings.inferenceSettings.usesOnlineAI {
-                    Button(T("Use this Mac", table: "Settings")) { useLocal() }.pippa(.quiet).disabled(blocked)
+        Group {
+            if embedded {
+                VStack(alignment: .leading, spacing: 0) {
+                    embeddedContent
+                }
+            } else {
+                SettingsSection(title: T("Online AI", table: "Settings")) {
+                    SettingsRow(title: statusLine,
+                                detail: T("Connect an online AI account for your conversations. You can switch back to this Mac anytime.", table: "Settings"),
+                                selectable: true) {
+                        if settings.inferenceSettings.usesOnlineAI {
+                            Button(T("Use this Mac", table: "Settings")) { useLocal() }.pippa(.quiet).disabled(blocked)
+                        }
+                    }
+                    if provider.providers.isEmpty && provider.loading {
+                        SettingsDivider()
+                        loadingRow
+                    } else if !provider.providers.isEmpty {
+                        serviceFields
+                    }
+                    problemRow
                 }
             }
-            if provider.providers.isEmpty && provider.loading {
-                SettingsDivider()
-                HStack(spacing: Space.m) { ProgressView().controlSize(.small); Text(T("Loading providers…", table: "Settings")) }
-                    .settingsBlock()
-            } else if !provider.providers.isEmpty {
-                providerFields
-            }
-            if let problem = provider.problem {
-                SettingsDivider()
-                HStack(spacing: Space.l) {
-                    Text(problem).font(Typo.footnote).foregroundStyle(Theme.need).fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: Space.m)
-                    if provider.providers.isEmpty {
-                        Button(T("Try again", table: "Settings")) { provider.refresh(selection: active) }.pippa(.secondary).disabled(blocked)
-                            .fixedSize()
-                    }
-                }.settingsBlock()
-            }
         }
-        .onChange(of: provider.selectedID) { _, _ in modelSearch = "" }
-        .onAppear { provider.refresh(selection: active) }
+        .onChange(of: provider.selectedID) { _, _ in versionSearch = "" }
+        .onAppear { provider.refresh(selection: preferredSelection) }
         .onDisappear { provider.cancel() }
         .sheet(isPresented: Binding(get: { provider.connecting }, set: { if !$0 { provider.cancel() } })) {
             ProviderLoginSheet(provider: provider)
         }
-        .confirmationDialog(T("Disconnect this provider?", table: "Settings"), isPresented: confirmDisconnectState.projectedValue) {
+        .confirmationDialog(T("Disconnect %@?", table: "Settings", selectedDisplayName),
+                            isPresented: confirmDisconnectState.projectedValue) {
             Button(T("Disconnect", table: "Settings"), role: .destructive) { provider.disconnect(settings: settings) }
+            Button(T("Cancel", table: "Settings"), role: .cancel) {}
         } message: {
-            Text(T("This also signs the provider out of Pi in Terminal. Credentials supplied outside Pippa may still apply.", table: "Settings"))
+            Text(T("Pippa will sign out of %@ and switch back to this Mac. You can reconnect anytime.", table: "Settings", selectedDisplayName))
         }
     }
 
-    @ViewBuilder private var providerFields: some View {
-        SettingsDivider()
-        SettingsRow(title: T("Provider", table: "Settings")) {
-            Button { showProviders = true } label: {
-                HStack(spacing: Space.m) {
-                    Text(provider.selected?.name ?? T("Choose a provider", table: "Settings"))
-                    Image(systemName: "chevron.up.chevron.down").font(Typo.caption)
+    @ViewBuilder private var embeddedContent: some View {
+        if provider.providers.isEmpty && provider.loading {
+            loadingRow
+        } else if !provider.providers.isEmpty {
+            if let selected = provider.selected, selected.configured {
+                accountActionsRow(selected)
+                SettingsDivider()
+            }
+            HStack(spacing: Space.xl) {
+                Button(T("Refresh list", table: "Settings")) { provider.refresh(online: true) }
+                    .pippa(.quiet)
+                    .disabled(blocked)
+                Spacer()
+            }
+            .settingsBlock()
+            SettingsDivider()
+            DisclosureGroup(isExpanded: allServicesExpandedState.projectedValue) {
+                VStack(alignment: .leading, spacing: 0) {
+                    serviceFields
                 }
-            }.pippa(.secondary).disabled(blocked)
-                .popover(isPresented: showProvidersState.projectedValue) { providerPicker }
+                .padding(.top, Space.xs)
+            } label: {
+                Text(T("All services & options…", table: "Settings"))
+                    .font(Typo.callout)
+                    .foregroundStyle(Theme.ink)
+            }
+            .settingsBlock()
         }
-        if let selected = provider.selected {
+        problemRow
+    }
+
+    private var loadingRow: some View {
+        HStack(spacing: Space.m) {
+            ProgressView().controlSize(.small)
+            Text(T("Loading online AIs…", table: "Settings")).foregroundStyle(Theme.ink2)
+        }
+        .settingsBlock()
+    }
+
+    @ViewBuilder private var problemRow: some View {
+        if let problem = provider.problem {
             SettingsDivider()
             HStack(spacing: Space.l) {
-                if selected.configured {
-                    SettingsStatus(symbol: "checkmark.circle.fill", color: Theme.ok, text: T("Connected", table: "Settings"))
-                } else {
-                    Text(T("Connect your account", table: "Settings")).foregroundStyle(Theme.ink)
-                }
+                Text(problem)
+                    .font(Typo.footnote)
+                    .foregroundStyle(Theme.need)
+                    .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: Space.m)
-                if selected.configured {
-                    HStack(spacing: Space.xl) {
-                        if !selected.methods.isEmpty {
-                            Menu(T("Reconnect", table: "Settings")) {
-                                ForEach(selected.methods) { method in
-                                    Button(method.name) { provider.connect(method: method.id) }
-                                }
-                            }.menuStyle(.borderlessButton).foregroundStyle(Theme.accent).fixedSize().disabled(blocked)
-                        }
-                        Button(T("Disconnect", table: "Settings")) { confirmDisconnect = true }.pippa(.quiet).disabled(blocked)
-                    }.fixedSize()
+                if provider.providers.isEmpty {
+                    Button(T("Try again", table: "Settings")) { provider.refresh(selection: preferredSelection) }
+                        .pippa(.secondary)
+                        .disabled(blocked)
+                        .fixedSize()
                 }
-            }.settingsBlock()
+            }
+            .settingsBlock()
+        }
+    }
+
+    /// Plain-language consumer label for a login method instead of raw Pi method names.
+    private func methodLabel(_ method: PiProvider.Method, in selected: PiProvider) -> String {
+        if OnlineServiceNames.isAPIKeyMethod(method) {
+            return T("Enter access key…", table: "Settings")
+        }
+        let signInMethods = selected.methods.filter { !OnlineServiceNames.isAPIKeyMethod($0) }
+        if signInMethods.count == 1 {
+            return T("Sign in with %@", table: "Settings", displayName(for: selected))
+        }
+        return method.name
+    }
+
+    private func accountActionsRow(_ selected: PiProvider) -> some View {
+        let name = displayName(for: selected)
+        return HStack(spacing: Space.l) {
+            if selected.configured {
+                SettingsStatus(symbol: "checkmark.circle.fill", color: Theme.ok,
+                               text: T("%@ connected", table: "Settings", name))
+            } else {
+                Text(T("Connect your account", table: "Settings")).foregroundStyle(Theme.ink)
+            }
+            Spacer(minLength: Space.m)
+            if selected.configured {
+                HStack(spacing: Space.xl) {
+                    if !selected.methods.isEmpty {
+                        Menu(T("Reconnect", table: "Settings")) {
+                            ForEach(selected.methods) { method in
+                                Button(methodLabel(method, in: selected)) { provider.connect(method: method.id) }
+                            }
+                        }
+                        .menuStyle(.borderlessButton)
+                        .foregroundStyle(Theme.accent)
+                        .fixedSize()
+                        .disabled(blocked)
+                    }
+                    Button(T("Disconnect", table: "Settings")) { confirmDisconnect = true }
+                        .pippa(.quiet)
+                        .disabled(blocked)
+                }
+                .fixedSize()
+            }
+        }
+        .settingsBlock()
+    }
+
+    @ViewBuilder private var serviceFields: some View {
+        if !embedded { SettingsDivider() }
+        SettingsRow(title: T("Online service", table: "Settings")) {
+            Button { showServices = true } label: {
+                HStack(spacing: Space.m) {
+                    Text(provider.selected.map(displayName(for:)) ?? T("Choose a service", table: "Settings"))
+                    Image(systemName: "chevron.up.chevron.down").font(Typo.caption)
+                }
+            }
+            .pippa(.secondary)
+            .disabled(blocked)
+            .popover(isPresented: showServicesState.projectedValue) { servicePicker }
+        }
+        if let selected = provider.selected {
+            let serviceName = displayName(for: selected)
+            if !embedded {
+                SettingsDivider()
+                accountActionsRow(selected)
+            }
             if !selected.configured || selected.models.isEmpty {
                 SettingsDivider()
                 VStack(alignment: .leading, spacing: Space.l) {
                     if !selected.configured {
-                        OnlineDataFlowStrip(providerName: selected.name)
+                        OnlineDataFlowStrip(providerName: serviceName)
                     }
                     ForEach(selected.methods) { method in
-                        Button(method.name) { provider.connect(method: method.id) }.pippa(.secondary).disabled(blocked)
+                        Button(methodLabel(method, in: selected)) { provider.connect(method: method.id) }.pippa(.secondary).disabled(blocked)
                     }
-                    SettingsNote(T("Sign-in and credentials are managed by Pi and shared with Pi in Terminal.", table: "Settings"))
+                    SettingsNote(T("Your sign-in stays private on this Mac.", table: "Settings"))
                     if selected.methods.isEmpty {
-                        SettingsNote(T("This provider uses external configuration. Set it up in Pi, then refresh here.", table: "Settings"))
+                        SettingsNote(T("This service needs extra setup outside Pippa. Once it’s set up, refresh the list here.", table: "Settings"))
                     }
-                }.settingsBlock()
+                }
+                .settingsBlock()
             }
             if selected.configured && !selected.models.isEmpty {
                 SettingsDivider()
-                modelChooser(selected)
+                versionChooser(selected)
                 SettingsDivider()
                 HStack(spacing: Space.l) {
-                    SettingsNote(T("What you type will be sent to %@. Anything from your Mac goes along only after you check it.", table: "Settings", selected.name))
+                    SettingsNote(T("What you type will be sent to %@. Anything from your Mac goes along only after you check it.", table: "Settings", serviceName))
                     Spacer(minLength: Space.m)
-                    Button(T("Use %@", table: "Settings", selected.name)) { useSelected(selected) }.pippa(.primary)
+                    Button(T("Use %@", table: "Settings", serviceName)) { useSelected(selected) }
+                        .pippa(.primary)
                         .disabled(blocked || !selected.configured || !selected.models.contains(where: { $0.id == provider.modelID })
                                   || (active?.providerID == selected.id && active?.modelID == provider.modelID))
                         .fixedSize()
-                }.settingsBlock()
+                }
+                .settingsBlock()
             } else if selected.configured {
                 SettingsDivider()
-                SettingsNote(T("No chat models are available for this account yet. Refresh or reconnect to try again.", table: "Settings"))
+                SettingsNote(T("No options are available for this account yet. Refresh or reconnect to try again.", table: "Settings"))
                     .settingsBlock()
             }
         }
-        SettingsDivider()
-        Button(T("Refresh providers", table: "Settings")) { provider.refresh(online: true) }.pippa(.quiet).disabled(blocked)
-            .settingsBlock()
+        if !embedded {
+            SettingsDivider()
+            Button(T("Refresh list", table: "Settings")) { provider.refresh(online: true) }
+                .pippa(.quiet)
+                .disabled(blocked)
+                .settingsBlock()
+        }
     }
 
-    /// The search field and the list of models, by display name. Search still matches the ID.
-    private func modelChooser(_ selected: PiProvider) -> some View {
+    /// The search field and list of AI versions for the chosen service.
+    private func versionChooser(_ selected: PiProvider) -> some View {
         VStack(alignment: .leading, spacing: Space.l) {
-            Text(T("Choose a model", table: "Settings")).font(Typo.callout).foregroundStyle(Theme.ink)
-            TextField("", text: modelSearchState.projectedValue, prompt: Text(T("Search models", table: "Settings")))
-                .textFieldStyle(.roundedBorder).labelsHidden().accessibilityLabel(T("Search models", table: "Settings"))
+            Text(T("Choose a version", table: "Settings")).font(Typo.callout).foregroundStyle(Theme.ink)
+            TextField("", text: versionSearchState.projectedValue, prompt: Text(T("Search versions", table: "Settings")))
+                .textFieldStyle(.roundedBorder)
+                .labelsHidden()
+                .accessibilityLabel(T("Search versions", table: "Settings"))
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: Space.xxs) {
-                        ForEach(matchingModels) { model in
-                            let chosen = provider.modelID == model.id
-                            Button { provider.modelID = model.id } label: {
+                        ForEach(matchingVersions) { version in
+                            let chosen = provider.modelID == version.id
+                            Button { provider.modelID = version.id } label: {
                                 HStack(spacing: Space.m) {
-                                    Text(modelName(model)).foregroundStyle(Theme.ink).lineLimit(1)
-                                    if model.id == selected.defaultModel { RecommendedBadge() }
+                                    Text(versionName(version)).foregroundStyle(Theme.ink).lineLimit(1)
+                                    if version.id == selected.defaultModel { RecommendedBadge() }
                                     Spacer(minLength: Space.xs)
                                     if chosen { Image(systemName: "checkmark").foregroundStyle(Theme.accent) }
                                 }
-                                .padding(.horizontal, Space.l).padding(.vertical, Space.m)
+                                .padding(.horizontal, Space.l)
+                                .padding(.vertical, Space.m)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .background(chosen ? Theme.accentTint : .clear, in: RoundedRectangle(cornerRadius: Radius.row, style: .continuous))
                                 .contentShape(Rectangle())
-                            }.buttonStyle(.plain).id(model.id).disabled(blocked)
-                                .accessibilityAddTraits(chosen ? .isSelected : [])
+                            }
+                            .buttonStyle(.plain)
+                            .id(version.id)
+                            .disabled(blocked)
+                            .accessibilityAddTraits(chosen ? .isSelected : [])
                         }
-                        if matchingModels.isEmpty {
-                            Text(T("No matching models", table: "Settings")).font(Typo.footnote).foregroundStyle(Theme.ink2)
+                        if matchingVersions.isEmpty {
+                            Text(T("No matching versions", table: "Settings"))
+                                .font(Typo.footnote)
+                                .foregroundStyle(Theme.ink2)
                                 .padding(Space.l)
                         }
-                    }.padding(Space.xs)
-                }.frame(minHeight: 140, maxHeight: 220)
-                    // Concentric with the group's 12 pt corners: 8 pt here, 6 pt for the chosen row inside.
-                    .background(Theme.fill, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
-                    .onAppear { proxy.scrollTo(provider.modelID, anchor: .center) }
+                    }
+                    .padding(Space.xs)
+                }
+                .frame(minHeight: 140, maxHeight: 220)
+                // Concentric with the group's 12 pt corners: 8 pt here, 6 pt for the chosen row inside.
+                .background(Theme.fill, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+                .onAppear { proxy.scrollTo(provider.modelID, anchor: .center) }
             }
-        }.settingsBlock()
+        }
+        .settingsBlock()
     }
 
-    private var providerPicker: some View {
+    private var servicePicker: some View {
         VStack(spacing: Space.m) {
-            TextField(T("Search providers", table: "Settings"), text: providerSearchState.projectedValue).textFieldStyle(.roundedBorder)
-                .padding(.horizontal, Space.ml).padding(.top, Space.ml)
+            TextField(T("Search services", table: "Settings"), text: serviceSearchState.projectedValue)
+                .textFieldStyle(.roundedBorder)
+                .padding(.horizontal, Space.ml)
+                .padding(.top, Space.ml)
             ScrollView {
                 LazyVStack(spacing: 0) {
-                    ForEach(provider.providers.filter { providerSearch.isEmpty || $0.name.localizedCaseInsensitiveContains(providerSearch) || $0.id.localizedCaseInsensitiveContains(providerSearch) }) { item in
+                    ForEach(provider.providers.filter { item in
+                        let friendly = displayName(for: item)
+                        return serviceSearch.isEmpty
+                            || friendly.localizedCaseInsensitiveContains(serviceSearch)
+                            || item.name.localizedCaseInsensitiveContains(serviceSearch)
+                            || item.id.localizedCaseInsensitiveContains(serviceSearch)
+                    }) { item in
                         Button {
                             provider.select(item.id, preferredModel: active?.providerID == item.id ? active?.modelID : nil)
-                            showProviders = false
+                            showServices = false
                         } label: {
                             HStack {
-                                Text(item.name)
+                                Text(displayName(for: item))
                                 Spacer()
                                 if item.configured { Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.ok) }
-                            }.font(Typo.callout).foregroundStyle(Theme.ink).padding(Space.ml).contentShape(Rectangle())
-                        }.buttonStyle(.plain)
+                            }
+                            .font(Typo.callout)
+                            .foregroundStyle(Theme.ink)
+                            .padding(Space.ml)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
             }
-        }.frame(width: 360, height: 350)
+        }
+        .frame(width: 360, height: 350)
     }
+
     private func useLocal() {
         do { try settings.saveInferenceSettings(settings.inferenceSettings.onThisMac()) } catch { provider.report(error) }
     }
-    /// Signing in only connects; this button, naming the provider, is what sends conversations there.
+
+    /// Signing in only connects; this button, naming the service, is what sends conversations there.
     private func useSelected(_ selected: PiProvider) {
         guard let model = selected.models.first(where: { $0.id == provider.modelID }) else { return }
         do {
@@ -247,19 +384,32 @@ struct ProviderLoginSheet: View {
         get { answerState.wrappedValue }
         nonmutating set { answerState.wrappedValue = newValue }
     }
+
+    private var serviceName: String {
+        provider.selected.map { OnlineServiceNames.displayName(for: $0.id, fallback: $0.name) } ?? ""
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: Space.xl) {
-            Text(T("Connect %@", table: "Settings", provider.selected?.name ?? "")).font(Typo.headline)
-            SettingsNote(T("Pi handles the sign-in. API keys and sign-in tokens are stored in Pi’s credential file on this Mac.", table: "Settings"))
+            Text(T("Connect %@", table: "Settings", serviceName)).font(Typo.headline)
+            SettingsNote(T("Your sign-in stays private on this Mac and is never shared with Pippa.", table: "Settings"))
             if !provider.progress.isEmpty {
-                ScrollView { Text(provider.progress).textSelection(.enabled).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading) }
-                    .frame(maxHeight: 120)
+                ScrollView {
+                    Text(provider.progress)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(maxHeight: 120)
             }
             if let code = provider.deviceCode {
                 HStack(spacing: Space.l) {
                     Text(code).font(Typo.body.monospaced()).textSelection(.enabled)
-                    Button(T("Copy code", table: "Settings")) { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(code, forType: .string) }
-                        .pippa(.secondary)
+                    Button(T("Copy code", table: "Settings")) {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(code, forType: .string)
+                    }
+                    .pippa(.secondary)
                 }
             }
             if let url = provider.browserURL {
@@ -272,26 +422,44 @@ struct ProviderLoginSheet: View {
                         Button(option.label) { provider.respond(option.id) }.pippa(.secondary)
                     }
                 } else if prompt.type == "secret" {
-                    SecureField(prompt.placeholder ?? "", text: answerState.projectedValue).textFieldStyle(.roundedBorder).onSubmit(submit)
+                    SecureField(prompt.placeholder ?? "", text: answerState.projectedValue)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit(submit)
                 } else {
-                    TextField(prompt.placeholder ?? "", text: answerState.projectedValue).textFieldStyle(.roundedBorder).onSubmit(submit)
+                    TextField(prompt.placeholder ?? "", text: answerState.projectedValue)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit(submit)
                 }
             } else {
-                HStack(spacing: Space.m) { ProgressView().controlSize(.small); Text(T("Waiting for sign-in…", table: "Settings")) }
+                HStack(spacing: Space.m) {
+                    ProgressView().controlSize(.small)
+                    Text(T("Waiting for sign-in…", table: "Settings"))
+                }
             }
             // One row: the way back, then the one main action when the sheet asks for typed text.
             HStack(spacing: Space.xl) {
                 Spacer()
-                Button(T("Cancel", table: "Settings")) { answer = ""; provider.cancel() }.keyboardShortcut(.cancelAction).pippa(.quiet)
+                Button(T("Cancel", table: "Settings")) { answer = ""; provider.cancel() }
+                    .keyboardShortcut(.cancelAction)
+                    .pippa(.quiet)
                 if let prompt = provider.prompt, prompt.type != "select" {
-                    Button(T("Continue", table: "Settings"), action: submit).pippa(.primary).disabled(prompt.type == "secret" && answer.isEmpty)
+                    Button(T("Continue", table: "Settings"), action: submit)
+                        .pippa(.primary)
+                        .disabled(prompt.type == "secret" && answer.isEmpty)
                 }
             }
         }
-        .font(Typo.callout).foregroundStyle(Theme.ink)
-        .padding(Space.x3).frame(width: 460)
+        .font(Typo.callout)
+        .foregroundStyle(Theme.ink)
+        .padding(Space.x3)
+        .frame(width: 460)
         .background(Color(nsColor: Theme.chatTint))
         .onChange(of: provider.prompt?.id) { _, _ in answer = "" }
     }
-    private func submit() { let value = answer; answer = ""; provider.respond(value) }
+
+    private func submit() {
+        let value = answer
+        answer = ""
+        provider.respond(value)
+    }
 }

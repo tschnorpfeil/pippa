@@ -59,6 +59,8 @@ final class ProactivityCoordinator: ObservableObject {
     @Published private(set) var suggestedTemplates: [ProactiveRoutineTemplate] = []
     /// Set `true` by `openDesk()`, consumed by `ChatView` to switch to the "For You" Desk.
     @Published var openDeskRequested: Bool = false
+    /// Incremented by `openDesk()` so an already-open `ProactiveDeskView` switches to the Ready tab when items wait.
+    @Published private(set) var openDeskToken: UInt64 = 0
     /// Incremented whenever any flow explicitly opens the chat (⌘N, Open in Chat, Island, file drop) so `ChatView` leaves "For You".
     @Published private(set) var openChatToken: UInt64 = 0
     /// True when saved routines exist on disk (checked via file presence without opening SQLite while OFF) so Pause can Resume.
@@ -199,6 +201,7 @@ final class ProactivityCoordinator: ObservableObject {
         Island.shared.close()
         ChatWindow.shared.show()
         openDeskRequested = true
+        openDeskToken &+= 1
     }
 
     /// Signals `ChatView` to leave "For You" and show the chat (e.g. ⌘N, Open in Chat, Island, file drop).
@@ -255,19 +258,73 @@ final class ProactivityCoordinator: ObservableObject {
 
     func resetMuted() { update { $0.mutedKinds = [] } }
 
-    /// Reusable `NSOpenPanel` folder picker returning path and optional security-scoped bookmark.
-    func chooseFolderForRoutine() -> (path: String, bookmark: Data?)? {
+    /// Builds a folder path + optional bookmark for a chosen or preset folder URL.
+    func folderSelection(for url: URL) -> (path: String, bookmark: Data?) {
+        (url.path, Self.folderBookmark(for: url))
+    }
+
+    /// Creates a folder bookmark without `.withSecurityScope` when running unsandboxed.
+    nonisolated static func folderBookmark(for url: URL) -> Data? {
+        if ProcessInfo.processInfo.environment["APP_SANDBOX_CONTAINER_ID"] != nil,
+           let scoped = try? url.bookmarkData(options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil) {
+            return scoped
+        }
+        return try? url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
+    }
+
+    /// Reusable `NSOpenPanel` folder picker returning path and optional bookmark.
+    func chooseFolderForRoutine(startingAt directoryURL: URL? = nil) -> (path: String, bookmark: Data?)? {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
         panel.canCreateDirectories = false
+        panel.directoryURL = directoryURL
         panel.prompt = T("Watch Folder", table: "Settings")
         NSApp.activate()
         guard panel.runModal() == .OK, let url = panel.url else { return nil }
-        let bookmark = (try? url.bookmarkData(options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil))
-            ?? (try? url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil))
-        return (url.path, bookmark)
+        return folderSelection(for: url)
+    }
+
+    /// Enables the built-in folder watcher for `url` in one click (e.g. Downloads, Desktop, Documents presets).
+    func enableFolderWatch(at url: URL, title: String? = nil) {
+        guard !isSnapshotMode else { return }
+        let picked = folderSelection(for: url)
+        if !settings.enabled {
+            setEnabled(true)
+        }
+        settings.watchedFolderPath = picked.path
+        settings.watchedFolderBookmark = picked.bookmark
+        save()
+        trackTask { [weak self] in
+            guard let self, let store = await self.ensureRoutineStore() else { return }
+            await self.seedRoutinesIfNeeded(store: store)
+            let now = Date()
+            var routine: ProactiveRoutine
+            if let existing = try? await store.routine(builtInKey: ProactiveRoutine.watchedFolderKey) {
+                routine = existing
+            } else {
+                routine = ProactiveRoutine.watchedFolder(path: picked.path, bookmark: picked.bookmark, language: Self.language, enabled: true, now: now)
+            }
+            if let title = title?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty {
+                routine.title = title
+            }
+            routine.trigger = .folder(path: picked.path, bookmark: picked.bookmark)
+            routine.enabled = true
+            routine.nextRunAt = nil
+            routine.updatedAt = now
+            do {
+                try await store.upsert(routine)
+            } catch {
+                DiagnosticsLog.shared.event("proaktiv-routine-fehler", [:])
+                return
+            }
+            let allAfter = (try? await store.allRoutines()) ?? []
+            self.syncLegacySettings(from: routine, allRoutines: allAfter)
+            await self.refreshPublishedState()
+            self.syncWatchersAndTimers()
+            self.tick()
+        }
     }
 
     /// "Choose…": the person picks the folder in the open panel, which also grants Pippa access to it.
@@ -520,37 +577,75 @@ final class ProactivityCoordinator: ObservableObject {
 
     /// Updates an existing routine, recomputes its schedule, and syncs watchers/timers and legacy settings.
     func updateRoutine(_ routine: ProactiveRoutine) {
-        var updated = routine
         let now = Date()
-        updated.updatedAt = now
-        if updated.enabled, case .schedule(let schedule) = updated.trigger {
-            updated.nextRunAt = ProactiveScheduleCalculator.nextFireDate(for: schedule, after: now)
-        } else {
-            updated.nextRunAt = nil
-        }
         if isSnapshotMode {
-            if let idx = routines.firstIndex(where: { $0.id == updated.id }) { routines[idx] = updated }
+            if let idx = routines.firstIndex(where: { $0.id == routine.id }) {
+                var merged = routines[idx]
+                let triggerChanged = merged.trigger.normalized != routine.trigger.normalized
+                merged.title = routine.title
+                merged.instruction = routine.instruction
+                merged.trigger = routine.trigger
+                merged.executionMode = routine.executionMode
+                merged.deliveryMode = routine.deliveryMode
+                merged.onlyWhenNew = routine.onlyWhenNew
+                merged.updatedAt = now
+                if triggerChanged { merged.lastSlotKey = nil }
+                if merged.enabled, case .schedule(let schedule) = merged.trigger {
+                    merged.nextRunAt = ProactiveScheduleCalculator.nextFireDate(for: schedule, after: now)
+                } else {
+                    merged.nextRunAt = nil
+                }
+                routines[idx] = merged
+            }
             suggestedTemplates = computeSuggestedTemplates()
             return
         }
         trackTask { [weak self] in
             guard let self, let store = await self.ensureRoutineStore() else { return }
-            let previous = (try? await store.routine(id: updated.id)) ?? nil
-            if previous?.trigger != updated.trigger {
-                updated.lastSlotKey = nil
+            let merged: ProactiveRoutine
+            if var previous = (try? await store.routine(id: routine.id)) ?? nil {
+                // Copy ONLY user-edited fields onto the latest stored row so live background metadata
+                // (`lastRunAt`, `lastOutcome`, `lastSummary`, `lastInputHash`, `enabled`) is never clobbered.
+                let triggerChanged = previous.trigger.normalized != routine.trigger.normalized
+                previous.title = routine.title
+                previous.instruction = routine.instruction
+                previous.trigger = routine.trigger
+                previous.executionMode = routine.executionMode
+                previous.deliveryMode = routine.deliveryMode
+                previous.onlyWhenNew = routine.onlyWhenNew
+                previous.updatedAt = now
+                if triggerChanged {
+                    previous.lastSlotKey = nil
+                }
+                if previous.enabled, case .schedule(let schedule) = previous.trigger {
+                    previous.nextRunAt = ProactiveScheduleCalculator.nextFireDate(for: schedule, after: now)
+                } else {
+                    previous.nextRunAt = nil
+                }
+                merged = previous
+            } else {
+                var fallback = routine
+                fallback.updatedAt = now
+                fallback.lastSlotKey = nil
+                if fallback.enabled, case .schedule(let schedule) = fallback.trigger {
+                    fallback.nextRunAt = ProactiveScheduleCalculator.nextFireDate(for: schedule, after: now)
+                } else {
+                    fallback.nextRunAt = nil
+                }
+                merged = fallback
             }
             do {
-                try await store.upsert(updated)
+                try await store.upsert(merged)
             } catch {
                 DiagnosticsLog.shared.event("proaktiv-routine-fehler", [:])
                 return
             }
             let allAfterUpdate = (try? await store.allRoutines()) ?? []
-            self.syncLegacySettings(from: updated, allRoutines: allAfterUpdate)
-            if !updated.enabled, let nudge = self.activeNudge, self.resolveOwner(for: nudge, in: [updated]) != nil {
+            self.syncLegacySettings(from: merged, allRoutines: allAfterUpdate)
+            if !merged.enabled, let nudge = self.activeNudge, self.resolveOwner(for: nudge, in: [merged]) != nil {
                 self.activeNudge = nil
             }
-            if updated.deliveryMode == .deskOnly, let nudge = self.activeNudge, self.resolveOwner(for: nudge, in: [updated]) != nil {
+            if merged.deliveryMode == .deskOnly, let nudge = self.activeNudge, self.resolveOwner(for: nudge, in: [merged]) != nil {
                 self.activeNudge = nil
             }
             await self.refreshPublishedState()
@@ -1065,11 +1160,12 @@ final class ProactivityCoordinator: ObservableObject {
         }
     }
 
-    /// Resolves a watched folder from its security-scoped bookmark off MainActor without mounting offline volumes.
+    /// Resolves a watched folder from its bookmark off MainActor without mounting offline volumes.
     private nonisolated static func resolveFolderOffMain(bookmark: Data?, fallbackPath: String?) -> URL? {
         if let bookmark {
             var stale = false
-            if let url = try? URL(resolvingBookmarkData: bookmark, options: [.withSecurityScope, .withoutMounting], relativeTo: nil, bookmarkDataIsStale: &stale) {
+            if ProcessInfo.processInfo.environment["APP_SANDBOX_CONTAINER_ID"] != nil,
+               let url = try? URL(resolvingBookmarkData: bookmark, options: [.withSecurityScope, .withoutMounting], relativeTo: nil, bookmarkDataIsStale: &stale) {
                 return url
             }
             if let url = try? URL(resolvingBookmarkData: bookmark, options: [.withoutMounting], relativeTo: nil, bookmarkDataIsStale: &stale) {
@@ -1857,6 +1953,11 @@ final class ProactivityCoordinator: ObservableObject {
     /// "Open in Chat": starts a clean conversation with the prepared question and files, marks the notice
     /// resolved via `PersonAction`, and optionally auto-sends if requested and Pippa is ready.
     func openInChat(_ matter: ProactiveMatter, autoSend: Bool = false, surface: PersonAction.Surface = .island) {
+        openInChat(matter, promptOverride: matter.preparedPrompt, autoSend: autoSend, surface: surface)
+    }
+
+    /// Opens `matter` in Chat with a focused prompt (e.g. "Explain simply" or "Find deadlines" on a watched file).
+    func openInChat(_ matter: ProactiveMatter, promptOverride: String, autoSend: Bool = true, surface: PersonAction.Surface = .panel) {
         Island.shared.close()
         dismissDesk()
         let chat = ChatModel.shared
@@ -1866,11 +1967,16 @@ final class ProactivityCoordinator: ObservableObject {
             .filter { FileManager.default.fileExists(atPath: $0.path) }
         chat.attachments = files
         chat.frontApp = nil
-        chat.draft = matter.preparedPrompt
+        chat.draft = promptOverride
         apply(.resolve(surface: surface), to: matter)
         if autoSend && SetupModel.shared.canAnswer && !chat.isAnswering {
             chat.send()
         }
+    }
+
+    /// Returns the owning routine for `matter`, if one exists in the loaded routine list.
+    func ownerRoutine(for matter: ProactiveMatter) -> ProactiveRoutine? {
+        resolveOwner(for: matter, in: routines)
     }
 
     func markDone(_ matter: ProactiveMatter, surface: PersonAction.Surface = .island) {
@@ -1965,7 +2071,7 @@ final class ProactivityCoordinator: ObservableObject {
 
         var candidates: [ProactiveRoutineTemplate] = []
         if calendarGranted {
-            candidates += [.morningBrief, .eveningPreview, .calendarRadar, .meetingPrep]
+            candidates += [.morningBrief, .eveningPreview, .weeklyReview, .calendarRadar, .meetingPrep]
         }
         if remindersGranted {
             candidates.append(.reminderRadar)

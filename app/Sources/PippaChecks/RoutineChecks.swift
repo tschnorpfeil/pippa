@@ -729,4 +729,43 @@ public func runRoutineChecks() async {
             && !reader.isError && writer.payload["status"] as? String == "read_only" && unclassed.payload["status"] as? String == "read_only"
             && ran.value == 1
     }
+
+    check("Routines: meeting prep includes attendees, video join link, and attendee-matched reminders") {
+        let now = Date(timeIntervalSinceReferenceDate: 820_000_000)
+        let start = now.addingTimeInterval(20 * 60)
+        let end = start.addingTimeInterval(45 * 60)
+        let event = CalendarEvent(
+            id: "ev-zoom", title: "Project Sync", start: start, end: end, calendar: "Work",
+            status: .confirmed, organizer: "Anna Weber", selfStatus: .accepted,
+            attendees: [CalendarEvent.Attendee(name: "Markus Klein", status: .accepted, isCurrentUser: false)],
+            notes: "Join at https://zoom.us/j/12345678901 before 10:00"
+        )
+        let reminder = ReminderItem(id: "r1", title: "Send slides to Markus Klein", list: "Work")
+        let prep = UpcomingMeetingPrepBuilder.evaluate(
+            events: [event], reminders: [reminder], openMatters: [],
+            previousSnapshotJSON: nil, now: now, leadMinutes: 30, language: "en"
+        )
+        guard let draft = prep.draft else { return false }
+        let extracted = UpcomingMeetingPrepBuilder.extractJoinLineURL(from: draft.summary)
+        // Security check: an untrusted HTTPS URL in event.location or arbitrary non-call event.url must NEVER hijack Join Call!
+        let spoofed = CalendarEvent(
+            id: "ev-spoof", title: "Invite", start: start, end: end, calendar: "Work",
+            status: .confirmed, location: "https://evil.example/phish",
+            url: "https://evil.example/other",
+            notes: "Real meeting: https://zoom.us/j/999888777"
+        )
+        let spoofPrep = UpcomingMeetingPrepBuilder.evaluate(
+            events: [spoofed], reminders: [], openMatters: [],
+            previousSnapshotJSON: nil, now: now, leadMinutes: 30, language: "en"
+        )
+        let spoofURL = spoofPrep.draft.flatMap { UpcomingMeetingPrepBuilder.extractJoinLineURL(from: $0.summary) }
+        let bogusOnly = UpcomingMeetingPrepBuilder.extractJoinLineURL(from: "• 10:00 · https://evil.example/phish\n• Join: https://evil.example/not-video")
+        return draft.summary.contains("Anna Weber")
+            && draft.summary.contains("Markus Klein")
+            && draft.summary.contains("https://zoom.us/j/12345678901")
+            && draft.summary.contains("Send slides to Markus Klein")
+            && extracted?.absoluteString == "https://zoom.us/j/12345678901"
+            && spoofURL?.absoluteString == "https://zoom.us/j/999888777"
+            && bogusOnly == nil
+    }
 }

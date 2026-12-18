@@ -56,6 +56,12 @@ final class SettingsModel: ObservableObject {
         try settings.save(to: PiSession.settingsDirectory)
         inferenceSettings = settings
     }
+
+    /// Snapshots only: sets in-memory inference settings without writing to disk.
+    func showForSnapshot(_ settings: InferenceSettings) {
+        inferenceSettings = settings
+        SetupModel.shared.objectWillChange.send()
+    }
 }
 
 /// The pages of the settings window, in toolbar order.
@@ -222,7 +228,4 @@ struct SettingsView: View {
         .tint(Theme.accent)
         .frame(width: SettingsWindow.width)
     }
-
-    /// Read once: `ModelCatalog.bundled()` decodes a file, and views ask for the name on every redraw.
-    static let localModelName: String = PiSetupFlow.choice()?.model.label ?? ModelCatalog.bundled().models.first?.label ?? ""
 }

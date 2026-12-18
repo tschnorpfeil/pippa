@@ -160,16 +160,40 @@ public enum VoiceMicrophoneAccess {
     #endif
 }
 
+// MARK: - Audio level metering (pure)
+
+/// Pure audio level mapping for on-device dictation meters: no audio session, no permissions.
+public enum VoiceAudioMeter {
+    private static let floorDB: Float = -50
+    private static let ceilingDB: Float = -8
+
+    /// Maps linear PCM RMS onto a perceptual `0...1` level (`-50 dB` floor to `-8 dB` ceiling).
+    public static func normalizedLevel(rms: Float) -> Float {
+        guard rms.isFinite, rms > 0 else { return 0 }
+        let db = 20 * log10(rms)
+        let normalized = (db - floorDB) / (ceilingDB - floorDB)
+        return min(max(normalized, 0), 1)
+    }
+}
+
 // MARK: - Transcriber seam
 
 public protocol VoiceTranscribing: AnyObject, Sendable {
     /// Starts capture and returns the transcript updates. The stream finishes after `stop()` (once the final text
     /// has arrived) or `cancel()`, and throws a `VoiceDictationError` on failure.
     func start(locale: Locale) async throws -> AsyncThrowingStream<VoiceTranscriptSegment, any Error>
+    /// Starts capture with an optional normalized audio-level callback (`0...1`, invoked off the main actor).
+    func start(locale: Locale, onLevel: (@Sendable (Float) -> Void)?) async throws -> AsyncThrowingStream<VoiceTranscriptSegment, any Error>
     /// Ends input and lets the transcriber settle the remaining text. Idempotent.
     func stop() async
     /// Drops everything immediately. Idempotent.
     func cancel() async
+}
+
+public extension VoiceTranscribing {
+    func start(locale: Locale, onLevel: (@Sendable (Float) -> Void)?) async throws -> AsyncThrowingStream<VoiceTranscriptSegment, any Error> {
+        try await start(locale: locale)
+    }
 }
 
 /// Scripted transcriber for offline checks and previews.
@@ -252,6 +276,8 @@ public final class VoiceDictationController {
     public private(set) var state: VoiceCaptureState = .idle
     public private(set) var draft = ""
     public var onUpdate: ((VoiceCaptureState, String) -> Void)?
+    /// Receives normalized live microphone levels (`0...1`) on the main actor while listening.
+    public var onLevel: ((Float) -> Void)?
 
     private let transcriber: any VoiceTranscribing
     private let microphoneAccess: @Sendable () -> IntegrationAccess
@@ -292,8 +318,9 @@ public final class VoiceDictationController {
         }
 
         let stream: AsyncThrowingStream<VoiceTranscriptSegment, any Error>
+        let levelHandler = onLevel == nil ? nil : Self.makeLevelHandler(controller: self, session: current)
         do {
-            stream = try await transcriber.start(locale: locale)
+            stream = try await transcriber.start(locale: locale, onLevel: levelHandler)
         } catch {
             guard current == session else { return }
             fail(VoiceDictationError.from(error))
@@ -386,6 +413,16 @@ public final class VoiceDictationController {
     }
 
     private func notify() { onUpdate?(state, draft) }
+
+    /// Built outside `@MainActor` so the returned closure can safely run on the real-time audio tap thread in Swift 6.
+    private nonisolated static func makeLevelHandler(controller: VoiceDictationController, session: Int) -> @Sendable (Float) -> Void {
+        { [weak controller] level in
+            Task { @MainActor [weak controller] in
+                guard let controller, controller.session == session, controller.state == .listening else { return }
+                controller.onLevel?(level)
+            }
+        }
+    }
 }
 
 // MARK: - Live on-device path
@@ -448,20 +485,25 @@ public actor AppleDictationTranscriber: VoiceTranscribing {
     // MARK: Live capture
 
     public func start(locale: Locale) async throws -> AsyncThrowingStream<VoiceTranscriptSegment, any Error> {
+        try await start(locale: locale, onLevel: nil)
+    }
+
+    public func start(locale: Locale, onLevel: (@Sendable (Float) -> Void)?) async throws -> AsyncThrowingStream<VoiceTranscriptSegment, any Error> {
         guard !running else { throw VoiceDictationError.failed("already running") }
         if VoiceMicrophoneAccess.accessStatus() == .denied { throw VoiceDictationError.microphoneDenied }
         running = true
         generation += 1
         let current = generation
         do {
-            return try await startCapture(locale: locale, generation: current)
+            return try await startCapture(locale: locale, generation: current, onLevel: onLevel)
         } catch {
             if generation == current { await teardown(cancel: true) }
             throw VoiceDictationError.from(error)
         }
     }
 
-    private func startCapture(locale: Locale, generation current: Int) async throws
+    private func startCapture(locale: Locale, generation current: Int,
+                              onLevel: (@Sendable (Float) -> Void)?) async throws
         -> AsyncThrowingStream<VoiceTranscriptSegment, any Error> {
         let resolved = try await Self.resolveLocale(locale)
         try checkCurrent(current)
@@ -502,7 +544,7 @@ public actor AppleDictationTranscriber: VoiceTranscribing {
 
         let engine = AVAudioEngine()
         self.engine = engine
-        try Self.installTap(on: engine, analyzerFormat: analyzerFormat, continuation: inputContinuation)
+        try Self.installTap(on: engine, analyzerFormat: analyzerFormat, continuation: inputContinuation, onLevel: onLevel)
         engine.prepare()
         do { try engine.start() } catch { throw VoiceDictationError.audioUnavailable }
         return output
@@ -521,14 +563,15 @@ public actor AppleDictationTranscriber: VoiceTranscribing {
 
     /// Nonisolated on purpose: the tap block runs on the audio thread and must not inherit actor isolation.
     private nonisolated static func installTap(on engine: AVAudioEngine, analyzerFormat: AVAudioFormat,
-                                               continuation: AsyncStream<AnalyzerInput>.Continuation) throws {
+                                               continuation: AsyncStream<AnalyzerInput>.Continuation,
+                                               onLevel: (@Sendable (Float) -> Void)?) throws {
         let node = engine.inputNode
         let inputFormat = node.outputFormat(forBus: 0)
         guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0,
               let converter = AVAudioConverter(from: inputFormat, to: analyzerFormat) else {
             throw VoiceDictationError.audioUnavailable
         }
-        let feeder = VoiceBufferFeeder(converter: converter, format: analyzerFormat, continuation: continuation)
+        let feeder = VoiceBufferFeeder(converter: converter, format: analyzerFormat, continuation: continuation, onLevel: onLevel)
         node.installTap(onBus: 0, bufferSize: 4096, format: inputFormat) { buffer, _ in
             feeder.feed(buffer)
         }
@@ -587,15 +630,26 @@ private final class VoiceBufferFeeder: @unchecked Sendable {
     private let converter: AVAudioConverter
     private let format: AVAudioFormat
     private let continuation: AsyncStream<AnalyzerInput>.Continuation
+    private let onLevel: (@Sendable (Float) -> Void)?
+    private var lastLevelTime: CFAbsoluteTime = 0
 
-    init(converter: AVAudioConverter, format: AVAudioFormat, continuation: AsyncStream<AnalyzerInput>.Continuation) {
+    init(converter: AVAudioConverter, format: AVAudioFormat, continuation: AsyncStream<AnalyzerInput>.Continuation,
+         onLevel: (@Sendable (Float) -> Void)?) {
         self.converter = converter
         self.format = format
         self.continuation = continuation
+        self.onLevel = onLevel
     }
 
     func feed(_ buffer: AVAudioPCMBuffer) {
         guard buffer.frameLength > 0, buffer.format.sampleRate > 0 else { return }
+        if let onLevel {
+            let now = CFAbsoluteTimeGetCurrent()
+            if now - lastLevelTime >= 0.042 {
+                lastLevelTime = now
+                onLevel(VoiceAudioMeter.normalizedLevel(rms: Self.channelZeroRMS(buffer)))
+            }
+        }
         let ratio = format.sampleRate / buffer.format.sampleRate
         let capacity = AVAudioFrameCount((Double(buffer.frameLength) * ratio).rounded(.up)) + 1
         guard let converted = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: capacity) else { return }
@@ -612,6 +666,40 @@ private final class VoiceBufferFeeder: @unchecked Sendable {
         }
         guard status != .error, converted.frameLength > 0 else { return }
         continuation.yield(AnalyzerInput(buffer: converted))
+    }
+
+    private static func channelZeroRMS(_ buffer: AVAudioPCMBuffer) -> Float {
+        let frameCount = Int(buffer.frameLength)
+        guard frameCount > 0 else { return 0 }
+        let strideStep = buffer.format.isInterleaved ? max(1, Int(buffer.format.channelCount)) : 1
+        let sampleStep = 4 * strideStep
+        let limit = frameCount * strideStep
+        if let channel = buffer.floatChannelData?[0] {
+            var sum: Float = 0
+            var count = 0
+            var index = 0
+            while index < limit {
+                let sample = channel[index]
+                sum += sample * sample
+                count += 1
+                index += sampleStep
+            }
+            return count > 0 ? sqrt(sum / Float(count)) : 0
+        }
+        if let channel = buffer.int16ChannelData?[0] {
+            var sum: Float = 0
+            var count = 0
+            var index = 0
+            let scale: Float = 1 / Float(Int16.max)
+            while index < limit {
+                let sample = Float(channel[index]) * scale
+                sum += sample * sample
+                count += 1
+                index += sampleStep
+            }
+            return count > 0 ? sqrt(sum / Float(count)) : 0
+        }
+        return 0
     }
 }
 
