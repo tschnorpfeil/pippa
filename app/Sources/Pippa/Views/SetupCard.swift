@@ -2,9 +2,8 @@ import AppKit
 import PippaCore
 import SwiftUI
 
-/// First run, one card: the AI on this Mac (with its download size) or an online AI (no download, answers come from
-/// the chosen provider), one above the other. A Mac that can't run the AI itself leads with the online one. Before any AI,
-/// and while it downloads, the card says what already works: making one PDF from dropped files.
+/// First run, one focused card: private AI on this Mac with one primary button, and a quiet link to connect an online
+/// AI (ChatGPT or Claude) instead. A Mac that can't run the local AI leads calmly with the online option.
 struct SetupCard: View {
     @ObservedObject var setup: SetupModel
     var showsOnlineOption = true
@@ -22,8 +21,8 @@ struct SetupCard: View {
         detailsState = State(initialValue: setup.detailsOpenForSnapshot)
     }
 
-    private func isOutOfSpace(_ problem: PiSetupProblem) -> Bool {
-        if case .notEnoughSpace? = problem.failure { return true }
+    private func isPayloadMissing(_ problem: PiSetupProblem) -> Bool {
+        if case .payloadMissing? = problem.failure { return true }
         return false
     }
 
@@ -34,9 +33,13 @@ struct SetupCard: View {
                     .contentTransition(.symbolEffect(.replace))
                     .frame(width: 30, height: 30)
                     .background(tintFill, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
-                Text(T("Pippa’s AI", table: "App")).font(Typo.headline).foregroundStyle(Theme.ink)
+                    .accessibilityHidden(true)
+                Text(headline).font(Typo.headline).foregroundStyle(Theme.ink)
+                if case .askDownload = setup.state {
+                    RecommendedBadge()
+                }
                 Spacer()
-                if case .downloading(let progress, _) = setup.state {
+                if case .downloading(let progress, _) = setup.state, !setup.isWaitingForNetwork {
                     let locale = Locale(identifier: Bundle.module.preferredLocalizations.first ?? "en")
                     Text(progress, format: .percent.precision(.fractionLength(0)).locale(locale))
                         .font(Typo.figure).foregroundStyle(Theme.ink2)
@@ -50,27 +53,65 @@ struct SetupCard: View {
                     ProgressView().controlSize(.small)
                     Text(source.map { T("Taking over the AI from %@…", table: "App", $0) } ?? T("Getting ready…", table: "App"))
                 }
-            case .askDownload(let bytes) where showsOnlineOption:
-                Text(T("Choose where Pippa’s AI runs. You can change it later in Settings.", table: "App"))
-                    .fixedSize(horizontal: false, vertical: true)
-                localChoice(bytes)
-                onlineChoice(primary: false)
-                if showsPDFHint { pdfHint }
             case .askDownload(let bytes):
-                Text(T("Pippa’s AI runs on this Mac. It needs a one-time download of %@.", table: "App",
-                       ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)))
-                Text(T("Picked to fit your Mac: %@", table: "App", setup.hardware)).font(Typo.footnote).foregroundStyle(Theme.ink3)
-                ActionPill(title: T("Load Pippa’s AI", table: "App"), primary: true) { setup.load() }
+                VStack(alignment: .leading, spacing: Space.xs) {
+                    Text(T("Everything stays on your Mac. No account needed.", table: "App"))
+                        .foregroundStyle(Theme.ink2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(T("One-time download of %1$@ (%2$@).", table: "App",
+                           ModelDownloadSize.gigabytes(bytes), ModelDownloadSize.durationText(bytes)))
+                        .font(Typo.footnote).foregroundStyle(Theme.ink3)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if setup.isExpensiveNetwork {
+                    HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+                        Image(systemName: "antenna.radiowaves.left.and.right")
+                            .font(Typo.caption).foregroundStyle(Theme.need)
+                            .accessibilityHidden(true)
+                        Text(T("You’re on a hotspot or Low Data Mode. Wi-Fi is recommended for this download.", table: "App"))
+                            .font(Typo.footnote).foregroundStyle(Theme.need)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                ActionPill(title: T("Set Up on This Mac", table: "App"), primary: true) { setup.load() }
+                if showsOnlineOption {
+                    SettingsDivider()
+                    Button(T("Use ChatGPT or Claude instead…", table: "App")) { openOnline() }
+                        .pippa(.quiet)
+                        .font(Typo.footnote)
+                }
+                if showsPDFHint { pdfHint }
             case .downloading(let progress, let remaining):
-                ProgressBar(value: progress)
-                HStack {
-                    Text(remaining.map { $0 < 60 ? T("Less than a minute left", table: "App") : T("About %@ left", table: "App", Self.duration($0)) } ?? T("Loading…", table: "App"))
-                        .font(Typo.footnote).foregroundStyle(Theme.ink3).monospacedDigit()
-                        .contentTransition(.numericText())
-                        .animation(Theme.quick, value: remaining)
-                    Spacer()
-                    if showsOnlineOption { ActionPill(title: T("Use an Online AI…", table: "App")) { openOnline() } }
-                    ActionPill(title: T("Stop", table: "App")) { setup.stopDownload() }
+                if setup.isWaitingForNetwork {
+                    HStack(spacing: Space.m) {
+                        ProgressView().controlSize(.small)
+                        Text(T("Waiting for internet… Pippa will pick up where she left off.", table: "App"))
+                            .foregroundStyle(Theme.ink2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    HStack(spacing: Space.m) {
+                        ActionPill(title: T("Pause", table: "Views")) { setup.stopDownload() }
+                        Spacer()
+                    }
+                } else {
+                    ProgressBar(value: progress)
+                    HStack(spacing: Space.m) {
+                        Text(remaining.map { $0 < 60 ? T("Less than a minute left", table: "App") : T("About %@ left", table: "App", Self.duration($0)) } ?? T("Loading…", table: "App"))
+                            .font(Typo.footnote).foregroundStyle(Theme.ink3).monospacedDigit()
+                            .contentTransition(.numericText())
+                            .animation(Theme.quick, value: remaining)
+                        Spacer()
+                        ActionPill(title: T("Pause", table: "Views")) { setup.stopDownload() }
+                    }
+                    Text(T("You can keep using your Mac — progress stays visible at the top of your screen.", table: "App"))
+                        .font(Typo.footnote).foregroundStyle(Theme.ink3)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if showsOnlineOption {
+                    SettingsDivider()
+                    Button(T("Use ChatGPT or Claude while waiting…", table: "App")) { openOnline() }
+                        .pippa(.quiet)
+                        .font(Typo.footnote)
                 }
                 if showsPDFHint {
                     Label(T("Meanwhile, drop photos or PDFs here to make one PDF.", table: "Views"), systemImage: "doc.richtext")
@@ -78,25 +119,46 @@ struct SetupCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, Space.xs)
                 }
-            case .failed(let problem) where showsOnlineOption && setup.lead == .online:
-                // This Mac can't run the AI: the online AI leads, the PDF path works without any.
-                Text(problem.message).fixedSize(horizontal: false, vertical: true)
-                onlineChoice(primary: true)
-                if showsPDFHint { pdfHint }
-                details(problem)
-            case .failed(let problem):
-                Text(problem.message).fixedSize(horizontal: false, vertical: true)
-                // Never a dead end: even when this Mac can't run the AI itself (too little memory), an online AI can.
-                FlowRow(spacing: Space.m, maxItemWidth: 260) {
-                    // Out of room: Storage settings is the way forward, then Try Again checks once more.
-                    let space = isOutOfSpace(problem)
-                    if space { ActionPill(title: T("Open Storage Settings…", table: "App"), primary: true) { NSWorkspace.shared.open(Self.storageSettingsURL) } }
-                    if problem.canRetry { ActionPill(title: T("Try Again", table: "App"), primary: !space) { setup.begin() } }
-                    if showsOnlineOption {
-                        ActionPill(title: T("Use an Online AI…", table: "App"), primary: !problem.canRetry) { openOnline() }
-                    }
+            case .failed(let problem) where setup.lead == .online && !isPayloadMissing(problem):
+                Text(T("This Mac doesn’t have enough memory for the built-in AI. Connect ChatGPT or Claude below to get started right away.", table: "App"))
+                    .foregroundStyle(Theme.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
+                if showsOnlineOption {
+                    ActionPill(title: T("Connect ChatGPT or Claude", table: "App"), primary: true) { openOnline() }
                 }
-                details(problem)
+                if showsPDFHint { pdfHint }
+            case .failed(let problem) where problem.isOutOfSpace:
+                Text(problem.message)
+                    .foregroundStyle(Theme.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
+                FlowRow(spacing: Space.m, maxItemWidth: 260) {
+                    ActionPill(title: T("Open Storage Settings…", table: "App"), primary: true) {
+                        NSWorkspace.shared.open(Self.storageSettingsURL)
+                    }
+                    ActionPill(title: T("Check Again", table: "App")) { setup.begin() }
+                }
+                if showsOnlineOption {
+                    SettingsDivider()
+                    Button(T("Use ChatGPT or Claude instead…", table: "App")) { openOnline() }
+                        .pippa(.quiet)
+                        .font(Typo.footnote)
+                }
+            case .failed(let problem):
+                Text(problem.message)
+                    .foregroundStyle(Theme.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
+                if problem.canRetry {
+                    ActionPill(title: T("Try Again", table: "App"), primary: true) { setup.retry() }
+                }
+                if showsOnlineOption {
+                    SettingsDivider()
+                    Button(T("Use ChatGPT or Claude instead…", table: "App")) { openOnline() }
+                        .pippa(.quiet)
+                        .font(Typo.footnote)
+                }
+                if problem.canRetry && !problem.isOutOfSpace {
+                    details(problem)
+                }
             case .ready:
                 Label(T("Ready", table: "App"), systemImage: "checkmark.circle").foregroundStyle(Theme.ok)
             }
@@ -109,38 +171,6 @@ struct SetupCard: View {
     }
 
     private func openOnline() { setup.showsOnlineSetup = true }
-
-    /// The AI on this Mac: what it downloads, that nothing leaves the Mac, and the one button that starts it.
-    private func localChoice(_ bytes: Int64) -> some View {
-        choice(symbol: "laptopcomputer", title: T("On this Mac", table: "App"),
-               text: T("One-time download of %@. Your conversations and files stay on this Mac.", table: "App",
-                       ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)),
-               note: T("Picked to fit your Mac: %@", table: "App", setup.hardware)) {
-            ActionPill(title: T("Load Pippa’s AI", table: "App"), primary: true) { setup.load() }
-        }
-    }
-
-    /// An online AI: no download, and where the conversation goes. The button opens the short sign-in sheet.
-    private func onlineChoice(primary: Bool) -> some View {
-        choice(symbol: "globe", title: T("Online AI", table: "App"),
-               text: T("No download. What you type goes to the provider you choose; Pippa asks before anything from your Mac goes along.", table: "App"),
-               note: T("Needs an account with a provider such as OpenAI or Anthropic.", table: "App")) {
-            ActionPill(title: T("Use an Online AI…", table: "App"), primary: primary) { openOnline() }
-        }
-    }
-
-    private func choice<Action: View>(symbol: String, title: String, text: String, note: String,
-                                      @ViewBuilder action: () -> Action) -> some View {
-        VStack(alignment: .leading, spacing: Space.s) {
-            Label(title, systemImage: symbol).font(Typo.callout.weight(.semibold)).foregroundStyle(Theme.ink)
-            Text(text).foregroundStyle(Theme.ink2).fixedSize(horizontal: false, vertical: true)
-            Text(note).font(Typo.footnote).foregroundStyle(Theme.ink3).fixedSize(horizontal: false, vertical: true)
-            action().padding(.top, Space.xs)
-        }
-        .padding(Space.l)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.fill, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
-    }
 
     /// What works before any AI is set up.
     private var pdfHint: some View {
@@ -196,21 +226,78 @@ struct SetupCard: View {
         switch setup.state {
         case .preparing: 0
         case .askDownload: 1
-        case .downloading: 2
+        case .downloading: setup.isWaitingForNetwork ? 5 : 2
         case .failed: 3
         case .ready: 4
         }
     }
 
-    /// Neutral like every card's symbol; only a problem takes the warning colour.
-    private var tint: Color { if case .failed = setup.state { Theme.need } else { Theme.ink2 } }
-    private var tintFill: Color { if case .failed = setup.state { Theme.needTint } else { Theme.fill } }
+    private var headline: String {
+        switch setup.state {
+        case .askDownload:
+            return T("Private on this Mac", table: "App")
+        case .downloading(let progress, let remaining):
+            if setup.isWaitingForNetwork { return T("Downloading Pippa’s private AI", table: "App") }
+            if progress >= 0.99 { return T("Finishing setup…", table: "App") }
+            if progress < 0.05 && remaining == nil { return T("Preparing Pippa’s AI…", table: "App") }
+            return T("Downloading Pippa’s private AI", table: "App")
+        case .failed(let problem) where setup.lead == .online && !isPayloadMissing(problem):
+            return T("Use Pippa with an Online AI", table: "App")
+        default:
+            return T("Pippa’s AI", table: "App")
+        }
+    }
+
+    private var tint: Color {
+        switch setup.state {
+        case .askDownload:
+            return Theme.accent
+        case .failed(let problem) where setup.lead == .online && !isPayloadMissing(problem):
+            return Theme.accent
+        case .failed(let problem) where problem.isOutOfSpace:
+            return Theme.ink2
+        case .failed:
+            return Theme.need
+        case .ready:
+            return Theme.ok
+        default:
+            return Theme.ink2
+        }
+    }
+
+    private var tintFill: Color {
+        switch setup.state {
+        case .askDownload:
+            return Theme.accentTint
+        case .failed(let problem) where setup.lead == .online && !isPayloadMissing(problem):
+            return Theme.accentTint
+        case .failed(let problem) where problem.isOutOfSpace:
+            return Theme.fill
+        case .failed:
+            return Theme.needTint
+        case .ready:
+            return Theme.okTint
+        default:
+            return Theme.fill
+        }
+    }
 
     private var symbol: String {
         switch setup.state {
-        case .failed: return "exclamationmark.triangle"
-        case .ready: return "checkmark"
-        default: return "arrow.down.circle"
+        case .askDownload:
+            return "lock.shield"
+        case .downloading:
+            return setup.isWaitingForNetwork ? "wifi.slash" : "arrow.down.circle"
+        case .failed(let problem) where setup.lead == .online && !isPayloadMissing(problem):
+            return "cloud"
+        case .failed(let problem) where problem.isOutOfSpace:
+            return "internaldrive"
+        case .failed:
+            return "exclamationmark.triangle"
+        case .ready:
+            return "checkmark"
+        default:
+            return "arrow.down.circle"
         }
     }
 

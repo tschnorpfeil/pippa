@@ -1,3 +1,4 @@
+import PippaCore
 import SwiftUI
 
 /// The conversation: questions and answers in one reading column, Pi's open questions under the running answer, and
@@ -47,11 +48,12 @@ struct Transcript: View {
         return nil
     }
 
+    private var showsCompactSetupStrip: Bool { setup.needsAttention && !setup.canAnswer }
+
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    if setup.needsAttention { SetupCard(setup: setup).padding(.bottom, 28) }
                     let settled = settledState.wrappedValue
                     ForEach(Array(conversation.messages.enumerated()), id: \.element.id) { index, message in
                         let last = index == conversation.messages.count - 1
@@ -148,10 +150,122 @@ struct Transcript: View {
             }
             // Arrives softly when scrolled up, leaves quickly back at the end.
             .animation(atBottomState.wrappedValue ? Theme.leave : Theme.arrive, value: atBottomState.wrappedValue)
-            .overlay(alignment: .top) { BarFade() }
+            .overlay(alignment: .top) { if !showsCompactSetupStrip { BarFade() } }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if showsCompactSetupStrip {
+                    CompactSetupStrip(setup: setup) { chat.newConversation() }
+                        .transition(.opacity)
+                }
+            }
             .softBottomEdge()
-            .safeAreaInset(edge: .bottom, spacing: 0) { Composer(chat: chat, setup: setup).floatingBar() }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if setup.canAnswer {
+                    Composer(chat: chat, setup: setup).floatingBar()
+                }
+            }
+            .animation(Theme.arrive, value: showsCompactSetupStrip)
+            .animation(Theme.arrive, value: setup.canAnswer)
         }
+    }
+}
+
+/// Compact pinned status strip while Pippa's AI is downloading or still needs setup (e.g. after running One PDF).
+private struct CompactSetupStrip: View {
+    @ObservedObject var setup: SetupModel
+    var openSetup: () -> Void
+
+    var body: some View {
+        HStack(spacing: Space.ml) {
+            switch setup.state {
+            case .downloading(let progress, let remaining):
+                let locale = Locale(identifier: Bundle.module.preferredLocalizations.first ?? "en")
+                if setup.isWaitingForNetwork {
+                    Image(systemName: "wifi.exclamationmark")
+                        .font(Typo.callout.weight(.medium))
+                        .foregroundStyle(Theme.need)
+                        .accessibilityHidden(true)
+                    Text(T("Waiting for internet…", table: "App"))
+                        .font(Typo.footnote.weight(.medium))
+                        .foregroundStyle(Theme.ink)
+                        .lineLimit(1)
+                } else {
+                    ProgressView().controlSize(.mini)
+                    Text(T("Downloading Pippa’s AI", table: "App"))
+                        .font(Typo.footnote.weight(.medium))
+                        .foregroundStyle(Theme.ink)
+                        .lineLimit(1)
+                    GeometryReader { geometry in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Theme.fill2)
+                            Capsule().fill(Theme.accent)
+                                .frame(width: max(4, geometry.size.width * min(1, max(0, progress))))
+                                .animation(Theme.arrive, value: progress)
+                        }
+                    }
+                    .frame(width: 84, height: 5)
+                    Text(progress, format: .percent.precision(.fractionLength(0)).locale(locale))
+                        .font(Typo.figure)
+                        .foregroundStyle(Theme.ink2)
+                        .contentTransition(.numericText())
+                    if let remaining {
+                        Text(remaining < 60
+                             ? T("Less than a minute left", table: "App")
+                             : T("About %@ left", table: "App", Self.formatRemaining(remaining)))
+                            .font(Typo.caption)
+                            .foregroundStyle(Theme.ink3)
+                            .monospacedDigit()
+                            .lineLimit(1)
+                    }
+                }
+                Spacer(minLength: Space.s)
+                ActionPill(title: T("Use an Online AI…", table: "App")) { setup.showsOnlineSetup = true }
+            case .failed(let problem):
+                Image(systemName: "exclamationmark.triangle")
+                    .font(Typo.callout.weight(.medium))
+                    .foregroundStyle(Theme.need)
+                    .accessibilityHidden(true)
+                Text(problem.message)
+                    .font(Typo.footnote)
+                    .foregroundStyle(Theme.ink)
+                    .lineLimit(1)
+                Spacer(minLength: Space.s)
+                if problem.isOutOfSpace {
+                    ActionPill(title: T("Check Again", table: "App")) { setup.begin() }
+                } else if problem.canRetry {
+                    ActionPill(title: T("Try Again", table: "App")) { setup.retry() }
+                }
+                ActionPill(title: T("Use an Online AI…", table: "App"), primary: !problem.canRetry && !problem.isOutOfSpace) {
+                    setup.showsOnlineSetup = true
+                }
+            default:
+                Image(systemName: "sparkles")
+                    .font(Typo.callout.weight(.medium))
+                    .foregroundStyle(Theme.accent)
+                    .accessibilityHidden(true)
+                Text(T("Finish setting up Pippa’s AI to chat.", table: "App"))
+                    .font(Typo.footnote)
+                    .foregroundStyle(Theme.ink2)
+                    .lineLimit(1)
+                Spacer(minLength: Space.s)
+                ActionPill(title: T("Set up", table: "App"), primary: true, action: openSetup)
+            }
+        }
+        .padding(.horizontal, Layout.gutter)
+        .padding(.vertical, Space.m)
+        .frame(maxWidth: Layout.column)
+        .frame(maxWidth: .infinity)
+        .background { Rectangle().fill(.bar).overlay(Color(nsColor: Theme.chatTint).opacity(0.6)) }
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.hairline).frame(height: 1) }
+    }
+
+    private static func formatRemaining(_ seconds: TimeInterval) -> String {
+        let formatter = DateComponentsFormatter()
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.locale = Locale(identifier: Bundle.module.preferredLocalizations.first ?? "en")
+        formatter.calendar = calendar
+        formatter.unitsStyle = .short
+        formatter.allowedUnits = seconds < 60 ? [.second] : seconds >= 3600 ? [.hour, .minute] : [.minute]
+        return formatter.string(from: seconds) ?? ""
     }
 }
 

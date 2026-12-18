@@ -1,6 +1,15 @@
 import Combine
+import CoreGraphics
 import Foundation
 import PippaCore
+
+/// Lightweight 24 Hz microphone level publisher kept separate from `VoiceInputModel` so waveform updates only redraw
+/// the leaf `IslandVoiceBars` view (never `IslandPanelView`, `Island.refresh()`, or `Composer`).
+@MainActor
+final class VoiceAudioLevels: ObservableObject {
+    /// Five-band smoothed microphone level (`0.12...1`) for the dictation waveform; rests at `0.12` when idle.
+    @Published fileprivate(set) var bars: [CGFloat] = Array(repeating: 0.12, count: 5)
+}
 
 /// Dictation into the question field, on this Mac only. It starts on a click and never on its own, writes the words
 /// into `ChatModel.draft` as they come (editable, never sent by itself, never rewritten by an AI), and stops cleanly
@@ -11,6 +20,11 @@ final class VoiceInputModel: ObservableObject {
     static let shared = VoiceInputModel()
 
     @Published private(set) var state: VoiceCaptureState = .idle
+    let meter = VoiceAudioLevels()
+
+    private static let idleLevels: [CGFloat] = Array(repeating: 0.12, count: 5)
+    private static let bandWeights: [CGFloat] = [0.58, 0.86, 1.0, 0.82, 0.54]
+    private var meterPhase: Double = 0
 
     private let controller: VoiceDictationController
     private let locale: () -> Locale
@@ -33,6 +47,7 @@ final class VoiceInputModel: ObservableObject {
         self.controller = controller
         self.locale = locale
         controller.onUpdate = { [weak self] state, draft in self?.update(state, draft) }
+        controller.onLevel = { [weak self] level in self?.updateLevel(level) }
     }
 
     /// Preparing, listening or finishing: the microphone may be open or about to be.
@@ -115,6 +130,26 @@ final class VoiceInputModel: ObservableObject {
         }
     }
 
+    private func updateLevel(_ raw: Float) {
+        guard state == .listening else { return }
+        let input = CGFloat(min(max(raw, 0), 1))
+        meterPhase += 0.65
+        var next = meter.bars
+        for index in 0..<5 {
+            let ripple = 0.88 + 0.12 * CGFloat(sin(meterPhase + Double(index) * 1.15))
+            let target = min(1, max(0.12, 0.12 + input * Self.bandWeights[index] * ripple * 0.88))
+            let current = next[index]
+            let alpha: CGFloat = target > current ? 0.55 : 0.25
+            next[index] = current + (target - current) * alpha
+        }
+        meter.bars = next
+    }
+
+    private func resetLevels() {
+        meterPhase = 0
+        if meter.bars != Self.idleLevels { meter.bars = Self.idleLevels }
+    }
+
     private func update(_ new: VoiceCaptureState, _ draft: String) {
         if let chat = target {
             if chat.draft != written {
@@ -130,6 +165,7 @@ final class VoiceInputModel: ObservableObject {
         case .idle, .denied, .failed: target = nil
         case .preparing, .listening, .stopping: break
         }
+        if new != .listening { resetLevels() }
         if state != new { state = new }
     }
 

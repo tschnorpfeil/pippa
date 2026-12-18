@@ -223,4 +223,40 @@ func runIslandChecks() {
         // ~3,600 characters: the start moves about every 300 characters, not with every word (400 times).
         return text.count > 3_000 && starts <= text.count / 300 + 2 && withURL.count > 300 && withURL.hasSuffix(" next")
     }
+    check("Island: drag proximity funnel catches top-center drags, ignores far corners, and holds hysteresis while open") {
+        let housing = CGRect(x: 660, y: 944, width: 192, height: 38)
+        let notchScreen = CGRect(x: 0, y: 0, width: 1512, height: 982)
+        let notch = IslandPlacement.notch(housing: housing, screen: notchScreen)
+        let nearCenter = CGPoint(x: housing.midX + 140, y: notchScreen.maxY - 80)
+        let farLeft = CGPoint(x: 40, y: notchScreen.maxY - 20)
+        let farRight = CGPoint(x: notchScreen.maxX - 40, y: notchScreen.maxY - 20)
+        let midDrop = CGPoint(x: housing.midX + 360, y: notchScreen.maxY - 200)
+        return IslandGeometry.isNearDrag(point: nearCenter, placement: notch, screen: notchScreen, alreadyOpen: false)
+            && !IslandGeometry.isNearDrag(point: farLeft, placement: notch, screen: notchScreen, alreadyOpen: false)
+            && !IslandGeometry.isNearDrag(point: farRight, placement: notch, screen: notchScreen, alreadyOpen: false)
+            && !IslandGeometry.isNearDrag(point: midDrop, placement: notch, screen: notchScreen, alreadyOpen: false)
+            && IslandGeometry.isNearDrag(point: midDrop, placement: notch, screen: notchScreen, alreadyOpen: true)
+    }
+    check("Island: windowFrame shadowOutset keeps notch top flush with screen edge while padding menu bar on all sides") {
+        let housing = CGRect(x: 660, y: 944, width: 192, height: 38)
+        let notchScreen = CGRect(x: 0, y: 0, width: 1512, height: 982)
+        let notch = IslandPlacement.notch(housing: housing, screen: notchScreen)
+        let notchOpen = IslandGeometry.open(notch, contentHeight: 200)
+        let notchFrame = IslandGeometry.windowFrame(notch, covering: [notchOpen], shadowOutset: 18)
+        let bar = IslandPlacement.menuBar(anchor: CGRect(x: 1200, y: 1056, width: 30, height: 24), visible: visible)
+        let barOpen = IslandGeometry.open(bar, contentHeight: 200)
+        let barFrame = IslandGeometry.windowFrame(bar, covering: [barOpen], shadowOutset: 18)
+        return near(notchFrame.maxY, notchScreen.maxY) && notchFrame.minY < notchOpen.minY
+            && barFrame.maxY > barOpen.maxY && barFrame.minY < barOpen.minY
+    }
+    check("Island: notchTool picks the back-most right-side notch utility so Pippa stays behind all of them") {
+        let housing = CGRect(x: 660, y: 944, width: 192, height: 38)
+        let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
+        let notch = IslandPlacement.notch(housing: housing, screen: screen)
+        let windows = [
+            CGRect(x: 840, y: 944, width: 100, height: 38),
+            CGRect(x: 845, y: 944, width: 120, height: 38),
+        ]
+        return IslandGeometry.notchTool(notch, windows: windows) == 1
+    }
 }

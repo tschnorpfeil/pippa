@@ -9,7 +9,6 @@ struct QuestionCard: View {
     /// Only the oldest open question takes Escape and Return.
     var handlesKeys: Bool
     private let textState: State<String>
-    private let selectedOptionState = State<String?>(initialValue: nil)
     @FocusState private var fieldFocused: Bool
 
     init(question: Approvals.Question, handlesKeys: Bool) {
@@ -21,19 +20,24 @@ struct QuestionCard: View {
     private var request: PiUIRequest { question.request }
     /// Escape says no or cancels, on the oldest question only.
     private var escape: KeyboardShortcut? { handlesKeys ? .cancelAction : nil }
+    private var isPermissionGate: Bool { request.method == "confirm" }
 
     private var text: ApprovalPresentation { ApprovalPresentation.parse(request) }
     private var parsedChoices: ApprovalChoices { ApprovalChoices.parse(request.options) }
     private var validatedText: String? { ApprovalChoices.validatedText(textState.wrappedValue) }
-    private var selectPayload: String? { validatedText ?? selectedOptionState.wrappedValue }
-    private var canSubmitSelect: Bool { selectPayload != nil }
     private var canSubmitInput: Bool { validatedText != nil }
 
     var body: some View {
         let text = self.text
         VStack(alignment: .leading, spacing: Space.l) {
             HStack(alignment: .firstTextBaseline, spacing: Space.m) {
-                CardSymbol(symbol: request.method == "select" ? "questionmark.circle" : "hand.raised.fill")
+                Image(systemName: isPermissionGate ? "hand.raised.fill" : "questionmark.circle")
+                    .font(Typo.caption.weight(.semibold))
+                    .foregroundStyle(isPermissionGate ? Theme.need : Theme.accent)
+                    .frame(width: 24, height: 24)
+                    .background(isPermissionGate ? Theme.needTint : Theme.accentTint,
+                                in: RoundedRectangle(cornerRadius: Radius.row, style: .continuous))
+                    .accessibilityHidden(true)
                     .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 }
                 Text(text.title).font(Typo.headline).foregroundStyle(Theme.ink)
                     .fixedSize(horizontal: false, vertical: true)
@@ -87,51 +91,43 @@ struct QuestionCard: View {
             VStack(alignment: .leading, spacing: Space.m) {
                 VStack(alignment: .leading, spacing: Space.xs) {
                     ForEach(choices.options, id: \.self) { option in
-                        let selected = selectedOptionState.wrappedValue == option && validatedText == nil
-                        SelectOptionRow(title: option, selected: selected) {
-                            handleOptionTap(option)
+                        SelectOptionRow(title: option) {
+                            answer(.value(option))
                         }
                     }
                 }
                 if choices.allowsCustomText {
-                    let active = fieldFocused || validatedText != nil
-                    ZStack(alignment: .leading) {
-                        if textState.wrappedValue.isEmpty {
-                            Text(T("Or type your own answer…", table: "Views"))
-                                .font(Typo.callout)
-                                .foregroundStyle(Theme.ink3)
-                                .allowsHitTesting(false)
-                        }
-                        TextField("", text: textState.projectedValue, axis: .horizontal)
-                            .textFieldStyle(.plain).font(Typo.callout).foregroundStyle(Theme.ink)
-                            .lineLimit(1...1)
-                            .focused($fieldFocused)
-                            .onChange(of: textState.wrappedValue) { _, newValue in
-                                if !newValue.isEmpty, selectedOptionState.wrappedValue != nil {
-                                    withAnimation(Theme.quick) { selectedOptionState.wrappedValue = nil }
-                                }
+                    let active = fieldFocused || canSubmitInput
+                    HStack(spacing: Space.s) {
+                        ZStack(alignment: .leading) {
+                            if textState.wrappedValue.isEmpty {
+                                Text(T("Or type your own answer…", table: "Views"))
+                                    .font(Typo.callout)
+                                    .foregroundStyle(Theme.ink3)
+                                    .allowsHitTesting(false)
                             }
-                            .onSubmit { submitSelect() }
-                            .accessibilityLabel(T("Or type your own answer…", table: "Views"))
-                    }
-                    .padding(.horizontal, Space.ml).padding(.vertical, Space.m)
-                    .background(Theme.chatInset, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
-                            .strokeBorder(active ? Theme.accent.opacity(0.55) : Theme.hairline, lineWidth: 1)
+                            TextField("", text: textState.projectedValue, axis: .horizontal)
+                                .textFieldStyle(.plain).font(Typo.callout).foregroundStyle(Theme.ink)
+                                .lineLimit(1...1)
+                                .focused($fieldFocused)
+                                .onSubmit { submitInput() }
+                                .accessibilityLabel(T("Or type your own answer…", table: "Views"))
+                        }
+                        .padding(.horizontal, Space.ml).padding(.vertical, Space.m)
+                        .background(Theme.chatInset, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
+                                .strokeBorder(active ? Theme.accent.opacity(0.55) : Theme.hairline, lineWidth: 1)
+                        }
+                        ActionPill(title: T("Send", table: "App"), primary: true) {
+                            submitInput()
+                        }
+                        .disabled(!canSubmitInput)
                     }
                 }
                 HStack(spacing: Space.m) {
                     Spacer(minLength: 0)
                     ActionPill(title: T("Cancel", table: "App"), shortcut: escape) { answer(.cancelled) }
-                    ActionPill(
-                        title: validatedText != nil ? T("Send", table: "App") : T("Choose", table: "Views"),
-                        primary: true,
-                        shortcut: handlesKeys && canSubmitSelect ? .defaultAction : nil
-                    ) {
-                        submitSelect()
-                    }
-                    .disabled(!canSubmitSelect)
                 }
             }
         default:
@@ -155,19 +151,6 @@ struct QuestionCard: View {
         }
     }
 
-    private func handleOptionTap(_ option: String) {
-        withAnimation(Theme.quick) {
-            selectedOptionState.wrappedValue = option
-            if !textState.wrappedValue.isEmpty { textState.wrappedValue = "" }
-        }
-        fieldFocused = false
-    }
-
-    private func submitSelect() {
-        guard let value = selectPayload else { return }
-        answer(.value(value))
-    }
-
     private func submitInput() {
         guard let value = validatedText else { return }
         answer(.value(value))
@@ -178,40 +161,38 @@ struct QuestionCard: View {
     }
 }
 
-/// One full-width selectable option row inside `QuestionCard`.
+/// One full-width 1-click option row inside `QuestionCard`.
 private struct SelectOptionRow: View {
     var title: String
-    var selected: Bool
     var action: () -> Void
     private let hoverState = State(initialValue: false)
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
         Button(action: action) {
-            HStack(alignment: .firstTextBaseline, spacing: Space.m) {
-                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                    .font(Typo.callout)
-                    .foregroundStyle(selected ? Theme.accent : Theme.ink3)
-                    .accessibilityHidden(true)
+            HStack(alignment: .center, spacing: Space.m) {
                 Text(title)
-                    .font(selected ? Typo.callout.weight(.medium) : Typo.callout)
+                    .font(Typo.callout)
                     .foregroundStyle(Theme.ink)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.right")
+                    .font(Typo.caption.weight(.semibold))
+                    .foregroundStyle(hoverState.wrappedValue ? Theme.accent : Theme.ink3)
+                    .accessibilityHidden(true)
             }
             .padding(.horizontal, Space.ml)
             .padding(.vertical, Space.m)
-            .background(selected ? Theme.accentTint : (hoverState.wrappedValue ? Theme.fill2 : Theme.fill), in: shape)
+            .background(hoverState.wrappedValue ? Theme.accentTint : Theme.fill, in: shape)
             .overlay {
-                shape.strokeBorder(selected ? Theme.accent.opacity(0.45) : Theme.hairline, lineWidth: 1)
+                shape.strokeBorder(hoverState.wrappedValue ? Theme.accent.opacity(0.35) : Theme.hairline, lineWidth: 1)
             }
             .contentShape(shape)
         }
         .buttonStyle(.plain)
         .onHover { hovering in withAnimation(Theme.quick) { hoverState.wrappedValue = hovering } }
         .accessibilityLabel(title)
-        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : [.isButton])
     }
 }
 
@@ -267,12 +248,11 @@ struct AnsweredQuestionRow: View {
         .padding(.horizontal, Space.card)
         .padding(.vertical, Space.ml)
         .frame(maxWidth: Layout.cardMax, alignment: .leading)
-        .background(Theme.chatInset, in: shape)
+        .background(Theme.fill, in: shape)
         .overlay {
-            shape.strokeBorder(Theme.hairline, style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+            shape.strokeBorder(Theme.hairline, lineWidth: 1)
                 .allowsHitTesting(false)
         }
-        .opacity(0.86)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(item.title): \(item.displayAnswer)")
     }

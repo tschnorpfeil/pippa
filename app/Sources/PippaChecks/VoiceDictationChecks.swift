@@ -298,4 +298,31 @@ func runVoiceDictationChecks() async {
             && String(data: data, encoding: .utf8) == "\"microphone\""
             && PermissionRepairTarget.allCases.contains(.microphone)
     }
+
+    check("Voice: audio meter normalizes silence, speech, clipping, and non-finite samples cleanly") {
+        let silent = VoiceAudioMeter.normalizedLevel(rms: 0)
+        let quiet = VoiceAudioMeter.normalizedLevel(rms: 0.005)
+        let speech = VoiceAudioMeter.normalizedLevel(rms: 0.08)
+        let loud = VoiceAudioMeter.normalizedLevel(rms: 1.0)
+        let nan = VoiceAudioMeter.normalizedLevel(rms: .nan)
+        let neg = VoiceAudioMeter.normalizedLevel(rms: -0.5)
+        return silent == 0 && nan == 0 && neg == 0
+            && quiet > 0 && quiet < speech && speech < loud && loud <= 1
+    }
+
+    check("Memory store: parses, saves atomically with 0600 permissions, removes one fact, and clears cleanly") {
+        let memoryURL = dir("personal-memory").appendingPathComponent("memory.md")
+        try PersonalMemoryStore.save(["Prefers short answers", "Doctor is Dr. Weber"], to: memoryURL)
+        let loaded = PersonalMemoryStore.load(from: memoryURL)
+        let perms = (try? fm.attributesOfItem(atPath: memoryURL.path)[.posixPermissions] as? Int) ?? 0
+        let afterRemove = try PersonalMemoryStore.remove(fact: "Prefers short answers", in: memoryURL)
+        let afterMissing = try PersonalMemoryStore.remove(fact: "Nonexistent fact", in: memoryURL)
+        try PersonalMemoryStore.clear(at: memoryURL)
+        let afterClear = PersonalMemoryStore.load(from: memoryURL)
+        return loaded == ["Prefers short answers", "Doctor is Dr. Weber"]
+            && (perms & 0o777) == 0o600
+            && afterRemove == ["Doctor is Dr. Weber"]
+            && afterMissing == ["Doctor is Dr. Weber"]
+            && afterClear.isEmpty && !fm.fileExists(atPath: memoryURL.path)
+    }
 }

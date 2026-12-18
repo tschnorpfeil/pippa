@@ -2,9 +2,9 @@ import AppKit
 import PippaCore
 import SwiftUI
 
-/// First run, the online way: pick one of a few providers, sign in through Pi, then switch it on with one button that
-/// names the provider. Signing in alone changes nothing about where answers come from. Every other provider and model
-/// stays in Settings. The chat window behind keeps its draft and attachments; a download on this Mac keeps going.
+/// First run, the online way: pick a familiar online AI (ChatGPT, Claude, Google Gemini), sign in, then switch it on
+/// with one button naming that service. Signing in alone changes nothing about where answers come from. The chat window
+/// behind keeps its draft and attachments; a download on this Mac keeps going.
 struct OnlineSetupSheet: View {
     @ObservedObject var settings: SettingsModel
     @ObservedObject var setup: SetupModel
@@ -16,6 +16,8 @@ struct OnlineSetupSheet: View {
         get { pickedState.wrappedValue }
         nonmutating set { pickedState.wrappedValue = newValue }
     }
+    private let moreProvidersOpenState = State(initialValue: false)
+    private let accessKeyOpenState = State(initialValue: false)
     private let modelSearchState = State(initialValue: "")
     private var modelSearch: String {
         get { modelSearchState.wrappedValue }
@@ -33,6 +35,10 @@ struct OnlineSetupSheet: View {
     }
 
     private var pickedProvider: PiProvider? { picked.flatMap { id in provider.providers.first { $0.id == id } } }
+
+    private func serviceName(_ item: PiProvider) -> String {
+        OnlineServiceNames.displayName(for: item.id, fallback: item.name)
+    }
 
     private var stage: FirstRunSetup.OnlineStage {
         FirstRunSetup.onlineStage(providers: provider.providers, picked: pickedProvider, modelID: provider.modelID,
@@ -52,7 +58,7 @@ struct OnlineSetupSheet: View {
             Text(T("Use an Online AI", table: "Settings")).font(Typo.headline)
             // The confirmation step says once where data goes; the strip belongs to the steps before it.
             if !confirmsProvider {
-                OnlineDataFlowStrip(providerName: pickedProvider?.name)
+                OnlineDataFlowStrip(providerName: pickedProvider.map(serviceName))
             }
             content
             if let problem = provider.problem, stage != .unavailable {
@@ -62,11 +68,15 @@ struct OnlineSetupSheet: View {
                 SettingsNote(T("The download for this Mac keeps going.", table: "Settings"))
             }
             HStack(spacing: Space.xl) {
-                Button(T("More Providers and Models…", table: "Settings")) { close(); SettingsWindow.shared.show(.ai) }
-                    .pippa(.quiet).disabled(provider.connecting).fixedSize()
                 Spacer()
                 if picked != nil {
-                    Button(T("Back", table: "Views")) { picked = nil; provider.problem = nil }.pippa(.quiet).disabled(provider.busy)
+                    Button(T("Back", table: "Views")) {
+                        picked = nil
+                        provider.problem = nil
+                        accessKeyOpenState.wrappedValue = false
+                        modelSearch = ""
+                    }
+                    .pippa(.quiet).disabled(provider.busy)
                 }
                 Button(T("Cancel", table: "Settings")) { provider.cancel(); close() }.keyboardShortcut(.cancelAction).pippa(.secondary)
                 primaryButton
@@ -85,47 +95,101 @@ struct OnlineSetupSheet: View {
     @ViewBuilder private var content: some View {
         switch stage {
         case .loading:
-            HStack(spacing: Space.m) { ProgressView().controlSize(.small); Text(T("Loading providers…", table: "Settings")) }
+            HStack(spacing: Space.m) {
+                ProgressView().controlSize(.small)
+                Text(T("Getting online AIs ready…", table: "Settings"))
+            }
         case .unavailable:
             HStack(spacing: Space.l) {
-                Text(provider.problem ?? T("No providers are available. Try refreshing the list.", table: "Settings")).font(Typo.footnote).foregroundStyle(Theme.need).fixedSize(horizontal: false, vertical: true)
+                Text(provider.problem ?? T("Online AIs aren’t available right now. Please try again.", table: "Settings"))
+                    .font(Typo.footnote).foregroundStyle(Theme.need).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: Space.m)
                 Button(T("Try again", table: "Settings")) { provider.refresh(selection: settings.inferenceSettings.activePiModel) }
                     .pippa(.secondary).disabled(provider.busy).fixedSize()
             }
         case .choose:
-            VStack(spacing: Space.xs) {
-                ForEach(FirstRunSetup.recommended(provider.providers)) { item in
-                    Button { pick(item) } label: {
-                        HStack(spacing: Space.m) {
-                            Text(item.name).foregroundStyle(Theme.ink)
-                            Spacer(minLength: Space.m)
-                            if item.configured {
-                                SettingsStatus(symbol: "checkmark.circle.fill", color: Theme.ok, text: T("Connected", table: "Settings"))
+            let partitioned = OnlineServiceNames.partition(provider.providers)
+            let connectableMore = partitioned.more.filter { $0.configured || !$0.methods.isEmpty }
+            let primary = partitioned.primary.isEmpty ? connectableMore : partitioned.primary
+            let overflow = partitioned.primary.isEmpty ? [] : connectableMore
+            VStack(alignment: .leading, spacing: Space.m) {
+                VStack(spacing: Space.xs) {
+                    ForEach(primary) { item in
+                        serviceRow(item)
+                    }
+                }
+                if !overflow.isEmpty {
+                    DisclosureGroup(isExpanded: moreProvidersOpenState.projectedValue) {
+                        ScrollView {
+                            VStack(spacing: Space.xs) {
+                                ForEach(overflow) { item in
+                                    serviceRow(item)
+                                }
                             }
-                            Image(systemName: "chevron.right").font(Typo.caption).foregroundStyle(Theme.ink3)
+                            .padding(.top, Space.xs)
                         }
-                        .padding(.horizontal, Space.l).padding(.vertical, Space.ml)
-                        .background(Theme.fill, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
-                        .contentShape(Rectangle())
-                    }.buttonStyle(.plain).disabled(provider.busy)
+                        .frame(maxHeight: 180)
+                    } label: {
+                        Text(T("More online AIs…", table: "Settings"))
+                            .font(Typo.footnote.weight(.medium))
+                            .foregroundStyle(Theme.ink2)
+                    }
                 }
             }
         case .signIn(let item), .signingIn(let item):
+            let name = serviceName(item)
+            let signInMethods = item.methods.filter { !OnlineServiceNames.isAPIKeyMethod($0) }
+            let keyMethods = item.methods.filter { OnlineServiceNames.isAPIKeyMethod($0) }
             VStack(alignment: .leading, spacing: Space.l) {
-                Text(T("Sign in to %@", table: "Settings", item.name)).font(Typo.callout.weight(.semibold))
+                Text(T("Sign in to %@", table: "Settings", name)).font(Typo.callout.weight(.semibold))
                 if item.methods.isEmpty {
-                    SettingsNote(T("This provider uses external configuration. Set it up in Pi, then refresh here.", table: "Settings"))
+                    SettingsNote(T("This online AI needs to be set up outside Pippa first. Once it’s ready, come back and try again.", table: "Settings"))
+                } else if !signInMethods.isEmpty {
+                    if signInMethods.count == 1 {
+                        Button(T("Sign in with %@", table: "Settings", name)) {
+                            provider.connect(method: signInMethods[0].id)
+                        }
+                        .pippa(.primary)
+                        .disabled(provider.busy)
+                    } else {
+                        ForEach(Array(signInMethods.enumerated()), id: \.element.id) { index, method in
+                            Button(method.name) { provider.connect(method: method.id) }
+                                .pippa(index == 0 ? .primary : .secondary)
+                                .disabled(provider.busy)
+                        }
+                    }
+                    if !keyMethods.isEmpty {
+                        DisclosureGroup(isExpanded: accessKeyOpenState.projectedValue) {
+                            VStack(alignment: .leading, spacing: Space.s) {
+                                ForEach(keyMethods) { method in
+                                    Button(keyMethods.count == 1 ? T("Enter access key…", table: "Settings") : method.name) {
+                                        provider.connect(method: method.id)
+                                    }
+                                    .pippa(.secondary)
+                                    .disabled(provider.busy)
+                                }
+                            }
+                            .padding(.top, Space.xs)
+                        } label: {
+                            Text(T("Use your own access key", table: "Settings"))
+                                .font(Typo.footnote.weight(.medium))
+                                .foregroundStyle(Theme.ink2)
+                        }
+                    }
                 } else {
-                    ForEach(item.methods) { method in
-                        Button(method.name) { provider.connect(method: method.id) }.pippa(.secondary).disabled(provider.busy)
+                    ForEach(Array(keyMethods.enumerated()), id: \.element.id) { index, method in
+                        Button(keyMethods.count == 1 ? T("Enter access key…", table: "Settings") : method.name) {
+                            provider.connect(method: method.id)
+                        }
+                        .pippa(index == 0 ? .primary : .secondary)
+                        .disabled(provider.busy)
                     }
                 }
                 SettingsNote(T("Signing in doesn’t switch anything yet: you choose afterwards.", table: "Settings"))
             }
         case .noModels:
             if provider.loading { ProgressView().controlSize(.small) }
-            SettingsNote(T("No chat models are available for this account yet. Refresh or reconnect to try again.", table: "Settings"))
+            SettingsNote(T("Pippa couldn’t find an available option for this account yet. Try again or reconnect.", table: "Settings"))
             Button(T("Try again", table: "Settings")) { provider.refresh(online: true) }.pippa(.secondary).disabled(provider.busy)
         case .chooseModel(let item):
             let matching = item.orderedModels().filter {
@@ -133,13 +197,13 @@ struct OnlineSetupSheet: View {
             }
             VStack(alignment: .leading, spacing: Space.m) {
                 HStack(spacing: Space.m) {
-                    Text(item.name).font(Typo.callout.weight(.semibold))
+                    Text(serviceName(item)).font(Typo.callout.weight(.semibold))
                     SettingsStatus(symbol: "checkmark.circle.fill", color: Theme.ok, text: T("Connected", table: "Settings"))
                 }
-                Text(T("Choose a model", table: "Settings")).foregroundStyle(Theme.ink2)
+                Text(T("Choose an option", table: "Settings")).foregroundStyle(Theme.ink2)
                 if item.models.count > 6 {
-                    TextField("", text: modelSearchState.projectedValue, prompt: Text(T("Search models", table: "Settings")))
-                        .textFieldStyle(.roundedBorder).labelsHidden().accessibilityLabel(T("Search models", table: "Settings"))
+                    TextField("", text: modelSearchState.projectedValue, prompt: Text(T("Search", table: "App")))
+                        .textFieldStyle(.roundedBorder).labelsHidden().accessibilityLabel(T("Search", table: "App"))
                 }
                 ScrollView {
                     LazyVStack(spacing: Space.xxs) {
@@ -157,7 +221,7 @@ struct OnlineSetupSheet: View {
                             }.buttonStyle(.plain).disabled(provider.busy)
                         }
                         if matching.isEmpty {
-                            Text(T("No matching models", table: "Settings")).font(Typo.footnote).foregroundStyle(Theme.ink2)
+                            Text(T("Nothing found", table: "App")).font(Typo.footnote).foregroundStyle(Theme.ink2)
                                 .padding(Space.l)
                         }
                     }.padding(Space.xs)
@@ -166,30 +230,58 @@ struct OnlineSetupSheet: View {
                 .background(Theme.fill, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
             }
         case .activate(let item, let model):
-            connected(item, model: model.name.isEmpty ? model.id : model.name, isRecommended: model.id == item.defaultModel)
+            connected(item, isRecommended: model.id == item.defaultModel)
         case .inUse(let item):
-            connected(item, model: settings.inferenceSettings.activePiModel?.modelDisplayName ?? "")
+            connected(item, isRecommended: false)
         }
     }
 
-    private func connected(_ item: PiProvider, model: String, isRecommended: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: Space.m) {
+    private func serviceRow(_ item: PiProvider) -> some View {
+        let name = serviceName(item)
+        let subtitle = OnlineServiceNames.subtitle(for: item.id)
+        return Button { pick(item) } label: {
             HStack(spacing: Space.m) {
-                Text(item.name).font(Typo.callout.weight(.semibold))
-                SettingsStatus(symbol: "checkmark.circle.fill", color: Theme.ok, text: T("Connected", table: "Settings"))
+                VStack(alignment: .leading, spacing: Space.xxs) {
+                    Text(name).font(Typo.callout.weight(.medium)).foregroundStyle(Theme.ink)
+                    if let subtitle, !item.configured {
+                        Text(subtitle).font(Typo.footnote).foregroundStyle(Theme.ink2)
+                    }
+                }
+                Spacer(minLength: Space.m)
+                if item.configured {
+                    SettingsStatus(symbol: "checkmark.circle.fill", color: Theme.ok, text: T("Connected", table: "Settings"))
+                }
+                Image(systemName: "chevron.right").font(Typo.caption).foregroundStyle(Theme.ink3)
             }
+            .padding(.horizontal, Space.l).padding(.vertical, Space.ml)
+            .background(Theme.fill, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(provider.busy)
+    }
+
+    private func connected(_ item: PiProvider, isRecommended: Bool = false) -> some View {
+        let name = serviceName(item)
+        return VStack(alignment: .leading, spacing: Space.m) {
             HStack(spacing: Space.m) {
-                Text(T("Model: %@", table: "Settings", model)).foregroundStyle(Theme.ink2)
+                Text(name).font(Typo.callout.weight(.semibold))
+                SettingsStatus(symbol: "checkmark.circle.fill", color: Theme.ok, text: T("Connected", table: "Settings"))
                 if isRecommended { RecommendedBadge() }
             }
-            SettingsNote(T("What you type will be sent to %@. Anything from your Mac goes along only after you check it.", table: "Settings", item.name))
+            Text(isRecommended
+                 ? T("Ready with the recommended setting", table: "Settings")
+                 : T("Ready to use", table: "Settings"))
+                .foregroundStyle(Theme.ink2)
+            SettingsNote(T("What you type will be sent to %@. Anything from your Mac goes along only after you check it.", table: "Settings", name))
         }
     }
 
     @ViewBuilder private var primaryButton: some View {
         switch stage {
         case .activate(let item, let model):
-            Button(T("Use %@", table: "Settings", item.name)) { activate(item, model) }.pippa(.primary).disabled(provider.busy)
+            Button(T("Use %@", table: "Settings", serviceName(item))) { activate(item, model) }
+                .pippa(.primary).disabled(provider.busy)
         case .inUse:
             Button(T("Done", table: "Views")) { close() }.pippa(.primary)
         default:
@@ -201,6 +293,8 @@ struct OnlineSetupSheet: View {
         let active = settings.inferenceSettings.activePiModel
         provider.select(item.id, preferredModel: active?.providerID == item.id ? active?.modelID : nil)
         picked = item.id
+        accessKeyOpenState.wrappedValue = false
+        modelSearch = ""
         // A signed-in account lists its models only after an online catalog; one click, no sign-in.
         if item.configured && item.models.isEmpty { provider.refresh(online: true) }
     }

@@ -8,8 +8,8 @@ import PippaCore
 /// shortcut is taken by macOS, Settings reports that (`HotkeyCenter.takenBySystem`).
 /// Whoever has already saved another combination keeps it. A few fixed presets, no free recorder.
 enum Hotkey: String, CaseIterable, Identifiable {
-    case controlOptionSpace
     case optionSpace
+    case controlOptionSpace
     case controlOptionP
     case controlShiftSpace
     case off
@@ -26,10 +26,10 @@ enum Hotkey: String, CaseIterable, Identifiable {
 
     var display: String {
         switch self {
-        case .optionSpace: T("⌥ Space", table: "App")
-        case .controlOptionSpace: T("⌃⌥ Space", table: "App")
-        case .controlShiftSpace: T("⌃⇧ Space", table: "App")
-        case .controlOptionP: "⌃⌥ P"
+        case .optionSpace: T("⌥ Space (Option + Space)", table: "App")
+        case .controlOptionSpace: T("⌃⌥ Space (Control + Option + Space)", table: "App")
+        case .controlShiftSpace: T("⌃⇧ Space (Control + Shift + Space)", table: "App")
+        case .controlOptionP: T("⌃⌥ P (Control + Option + P)", table: "App")
         case .off: T("Off", table: "App")
         }
     }

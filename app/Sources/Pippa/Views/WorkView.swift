@@ -14,6 +14,7 @@ struct WorkView: View {
     var waiting: String?
     @Environment(\.expandsWork) private var expandsWork
     private let openState = State(initialValue: false)
+    private let notesOpenState = State(initialValue: false)
     private let hoverState = State(initialValue: false)
     /// Opened while the answer came in: the thinking keeps its six lines when the answer ends, so nothing below jumps.
     /// Opening it again shows all of it.
@@ -44,14 +45,37 @@ struct WorkView: View {
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(message.steps) { step in stepRow(step) }
                         if let thinking {
-                            Text(thinking)
-                                .font(Typo.footnote).foregroundStyle(Theme.ink3).lineSpacing(3)
-                                .textSelection(.enabled)
-                                .lineLimit(live || cappedState.wrappedValue ? 6 : nil)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .padding(.leading, Space.ml)
-                                .overlay(alignment: .leading) { Rectangle().fill(Theme.fill3).frame(width: 2) }
-                                .padding(.top, message.steps.isEmpty ? Space.xs : Space.s).padding(.bottom, Space.xs)
+                            VStack(alignment: .leading, spacing: Space.xs) {
+                                Button {
+                                    withAnimation(notesOpenState.wrappedValue ? Theme.leave : Theme.arrive) {
+                                        notesOpenState.wrappedValue.toggle()
+                                    }
+                                } label: {
+                                    HStack(spacing: Space.xs) {
+                                        Image(systemName: "chevron.right")
+                                            .font(.system(size: 9, weight: .semibold))
+                                            .rotationEffect(.degrees(notesOpenState.wrappedValue ? 90 : 0))
+                                        Text(notesOpenState.wrappedValue ? T("Hide notes", table: "App") : T("Show notes", table: "App"))
+                                    }
+                                    .font(Typo.caption.weight(.medium))
+                                    .foregroundStyle(Theme.ink3)
+                                    .padding(.vertical, Space.xs)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                if notesOpenState.wrappedValue {
+                                    Text(thinking)
+                                        .font(Typo.footnote).foregroundStyle(Theme.ink3).lineSpacing(3)
+                                        .textSelection(.enabled)
+                                        .lineLimit(live || cappedState.wrappedValue ? 6 : nil)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                        .padding(.leading, Space.ml)
+                                        .overlay(alignment: .leading) { Rectangle().fill(Theme.fill3).frame(width: 2) }
+                                        .padding(.bottom, Space.xs)
+                                        .transition(.opacity)
+                                }
+                            }
+                            .padding(.top, message.steps.isEmpty ? Space.xs : Space.s)
                         }
                     }
                     .padding(.leading, 22).padding(.top, Space.xxs)
@@ -93,7 +117,7 @@ struct WorkView: View {
                 if let started, waiting == nil {
                     TimelineView(.periodic(from: .now, by: 1)) { context in
                         let seconds = Int(context.date.timeIntervalSince(started))
-                        if seconds >= 1 {
+                        if seconds >= 4 {
                             Text(T("%lld s", table: "App", seconds)).monospacedDigit().foregroundStyle(Theme.ink3)
                                 .contentTransition(.numericText(countsDown: false))
                                 .animation(Theme.quick, value: seconds)

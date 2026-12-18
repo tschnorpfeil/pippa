@@ -136,7 +136,8 @@ struct RunReceiptRow: View {
                 .frame(width: 28, height: 28)
                 .background(attention ? Theme.needTint : summary.undoFinished ? Theme.fill2 : Theme.okTint,
                             in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
-            Text(Self.title(summary)).font(Typo.callout.weight(.semibold)).fontDesign(.rounded).foregroundStyle(Theme.ink)
+            labelText
+                .font(Typo.callout.weight(.semibold)).fontDesign(.rounded)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: Space.m)
             // Only rows Pippa can put back count; an answer without any shows no Undo.
@@ -149,38 +150,68 @@ struct RunReceiptRow: View {
         .raised(Radius.card)
     }
 
-    /// "3 changes, all checked", "3 changes, 1 unclear, please check", "2 changes undone, 1 left because it changed since".
-    /// While something can still be undone, the count of changes comes first and what Undo did follows.
-    static func title(_ s: RunSummary) -> String {
-        var parts: [String] = []
-        if s.undoTried {
-            if s.undone > 0 { parts.append(s.undone == 1 ? T("1 change undone", table: "App") : T("%lld changes undone", table: "App", s.undone)) }
-            if s.left > 0 { parts.append(s.left == 1 ? T("1 left because it changed since", table: "App") : T("%lld left because they changed since", table: "App", s.left)) }
-            if s.failed > 0 { parts.append(s.failed == 1 ? T("1 couldn’t be undone", table: "App") : T("%lld couldn’t be undone", table: "App", s.failed)) }
-            if s.unclear > 0, s.undoFinished { parts.append(T("%lld unclear, please check", table: "App", s.unclear)) }
-            if s.undoFinished { return parts.joined(separator: ", ") }
-        }
-        // Only mail moves: say what moved, in plain words ("18 mails moved, all checked"). Moved are only the mails read
-        // back in the target; unclear ones are counted apart and never called moved.
-        if s.mailMoves == s.changes, s.unclear > 0 {
-            let moved = s.checked
-            if moved == 0 {
-                return ([s.unclear == 1 ? T("1 mail unclear, please check", table: "App") : T("%lld mails unclear, please check", table: "App", s.unclear)] + parts).joined(separator: ", ")
+    private var labelText: Text {
+        let parts = Self.parts(summary)
+        if let unclear = parts.unclear {
+            if parts.primary.isEmpty {
+                return Text(unclear).foregroundStyle(Theme.need)
             }
-            let count = moved == 1 ? T("1 mail moved and checked", table: "App") : T("%lld mails moved and checked", table: "App", moved)
-            return ([T("%@, %@", table: "App", count, T("%lld unclear, please check", table: "App", s.unclear))] + parts).joined(separator: ", ")
+            let primaryText = Text(parts.primary).foregroundStyle(Theme.ink)
+            let separatorText = Text(verbatim: " · ").foregroundStyle(Theme.ink3)
+            let unclearText = Text(unclear).foregroundStyle(Theme.need)
+            return Text("\(primaryText)\(separatorText)\(unclearText)")
         }
-        let count = s.mailMoves == s.changes
-            ? (s.changes == 1 ? T("1 mail moved", table: "App") : T("%lld mails moved", table: "App", s.changes))
-            : (s.changes == 1 ? T("1 change", table: "App") : T("%lld changes", table: "App", s.changes))
-        let status: String
+        return Text(parts.primary).foregroundStyle(Theme.ink)
+    }
+
+    /// Plain-language summary: "3 changes saved", "18 emails moved", or with "· 1 needs checking" only when unclear > 0.
+    static func title(_ s: RunSummary) -> String {
+        let parts = Self.parts(s)
+        if let unclear = parts.unclear {
+            return parts.primary.isEmpty ? unclear : parts.primary + " · " + unclear
+        }
+        return parts.primary
+    }
+
+    private static func parts(_ s: RunSummary) -> (primary: String, unclear: String?) {
+        var undoParts: [String] = []
+        if s.undoTried {
+            if s.undone > 0 { undoParts.append(s.undone == 1 ? T("1 change undone", table: "App") : T("%lld changes undone", table: "App", s.undone)) }
+            if s.left > 0 { undoParts.append(s.left == 1 ? T("1 left because it changed since", table: "App") : T("%lld left because they changed since", table: "App", s.left)) }
+            if s.failed > 0 { undoParts.append(s.failed == 1 ? T("1 couldn’t be undone", table: "App") : T("%lld couldn’t be undone", table: "App", s.failed)) }
+            if s.undoFinished {
+                let unclear = s.unclear > 0 ? needsCheckingLabel(s.unclear) : nil
+                return (undoParts.joined(separator: ", "), unclear)
+            }
+        }
+        // Only email moves: count only emails confirmed in the target as moved; unclear ones stay separate in Theme.need.
+        if s.mailMoves == s.changes {
+            if s.unclear > 0 {
+                let moved = s.checked
+                if moved == 0 {
+                    let unclear = s.unclear == 1 ? T("1 email needs checking", table: "App") : T("%lld emails need checking", table: "App", s.unclear)
+                    return (undoParts.joined(separator: ", "), unclear)
+                }
+                let base = moved == 1 ? T("1 email moved", table: "App") : T("%lld emails moved", table: "App", moved)
+                return (([base] + undoParts).joined(separator: ", "), needsCheckingLabel(s.unclear))
+            }
+            let base = s.changes == 1 ? T("1 email moved", table: "App") : T("%lld emails moved", table: "App", s.changes)
+            return (([base] + undoParts).joined(separator: ", "), nil)
+        }
         if s.unclear > 0 {
-            status = s.unclear == s.changes ? T("unclear, please check", table: "App") : T("%lld unclear, please check", table: "App", s.unclear)
-        } else if s.checked == s.changes {
-            status = s.changes == 1 ? T("checked", table: "App") : T("all checked", table: "App")
-        } else {
-            status = T("%lld checked", table: "App", s.checked)
+            let saved = s.checked
+            if saved == 0 {
+                let unclear = s.unclear == 1 ? T("1 change needs checking", table: "App") : T("%lld changes need checking", table: "App", s.unclear)
+                return (undoParts.joined(separator: ", "), unclear)
+            }
+            let base = saved == 1 ? T("1 change saved", table: "App") : T("%lld changes saved", table: "App", saved)
+            return (([base] + undoParts).joined(separator: ", "), needsCheckingLabel(s.unclear))
         }
-        return ([T("%@, %@", table: "App", count, status)] + parts).joined(separator: ", ")
+        let base = s.changes == 1 ? T("1 change saved", table: "App") : T("%lld changes saved", table: "App", s.changes)
+        return (([base] + undoParts).joined(separator: ", "), nil)
+    }
+
+    private static func needsCheckingLabel(_ count: Int) -> String {
+        count == 1 ? T("1 needs checking", table: "App") : T("%lld need checking", table: "App", count)
     }
 }

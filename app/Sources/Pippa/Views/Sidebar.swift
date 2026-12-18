@@ -1,14 +1,17 @@
 import AppKit
+import PippaCore
 import SwiftUI
 
 /// The conversations: "New Conversation" on top, then pinned and by day. One line per conversation; a running answer,
 /// an unseen answer or a pin shows at the end of its row, and on hover the row's menu takes that place.
 struct Sidebar: View {
     @ObservedObject var chat: ChatModel
+    @ObservedObject var setup: SetupModel = .shared
     var search: Binding<String>
     /// "For You" shows in the middle instead of a conversation.
     var showingForYou: Binding<Bool>
     @ObservedObject private var proactivity = ProactivityCoordinator.shared
+    @ObservedObject private var settingsModel = SettingsModel.shared
     /// The conversation whose title is being edited right in its row.
     private let renamingState = State<String?>(initialValue: nil)
     @Environment(\.colorScheme) private var colorScheme
@@ -22,37 +25,43 @@ struct Sidebar: View {
             NewConversationRow { newConversation() }
                 .listRowInsets(EdgeInsets(top: Space.xxs, leading: 0, bottom: 0, trailing: 0))
             ForYouRow(selected: showingForYou.wrappedValue,
-                      count: proactivity.settings.enabled ? proactivity.openMatters.count : 0,
-                      watching: proactivity.settings.enabled) {
+                      count: proactivity.settings.enabled ? proactivity.openMatters.count : 0) {
                 showingForYou.wrappedValue = true
             }
             .listRowInsets(EdgeInsets(top: Space.xxs, leading: 0, bottom: Space.s, trailing: 0))
-            ForEach(groups, id: \.title) { group in
-                Section(group.title) {
-                    ForEach(group.items) { conversation in
-                        ConversationRow(conversation: conversation,
-                                        selected: !showingForYou.wrappedValue && conversation.id == chat.currentID,
-                                        answering: (chat.isAnswering && chat.answeringID == conversation.id)
-                                            || (chat.isMakingPDF && chat.pdfConversationID == conversation.id),
-                                        queued: chat.queuedSends[conversation.id] != nil,
-                                        unseen: chat.unseenIDs.contains(conversation.id),
-                                        snippet: query.isEmpty ? nil : Self.snippet(conversation, query: query),
-                                        canDelete: !(chat.isAnswering && chat.answeringID == conversation.id),
-                                        renaming: renamingState.wrappedValue == conversation.id,
-                                        open: {
-                                            showingForYou.wrappedValue = false
-                                            chat.select(conversation.id)
-                                        },
-                                        rename: { renamingState.wrappedValue = conversation.id },
-                                        commitRename: { name in
-                                            let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-                                            if !name.isEmpty, name != conversation.title { chat.rename(conversation.id, to: name) }
-                                            renamingState.wrappedValue = nil
-                                        },
-                                        cancelRename: { renamingState.wrappedValue = nil },
-                                        togglePin: { chat.togglePin(conversation.id) },
-                                        delete: { chat.delete(conversation.id) })
-                            .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: Space.xxs, trailing: 0))
+            if groups.isEmpty && chat.isLoaded {
+                emptyState
+                    .listRowInsets(EdgeInsets(top: Space.x3, leading: Space.m, bottom: Space.l, trailing: Space.m))
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+            } else {
+                ForEach(groups, id: \.title) { group in
+                    Section(group.title) {
+                        ForEach(group.items) { conversation in
+                            ConversationRow(conversation: conversation,
+                                            selected: !showingForYou.wrappedValue && conversation.id == chat.currentID,
+                                            answering: (chat.isAnswering && chat.answeringID == conversation.id)
+                                                || (chat.isMakingPDF && chat.pdfConversationID == conversation.id),
+                                            queued: chat.queuedSends[conversation.id] != nil,
+                                            unseen: chat.unseenIDs.contains(conversation.id),
+                                            snippet: query.isEmpty ? nil : Self.snippet(conversation, query: query),
+                                            canDelete: !(chat.isAnswering && chat.answeringID == conversation.id),
+                                            renaming: renamingState.wrappedValue == conversation.id,
+                                            open: {
+                                                showingForYou.wrappedValue = false
+                                                chat.select(conversation.id)
+                                            },
+                                            rename: { renamingState.wrappedValue = conversation.id },
+                                            commitRename: { name in
+                                                let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                                                if !name.isEmpty, name != conversation.title { chat.rename(conversation.id, to: name) }
+                                                renamingState.wrappedValue = nil
+                                            },
+                                            cancelRename: { renamingState.wrappedValue = nil },
+                                            togglePin: { chat.togglePin(conversation.id) },
+                                            delete: { chat.delete(conversation.id) })
+                                .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: Space.xxs, trailing: 0))
+                        }
                     }
                 }
             }
@@ -61,15 +70,8 @@ struct Sidebar: View {
         .scrollContentBackground(colorScheme == .dark ? .hidden : .automatic)
         .background(Theme.sideTint)
         .searchable(text: search, placement: .sidebar, prompt: T("Search", table: "App"))
-        .overlay {
-            // Before the saved conversations are read, the list is just empty for a moment, not "nothing here".
-            if groups.isEmpty && chat.isLoaded { emptyState.padding(.top, 80) }
-        }
-        .toolbar {
-            ToolbarItem {
-                Button { newConversation() } label: { Label(T("New Conversation", table: "App"), systemImage: "square.and.pencil") }
-                    .help(T("New Conversation", table: "App") + " (⌘N)")
-            }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            SidebarFooter(setup: setup, settings: settingsModel.inferenceSettings)
         }
     }
 
@@ -85,7 +87,7 @@ struct Sidebar: View {
                 .opacity(0.4)
                 .accessibilityHidden(true)
             Text(!query.isEmpty ? T("Nothing found", table: "App")
-                 : chat.unreadable > 0 ? T("Pippa couldn’t read your saved conversations. If this keeps happening, choose “Report a Problem…” in the Help menu.", table: "App")
+                 : chat.unreadable > 0 ? T("Pippa couldn’t read your saved conversations. Try restarting Pippa.", table: "App")
                  : T("Your conversations appear here.", table: "App"))
                 .font(Typo.callout).foregroundStyle(Theme.ink2).multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -93,8 +95,9 @@ struct Sidebar: View {
                 Button(T("Clear Search", table: "App")) { search.wrappedValue = "" }.controlSize(.small)
             }
         }
-        .padding(Space.x3)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.horizontal, Space.m)
+        .padding(.vertical, Space.xl)
+        .frame(maxWidth: .infinity)
     }
 
     /// Pinned first, then by day. Worked out once per redraw (`body`), not once per use.
@@ -173,11 +176,10 @@ private struct NewConversationRow: View {
     }
 }
 
-/// "For You": what Pippa prepared quietly. A count when something waits, a small green dot while she only watches.
+/// "For You": what Pippa prepared quietly. Shows a clean count capsule only when something is waiting.
 private struct ForYouRow: View {
     var selected: Bool
     var count: Int
-    var watching: Bool
     var action: () -> Void
     private let hoverState = State(initialValue: false)
 
@@ -199,10 +201,6 @@ private struct ForYouRow: View {
                         .frame(minWidth: 20, minHeight: 18)
                         .background(Theme.fill2, in: Capsule())
                         .accessibilityLabel(T("%lld ready", table: "App", count))
-                } else if watching {
-                    Circle().fill(Theme.ok).frame(width: 6, height: 6)
-                        .padding(.trailing, Space.xs)
-                        .accessibilityLabel(T("Watching quietly", table: "App"))
                 }
             }
             .padding(.horizontal, Space.m)
@@ -342,7 +340,7 @@ private struct ConversationRow: View {
                         .accessibilityLabel(T("Answering…", table: "App"))
                 } else if queued {
                     Image(systemName: "clock").font(Typo.caption).imageScale(.small).foregroundStyle(Theme.ink3)
-                        .accessibilityLabel(T("Queued", table: "App"))
+                        .accessibilityLabel(T("Waiting", table: "Views"))
                 } else if unseen {
                     Circle().fill(Theme.accent).frame(width: 7, height: 7)
                         .accessibilityLabel(T("New answer", table: "App"))
@@ -372,5 +370,107 @@ private struct ConversationRow: View {
         Button(conversation.pinned == true ? T("Unpin", table: "App") : T("Pin", table: "App"), action: togglePin)
         Divider()
         Button(T("Delete", table: "App"), role: .destructive, action: delete).disabled(!canDelete)
+    }
+}
+
+/// Quiet sidebar footer: direct Settings access on the left and a subtle privacy/AI pill on the right.
+private struct SidebarFooter: View {
+    @ObservedObject var setup: SetupModel
+    var settings: InferenceSettings
+    private let settingsHoverState = State(initialValue: false)
+    private let aiHoverState = State(initialValue: false)
+
+    private var aiLabel: String {
+        if setup.usesOnlineAI {
+            return OnlineServiceNames.activeLabel(for: settings)
+        }
+        switch setup.state {
+        case .downloading: return T("Loading AI…", table: "App")
+        case .preparing: return T("Getting ready…", table: "App")
+        default: return T("On this Mac", table: "App")
+        }
+    }
+
+    private var aiSymbol: String {
+        setup.usesOnlineAI ? "cloud" : "laptopcomputer"
+    }
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: Space.s) {
+                settingsButton(compact: false)
+                Spacer(minLength: Space.xs)
+                aiPill
+            }
+            HStack(spacing: Space.s) {
+                settingsButton(compact: true)
+                Spacer(minLength: Space.xs)
+                aiPill
+            }
+        }
+        .padding(.horizontal, Space.l)
+        .padding(.vertical, Space.ml)
+        .frame(maxWidth: .infinity)
+        .background {
+            if Theme.drawsGlass {
+                Rectangle().fill(.bar).overlay(Theme.sideTint)
+            } else {
+                Rectangle().fill(Color(nsColor: Theme.chatTint)).overlay(Theme.sideTint)
+            }
+        }
+        .overlay(alignment: .top) { Rectangle().fill(Theme.hairline).frame(height: 1) }
+    }
+
+    private func settingsButton(compact: Bool) -> some View {
+        Button { SettingsWindow.shared.show(.general) } label: {
+            HStack(spacing: Space.s) {
+                Image(systemName: "gearshape")
+                    .font(Typo.footnote.weight(.medium))
+                if !compact {
+                    Text(T("Settings…", table: "App"))
+                        .font(Typo.footnote.weight(.medium))
+                        .lineLimit(1)
+                }
+            }
+            .foregroundStyle(settingsHoverState.wrappedValue ? Theme.ink : Theme.ink2)
+            .padding(.horizontal, compact ? Space.s : Space.m)
+            .frame(height: 26)
+            .background(settingsHoverState.wrappedValue ? Theme.rowHover : .clear,
+                        in: RoundedRectangle(cornerRadius: Radius.row, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .onHover { hovering in withAnimation(Theme.quick) { settingsHoverState.wrappedValue = hovering } }
+        .help(T("Settings…", table: "App") + " (⌘,)")
+        .accessibilityLabel(T("Settings…", table: "App"))
+    }
+
+    private var aiPill: some View {
+        Button { SettingsWindow.shared.show(.ai) } label: {
+            HStack(spacing: Space.xs) {
+                if case .preparing = setup.state, !setup.usesOnlineAI {
+                    ProgressView().controlSize(.mini)
+                } else {
+                    Image(systemName: aiSymbol)
+                        .font(Typo.caption.weight(.medium))
+                }
+                Text(aiLabel)
+                    .font(Typo.caption.weight(.medium))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            .foregroundStyle(aiHoverState.wrappedValue ? Theme.ink : Theme.ink2)
+            .padding(.horizontal, Space.m)
+            .frame(height: 24)
+            .background(aiHoverState.wrappedValue ? Theme.fill2 : Theme.fill, in: Capsule())
+            .overlay { Capsule().strokeBorder(Theme.hairline, lineWidth: 1) }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering in withAnimation(Theme.quick) { aiHoverState.wrappedValue = hovering } }
+        .help(T("Change in Settings", table: "App"))
+        .accessibilityLabel(aiLabel)
+        .accessibilityHint(T("Change in Settings", table: "App"))
     }
 }

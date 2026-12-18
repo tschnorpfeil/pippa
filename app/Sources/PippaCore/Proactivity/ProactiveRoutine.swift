@@ -312,7 +312,7 @@ public struct ProactiveRoutine: Identifiable, Codable, Sendable, Equatable {
             make(calendarRadarKey,
                  de ? "Terminradar" : "Calendar Radar",
                  de ? "Meldet sich nur, wenn in den nächsten zwei Tagen ein Termin dazukommt, sich verschiebt oder den Ort wechselt."
-                    : "Speaks up only when an appointment in the next two days is added, moved or changes place.",
+                    : "Lets you know only when an appointment in the next two days is added, moved, or changes place.",
                  .calendarRadar, .calendarChange(lookaheadHours: 48), enabled: false, delivery: .deskOnly),
             make(meetingPrepKey,
                  de ? "Termin-Vorbereitung" : "Meeting Prep",
@@ -322,7 +322,7 @@ public struct ProactiveRoutine: Identifiable, Codable, Sendable, Equatable {
             make(reminderRadarKey,
                  de ? "Erinnerungsradar" : "Reminder Radar",
                  de ? "Meldet sich, wenn Erinnerungen überfällig oder heute fällig werden."
-                    : "Speaks up when reminders become overdue or due today.",
+                    : "Lets you know when reminders become overdue or due today.",
                  .reminderRadar, .reminderDue, enabled: false, delivery: .deskOnly),
         ]
     }

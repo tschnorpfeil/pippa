@@ -74,7 +74,16 @@ struct IslandQuestionText: View {
 
     var body: some View {
         let parts = parts
+        let isConfirm = request.method == "confirm"
         VStack(alignment: .leading, spacing: IslandStyle.buttonGap) {
+            HStack(spacing: 5) {
+                Image(systemName: isConfirm ? "exclamationmark.shield" : "questionmark.circle")
+                    .font(.system(size: 11, weight: .semibold))
+                Text(isConfirm ? T("Needs your OK", table: "Island") : T("Quick question", table: "Island"))
+                    .font(IslandStyle.caption.weight(.semibold))
+            }
+            .foregroundStyle(isConfirm ? IslandStyle.warn : IslandStyle.accent)
+            .accessibilityElement(children: .combine)
             Text(parts.title).font(IslandStyle.title).foregroundStyle(IslandStyle.white(IslandStyle.primary))
                 .fixedSize(horizontal: false, vertical: true)
             // Everything the person allows, never cut (recipients, a whole mail): a long text scrolls inside the island,

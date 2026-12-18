@@ -86,7 +86,7 @@ public enum AppVersion {
 
 /// Error → a short German sentence for the UI. Technical details go only into the log.
 public enum UserMessage {
-    public static var generic: String { L("That didn’t work just now. Please try again. If it keeps happening, choose “Report a Problem…” in the Help menu.", table: "Core") }
+    public static var generic: String { L("That didn’t work just now. Please try again, or restart Pippa if it keeps happening.", table: "Core") }
 
     /// Every error gets German text; system texts (English, with technical terms) never reach the person.
     public static func text(for error: Error, context: String = "") -> String {
@@ -153,8 +153,8 @@ public extension AnswerFailureCode {
     var fallbackText: String {
         switch self {
         case .providerUnreachable: L("The answer didn’t come through just now. Please try again in a moment.", table: "Core")
-        case .providerRejected: L("The request was turned down. Please check the online AI and address under Settings › Online AI.", table: "Core")
-        case .authFailed: L("The online AI you chose didn’t let me in. Please check the key under Settings › Online AI.", table: "Core")
+        case .providerRejected: L("The request was turned down. Please check your online AI in Settings → AI.", table: "Core")
+        case .authFailed: L("The online AI didn’t let Pippa sign in. Please check your connection in Settings → AI.", table: "Core")
         case .providerBusy: L("The online AI is busy right now. Your connection works; try again in a moment.", table: "Core")
         }
     }

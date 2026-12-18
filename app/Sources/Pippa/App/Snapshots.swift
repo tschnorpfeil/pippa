@@ -18,6 +18,10 @@ enum Snapshots {
     static func run(into folder: URL) async -> Int32 {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         Theme.drawsGlass = live
+        // Local-only default in memory for deterministic snapshots (never touches disk).
+        let originalInference = SettingsModel.shared.inferenceSettings
+        defer { SettingsModel.shared.showForSnapshot(originalInference) }
+        SettingsModel.shared.showForSnapshot(InferenceSettings())
         // Calm notices off in every scene but the ones made for them: nothing from this Mac's routines shows.
         ProactivityCoordinator.shared.configureForSnapshot(enabled: false)
         if ProcessInfo.processInfo.environment["PIPPA_SNAPSHOT_PROVIDERS_ONLY"] == "1" {
@@ -235,6 +239,7 @@ enum Snapshots {
         // One picture per settings page, without the toolbar (offscreen drawing leaves out its glass). Fixed permission
         // states, so the picture doesn't depend on this Mac.
         let permissions = PermissionStatus(sample: [.calendar: .granted, .reminders: .notDetermined, .photos: .denied,
+                                                    .contacts: .granted, .notes: .notDetermined,
                                                     .accessibility: .granted, .mail: .unavailable(""),
                                                     .microphone: .notDetermined])
         for tab in SettingsTab.allCases {
@@ -244,6 +249,16 @@ enum Snapshots {
                              to: folder.appendingPathComponent("settings-\(tab.rawValue)-\(dark ? "dark" : "light").png"))
             }
         }
+        // Online AI Settings snapshot (shows clean online banner, 2-choice sharing, Mac access).
+        var onlineSettings = InferenceSettings()
+        onlineSettings.piModel = PiModelSelection(providerID: "anthropic", modelID: "claude-sonnet-5-5", providerName: "Anthropic", modelName: "Claude Sonnet 5.5")
+        SettingsModel.shared.showForSnapshot(onlineSettings)
+        for dark in [false, true] {
+            await render(SettingsView(tab: .ai, settings: .shared, setup: setup, permissions: permissions),
+                         size: NSSize(width: SettingsWindow.width, height: 400), dark: dark, chrome: false, fits: true,
+                         to: folder.appendingPathComponent("settings-ai-online-\(dark ? "dark" : "light").png"))
+        }
+        SettingsModel.shared.showForSnapshot(InferenceSettings())
         return finish(folder)
     }
 

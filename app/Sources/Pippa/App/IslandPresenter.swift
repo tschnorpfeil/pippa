@@ -32,8 +32,54 @@ final class IslandPanel: NSPanel {
 }
 
 /// The wing or capsule: a click opens or closes the island, files dropped on it go to the next question.
+/// Hover tracking is strictly passive and non-activating (never sets `allowsKey` or calls `makeKey`).
 final class IslandHostingView<Content: View>: DropHostingView<Content> {
     var onClick: (() -> Void)?
+    var onHover: ((Bool) -> Void)?
+    private var hoverTrackingArea: NSTrackingArea?
+    private var hovered = false
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let existing = hoverTrackingArea { removeTrackingArea(existing) }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                                  owner: self, userInfo: nil)
+        addTrackingArea(area)
+        hoverTrackingArea = area
+        if hovered {
+            let inside: Bool
+            if !isHiddenOrHasHiddenAncestor, let window, window.isVisible {
+                let mouse = convert(window.convertPoint(fromScreen: NSEvent.mouseLocation), from: nil)
+                inside = bounds.contains(mouse)
+            } else {
+                inside = false
+            }
+            if !inside {
+                hovered = false
+                onHover?(false)
+            }
+        }
+    }
+
+    override func viewDidHide() {
+        super.viewDidHide()
+        if hovered {
+            hovered = false
+            onHover?(false)
+        }
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        super.mouseEntered(with: event)
+        hovered = true
+        onHover?(true)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        hovered = false
+        onHover?(false)
+    }
 
     override func hitTest(_ point: NSPoint) -> NSView? { frame.contains(point) ? self : nil }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -51,15 +97,23 @@ final class IslandView: NSView {
     let panel: DropHostingView<IslandPanelView>
     /// Where the panel's lower edge is while its height springs: its last rows ride on it.
     let edge = IslandEdge()
+    private weak var island: Island?
     private let clip = NSView()
     private var silhouette: IslandSilhouette?
     private var fillAlpha: CGFloat = 1
+    private var openProgress: CGFloat = 0
+    /// Tints the subtle OLED specular rim briefly emerald on `.done`.
+    var statusTone: IslandStatus.Tone = .rest {
+        didSet { if statusTone != oldValue { needsDisplay = true } }
+    }
     /// Window origin in global coordinates; the geometry is global.
     private var origin = CGPoint.zero
     /// The open panel just became visible: only now can its question field take the keyboard.
     var onPanelShown: (() -> Void)?
 
     init(island: Island, onHeight: @escaping (CGFloat) -> Void) {
+        self.island = island
+        self.statusTone = island.status.tone
         compact = IslandHostingView(rootView: IslandCompactView(island: island))
         panel = DropHostingView(rootView: IslandPanelView(island: island, chat: .shared, setup: .shared, approvals: .shared,
                                                           edge: edge, onHeight: onHeight))
@@ -67,6 +121,7 @@ final class IslandView: NSView {
         wantsLayer = true
         clip.wantsLayer = true
         clip.layer?.masksToBounds = true
+        clip.layer?.cornerCurve = .continuous
         clip.autoresizesSubviews = false
         // Only `show` sizes the contents; their own sizing would fight the animation.
         compact.sizingOptions = []
@@ -90,6 +145,8 @@ final class IslandView: NSView {
     func show(_ placement: IslandPlacement, compactShape: CGRect, compactTarget: CGRect, compactAlpha: CGFloat,
               open: CGFloat, openRect: CGRect, contentRect: CGRect? = nil, lag: CGFloat = 0, origin: CGPoint) {
         self.origin = origin
+        openProgress = open
+        if let tone = island?.status.tone { statusTone = tone }
         let shape = IslandGeometry.silhouette(placement, from: compactShape, to: openRect, progress: open)
         silhouette = shape
         var housingWidth: CGFloat?
@@ -120,13 +177,26 @@ final class IslandView: NSView {
         clip.layer?.cornerRadius = min(shape.radius, body.width / 2, body.height / 2)
         clip.isHidden = body.width < 1 || body.height < 1
         compact.frame = compactTarget.offsetBy(dx: -shape.rect.minX, dy: -shape.rect.minY)
-        compact.alphaValue = compactAlpha * IslandChoreography.compactAlpha(open)
-        // At the notch the panel's top row lies beside the housing: Pippa's mark and line stay in the menu bar.
+        // Zero-blink morph on `.notch`: keep Pippa's mark visible smoothly across 0.20 → 0.55 while the drawer below
+        // waits for `contentAlpha(open)` and settles via `edge.drawerOffset` (leaving `menuBarRow` pinned in place).
         let content = contentRect ?? openRect
-        panel.frame = NSRect(x: content.minX - shape.rect.minX, y: content.minY - shape.rect.minY + IslandChoreography.contentDrop(open),
+        panel.frame = NSRect(x: content.minX - shape.rect.minX, y: content.minY - shape.rect.minY,
                              width: content.width, height: content.height)
+        let drawerOffset = IslandChoreography.contentDrop(open)
+        let drawerAlpha: CGFloat
+        if placement.isNotch {
+            compact.alphaValue = compactAlpha * (1 - IslandChoreography.smoothstep(0.25, 0.58, open))
+            panel.alphaValue = IslandChoreography.smoothstep(0.20, 0.55, open)
+            drawerAlpha = IslandChoreography.contentAlpha(open)
+        } else {
+            compact.alphaValue = compactAlpha * IslandChoreography.compactAlpha(open)
+            panel.alphaValue = IslandChoreography.contentAlpha(open)
+            drawerAlpha = 1
+        }
+        compact.isHidden = compact.alphaValue < 0.01
         if edge.lag != lag { edge.lag = lag }
-        panel.alphaValue = IslandChoreography.contentAlpha(open)
+        if edge.drawerOffset != drawerOffset { edge.drawerOffset = drawerOffset }
+        if edge.drawerAlpha != drawerAlpha { edge.drawerAlpha = drawerAlpha }
         let hidden = open < 0.01
         let shown = panel.isHidden && !hidden
         panel.isHidden = hidden
@@ -135,9 +205,80 @@ final class IslandView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let silhouette, let context = NSGraphicsContext.current?.cgContext else { return }
-        context.addPath(silhouette.path(offset: origin))
+        let shapePath = silhouette.path(offset: origin)
+        guard !shapePath.isEmpty else { return }
+
+        // Layer 1 + Layer 2: Soft OLED ambient shadow scaled by open (or fillAlpha on menuBar) + pure OLED black fill.
+        let shadowStrength = silhouette.hangsFromTop ? openProgress : fillAlpha
+        context.saveGState()
+        if shadowStrength > 0.01 {
+            context.setShadow(offset: CGSize(width: 0, height: -6), blur: 16,
+                              color: NSColor.black.withAlphaComponent(0.42 * shadowStrength).cgColor)
+        }
+        context.addPath(shapePath)
         context.setFillColor(NSColor.black.withAlphaComponent(fillAlpha).cgColor)
         context.fillPath()
+        context.restoreGState()
+
+        // Layer 3: Subtle top-to-bottom specular inner hairline rim (fades into the top bezel on `.notch`,
+        // traces full perimeter on `.menuBar`, and shimmers subtly emerald on `.done`).
+        let rimStrength = silhouette.hangsFromTop ? max(0.35, openProgress) : fillAlpha
+        guard rimStrength > 0.01 else { return }
+        context.saveGState()
+        context.addPath(shapePath)
+        context.clip()
+        context.addPath(shapePath)
+        context.setLineWidth(2)
+        context.replacePathWithStrokedPath()
+        context.clip()
+
+        let box = shapePath.boundingBoxOfPath
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let colors: [CGColor]
+        let locations: [CGFloat]
+        if statusTone == .done {
+            let emerald = NSColor(srgbRed: 0x45 / 255.0, green: 0xD9 / 255.0, blue: 0x7F / 255.0, alpha: 1)
+            if silhouette.hangsFromTop {
+                colors = [
+                    NSColor.white.withAlphaComponent(0).cgColor,
+                    emerald.withAlphaComponent(0.24 * rimStrength).cgColor,
+                    emerald.withAlphaComponent(0.10 * rimStrength).cgColor,
+                ]
+                locations = [0, 0.22, 1]
+            } else {
+                colors = [
+                    emerald.withAlphaComponent(0.24 * rimStrength).cgColor,
+                    emerald.withAlphaComponent(0.10 * rimStrength).cgColor,
+                ]
+                locations = [0, 1]
+            }
+        } else if silhouette.hangsFromTop {
+            colors = [
+                NSColor.white.withAlphaComponent(0).cgColor,
+                NSColor.white.withAlphaComponent(0.16 * rimStrength).cgColor,
+                NSColor.white.withAlphaComponent(0.06 * rimStrength).cgColor,
+            ]
+            locations = [0, 0.18, 1]
+        } else {
+            colors = [
+                NSColor.white.withAlphaComponent(0.16 * rimStrength).cgColor,
+                NSColor.white.withAlphaComponent(0.06 * rimStrength).cgColor,
+            ]
+            locations = [0, 1]
+        }
+        if let gradient = CGGradient(colorsSpace: colorSpace, colors: colors as CFArray, locations: locations) {
+            context.drawLinearGradient(gradient, start: CGPoint(x: box.midX, y: box.maxY),
+                                       end: CGPoint(x: box.midX, y: box.minY), options: [])
+        }
+        context.restoreGState()
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let local = superview != nil
+            ? convert(point, from: superview)
+            : NSPoint(x: point.x - frame.origin.x, y: point.y - frame.origin.y)
+        guard shapeContains(local) else { return nil }
+        return super.hitTest(point)
     }
 
     func shapeContains(_ point: NSPoint) -> Bool {
@@ -179,6 +320,15 @@ final class IslandPresenter: NSObject {
     var isIdle: Bool { !isPresented && opening.isSettled && opening.value == 0 && height.isSettled }
     /// Escape while open: true when it was used (a question declined), otherwise the island closes.
     var onEscape: (() -> Bool)?
+    /// Temporarily suspends outside-click closing while a modal picker (`NSOpenPanel`) is presented from the island.
+    var suspendOutsideClose = false {
+        didSet {
+            if suspendOutsideClose {
+                pressWatch?.invalidate()
+                pressWatch = nil
+            }
+        }
+    }
     var reduceMotion: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
     init(island: Island) {
@@ -186,9 +336,14 @@ final class IslandPresenter: NSObject {
         view = IslandView(island: island) { [weak self] height in self?.contentHeightChanged(height) }
         panel.contentView = view
         view.compact.onClick = { [weak island] in island?.compactClicked() }
+        view.compact.onHover = { [weak island] in island?.setCompactHovered($0) }
         view.compact.onDrop = { [weak island] in island?.attach($0) }
         view.panel.onDrop = { [weak island] in island?.attach($0) }
         view.onPanelShown = { [weak island] in island?.panelShown() }
+    }
+
+    func setStatusTone(_ tone: IslandStatus.Tone) {
+        view.statusTone = tone
     }
 
     /// A new display or menu bar position: everything jumps to its resting place there.
@@ -355,7 +510,9 @@ final class IslandPresenter: NSObject {
         let openRect = IslandGeometry.open(placement, contentHeight: CGFloat(height.value))
         let reach = IslandGeometry.open(placement, contentHeight: ceil(heightReach))
         let showsOpen = opening.value > 0 || opening.target > 0
-        let frame = IslandGeometry.windowFrame(placement, covering: [compactFrom, compactTo] + (showsOpen ? [reach] : []))
+        let showsShadow = showsOpen || (!placement.isNotch && (alphaTo > 0 || alphaFrom > 0))
+        let frame = IslandGeometry.windowFrame(placement, covering: [compactFrom, compactTo] + (showsOpen ? [reach] : []),
+                                               shadowOutset: showsShadow ? 18 : 0)
         if panel.frame != frame {
             panel.setFrame(frame, display: false)
             view.frame = NSRect(origin: .zero, size: frame.size)
@@ -424,6 +581,7 @@ final class IslandPresenter: NSObject {
         removeMonitors()
         let clicks: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
         let local = NSEvent.addLocalMonitorForEvents(matching: clicks.union(.keyDown)) { [weak self] event in
+            if MainActor.assumeIsolated({ self?.suspendOutsideClose == true }) { return event }
             // Escape is the island's only when typed there; in the chat window it stays the chat's.
             let inPanel = event.window === self?.panel
             let escape = event.type == .keyDown && event.keyCode == 53 && inPanel
@@ -452,14 +610,17 @@ final class IslandPresenter: NSObject {
         // Clicks in other apps are always outside; only the menu bar symbol keeps them.
         let global = NSEvent.addGlobalMonitorForEvents(matching: clicks) { [weak self] event in
             MainActor.assumeIsolated {
-                guard let self, !self.sourceRect().contains(NSEvent.mouseLocation) else { return }
+                guard let self, !self.suspendOutsideClose, !self.sourceRect().contains(NSEvent.mouseLocation) else { return }
                 if event.type == .leftMouseDown { self.pressedOutside() } else { self.close() }
             }
         }
         monitors = [local, global].compactMap { $0 }
         let center = NSWorkspace.shared.notificationCenter
         observers.append(center.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.close() }
+            MainActor.assumeIsolated {
+                guard let self, !self.suspendOutsideClose else { return }
+                self.close()
+            }
         })
     }
 
@@ -474,6 +635,7 @@ final class IslandPresenter: NSObject {
                 guard let self, NSEvent.pressedMouseButtons & 1 == 0 else { return }
                 self.pressWatch?.invalidate()
                 self.pressWatch = nil
+                guard !self.suspendOutsideClose else { return }
                 let dragged = NSPasteboard(name: .drag).changeCount != drags
                 let onIsland = self.view.shapeContains(self.panel.convertPoint(fromScreen: NSEvent.mouseLocation))
                 if !(dragged && onIsland) { self.close() }

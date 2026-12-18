@@ -73,7 +73,7 @@ struct SettingsStatus: View {
     }
 }
 
-/// Calm pill marking Pi's recommended model for a provider.
+/// Calm pill marking the recommended choice.
 struct RecommendedBadge: View {
     var body: some View {
         Text(T("Recommended", table: "Settings"))
@@ -86,12 +86,145 @@ struct RecommendedBadge: View {
     }
 }
 
+/// Calm green pill marking the active local AI choice.
+struct ActiveBadge: View {
+    var body: some View {
+        HStack(spacing: Space.xs) {
+            Image(systemName: "checkmark.circle.fill")
+                .font(Typo.caption)
+                .accessibilityHidden(true)
+            Text(T("Active", table: "Settings"))
+                .font(Typo.caption.weight(.medium))
+        }
+        .foregroundStyle(Theme.ok)
+        .padding(.horizontal, Space.m)
+        .padding(.vertical, Space.xxs)
+        .background(Theme.okTint, in: Capsule())
+        .fixedSize()
+    }
+}
+
+/// Calm top banner in Settings → AI showing at a glance whether everything stays on this Mac
+/// or which online AI is active, with a 1-click return to this Mac.
+struct PrivacyModeBanner: View {
+    enum Mode: Equatable {
+        case localOnly
+        case online(serviceName: String)
+        case onlineWithMacAccess(serviceName: String)
+    }
+
+    var mode: Mode
+    var canSwitchToMac = true
+    var onSwitchToMac: (() -> Void)?
+
+    var body: some View {
+        HStack(spacing: Space.l) {
+            Image(systemName: symbol)
+                .font(Typo.body.weight(.semibold))
+                .foregroundStyle(foreground)
+                .frame(width: 30, height: 30)
+                .background(foreground.opacity(0.14), in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+                .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: Space.xxs) {
+                Text(title)
+                    .font(Typo.callout.weight(.semibold))
+                    .foregroundStyle(Theme.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(subtitle)
+                    .font(Typo.footnote)
+                    .foregroundStyle(Theme.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .layoutPriority(1)
+
+            Spacer(minLength: Space.m)
+
+            if let onSwitchToMac, mode != .localOnly {
+                Button(T("Switch to this Mac", table: "Settings"), action: onSwitchToMac)
+                    .pippa(.secondary)
+                    .disabled(!canSwitchToMac)
+                    .fixedSize()
+            }
+        }
+        .padding(.horizontal, Space.xl)
+        .padding(.vertical, Space.l)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(bannerTint, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+                .strokeBorder(borderColor, lineWidth: 1)
+        }
+    }
+
+    private var symbol: String {
+        switch mode {
+        case .localOnly: "lock.shield.fill"
+        case .online: "cloud.fill"
+        case .onlineWithMacAccess: "exclamationmark.shield.fill"
+        }
+    }
+
+    private var foreground: Color {
+        switch mode {
+        case .localOnly: Theme.ok
+        case .online: Theme.accent
+        case .onlineWithMacAccess: Theme.need
+        }
+    }
+
+    private var bannerTint: Color {
+        switch mode {
+        case .localOnly: Theme.okTint
+        case .online: Theme.accentTint
+        case .onlineWithMacAccess: Theme.needTint
+        }
+    }
+
+    private var borderColor: Color {
+        switch mode {
+        case .localOnly: Theme.ok.opacity(0.22)
+        case .online: Theme.accent.opacity(0.22)
+        case .onlineWithMacAccess: Theme.need.opacity(0.28)
+        }
+    }
+
+    private var title: String {
+        switch mode {
+        case .localOnly:
+            T("Private on this Mac", table: "Settings")
+        case .online(let serviceName):
+            T("Using %@", table: "Settings", serviceName)
+        case .onlineWithMacAccess(let serviceName):
+            T("Using %@ with Mac access", table: "Settings", serviceName)
+        }
+    }
+
+    private var subtitle: String {
+        switch mode {
+        case .localOnly:
+            T("Your questions, files, and notes never leave this Mac.", table: "Settings")
+        case .online(let serviceName):
+            T("Your questions go to %@. Pippa asks before sharing anything from your Mac.", table: "Settings", serviceName)
+        case .onlineWithMacAccess(let serviceName):
+            T("%@ can read your Mac apps and files when you ask. Confirmations still apply.", table: "Settings", serviceName)
+        }
+    }
+}
+
 /// Visual 3-step summary shown before online sign-in: where typed text goes, what stays gated, and how to switch back.
 struct OnlineDataFlowStrip: View {
     var providerName: String?
 
     private var destination: String {
-        providerName ?? T("Chosen provider", table: "Settings")
+        providerName ?? T("Online AI", table: "Settings")
+    }
+
+    private var directPoint: String {
+        if let providerName {
+            return T("Goes straight from your Mac to %@", table: "Settings", providerName)
+        }
+        return T("Goes straight from your Mac to the online AI you choose", table: "Settings")
     }
 
     var body: some View {
@@ -110,8 +243,8 @@ struct OnlineDataFlowStrip: View {
             .accessibilityLabel(T("Data flow: This Mac directly to %@", table: "Settings", destination))
 
             VStack(alignment: .leading, spacing: Space.xs) {
-                point(symbol: "arrow.right", text: T("Direct to the provider, no middleman", table: "Settings"))
-                point(symbol: "eye", text: T("Mail, files, Calendar, Reminders & Photos only after you review", table: "Settings"))
+                point(symbol: "arrow.right", text: directPoint)
+                point(symbol: "eye", text: T("Mail, files, Calendar, Reminders, Notes, Contacts & Photos only after you review", table: "Settings"))
                 point(symbol: "arrow.uturn.backward", text: T("Switch back to this Mac anytime", table: "Settings"))
             }
         }

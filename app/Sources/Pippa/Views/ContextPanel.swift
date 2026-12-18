@@ -41,7 +41,7 @@ struct ContextPanel: View {
                 .fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: Space.s) {
                 introRow("doc.text", T("Read", table: "App"))
-                introRow("checklist", T("Done", table: "App"))
+                introRow("checklist", T("Changed", table: "App"))
                 introRow("checkmark.circle", T("Dates checked", table: "App"))
             }
         }
@@ -55,8 +55,27 @@ struct ContextPanel: View {
     }
 
     @ViewBuilder private var facts: some View {
-            section(T("Read", table: "App")) {
-                if let sources = answer?.sources, !sources.isEmpty {
+        let sources = answer?.sources ?? []
+        let receipts = answer?.receipts ?? []
+        if sources.isEmpty && receipts.isEmpty {
+            HStack(alignment: .top, spacing: Space.m) {
+                Image(systemName: running ? "ellipsis.circle" : "checkmark.circle")
+                    .font(Typo.footnote)
+                    .foregroundStyle(Theme.ink3)
+                    .frame(width: 16)
+                    .padding(.top, 1)
+                    .accessibilityHidden(true)
+                Text(running
+                     ? T("Nothing read or changed yet.", table: "App")
+                     : T("Answered directly — nothing was opened or changed on your Mac.", table: "App"))
+                    .font(Typo.footnote)
+                    .foregroundStyle(Theme.ink2)
+                    .lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        } else {
+            if !sources.isEmpty {
+                section(T("Read", table: "App")) {
                     ForEach(sources, id: \.self) { source in
                         PanelRow(symbol: SourceChips.symbol(source.kind), title: source.name, detail: source.detail,
                                  action: source.location.isEmpty ? nil : { SourceChips.open(source) })
@@ -67,60 +86,53 @@ struct ContextPanel: View {
                                      action: { NSWorkspace.shared.open(URL(fileURLWithPath: notes)) })
                         }
                     }
-                } else {
-                    empty(running ? T("Nothing yet", table: "App") : T("Nothing read for this answer", table: "App"))
                 }
             }
-            section(T("Done", table: "App")) {
-                if let receipts = answer?.receipts, !receipts.isEmpty {
+            if !receipts.isEmpty {
+                section(T("Changed", table: "App")) {
                     ForEach(Array(receipts.enumerated()), id: \.offset) { _, receipt in
                         PanelRow(symbol: ReceiptRow.symbol(receipt), title: ReceiptRow.title(receipt),
                                  detail: receipt.name.isEmpty ? nil : receipt.name,
                                  tint: receipt.outcome == "done" ? Theme.ok : Theme.need,
                                  action: ReceiptRow.openAction(receipt))
                     }
-                } else {
-                    empty(T("Nothing changed on your Mac", table: "App"))
                 }
-            }
-            let checked = answer?.checkedDates ?? [], unsupported = answer?.unsupportedDates ?? []
-            if !checked.isEmpty || !unsupported.isEmpty {
-                section(T("Dates checked", table: "App")) {
-                    ForEach(checked, id: \.self) {
-                        PanelRow(symbol: "checkmark.circle", title: $0, detail: T("In what I read", table: "App"), tint: Theme.ok)
-                    }
-                    ForEach(unsupported, id: \.self) {
-                        PanelRow(symbol: "exclamationmark.triangle", title: $0, detail: T("Worked out, please check", table: "App"), tint: Theme.need)
-                    }
-                }
-            }
-            if let usage = chat.current?.messages.last(where: { $0.context != nil })?.context {
-                section(T("Conversation memory", table: "App")) { memory(usage) }
-            }
-    }
-
-    private func memory(_ usage: ContextUsage) -> some View {
-        VStack(alignment: .leading, spacing: Space.s) {
-            GeometryReader { geometry in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Theme.fill2)
-                    Capsule().fill(usage.fraction > 0.8 ? Theme.need : Theme.accent)
-                        .frame(width: max(5, geometry.size.width * min(1, usage.fraction)))
-                }
-            }
-            .frame(height: 5)
-            .animation(Theme.arrive, value: usage.fraction)
-            Text(T("%lld %% full", table: "App", Int((usage.fraction * 100).rounded())))
-                .font(Typo.figure).foregroundStyle(Theme.ink2)
-                .contentTransition(.numericText())
-                .animation(Theme.quick, value: usage.fraction)
-            if usage.fraction > 0.8 {
-                Text(T("Almost full: Pippa will soon summarize the start. A new conversation is faster.", table: "App"))
-                    .font(Typo.caption).foregroundStyle(Theme.ink3).fixedSize(horizontal: false, vertical: true)
             }
         }
-        .contentShape(Rectangle())
-        .help(T("%@ of %@ tokens", table: "App", usage.tokens.formatted(), usage.window.formatted()))
+        let checked = answer?.checkedDates ?? [], unsupported = answer?.unsupportedDates ?? []
+        if !checked.isEmpty || !unsupported.isEmpty {
+            section(T("Dates checked", table: "App")) {
+                ForEach(checked, id: \.self) {
+                    PanelRow(symbol: "checkmark.circle", title: $0, detail: T("In what I read", table: "App"), tint: Theme.ok)
+                }
+                ForEach(unsupported, id: \.self) {
+                    PanelRow(symbol: "exclamationmark.triangle", title: $0, detail: T("Worked out, please check", table: "App"), tint: Theme.need)
+                }
+            }
+        }
+        if let usage = chat.current?.messages.last(where: { $0.context != nil })?.context, usage.fraction > 0.75 {
+            longConversationCard
+        }
+    }
+
+    private var longConversationCard: some View {
+        VStack(alignment: .leading, spacing: Space.ml) {
+            Text(T("This conversation is getting long. Starting a fresh one keeps Pippa fast.", table: "App"))
+                .font(Typo.footnote)
+                .foregroundStyle(Theme.ink2)
+                .lineSpacing(2)
+                .fixedSize(horizontal: false, vertical: true)
+            ActionPill(title: T("New Conversation", table: "App")) {
+                chat.newConversation()
+            }
+        }
+        .padding(Space.l)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.fill, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+                .strokeBorder(Theme.hairline, lineWidth: 1)
+        }
     }
 
     /// An answer keeps its recipient even when the next question will use a different AI.
@@ -161,10 +173,6 @@ struct ContextPanel: View {
                 .accessibilityAddTraits(.isHeader)
             content()
         }
-    }
-
-    private func empty(_ text: String) -> some View {
-        Text(text).font(Typo.footnote).foregroundStyle(Theme.ink3)
     }
 }
 

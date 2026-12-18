@@ -1,4 +1,7 @@
+import AppKit
+import Combine
 import Foundation
+import Network
 import PippaCore
 
 /// Setting up the AI on this Mac: Pi, Node, the model folder and models.json happen quietly (`PiSetupFlow`); the only
@@ -9,13 +12,30 @@ final class SetupModel: ObservableObject {
     static let shared = SetupModel()
 
     @Published private(set) var state: PiSetupState = .preparing(adoptingFrom: nil)
+    /// True while the initial local-setup check is running on a Mac that isn't already ready, so Welcome doesn't
+    /// briefly flash an inactive composer before `.askDownload` settles.
+    @Published private(set) var isCheckingInitialState = false
+    /// True while a started download is paused waiting for the internet connection to return.
+    @Published private(set) var isWaitingForNetwork = false
+    /// True when the current connection is a hotspot or Low Data Mode.
+    @Published private(set) var isExpensiveNetwork = false
+    /// Briefly true for 6 seconds after a download completes and Pippa becomes ready.
+    @Published private(set) var justBecameReady = false
+
     let hardware = MacHardware.summary()
     private var flow: PiSetupFlow?
     private var roots: PiInstallRoots?
     private var task: Task<Void, Never>?
+    private var readyFlashTask: Task<Void, Never>?
+    private nonisolated(unsafe) var activeObserver: NSObjectProtocol?
+    private nonisolated(unsafe) var pathMonitor: NWPathMonitor?
+    private var isSnapshot = false
     private var lastProgressAt = Date.distantPast
     /// The running attempt (`begin`, `load`): results and progress of an older, cancelled one are dropped.
     private var attemptID = UUID()
+    private var resumeConsent = false
+    /// True once the person consented to download (loaded from saved consent or clicked "Set Up on This Mac").
+    private var hadDownloadConsent = false
 
     var isReady: Bool { if case .ready = state { true } else { false } }
     /// An online AI is switched on in Settings: Pippa can answer without the download.
@@ -35,11 +55,19 @@ final class SetupModel: ObservableObject {
 
     /// Snapshots only.
     func showForSnapshot(_ state: PiSetupState, detailsOpen: Bool = false) {
+        isSnapshot = true
+        stopPathMonitor()
+        readyFlashTask?.cancel()
+        readyFlashTask = nil
         self.state = state
         detailsOpenForSnapshot = detailsOpen
+        isCheckingInitialState = false
+        isWaitingForNetwork = false
+        isExpensiveNetwork = false
+        justBecameReady = false
     }
 
-    init() {
+    private init() {
         let env = ProcessInfo.processInfo.environment
         guard let payload = PiPayload.locate(environment: env) else {
             state = .failed(PiSetupProblem(.payloadMissing(env["PIPPA_PI_PAYLOAD"] ?? "Contents/Resources/pi-payload")))
@@ -55,18 +83,74 @@ final class SetupModel: ObservableObject {
             return
         }
         self.roots = roots
-        flow = PiSetupFlow(roots: roots, model: choice.model, contextWindow: choice.ctx)
+        let localFlow = PiSetupFlow(roots: roots, model: choice.model, contextWindow: choice.ctx)
+        flow = localFlow
         // An interrupted download goes on by itself: the person already said yes.
-        if saved.downloadConsent == choice.model.key { resumeConsent = true }
+        if saved.downloadConsent == choice.model.key {
+            resumeConsent = true
+            hadDownloadConsent = true
+        }
+        let alreadyReady = localFlow.installer.state.steps[PiInstallStep.ready.rawValue]?.status == "done"
+            && localFlow.runtime?.isInstalled == true
+            && localFlow.installer.modelDirectory(choice.model).map { ModelDownloader(directory: $0).isInstalled(choice.model) } == true
+        isCheckingInitialState = !usesOnlineAI && !alreadyReady
+        startObservers(monitorNetwork: !alreadyReady && !usesOnlineAI)
     }
 
-    private var resumeConsent = false
+    deinit {
+        pathMonitor?.cancel()
+        if let activeObserver {
+            NotificationCenter.default.removeObserver(activeObserver)
+        }
+        task?.cancel()
+        readyFlashTask?.cancel()
+    }
+
+    private func stopPathMonitor() {
+        pathMonitor?.cancel()
+        pathMonitor = nil
+    }
+
+    private func startObservers(monitorNetwork: Bool) {
+        if monitorNetwork {
+            // Warm up NetworkWatch so online/expensive state is populated before the first download click.
+            _ = NetworkWatch.shared
+            isExpensiveNetwork = NetworkWatch.shared.expensive
+
+            let monitor = NWPathMonitor()
+            monitor.pathUpdateHandler = { [weak self] path in
+                let expensive = path.isExpensive || path.isConstrained
+                Task { @MainActor in
+                    guard let self, !self.isSnapshot else { return }
+                    if self.isExpensiveNetwork != expensive {
+                        self.isExpensiveNetwork = expensive
+                    }
+                }
+            }
+            monitor.start(queue: DispatchQueue(label: "pippa.setup.network"))
+            pathMonitor = monitor
+        }
+
+        activeObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, !self.isSnapshot, !self.usesOnlineAI, self.task == nil else { return }
+                if case .failed(let problem) = self.state, problem.isOutOfSpace {
+                    self.begin()
+                }
+            }
+        }
+    }
 
     /// Everything without network; stops at the download question or an error.
     func begin() {
         guard let flow, task == nil else { return }
         let attempt = UUID()
         attemptID = attempt
+        isWaitingForNetwork = false
         state = .preparing(adoptingFrom: nil)
         task = Task { [weak self] in
             let source = await Task.detached(priority: .userInitiated) { flow.adoptionSource() }.value
@@ -76,14 +160,34 @@ final class SetupModel: ObservableObject {
         }
     }
 
+    /// Recovers from a retryable failure: auto-resumes download only if the person already consented to download.
+    func retry() {
+        guard let flow, task == nil else { return }
+        if hadDownloadConsent {
+            resumeConsent = true
+            if let roots { try? PippaSettings.saveDownloadConsent(flow.model.key, to: roots.support) }
+        }
+        begin()
+    }
+
     /// "Load": the one consent, kept so an interrupted download continues at the next start.
     func load() {
         guard let flow, task == nil else { return }
+        hadDownloadConsent = true
         if let roots { try? PippaSettings.saveDownloadConsent(flow.model.key, to: roots.support) }
+        if !isSnapshot { isExpensiveNetwork = NetworkWatch.shared.expensive }
         let attempt = UUID()
         attemptID = attempt
+        isWaitingForNetwork = false
         state = .downloading(progress: 0, remaining: nil)
         task = Task { [weak self] in
+            if !NetworkWatch.shared.online {
+                self?.setWaitingForNetwork(true, attempt: attempt)
+                await NetworkWatch.shared.waitUntilOnline()
+                guard !Task.isCancelled, self?.attemptID == attempt else { return }
+                self?.setWaitingForNetwork(false, attempt: attempt)
+            }
+            guard !Task.isCancelled, self?.attemptID == attempt else { return }
             let result = await flow.download { progress, remaining in
                 Task { @MainActor in self?.progress(progress, remaining, attempt: attempt) }
             }
@@ -91,12 +195,14 @@ final class SetupModel: ObservableObject {
         }
     }
 
-    /// "Stop": pauses the download (what came stays) and asks again.
+    /// "Pause": pauses the download (what came stays) and returns to the setup card.
     func stopDownload() {
         guard case .downloading = state else { return }
         let stopped = task
         stopped?.cancel()
+        isWaitingForNetwork = false
         resumeConsent = false
+        hadDownloadConsent = false
         if let roots { try? PippaSettings.saveDownloadConsent(nil, to: roots.support) }
         // The cancelled download may still be writing its `.part` file: ask again only once it has ended, so a new
         // attempt never inspects or writes the same file alongside it. A fresh attempt ID drops its late progress.
@@ -111,6 +217,11 @@ final class SetupModel: ObservableObject {
         }
     }
 
+    private func setWaitingForNetwork(_ waiting: Bool, attempt: UUID) {
+        guard attempt == attemptID else { return }
+        if isWaitingForNetwork != waiting { isWaitingForNetwork = waiting }
+    }
+
     private func progress(_ value: Double, _ remaining: TimeInterval?, attempt: UUID) {
         guard attempt == attemptID, case .downloading(let shown, _) = state else { return }
         guard value >= 1 || (abs(value - shown) >= 0.002 && Date().timeIntervalSince(lastProgressAt) >= 0.5) else { return }
@@ -121,9 +232,36 @@ final class SetupModel: ObservableObject {
     private func finish(_ result: PiSetupState, attempt: UUID) {
         // A stopped download ends late with its own result; the newer attempt owns the state by then.
         guard attempt == attemptID else { return }
+        let wasDownloading: Bool
+        if case .downloading = state { wasDownloading = true } else { wasDownloading = false }
         task = nil
+        isCheckingInitialState = false
+        isWaitingForNetwork = false
         state = result
         if case .askDownload = result, resumeConsent { resumeConsent = false; load() }
-        if case .ready = result { PiSession.shared.settingsChanged() }
+        if case .ready = result {
+            hadDownloadConsent = false
+            resumeConsent = false
+            stopPathMonitor()
+            PiSession.shared.settingsChanged()
+            if wasDownloading { triggerReadyFlash() }
+        }
+    }
+
+    private func triggerReadyFlash() {
+        readyFlashTask?.cancel()
+        justBecameReady = true
+        readyFlashTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(6))
+            guard !Task.isCancelled, let self else { return }
+            self.justBecameReady = false
+        }
+    }
+}
+
+extension PiSetupProblem {
+    var isOutOfSpace: Bool {
+        if case .notEnoughSpace? = failure { return true }
+        return false
     }
 }

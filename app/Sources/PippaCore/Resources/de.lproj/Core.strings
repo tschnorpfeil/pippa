@@ -47,14 +47,11 @@
 "Something else is in the old place now." = "Der alte Platz ist inzwischen belegt.";
 "Something else is in it now, so the folder stays." = "Darin liegt inzwischen etwas anderes, der Ordner bleibt.";
 "Development" = "Entwicklung";
-"That didn’t work just now. Please try again. If it keeps happening, choose “Report a Problem…” in the Help menu." = "Das hat gerade nicht geklappt. Versuch es bitte noch einmal. Wenn es öfter passiert, wähle „Problem melden …“ im Menü Hilfe.";
 "%@ Check the folder or the free space and try again." = "%@ Prüf den Ordner oder den freien Platz und versuch es noch einmal.";
 "There’s no internet connection right now. Check your Wi-Fi or cable, then try again." = "Es gibt gerade keine Internetverbindung. Prüf WLAN oder Kabel und versuch es dann noch einmal.";
 "The connection isn’t working right now. Please try again in a few minutes." = "Die Verbindung klappt gerade nicht. Versuch es in ein paar Minuten noch einmal.";
 "Answer stopped." = "Antwort angehalten.";
 "The answer didn’t come through just now. Please try again in a moment." = "Die Antwort kam gerade nicht zustande. Versuch es gleich noch einmal.";
-"The request was turned down. Please check the online AI and address under Settings › Online AI." = "Die Anfrage wurde abgelehnt. Prüf die Online-KI und die Adresse unter Einstellungen › Online-KI.";
-"The online AI you chose didn’t let me in. Please check the key under Settings › Online AI." = "Die gewählte Online-KI hat den Zugang abgelehnt. Prüf den Schlüssel unter Einstellungen › Online-KI.";
 "The online AI is busy right now. Your connection works; try again in a moment." = "Die Online-KI ist gerade ausgelastet. Deine Verbindung klappt; versuch es gleich noch einmal.";
 "Your online AI limit is reached for now. Try again later, or check your account." = "Dein Online-KI-Limit ist vorerst erreicht. Versuch es später noch einmal oder prüf dein Konto.";
 "Pippa needs a Mac with Apple silicon (M1 or later)." = "Pippa braucht einen Mac mit Apple-Chip (M1 oder neuer).";
@@ -76,7 +73,7 @@
 "Your connected AI didn’t give a valid answer for this task." = "Deine verbundene KI hat keine gültige Antwort für diesen Auftrag geliefert.";
 "Please enter a secure address (starting with https://) or an address on this Mac, without a user name or password in it." = "Bitte eine sichere Adresse (beginnt mit https://) oder eine Adresse auf diesem Mac angeben, ohne Benutzername und Passwort darin.";
 "Please connect an online AI first." = "Bitte zuerst eine Online-KI verbinden.";
-"Custom Server" = "Eigener Endpunkt";
+"Custom Server" = "Eigener Server";
 "Please enter a valid model ID." = "Bitte eine gültige Modell-ID angeben.";
 "The context size must be between 4,096 and 1,048,576." = "Die Gesprächslänge muss zwischen 4.096 und 1.048.576 liegen.";
 
@@ -122,3 +119,7 @@
 "The online AI couldn’t take this request. Check the AI you chose in Settings, or ask in other words." = "Die Online-KI konnte mit dieser Anfrage nichts anfangen. Prüf die gewählte KI in den Einstellungen oder frag mit anderen Worten.";
 "The online AI you chose can’t work with Pippa’s tools. Choose another one in Settings." = "Die gewählte Online-KI kann nicht mit Pippas Werkzeugen arbeiten. Wähl in den Einstellungen eine andere.";
 "This conversation is too long for the online AI. Start a new chat, or send fewer or smaller files." = "Dieses Gespräch ist für die Online-KI zu lang. Fang einen neuen Chat an oder schick weniger oder kleinere Dateien.";
+"Open Notes to check this." = "Öffne Notizen, um das zu prüfen.";
+"That didn’t work just now. Please try again, or restart Pippa if it keeps happening." = "Das hat gerade nicht geklappt. Versuch es bitte noch einmal – oder starte Pippa neu, wenn es öfter passiert.";
+"The online AI didn’t let Pippa sign in. Please check your connection in Settings → AI." = "Die Online-KI hat die Anmeldung abgelehnt. Prüf deine Verbindung unter Einstellungen → KI.";
+"The request was turned down. Please check your online AI in Settings → AI." = "Die Anfrage wurde abgelehnt. Prüf deine Online-KI unter Einstellungen → KI.";

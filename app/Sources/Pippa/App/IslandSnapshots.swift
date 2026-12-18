@@ -10,6 +10,9 @@ enum IslandSnapshots {
     static func run(into folder: URL) async -> Int32 {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         NSApp.setActivationPolicy(.accessory)
+        let originalInference = SettingsModel.shared.inferenceSettings
+        defer { SettingsModel.shared.showForSnapshot(originalInference) }
+        SettingsModel.shared.showForSnapshot(InferenceSettings())
         let chat = ChatModel.shared, setup = SetupModel.shared, island = Island.shared, approvals = Approvals.shared
         setup.showForSnapshot(.ready(adoptedFrom: nil))
         // Calm notices off: no nudge from this Mac in any scene but the one made for it.
@@ -140,9 +143,44 @@ enum IslandSnapshots {
                 chat.showSample(sample(.answered), current: "s1", answering: false)
                 island.showForSnapshot(status(), dropMode: true)
             }),
+            ("drop-tray-pdf", true, {
+                island.showForSnapshot(status(), dropMode: true, dragPreview: IslandDragPreview(count: 3, kind: .pdfReady))
+            }),
             ("drop-tray-over", true, { DropFeedback.island.targeted = true }),
+            // Files dropped onto the notch: thumbnail shelf + smart 1-tap action pills.
+            ("drop-shelf", true, {
+                DropFeedback.island.targeted = false
+                chat.showSample([], current: nil, answering: false)
+                let tmp = folder.appendingPathComponent("island-fixtures", isDirectory: true)
+                try? FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+                let pdfURL = tmp.appendingPathComponent("Stadtwerke-Rechnung.pdf")
+                let jpgURL = tmp.appendingPathComponent("Beleg-Foto.jpg")
+                try? Data("sample".utf8).write(to: pdfURL)
+                try? Data("sample".utf8).write(to: jpgURL)
+                chat.attachments = [pdfURL, jpgURL]
+                island.showForSnapshot(status())
+            }),
+            // Completed One PDF right in the notch: draggable card with Open and Show in Finder.
+            ("pdf-ready", true, {
+                chat.attachments = []
+                let pdfURL = folder.appendingPathComponent("island-fixtures/Stadtwerke-Rechnung.pdf")
+                let card = PreparedFilesCard(jobID: UUID(), files: [pdfURL], pageCount: 4, totalBytes: 1_240_000, sizeLimitBytes: nil, withinLimit: nil, note: "")
+                var answer = ChatMessage(role: .assistant, text: "")
+                answer.cards = [.preparedFiles(card)]
+                let convo = Conversation(id: "pdf", title: "One PDF", updated: Date(), messages: [ChatMessage(role: .user, text: "Make one PDF"), answer])
+                chat.showSample([convo], current: "pdf", answering: false)
+                island.showForSnapshot(status(flash: .answer), fresh: answer.id)
+            }),
+            // Clean idle open state with glanceable quick pills and ready-in-For-You pill.
+            ("open-idle-quick", true, {
+                chat.showSample([], current: nil, answering: false)
+                chat.frontApp = "Mail"
+                ProactivityCoordinator.shared.configureForSnapshot(enabled: true, activeNudge: nil, openMatters: [sampleNudge, sampleSecond])
+                island.showForSnapshot(status())
+            }),
             // A calm notice waiting in the island, with a second one in For You.
             ("proactive-nudge", true, {
+                chat.frontApp = nil
                 DropFeedback.island.targeted = false
                 chat.showSample([], current: nil, answering: false)
                 let nudge = sampleNudge

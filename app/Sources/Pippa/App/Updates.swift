@@ -68,7 +68,7 @@ final class Updates: NSObject, ObservableObject {
         DiagnosticsLog.shared.event("update-pruefen", ["entscheidung": String(describing: decision)])
         switch decision {
         case .unavailable:
-            NSSound.beep()
+            return
         case .installReady(let version, let needsConfirm):
             installReady(version: version, confirm: needsConfirm)
         case .checkNow:

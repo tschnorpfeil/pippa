@@ -14,8 +14,7 @@
 "Done" = "Erledigt";
 "Later" = "Später";
 "Again in about three hours" = "In etwa drei Stunden wieder";
-"Mute this kind" = "Diese Art stummschalten";
-"Morning brief" = "Morgenbrief";
+"Mute this kind" = "Solche Hinweise aus";
 "New file" = "Neue Datei";
 "Follow-up" = "Nachfassen";
 
@@ -28,3 +27,30 @@
 "Or type your own answer…" = "Oder eigene Antwort eingeben …";
 
 "Listening…" = "Hört zu …";
+"Add file…" = "Datei wählen …";
+"Ask about this" = "Dazu fragen";
+"Draft a polite reply to this email." = "Schreib einen freundlichen Antwortentwurf auf diese E-Mail.";
+"Draft a reply" = "Antwort entwerfen";
+"Drag out to share" = "Zum Teilen herausziehen";
+"Drop %lld files for Pippa" = "%lld Dateien für Pippa ablegen";
+"Drop email for Pippa" = "E-Mail für Pippa ablegen";
+"Explain this" = "Erklären";
+"Explain what this is about in plain language." = "Erklär mir einfach und verständlich, worum es hier geht.";
+"Find any deadlines, dates, or action items in this." = "Finde alle Fristen, Termine und Aufgaben darin.";
+"Find deadlines" = "Fristen finden";
+"Finish setting up Pippa to ask questions here. You can already drop photos or PDFs for One PDF." = "Richte Pippa fertig ein, um hier Fragen zu stellen. Fotos oder PDFs kannst du schon jetzt für „Ein PDF“ ablegen.";
+"Make One PDF, summarize, or ask anything." = "Ein PDF machen, zusammenfassen oder einfach fragen.";
+"Mute" = "Ausblenden";
+"Needs your OK" = "Braucht dein Okay";
+"Quick question" = "Kurze Frage";
+"Set up Pippa" = "Pippa einrichten";
+"Speak" = "Sprechen";
+"Summarize" = "Zusammenfassen";
+"Summarize the email I have open in Mail and tell me if anything needs a reply." = "Fass die E-Mail zusammen, die ich in Mail offen habe, und sag mir, ob ich darauf antworten muss.";
+"Summarize the key points briefly." = "Fass die wichtigsten Punkte kurz zusammen.";
+"Summarize the web page I have open in Safari." = "Fass die Webseite zusammen, die ich in Safari offen habe.";
+"Summarize, find deadlines, or draft a reply." = "Zusammenfassen, Fristen finden oder eine Antwort entwerfen.";
+"This email" = "Diese E-Mail";
+"This page" = "Diese Seite";
+"What’s on my calendar and reminders today?" = "Was steht heute in meinem Kalender und bei meinen Erinnerungen?";
+"Morning overview" = "Morgenüberblick";

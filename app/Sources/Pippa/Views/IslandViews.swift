@@ -1,3 +1,4 @@
+import AppKit
 import PiRPC
 import PippaCore
 import SwiftUI
@@ -6,6 +7,7 @@ extension IslandStyle {
     static func white(_ opacity: Double) -> Color { Color.white.opacity(opacity) }
     static let accent = Color(red: 0x80 / 255, green: 0xB8 / 255, blue: 0xFF / 255)
     static let ok = Color(red: 0x45 / 255, green: 0xD9 / 255, blue: 0x7F / 255)
+    static let warn = Color(red: 0xF5 / 255, green: 0xB8 / 255, blue: 0x41 / 255)
     static let bad = Color(red: 0xF8 / 255, green: 0x9D / 255, blue: 0xA4 / 255)
     /// The one primary button's fill, `Theme.accentFill` in dark mode: white text on it reads at 4.5:1.
     static let accentFill = Color(red: 0x1F / 255, green: 0x6F / 255, blue: 0xE0 / 255)
@@ -38,24 +40,52 @@ struct IslandCompactView: View {
     @ObservedObject var island: Island
     /// Width of the camera housing; nil under the menu bar. The shape reaches into it up to 6 pt from its right edge.
     var housingWidth: CGFloat?
+    @ObservedObject private var proactivity = ProactivityCoordinator.shared
 
     var body: some View {
         let status = island.status
         Group {
             if let housingWidth {
                 HStack(spacing: IslandStyle.wingGap) {
-                    IslandMark(status: status, size: IslandStatus.markSize)
+                    ZStack(alignment: .topTrailing) {
+                        IslandMark(status: status, size: IslandStatus.markSize,
+                                   hovered: island.isCompactHovered, pulseToken: island.pulseToken)
+                        if status.tone == .rest && proactivity.activeNudge != nil {
+                            Circle()
+                                .fill(IslandStyle.accent)
+                                .frame(width: 5, height: 5)
+                                .offset(x: 4, y: -1)
+                                .transition(.opacity)
+                                .accessibilityHidden(true)
+                        }
+                    }
                     if status.showsCompact { IslandLine(status: status).transition(.opacity) }
                 }
                 .padding(.leading, IslandStyle.wingInset)
                 .padding(.trailing, IslandStyle.wingGap + housingWidth - 6)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .overlay(alignment: .bottom) {
+                    if status.tone == .working {
+                        IslandCompactProgressLine(progress: status.progress)
+                            .padding(.leading, IslandStyle.wingInset)
+                            .padding(.trailing, housingWidth - 6 + 6)
+                            .padding(.bottom, 1)
+                    }
+                }
                 .animation(.easeOut(duration: 0.18), value: status.showsCompact)
+                .animation(.easeOut(duration: 0.18), value: proactivity.activeNudge != nil)
             } else {
                 // Under the menu bar symbol: the symbol right above is her mark, the capsule only says what she does.
                 IslandLine(status: status)
                 .padding(.leading, 12).padding(.trailing, 12)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .overlay(alignment: .bottom) {
+                    if status.tone == .working {
+                        IslandCompactProgressLine(progress: status.progress)
+                            .padding(.horizontal, 12)
+                            .padding(.bottom, 1)
+                    }
+                }
             }
         }
         .frame(maxHeight: .infinity)
@@ -63,17 +93,62 @@ struct IslandCompactView: View {
     }
 }
 
-/// Pippa's mark, or her handwriting while words of the answer come in.
+/// Crisp 1.5 pt bottom progress bar (determinate) or ultra-subtle gliding sheen (indeterminate) while working.
+/// Only mounted while `status.tone == .working` (zero CPU at rest) and static under Reduce Motion.
+private struct IslandCompactProgressLine: View {
+    let progress: Double?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        GeometryReader { geo in
+            let width = max(0, geo.size.width)
+            if let progress {
+                let fraction = min(max(progress, 0), 1)
+                ZStack(alignment: .leading) {
+                    Capsule().fill(IslandStyle.white(0.14))
+                    Capsule().fill(IslandStyle.accent).frame(width: width * fraction)
+                }
+            } else if reduceMotion {
+                Capsule().fill(IslandStyle.accent.opacity(0.45))
+            } else {
+                TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { context in
+                    let phase = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.8) / 1.8
+                    let sheenWidth = max(24, width * 0.42)
+                    let travel = width + sheenWidth
+                    let offsetX = CGFloat(phase) * travel - sheenWidth
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(IslandStyle.white(0.10))
+                        Capsule()
+                            .fill(LinearGradient(colors: [.clear, IslandStyle.accent.opacity(0.75), .clear],
+                                                 startPoint: .leading, endPoint: .trailing))
+                            .frame(width: sheenWidth)
+                            .offset(x: offsetX)
+                    }
+                    .clipShape(Capsule())
+                }
+            }
+        }
+        .frame(height: 1.5)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Pippa's mark, or her handwriting while words of the answer come in. Keeps `PippaMark` mounted so completion pulses
+/// fire seamlessly even when transitioning straight out of handwriting.
 struct IslandMark: View {
     let status: IslandStatus
     let size: CGFloat
+    var hovered = false
+    var pulseToken = 0
 
     var body: some View {
         ZStack {
+            PippaMark(size: size, state: status.writing ? .ruht : status.markState,
+                      hovered: hovered, pulseToken: pulseToken)
+                .opacity(status.writing ? 0 : 1)
             if status.writing {
                 Scribble(size: size).transition(.opacity)
-            } else {
-                PippaMark(size: size, state: status.markState).transition(.opacity)
             }
         }
         .frame(width: size, height: size)
@@ -118,11 +193,27 @@ struct IslandRing: View {
     }
 }
 
-/// While the open panel's height springs to fit new content (`IslandPresenter`), how far its lower edge still is from
-/// where the content ends: negative while it grows, positive while it shrinks, 0 at rest. Set on every frame.
+/// While the open panel's height or opening progress springs (`IslandPresenter`), drives only the lightweight edge
+/// wrappers so `IslandPanelView` does not rebuild on every display frame.
 @MainActor
 final class IslandEdge: ObservableObject {
     @Published var lag: CGFloat = 0
+    /// Vertical settle offset applied strictly to drawer content below `menuBarRow` while opening.
+    @Published var drawerOffset: CGFloat = 0
+    /// Opacity of drawer content below `menuBarRow` (`0...1`), letting the notch header crossfade without blinking.
+    @Published var drawerAlpha: CGFloat = 1
+}
+
+/// Applies opening drop-in offset and opacity only to the drawer body below the menu bar row.
+private struct IslandDrawerMotion<Content: View>: View {
+    @ObservedObject var edge: IslandEdge
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        content
+            .offset(y: -edge.drawerOffset)
+            .opacity(edge.drawerAlpha)
+    }
 }
 
 /// The panel's last rows ride on its moving lower edge (`rides`), and what is above them is cut off where they begin
@@ -154,9 +245,16 @@ struct IslandPanelView: View {
     @FocusState private var fieldFocused: Bool
     @ObservedObject private var drop = DropFeedback.island
     @ObservedObject private var proactivity = ProactivityCoordinator.shared
+    @ObservedObject private var settingsModel = SettingsModel.shared
     /// Dictation into the field, started only by the microphone button beside it.
     @ObservedObject private var voice = VoiceInputModel.shared
+    /// Whether the active online AI has verified Mac access (resolved off-main).
+    private let resolvedMacAccessState = State(initialValue: false)
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var isRestrictedOnline: Bool {
+        settingsModel.inferenceSettings.usesOnlineAI && !resolvedMacAccessState.wrappedValue
+    }
 
     struct MenuBarRow: Equatable {
         var height: CGFloat
@@ -167,7 +265,7 @@ struct IslandPanelView: View {
     /// What the panel shows above its field: one at a time, crossfading.
     /// `proactive` is a calm notice: it ranks right above `empty`, so it never pushes a question, work, a download,
     /// the setup, an error or a fresh answer aside.
-    private enum Phase: Hashable { case question(String), working, download, setup, failed, answer, proactive(UUID), empty }
+    private enum Phase: Hashable { case question(String), working, makingPDF, download, setup, failed, answer, proactive(UUID), empty }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -182,16 +280,18 @@ struct IslandPanelView: View {
                     .contentShape(Rectangle())
                     .onTapGesture { island.compactClicked() }
             }
-            ZStack(alignment: .topLeading) {
-                if island.dropMode { dropTray.transition(.opacity) } else { content.transition(.opacity) }
+            IslandDrawerMotion(edge: edge) {
+                ZStack(alignment: .topLeading) {
+                    if island.dropMode { dropTray.transition(.opacity) } else { content.transition(.opacity) }
+                }
+                .animation(IslandStyle.fade, value: island.dropMode)
+                .padding(.horizontal, IslandStyle.padding)
+                .padding(.top, menuBarRow == nil ? IslandStyle.padding : IslandStyle.notchTop)
+                .padding(.bottom, IslandStyle.padding)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeight($0) }
             }
-            .animation(IslandStyle.fade, value: island.dropMode)
-            .padding(.horizontal, IslandStyle.padding)
-            .padding(.top, menuBarRow == nil ? IslandStyle.padding : IslandStyle.notchTop)
-            .padding(.bottom, IslandStyle.padding)
-            .frame(maxWidth: .infinity, alignment: .topLeading)
-            .fixedSize(horizontal: false, vertical: true)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeight($0) }
         }
         .frame(maxHeight: .infinity, alignment: .top)
         .fontDesign(.rounded)
@@ -203,32 +303,76 @@ struct IslandPanelView: View {
         .onChange(of: chat.isAnswering) { _, answering in if !answering && island.isOpen { focusField() } }
         // The field comes back once a question is answered, with the keyboard if it was asked for.
         .onChange(of: approvals.questions.isEmpty) { _, empty in if empty && island.isOpen && island.wantsFocus { focusField() } }
+        .task(id: settingsModel.inferenceSettings) { await resolveMacAccess() }
     }
 
-    /// While a question waits the field is hidden, and nothing asks for the keyboard there.
+    private func resolveMacAccess() async {
+        let current = settingsModel.inferenceSettings
+        guard current.usesOnlineAI, current.macAccess != nil else {
+            resolvedMacAccessState.wrappedValue = false
+            return
+        }
+        let active = await Task.detached { ShareDestination.active(current) }.value
+        guard !Task.isCancelled, settingsModel.inferenceSettings == current else { return }
+        resolvedMacAccessState.wrappedValue = current.allowsMacAccess(active)
+    }
+
+    /// While a question waits (or dead setup input is hidden) nothing asks for the keyboard there.
     private func focusField() {
-        if approvals.questions.isEmpty { fieldFocused = true }
+        if approvals.questions.isEmpty && !hidesDeadInput { fieldFocused = true }
     }
 
-    /// While files are dragged toward the island: one large target that lights up when they are over it.
+    /// While files are dragged toward the island: a payload-aware magnetic target that lights up when over it.
     private var dropTray: some View {
         let over = drop.targeted
+        let preview = island.dragPreview
+        let icon: String
+        let title: String
+        let subtitle: String
+        switch preview?.kind {
+        case .pdfReady:
+            icon = "doc.richtext.fill"
+            title = (preview?.count ?? 1) > 1
+                ? T("Drop %lld files for Pippa", table: "Island", preview?.count ?? 2)
+                : T("Drop here for Pippa", table: "Island")
+            subtitle = T("Make One PDF, summarize, or ask anything.", table: "Island")
+        case .mail:
+            icon = "envelope.fill"
+            title = T("Drop email for Pippa", table: "Island")
+            subtitle = T("Summarize, find deadlines, or draft a reply.", table: "Island")
+        case .files, nil:
+            icon = "arrow.down.doc.fill"
+            title = (preview?.count ?? 1) > 1
+                ? T("Drop %lld files for Pippa", table: "Island", preview?.count ?? 2)
+                : T("Drop here for Pippa", table: "Island")
+            subtitle = T("Then just ask what to do with it.", table: "Island")
+        }
         let shape = RoundedRectangle(cornerRadius: IslandStyle.wellRadius, style: .continuous)
         return VStack(spacing: IslandStyle.buttonGap) {
-            Image(systemName: "arrow.down.doc.fill")
+            Image(systemName: icon)
                 .font(.system(size: 26, weight: .medium))
                 .foregroundStyle(over ? IslandStyle.accent : IslandStyle.white(IslandStyle.secondary))
-            Text(T("Drop here for Pippa", table: "Island"))
+                .contentTransition(.symbolEffect(.replace))
+            Text(title)
                 .font(IslandStyle.title).foregroundStyle(IslandStyle.white(IslandStyle.primary))
-            Text(T("Then just ask what to do with it.", table: "Island"))
+            Text(subtitle)
                 .font(IslandStyle.small).foregroundStyle(IslandStyle.white(IslandStyle.secondary))
         }
         .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity)
         .padding(.vertical, 22).padding(.horizontal, IslandStyle.padding)
-        .background(shape.fill(over ? IslandStyle.accent.opacity(0.14) : IslandStyle.white(0.06)))
-        .overlay(shape.strokeBorder(IslandStyle.accent.opacity(over ? 1 : 0), lineWidth: 1))
-        .animation(IslandStyle.fade, value: over)
+        .background(shape.fill(over ? IslandStyle.accent.opacity(0.16) : IslandStyle.white(0.06)))
+        .overlay(
+            shape.strokeBorder(
+                LinearGradient(
+                    colors: [IslandStyle.accent.opacity(over ? 0.95 : 0), IslandStyle.accent.opacity(over ? 0.35 : 0)],
+                    startPoint: .top, endPoint: .bottom
+                ),
+                lineWidth: 1.25
+            )
+        )
+        .scaleEffect(over && !reduceMotion ? 1.03 : 1.0)
+        .animation(reduceMotion ? nil : IslandStyle.arrive, value: over)
         .accessibilityElement(children: .combine)
     }
 
@@ -245,20 +389,39 @@ struct IslandPanelView: View {
         }
     }
 
+    private var preparedFilesCard: PreparedFilesCard? {
+        lastAnswer?.message.cards.compactMap { card -> PreparedFilesCard? in
+            if case .preparedFiles(let prepared) = card { return prepared }
+            return nil
+        }.first
+    }
+
+    private var hasDisplayableAnswer: Bool {
+        if preparedFilesCard != nil { return true }
+        if let text = lastAnswer?.message.text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return true }
+        return false
+    }
+
+    /// Hides the dead "Ask Pippa…" field and mic while setup/download blocks answering (One PDF shelf still works).
+    private var hidesDeadInput: Bool {
+        !setup.canAnswer && !chat.isAnswering && !chat.isMakingPDF && (setupNeedsYou || setupProgress != nil)
+    }
+
     private var phase: Phase {
         if let question = approvals.questions.first { return .question(question.id) }
         if chat.isAnswering { return .working }
+        if chat.isMakingPDF { return .makingPDF }
+        if let error = lastAnswer?.message.error, !error.isEmpty { return .failed }
+        if hasDisplayableAnswer { return .answer }
         if setupProgress != nil { return .download }
         if setupNeedsYou { return .setup }
-        if let error = lastAnswer?.message.error, !error.isEmpty { return .failed }
-        if let text = lastAnswer?.message.text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return .answer }
         if let nudge = proactivity.activeNudge { return .proactive(nudge.id) }
         return .empty
     }
 
-    /// The panel already says what she does: the step chain with "Thinking…" or "Writing…", the download line, or the
-    /// "Set up my AI" button.
-    private var panelShowsStatus: Bool { phase == .working || phase == .download || phase == .setup }
+    /// The panel already says what she does: the step chain with "Thinking…" or "Writing…", the PDF progress,
+    /// the download line, or the setup action.
+    private var panelShowsStatus: Bool { phase == .working || phase == .makingPDF || phase == .download || phase == .setup }
 
     @ViewBuilder private var main: some View {
         switch phase {
@@ -266,6 +429,16 @@ struct IslandPanelView: View {
             if let question = approvals.questions.first { IslandQuestionText(request: question.request).id(question.id) }
         case .working:
             steps
+        case .makingPDF:
+            HStack(spacing: IslandStyle.buttonGap) {
+                SpinRing(size: 14, lineWidth: 1.75, color: IslandStyle.accent)
+                Text(T("Making one PDF…", table: "App"))
+                    .font(IslandStyle.detail)
+                    .foregroundStyle(IslandStyle.white(IslandStyle.primary))
+                Spacer(minLength: 0)
+                Button(T("Cancel", table: "App")) { chat.stopPDF() }
+                    .buttonStyle(IslandButtonStyle())
+            }
         case .download:
             download(setupProgress ?? 0)
         case .setup:
@@ -298,21 +471,31 @@ struct IslandPanelView: View {
                 }
             }
         case .answer:
-            // The answer as in the chat (bold, lists, headings, tables), scrolling inside the island when it is long.
-            ScrollView {
-                MarkdownText(text: lastAnswer?.message.result ?? "", style: .island)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    // Room under the last line: the fade below only ever covers text that scrolls on.
-                    .padding(.bottom, IslandStyle.gap)
-            }
-            .scrollIndicators(.never)
-            .frame(maxHeight: 300)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.bottom, -6)
-            .mask {
-                VStack(spacing: 0) {
-                    Color.black
-                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: IslandStyle.gap)
+            VStack(alignment: .leading, spacing: IslandStyle.buttonGap) {
+                if let card = preparedFilesCard {
+                    IslandPreparedPDFCard(card: card, canAsk: setup.canAnswer) { file in
+                        island.askAboutFile(file)
+                    }
+                }
+                let result = lastAnswer?.message.result ?? ""
+                if !result.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    // The answer as in the chat (bold, lists, headings, tables), scrolling inside the island when it is long.
+                    ScrollView {
+                        MarkdownText(text: result, style: .island)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            // Room under the last line: the fade below only ever covers text that scrolls on.
+                            .padding(.bottom, IslandStyle.gap)
+                    }
+                    .scrollIndicators(.never)
+                    .frame(maxHeight: 300)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.bottom, -6)
+                    .mask {
+                        VStack(spacing: 0) {
+                            Color.black
+                            LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: IslandStyle.gap)
+                        }
+                    }
                 }
             }
         case .proactive:
@@ -321,13 +504,77 @@ struct IslandPanelView: View {
             VStack(alignment: .leading, spacing: IslandStyle.buttonGap) {
                 // With a conversation to follow up, the field says "Follow up…": an invitation to ask anything would
                 // say the opposite right above it.
-                if island.followUp == nil {
+                if island.followUp == nil && chat.attachments.isEmpty {
                     Text(T("Ask me anything, or drop a file here.", table: "Island"))
                         .font(IslandStyle.body).foregroundStyle(IslandStyle.white(IslandStyle.secondary))
+                }
+                if showsIdleQuickRow { idleQuickRow }
+                if proactivity.settings.enabled && proactivity.activeNudge == nil && !proactivity.openMatters.isEmpty {
+                    readyForYouPill
                 }
                 if let recent { recentRow(recent) }
             }
         }
+    }
+
+    private var showsIdleQuickRow: Bool {
+        phase == .empty && chat.attachments.isEmpty && chat.draft.isEmpty
+            && island.followUp == nil && !voice.isActive && setup.canAnswer
+    }
+
+    /// One quiet horizontal row of subtle capsules when the open island is idle and empty (never steals focus).
+    private var idleQuickRow: some View {
+        HStack(spacing: 6) {
+            IslandQuickPill(symbol: "mic.fill", title: T("Speak", table: "Island")) {
+                voice.toggle(into: chat)
+            }
+            if !isRestrictedOnline {
+                IslandQuickPill(symbol: "calendar", title: T("Today", table: "App")) {
+                    island.sendQuickPrompt(T("What’s on my calendar and reminders today?", table: "Island"))
+                }
+            }
+            if !isRestrictedOnline, chat.frontApp == "Mail" {
+                IslandQuickPill(symbol: "envelope", title: T("This email", table: "Island")) {
+                    island.sendQuickPrompt(T("Summarize the email I have open in Mail and tell me if anything needs a reply.", table: "Island"))
+                }
+            } else if !isRestrictedOnline, chat.frontApp == "Safari" {
+                IslandQuickPill(symbol: "safari", title: T("This page", table: "Island")) {
+                    island.sendQuickPrompt(T("Summarize the web page I have open in Safari.", table: "Island"))
+                }
+            } else {
+                IslandQuickPill(symbol: "paperclip", title: T("Add file…", table: "Island")) {
+                    island.pickFiles()
+                }
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private var readyForYouPill: some View {
+        Button { proactivity.openDesk() } label: {
+            HStack(spacing: 6) {
+                Circle().fill(IslandStyle.accent).frame(width: 6, height: 6).accessibilityHidden(true)
+                Text(T("%lld ready in For You", table: "Island", proactivity.openMatters.count))
+                    .font(IslandStyle.small.weight(.medium))
+                    .foregroundStyle(IslandStyle.white(IslandStyle.primary))
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(IslandStyle.white(IslandStyle.secondary))
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 26)
+            .background(Capsule().fill(IslandStyle.white(0.08)))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .help(T("Show everything Pippa prepared", table: "Island"))
+    }
+
+    private var showsStopInIsland: Bool { chat.isAnswering || chat.isMakingPDF }
+
+    private var showsSendInIsland: Bool {
+        !showsStopInIsland && !(chat.isAnswering && !chat.canSteerHere) && setup.canAnswer
+            && (!chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !chat.attachments.isEmpty)
     }
 
     /// Under what she says: the answers to a question, or any dropped files and the field beside "Open Pippa".
@@ -336,15 +583,71 @@ struct IslandPanelView: View {
             IslandQuestionAnswers(question: question) { island.openChat(in: question.conversationID) }.id(question.id)
         } else {
             VStack(alignment: .leading, spacing: IslandStyle.gap) {
-                if !chat.attachments.isEmpty { files }
-                if voice.state != .idle { voiceRow.transition(.opacity) }
-                HStack(spacing: IslandStyle.buttonGap) {
-                    field
-                    micButton
-                    IslandAIBadge(setup: setup)
-                    IslandOpenButton(hint: true) { island.openChat(in: conversationToOpen) }
+                if !chat.attachments.isEmpty { filesShelf }
+                if hidesDeadInput {
+                    HStack(spacing: IslandStyle.buttonGap) {
+                        IslandAIBadge(setup: setup)
+                        Spacer(minLength: 0)
+                        IslandOpenButton(hint: true) { island.openChat(in: conversationToOpen) }
+                    }
+                } else {
+                    if voice.state != .idle { voiceRow.transition(.opacity) }
+                    HStack(spacing: IslandStyle.buttonGap) {
+                        field
+                        if showsStopInIsland || showsSendInIsland {
+                            sendOrStopButton
+                                .transition(.scale(scale: 0.85).combined(with: .opacity))
+                        }
+                        micButton
+                        IslandAIBadge(setup: setup)
+                        IslandOpenButton(hint: true) { island.openChat(in: conversationToOpen) }
+                    }
+                    .animation(reduceMotion ? nil : IslandStyle.fade, value: showsStopInIsland)
+                    .animation(reduceMotion ? nil : IslandStyle.fade, value: showsSendInIsland)
                 }
             }
+        }
+    }
+
+    /// Visible 28 pt circular Stop or Send button; hidden while idle and empty so the bar stays minimal and wide.
+    private var sendOrStopButton: some View {
+        let stops = showsStopInIsland
+        return Button {
+            if stops { stopActiveWork() } else { island.send() }
+        } label: {
+            Image(systemName: stops ? "stop.fill" : "arrow.up")
+                .font(.system(size: stops ? 10 : 12, weight: .bold))
+                .foregroundStyle(Color.white)
+                .contentTransition(.symbolEffect(.replace))
+                .frame(width: 28, height: IslandStyle.controlHeight)
+                .background(Circle().fill(stops ? IslandStyle.white(0.18) : IslandStyle.accentFill).frame(width: 28, height: 28))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .help(stops ? T("Stop", table: "App") : T("Send", table: "App"))
+        .accessibilityLabel(stops ? T("Stop", table: "App") : T("Send", table: "App"))
+    }
+
+    /// Stops whichever answer or PDF job the island is showing, even when it runs in a background conversation.
+    private func stopActiveWork() {
+        if chat.isAnswering {
+            if chat.isAnsweringHere {
+                chat.stop()
+            } else if let answeringID = chat.answeringID {
+                let previousID = chat.currentID
+                let previousDraft = chat.draft
+                chat.draft = ""
+                chat.currentID = answeringID
+                chat.stop()
+                let restoredSteer = chat.draft
+                chat.currentID = previousID
+                chat.draft = previousDraft
+                if !restoredSteer.isEmpty {
+                    chat.restoreDraft(restoredSteer, to: answeringID)
+                }
+            }
+        } else if chat.isMakingPDF {
+            chat.stopPDF()
         }
     }
 
@@ -379,13 +682,13 @@ struct IslandPanelView: View {
                 Spacer(minLength: 0)
                 Button(T("Cancel", table: "App")) { voice.cancel() }.buttonStyle(IslandButtonStyle())
             case .listening:
-                Circle().fill(IslandStyle.bad).frame(width: 7, height: 7).accessibilityHidden(true)
+                IslandVoiceBars(meter: voice.meter)
                 Text(T("Listening…", table: "Island")).foregroundStyle(IslandStyle.white(IslandStyle.primary))
                 Spacer(minLength: 0)
                 Button(T("Cancel", table: "App")) { voice.cancel() }
                     .buttonStyle(IslandButtonStyle())
                     .help(T("Drop the dictated words", table: "App"))
-                Button(T("Done", table: "Island")) { voice.stop() }
+                Button(T("Done", table: "Views")) { voice.stop() }
                     .buttonStyle(IslandButtonStyle(prominent: true))
                     .help(T("Stop dictation and keep the words", table: "App"))
             case .stopping:
@@ -437,7 +740,7 @@ struct IslandPanelView: View {
 
     private func header(markSize: CGFloat) -> some View {
         HStack(spacing: markSize < 20 ? IslandStyle.wingGap : 10) {
-            IslandMark(status: island.status, size: markSize)
+            IslandMark(status: island.status, size: markSize, pulseToken: island.pulseToken)
             // In the menu bar row just her name and the sign: the panel below says what she does or asks. While she
             // works or loads her AI the panel says it too, so the header keeps her name instead of saying it twice.
             Text(island.status.tone == .rest || markSize < 20 || panelShowsStatus ? "Pippa" : island.status.label)
@@ -540,8 +843,14 @@ struct IslandPanelView: View {
     }
 
     private var setupAction: some View {
-        Button { island.openChat() } label: { Text(T("Set up my AI", table: "App")) }
-            .buttonStyle(IslandButtonStyle(prominent: true))
+        VStack(alignment: .leading, spacing: IslandStyle.buttonGap) {
+            Text(T("Finish setting up Pippa to ask questions here. You can already drop photos or PDFs for One PDF.", table: "Island"))
+                .font(IslandStyle.small)
+                .foregroundStyle(IslandStyle.white(IslandStyle.secondary))
+                .fixedSize(horizontal: false, vertical: true)
+            Button { island.openChat() } label: { Text(T("Set up Pippa", table: "Island")) }
+                .buttonStyle(IslandButtonStyle(prominent: true))
+        }
     }
 
     /// The answer the person has not seen yet (`Island.freshAnswer`). An answer seen once is not shown again: the
@@ -596,21 +905,76 @@ struct IslandPanelView: View {
         return formatter.localizedString(fromTimeInterval: seconds < 60 ? 0 : -seconds)
     }
 
-    private var files: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            ForEach(chat.attachments, id: \.self) { url in
+    /// Sleek horizontal thumbnail shelf plus up to 3 deterministic smart action pills above the focused field.
+    private var filesShelf: some View {
+        let actions = IslandFileActions.actions(for: chat.attachments, canMakePDF: chat.canMakePDF,
+                                                isMakingPDF: chat.isMakingPDF, canAnswer: setup.canAnswer)
+        return VStack(alignment: .leading, spacing: IslandStyle.buttonGap) {
+            ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
-                    Image(systemName: "doc").foregroundStyle(IslandStyle.white(IslandStyle.secondary))
-                    Text(url.lastPathComponent).lineLimit(1).truncationMode(.middle)
-                        .foregroundStyle(IslandStyle.white(IslandStyle.primary))
-                    Spacer(minLength: 0)
-                    Button { chat.attachments.removeAll { $0 == url } } label: {
-                        Image(systemName: "xmark").foregroundStyle(IslandStyle.white(IslandStyle.secondary))
+                    ForEach(chat.attachments, id: \.self) { url in
+                        HStack(spacing: 6) {
+                            NativeFileThumbnail(url: url, size: CGSize(width: 28, height: 28))
+                                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            Text(url.lastPathComponent)
+                                .font(IslandStyle.small)
+                                .foregroundStyle(IslandStyle.white(IslandStyle.primary))
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                                .frame(maxWidth: 120, alignment: .leading)
+                            Button { chat.attachments.removeAll { $0 == url } } label: {
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 9, weight: .bold))
+                                    .foregroundStyle(IslandStyle.white(IslandStyle.secondary))
+                                    .frame(width: 18, height: 18)
+                                    .contentShape(Circle())
+                            }
+                            .buttonStyle(.plain)
+                            .help(T("Remove", table: "App"))
+                            .accessibilityLabel(T("Remove", table: "App"))
+                        }
+                        .padding(.leading, 5)
+                        .padding(.trailing, 6)
+                        .padding(.vertical, 4)
+                        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(IslandStyle.white(0.09)))
+                        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(IslandStyle.white(0.08), lineWidth: 1))
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(T("Remove", table: "App"))
                 }
-                .font(IslandStyle.small)
+            }
+            if !actions.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(actions, id: \.self) { action in
+                            fileActionPill(action)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func fileActionPill(_ action: IslandFileActions.Action) -> some View {
+        switch action {
+        case .onePDF:
+            IslandQuickPill(symbol: "doc.richtext", title: T("One PDF", table: "App"), prominent: true) {
+                island.makePDF()
+            }
+            .help(T("Make one PDF from these files, right here on your Mac", table: "App"))
+        case .explain:
+            IslandQuickPill(title: T("Explain this", table: "Island")) {
+                island.sendQuickPrompt(T("Explain what this is about in plain language.", table: "Island"))
+            }
+        case .deadlines:
+            IslandQuickPill(title: T("Find deadlines", table: "Island")) {
+                island.sendQuickPrompt(T("Find any deadlines, dates, or action items in this.", table: "Island"))
+            }
+        case .summarize:
+            IslandQuickPill(title: T("Summarize", table: "Island")) {
+                island.sendQuickPrompt(T("Summarize the key points briefly.", table: "Island"))
+            }
+        case .draftReply:
+            IslandQuickPill(title: T("Draft a reply", table: "Island")) {
+                island.sendQuickPrompt(T("Draft a polite reply to this email.", table: "Island"))
             }
         }
     }
@@ -638,11 +1002,173 @@ struct IslandPanelView: View {
             // Room for the pencil, so the text does not run under it.
             .padding(.trailing, followUp != nil ? 46 : 0)
             .islandWell()
+            .overlay {
+                if voice.isListening {
+                    RoundedRectangle(cornerRadius: IslandStyle.wellRadius, style: .continuous)
+                        .strokeBorder(IslandStyle.bad.opacity(0.45), lineWidth: 1)
+                        .allowsHitTesting(false)
+                }
+            }
             .overlay(alignment: .trailing) {
                 if followUp != nil {
                     IslandNewConversationButton(island: island).padding(.trailing, 4).transition(.opacity)
                 }
             }
+    }
+}
+
+/// Deterministic smart action pills for files attached in Pippa Island (max 3; `One PDF` works even before AI setup).
+enum IslandFileActions {
+    enum Action: Hashable {
+        case onePDF
+        case explain
+        case deadlines
+        case summarize
+        case draftReply
+    }
+
+    static func actions(for urls: [URL], canMakePDF: Bool, isMakingPDF: Bool, canAnswer: Bool) -> [Action] {
+        guard !urls.isEmpty else { return [] }
+        var result: [Action] = []
+        if canMakePDF && !isMakingPDF {
+            result.append(.onePDF)
+        }
+        guard canAnswer else { return result }
+        let extensions = Set(urls.map { $0.pathExtension.lowercased() })
+        let hasEmail = extensions.contains("eml") || extensions.contains("emlx")
+        let candidates: [Action] = hasEmail
+            ? [.summarize, .deadlines, .draftReply]
+            : [.explain, .deadlines, .summarize]
+        for action in candidates where result.count < 3 {
+            result.append(action)
+        }
+        return result
+    }
+}
+
+/// Compact non-focus-stealing capsule pill for glanceable quick actions and file actions inside Pippa Island.
+private struct IslandQuickPill: View {
+    var symbol: String? = nil
+    let title: String
+    var prominent: Bool = false
+    let action: () -> Void
+    private let hoverState = State(initialValue: false)
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                if let symbol {
+                    Image(systemName: symbol)
+                        .font(.system(size: 10.5, weight: .semibold))
+                }
+                Text(title)
+                    .font(.system(size: 12, weight: .medium, design: .rounded))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(prominent ? Color.white : IslandStyle.white(IslandStyle.primary))
+            .padding(.horizontal, 10)
+            .frame(height: 26)
+            .background(
+                Capsule().fill(
+                    prominent
+                        ? IslandStyle.accentFill.opacity(hoverState.wrappedValue ? 0.9 : 1)
+                        : IslandStyle.white(hoverState.wrappedValue ? 0.16 : 0.10)
+                )
+            )
+            .contentShape(Capsule())
+            .fixedSize()
+        }
+        .buttonStyle(.plain)
+        .onHover { hoverState.wrappedValue = $0 }
+    }
+}
+
+/// Inline finished `One PDF` card inside Pippa Island: draggable straight out of the notch into Finder, Mail or Safari.
+private struct IslandPreparedPDFCard: View {
+    let card: PreparedFilesCard
+    let canAsk: Bool
+    let onAsk: (URL) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: IslandStyle.buttonGap) {
+            ForEach(card.files, id: \.self) { file in
+                VStack(alignment: .leading, spacing: IslandStyle.buttonGap) {
+                    HStack(spacing: 10) {
+                        NativeFileThumbnail(url: file, size: CGSize(width: 40, height: 50))
+                            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(IslandStyle.white(0.14), lineWidth: 1))
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(verbatim: file.lastPathComponent)
+                                .font(IslandStyle.title)
+                                .foregroundStyle(IslandStyle.white(IslandStyle.primary))
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            Text(T("%lld pages · %@", table: "App", card.pageCount,
+                                   ByteCountFormatter.string(fromByteCount: card.totalBytes, countStyle: .file)))
+                                .font(IslandStyle.small)
+                                .foregroundStyle(IslandStyle.white(IslandStyle.secondary))
+                            HStack(spacing: 4) {
+                                Image(systemName: "arrow.up.right.square")
+                                    .font(.system(size: 10, weight: .medium))
+                                Text(T("Drag out to share", table: "Island"))
+                                    .font(IslandStyle.caption)
+                            }
+                            .foregroundStyle(IslandStyle.white(IslandStyle.tertiary + 0.14))
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(10)
+                    .background(RoundedRectangle(cornerRadius: IslandStyle.wellRadius, style: .continuous).fill(IslandStyle.white(0.08)))
+                    .overlay(RoundedRectangle(cornerRadius: IslandStyle.wellRadius, style: .continuous).strokeBorder(IslandStyle.white(0.10), lineWidth: 1))
+                    .contentShape(RoundedRectangle(cornerRadius: IslandStyle.wellRadius, style: .continuous))
+                    .draggable(file)
+                    .accessibilityElement(children: .combine)
+
+                    HStack(spacing: IslandStyle.buttonGap) {
+                        Button(T("Open", table: "App")) { NSWorkspace.shared.open(file) }
+                            .buttonStyle(IslandButtonStyle(prominent: true))
+                        Button(T("Show in Finder", table: "App")) {
+                            NSWorkspace.shared.activateFileViewerSelecting([file])
+                        }
+                        .buttonStyle(IslandButtonStyle())
+                        if canAsk {
+                            Button(T("Ask about this", table: "Island")) { onAsk(file) }
+                                .buttonStyle(IslandButtonStyle())
+                        }
+                        Spacer(minLength: 0)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Isolated 5-bar audio-reactive waveform for on-device dictation (static symbol under Reduce Motion).
+private struct IslandVoiceBars: View {
+    @ObservedObject var meter: VoiceAudioLevels
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        if reduceMotion {
+            Image(systemName: "waveform")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(IslandStyle.bad)
+                .frame(width: 20, height: 14)
+                .accessibilityHidden(true)
+        } else {
+            let levels = meter.bars
+            HStack(spacing: 2) {
+                ForEach(0..<5, id: \.self) { index in
+                    let level = index < levels.count ? min(max(levels[index], 0), 1) : 0.12
+                    Capsule()
+                        .fill(IslandStyle.bad)
+                        .frame(width: 2.5, height: 4 + level * 10)
+                }
+            }
+            .frame(height: 14, alignment: .center)
+            .animation(.linear(duration: 0.05), value: levels)
+            .accessibilityHidden(true)
+        }
     }
 }
 
@@ -668,6 +1194,7 @@ struct IslandNudgeCard: View {
                             .lineLimit(1).fixedSize()
                             .help(T("Show everything Pippa prepared", table: "Island"))
                     }
+                    muteButton
                 }
                 Text(matter.title)
                     .font(IslandStyle.title).foregroundStyle(IslandStyle.white(IslandStyle.primary))
@@ -687,12 +1214,9 @@ struct IslandNudgeCard: View {
                 .frame(maxHeight: 160)
                 .fixedSize(horizontal: false, vertical: true)
             }
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: IslandStyle.buttonGap) { mainButtons; Spacer(minLength: 0); muteButton }
-                VStack(alignment: .leading, spacing: IslandStyle.buttonGap) {
-                    HStack(spacing: IslandStyle.buttonGap) { mainButtons }
-                    muteButton
-                }
+            HStack(spacing: IslandStyle.buttonGap) {
+                mainButtons
+                Spacer(minLength: 0)
             }
         }
     }
@@ -708,9 +1232,24 @@ struct IslandNudgeCard: View {
     }
 
     private var muteButton: some View {
-        Button(T("Mute this kind", table: "Island")) { coordinator.muteKind(matter.kind, dismissing: matter) }
-            .buttonStyle(IslandButtonStyle())
-            .opacity(0.75)
+        Button { coordinator.muteKind(matter.kind, dismissing: matter) } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "bell.slash")
+                    .font(.system(size: 10, weight: .medium))
+                Text(T("Mute", table: "Island"))
+                    .font(IslandStyle.caption.weight(.medium))
+            }
+            .foregroundStyle(IslandStyle.white(IslandStyle.secondary))
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 7)
+            .frame(height: 20)
+            .background(Capsule().fill(IslandStyle.white(0.08)))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .help(T("Mute this kind", table: "Island"))
+        .accessibilityLabel(T("Mute this kind", table: "Island"))
     }
 
     /// More than this one is waiting: the way to all of them.
@@ -718,7 +1257,7 @@ struct IslandNudgeCard: View {
 
     private var kindLabel: String {
         switch matter.kind {
-        case .morningBrief: T("Morning brief", table: "Island")
+        case .morningBrief: T("Morning overview", table: "Island")
         case .watchedFile: T("New file", table: "Island")
         case .followUp: T("Follow-up", table: "Island")
         case .routine: T("Routine", table: "Island")
@@ -778,13 +1317,14 @@ struct IslandAnswerTail: View {
     }()
 
     var body: some View {
+        let limit = Self.threeLines
         Text(text)
             .foregroundStyle(IslandStyle.white(IslandStyle.secondary + 0.1))
             .lineSpacing(2)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .onGeometryChange(for: Bool.self) { $0.size.height > Self.threeLines + 0.5 } action: { overflowsState.wrappedValue = $0 }
-            .frame(maxHeight: Self.threeLines, alignment: .bottom)
+            .onGeometryChange(for: Bool.self) { $0.size.height > limit + 0.5 } action: { overflowsState.wrappedValue = $0 }
+            .frame(maxHeight: limit, alignment: .bottom)
             .clipped()
             .mask {
                 VStack(spacing: 0) {
