@@ -22,7 +22,7 @@ public struct PippaMCPWriteTools: Sendable {
     public init(host: PippaMCPHost, scope: PippaMCPWriteScope = PippaMCPWriteScope()) { self.host = host; self.scope = scope }
 
     /// Short: every word costs prompt time with the local model.
-    public static func toolList() -> [[String: Any]] {
+    public static func toolList(restricted: Bool = false) -> [[String: Any]] {
         // Only names and types: lengths and ranges are checked in `call` (see PippaMCPTools.toolList).
         func tool(_ name: String, _ title: String, _ description: String, _ properties: [String: Any], required: [String]) -> [String: Any] {
             ["name": name, "title": title, "description": description,
@@ -32,19 +32,27 @@ public struct PippaMCPWriteTools: Sendable {
         let text: [String: Any] = ["type": "string"]
         // Formats once in the description instead of per parameter.
         let date = text, time = text
+        var event: [String: Any] = ["title": text, "date": date, "end_date": date, "time": time,
+                                    "minutes": ["type": "integer"], "end": time, "location": text, "notes": text]
+        var draft = ["body": text, "subject": text, "to": text]
+        // A named calendar, conflict check or threaded reply requires a reader (PippaMCPEgress.refusal).
+        if !restricted {
+            event["calendar"] = text
+            event["if_free"] = ["type": "boolean"]
+            draft["reply_to"] = text
+        }
+        let dates = "date/end_date=YYYY-MM-DD/today/tomorrow/weekday; time/end=HH:MM; minutes=60"
         return [
             tool("calendar_add", "Termin eintragen",
-                 "Add event. date/end_date=YYYY-MM-DD/today/tomorrow/weekday; time/end=HH:MM; minutes=60; calendar; if_free.",
-                 ["title": text, "date": date, "end_date": date, "time": time, "minutes": ["type": "integer"], "end": time,
-                  "calendar": text, "location": text, "notes": text, "if_free": ["type": "boolean"]],
-                 required: ["title", "date"]),
+                 restricted ? "Add to the default calendar. \(dates)." : "Add event. \(dates); calendar; if_free.",
+                 event, required: ["title", "date"]),
             tool("reminder_add", "Erinnerung anlegen",
                  "date=YYYY-MM-DD/today/tomorrow/weekday; time=HH:MM (+date).",
                  ["title": text, "date": date, "time": time, "list": text, "notes": text], required: ["title"]),
             tool("mail_draft", "Mail-Entwurf",
-                 "Unsent draft; reply_to=mail_ref/path/selected, else subject/to.",
-                 ["body": text, "reply_to": text, "subject": text, "to": text],
-                 required: ["body"]),
+                 restricted ? "Open a new unsent draft in Mail. Optional to: one email address."
+                            : "Unsent draft; reply_to=mail_ref/path/selected, else subject/to.",
+                 draft, required: restricted ? ["body", "subject"] : ["body"]),
             tool("mail_move", "Mails verschieben",
                  "Move inbox mail_refs to folder to (same account). dry_run→plan (>20 needs it).",
                  ["refs": ["type": "array", "items": text], "to": text, "dry_run": ["type": "boolean"], "plan": text], required: []),

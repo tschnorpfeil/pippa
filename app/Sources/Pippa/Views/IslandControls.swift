@@ -25,7 +25,7 @@ struct IslandNewConversationButton: View {
 
 
 /// Which AI answers, beside the field: on this Mac (a laptop) or online (a cloud), its name on hover and for VoiceOver,
-/// as the chat's composer names it (`AIBadge`); a click opens Settings → AI. Only the symbol: with the name the field
+/// as the sidebar names it (`AIBadge`); a click opens Settings → AI. Only the symbol: with the name the field
 /// had no room left.
 struct IslandAIBadge: View {
     @ObservedObject var setup: SetupModel

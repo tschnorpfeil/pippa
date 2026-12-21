@@ -371,7 +371,15 @@ extension ApprovalsChecks {
 
         chat.draft = "Noch nicht raus"
         chat.steer()
+        chat.select("other")
+        let visible = ShareComposer(text: "Separate draft", files: [URL(fileURLWithPath: "/synthetic/draft.pdf")])
+        chat.composer = visible
         chat.stop()
+        check(!chat.stopRequested, "the chat Stop button only affects work in the visible conversation")
+        chat.stopActiveWork()
+        check(chat.stopRequested && chat.currentID == "other" && chat.composer == visible,
+              "Island Stop cancels background work without switching the visible conversation or touching its draft")
+        chat.select(id)
         check(chat.draft == "Noch nicht raus" && !sent.contains("Noch nicht raus"),
               "Stop returns follow-ups not yet sent to the composer, and they never reach a later answer")
         // Stop's own `PiSession.stop` cancels whichever native turn is active: it settles here, before the next check.
@@ -381,14 +389,18 @@ extension ApprovalsChecks {
     /// A20: a message written while another conversation answers waits there, comes back on Cancel, disappears with
     /// its conversation, goes out once the answer ends, and never goes out under AI settings changed meanwhile.
     static func runQueueChecks(check: (Bool, String) -> Void) async {
+        let settings = SettingsModel.shared
+        let saved = (settings.inferenceSettings, settings.activeDestination)
+        settings.showForSnapshot(InferenceSettings())
+        defer { settings.showForSnapshot(saved.0, destination: saved.1) }
         let chat = ChatModel()
         let a = "queue-check-a", b = "queue-check-b"
         func conversations() -> [Conversation] {
             [Conversation(id: a, title: "A", updated: Date(), messages: [ChatMessage(role: .user, text: "Frage"), ChatMessage(role: .assistant, text: "")]),
              Conversation(id: b, title: "B", updated: Date(), messages: [])]
         }
-        var started: [(ChatModel.QueuedSend, PiSession.Outgoing)] = []
-        chat.startQueuedForCheck = { queued, outgoing, _ in started.append((queued, outgoing)) }
+        var started: [(id: String, text: String, outgoing: PiSession.Outgoing)] = []
+        chat.startForCheck = { started.append(($0, $1, $2)) }
         func answeringInA(showing current: String?) {
             chat.replaceForSnapshot(conversations(), current: a, answering: true)
             chat.currentID = current
@@ -430,7 +442,7 @@ extension ApprovalsChecks {
         check(started.isEmpty && chat.queuedSends[b] != nil, "nothing waiting goes out while the other answer still runs")
         chat.replaceForSnapshot(conversations(), current: a, answering: false)
         chat.drainNextQueued()
-        check(started.count == 1 && started.first?.0.conversationID == b && started.first?.0.text == "Und morgen?"
+        check(started.count == 1 && started.first?.id == b && started.first?.text == "Und morgen?"
               && chat.queuedSends.isEmpty, "once A has finished, B's waiting message goes out into B")
 
         started = []
@@ -456,6 +468,13 @@ extension ApprovalsChecks {
         chat.select(b)
         check(chat.draft == "Im Hintergrund" && chat.problem == changed, "opening its conversation shows the message and why it came back")
 
+        chat.select(a)
+        check(chat.problem == nil, "a returned message never puts its warning in a different conversation")
+        chat.select(b)
+        check(chat.problem == changed, "the warning stays with the returned draft until it is sent")
+        chat.newConversation()
+        check(chat.problem == nil, "a new conversation starts without another draft’s warning")
+
         // Changing sharing rules or capabilities without bumping settingsRevision still blocks auto-send (R3).
         started = []
         answeringInA(showing: b)
@@ -469,11 +488,69 @@ extension ApprovalsChecks {
         check(started.isEmpty && chat.queuedSends.isEmpty && chat.draft == "Mit geänderten Regeln" && chat.problem == changed,
               "changed sharing rules or capabilities without a settings revision bump still block a queued message")
 
+        chat.replaceForSnapshot(conversations(), current: a, answering: false)
+        chat.draft = "Next question"
+        let nextFile = URL(fileURLWithPath: "/synthetic/next.pdf")
+        chat.attachments = [nextFile]
+        chat.frontApp = "Mail"
+        chat.retry()
+        check(started.count == 1 && started.first?.text == "Frage"
+              && started.first?.outgoing == .local(ChatModel.prompt("Frage", files: [], frontApp: nil))
+              && chat.draft == "Next question" && chat.attachments == [nextFile] && chat.frontApp == "Mail",
+              "Ask Again retries only the original question and keeps the new draft, files and foreground app")
+        chat.replaceForSnapshot(conversations(), current: b, answering: false)
         // Restoring an undelivered follow-up never drops text typed meanwhile (R4).
         chat.draft = "Neuer Satz"
         chat.restoreDraft("Alter Nachtrag", to: b)
         check(chat.draft == "Alter Nachtrag\n\nNeuer Satz",
               "restoring an undelivered follow-up preserves newer text already in the composer")
+        let drafts = ChatModel()
+        drafts.replaceForSnapshot(conversations(), current: nil, answering: false)
+        drafts.problem = "Nothing attached"
+        drafts.newConversation()
+        check(drafts.conversations.count == 2, "a warning without input never creates a sidebar draft")
+        let unsent = ShareComposer(text: "Unsent", files: [nextFile])
+        drafts.composer = unsent
+        drafts.select(a)
+        let parked = drafts.conversations.first { $0.id != a && $0.id != b }
+        if let parked { drafts.select(parked.id) }
+        check(parked?.messages.isEmpty == true && drafts.conversations.first?.id == parked?.id && drafts.composer == unsent,
+              "switching away before the first send keeps an unsent draft and its attachments in the sidebar")
+        drafts.composer = ShareComposer()
+        drafts.select(a)
+        check(drafts.conversations.count == 2, "leaving a cleared draft removes only its temporary sidebar row")
+        drafts.draft = "Existing A"
+        drafts.select(b)
+        drafts.draft = "New B"
+        drafts.select(a, carryingIslandDraft: true)
+        check(drafts.draft == "Existing A", "opening an Island result never overwrites the destination draft")
+        drafts.select(b)
+        check(drafts.draft == "New B", "a draft that could not move stays in its own conversation")
+        started = []
+        drafts.startForCheck = { started.append(($0, $1, $2)) }
+        drafts.frontApp = "Mail"
+        drafts.sendFromIsland(following: a)
+        check(started.count == 1 && started.first?.id == a
+              && started.first?.outgoing == .local(ChatModel.prompt("New B", files: [], frontApp: "Mail"))
+              && drafts.draft == "Existing A" && drafts.frontApp == nil,
+              "an Island follow-up sends only its own input and leaves the target's draft untouched")
+        drafts.select(b)
+        check(drafts.composer.isEmpty, "an Island follow-up leaves no duplicate behind in the previous conversation")
+        drafts.select(a)
+        drafts.newConversation()
+        let count = drafts.conversations.count
+        drafts.composer = unsent
+        drafts.retry(in: a)
+        check(started.count == 2 && started.last?.id == a && started.last?.text == "Frage"
+              && drafts.conversations.count == count + 1 && drafts.conversations.first?.messages.isEmpty == true
+              && drafts.draft == "Existing A",
+              "retrying a background answer still targets its own turn when a fresh draft is parked at the top")
+        if let id = drafts.conversations.first?.id {
+            drafts.select(id)
+            drafts.composer = ShareComposer(text: "Edited question")
+            drafts.send()
+            check(drafts.current?.title == "Edited question", "a draft's first send replaces its provisional title")
+        }
         chat.replaceForSnapshot([], current: nil, answering: false)
     }
 

@@ -105,7 +105,7 @@ struct ActiveBadge: View {
 }
 
 /// Calm top banner in Settings → AI showing at a glance whether everything stays on this Mac
-/// or which online AI is active, with a 1-click return to this Mac.
+/// or which online AI is active. The switch is in the row for this Mac.
 struct PrivacyModeBanner: View {
     enum Mode: Equatable {
         case localOnly
@@ -114,8 +114,6 @@ struct PrivacyModeBanner: View {
     }
 
     var mode: Mode
-    var canSwitchToMac = true
-    var onSwitchToMac: (() -> Void)?
 
     var body: some View {
         HStack(spacing: Space.l) {
@@ -139,13 +137,6 @@ struct PrivacyModeBanner: View {
             .layoutPriority(1)
 
             Spacer(minLength: Space.m)
-
-            if let onSwitchToMac, mode != .localOnly {
-                Button(T("Switch to this Mac", table: "Settings"), action: onSwitchToMac)
-                    .pippa(.secondary)
-                    .disabled(!canSwitchToMac)
-                    .fixedSize()
-            }
         }
         .padding(.horizontal, Space.xl)
         .padding(.vertical, Space.l)
@@ -205,7 +196,7 @@ struct PrivacyModeBanner: View {
         case .localOnly:
             T("Your questions, files, and notes never leave this Mac.", table: "Settings")
         case .online(let serviceName):
-            T("Your questions go to %@. Pippa asks before sharing anything from your Mac.", table: "Settings", serviceName)
+            T("Your questions go to %@. To share something from your Mac, review it first with +.", table: "Settings", serviceName)
         case .onlineWithMacAccess(let serviceName):
             T("%@ can read your Mac apps and files when you ask. Confirmations still apply.", table: "Settings", serviceName)
         }

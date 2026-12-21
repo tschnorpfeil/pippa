@@ -357,7 +357,6 @@ struct AISettings: View {
     @ObservedObject var setup: SetupModel
     @ObservedObject private var chat = ChatModel.shared
 
-    private let activeDestinationState = State<ShareDestination?>(initialValue: nil)
     private let showsOnlineSetupState = State(initialValue: false)
     private let showsMemorySheetState = State(initialValue: false)
     private let accountOptionsExpandedState = State(initialValue: false)
@@ -376,7 +375,7 @@ struct AISettings: View {
         get { accountOptionsExpandedState.wrappedValue }
         nonmutating set { accountOptionsExpandedState.wrappedValue = newValue }
     }
-    private var busy: Bool { settings.isActiveWork || chat.isAnswering }
+    private var busy: Bool { chat.isAnswering }
 
     private var usesOnlineAI: Bool { settings.inferenceSettings.usesOnlineAI }
     private var handoff: ShareDestination? { ShareDestination.handoff(settings.inferenceSettings, recipients: .unresolved) }
@@ -384,13 +383,11 @@ struct AISettings: View {
         settings.inferenceSettings.activePiModel == nil && settings.inferenceSettings.connection != nil
     }
     private var isLocalOnlyDefault: Bool { !usesOnlineAI && handoff == nil && !hasLegacyConnection }
-    private var activeDestination: ShareDestination? { usesOnlineAI ? activeDestinationState.wrappedValue : nil }
     private var activeServiceName: String { OnlineServiceNames.activeLabel(for: settings.inferenceSettings) }
-    private var macAccess: Bool { settings.inferenceSettings.allowsMacAccess(activeDestination) }
 
     private var bannerMode: PrivacyModeBanner.Mode {
         guard usesOnlineAI else { return .localOnly }
-        return macAccess
+        return settings.hasMacAccess
             ? .onlineWithMacAccess(serviceName: activeServiceName)
             : .online(serviceName: activeServiceName)
     }
@@ -398,11 +395,7 @@ struct AISettings: View {
     var body: some View {
         SettingsScroll {
             if usesOnlineAI || setup.lead != .online {
-                PrivacyModeBanner(
-                    mode: bannerMode,
-                    canSwitchToMac: !busy,
-                    onSwitchToMac: setup.lead == .online ? nil : { useLocal() }
-                )
+                PrivacyModeBanner(mode: bannerMode)
             } else {
                 connectOnlineBanner
             }
@@ -422,9 +415,7 @@ struct AISettings: View {
             }
 
             if !isLocalOnlyDefault {
-                SharingSettings(settings: settings, active: activeDestination, handoff: handoff) {
-                    await resolveDestination()
-                }
+                SharingSettings(settings: settings, handoff: handoff)
             }
 
             OptionalCapabilitySettings(
@@ -434,7 +425,6 @@ struct AISettings: View {
                 onViewMemory: { showsMemorySheet = true }
             )
         }
-        .task(id: settings.inferenceSettings) { await resolveDestination() }
         .onAppear { reloadMemoryCount() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             reloadMemoryCount()
@@ -448,100 +438,55 @@ struct AISettings: View {
     }
 
     @ViewBuilder private var wherePippaThinks: some View {
-        if !usesOnlineAI && !setup.isReady && setup.lead != .online {
-            // The setup card is a raised surface itself: keep it out of a second card box.
+        let needsSetup = !usesOnlineAI && !setup.isReady && setup.lead != .online
+        let title = T("Where Pippa thinks", table: "Settings")
+        if needsSetup {
             VStack(alignment: .leading, spacing: Space.m) {
-                Text(T("Where Pippa thinks", table: "Settings"))
-                    .font(Typo.callout.weight(.semibold))
-                    .foregroundStyle(Theme.ink)
+                Text(title).font(Typo.callout.weight(.semibold)).foregroundStyle(Theme.ink)
                     .accessibilityAddTraits(.isHeader)
                 SetupCard(setup: setup, showsOnlineOption: false, showsPDFHint: false)
             }
-            SettingsSection {
-                onlineAIRow
-                if !isLocalOnlyDefault {
-                    SettingsDivider()
-                    accountOptionsDisclosure
-                }
-            }
-        } else {
-            SettingsSection(title: T("Where Pippa thinks", table: "Settings")) {
+        }
+        SettingsSection(title: needsSetup ? nil : title) {
+            if !needsSetup {
                 localAIRow
                 SettingsDivider()
-                onlineAIRow
-                if !isLocalOnlyDefault {
-                    SettingsDivider()
-                    accountOptionsDisclosure
+            }
+            SettingsRow(title: T("Online AI", table: "Settings"),
+                        detail: usesOnlineAI ? settings.activeDestination?.label ?? activeServiceName
+                            : T("Off · Optional. Connect ChatGPT, Claude, or another service.", table: "Settings")) {
+                Button(usesOnlineAI ? T("Change…", table: "Settings") : T("Connect…", table: "Settings")) {
+                    showsOnlineSetup = true
                 }
+                .pippa(.secondary)
+                .disabled(busy)
+            }
+            if !isLocalOnlyDefault {
+                SettingsDivider()
+                accountOptionsDisclosure
             }
         }
     }
 
     @ViewBuilder private var localAIRow: some View {
-        if !usesOnlineAI {
-            if setup.isReady {
-                SettingsRow(title: T("On this Mac", table: "App"),
-                            detail: T("Ready · Chosen automatically for your Mac", table: "Settings")) {
-                    ActiveBadge()
-                }
-            } else {
-                SettingsRow(title: T("On this Mac", table: "App"),
-                            detail: T("Needs 16 GB memory · Use an online AI below", table: "Settings")) {
-                    SettingsStatus(symbol: "info.circle", color: Theme.ink3, text: T("Unavailable", table: "Settings"))
-                }
+        let title = T("On this Mac", table: "App")
+        if !setup.isReady && setup.lead == .online {
+            SettingsRow(title: title, detail: usesOnlineAI
+                        ? T("Needs 16 GB memory · Online AI is active", table: "Settings")
+                        : T("Needs 16 GB memory · Use an online AI below", table: "Settings")) {
+                SettingsStatus(symbol: "info.circle", color: Theme.ink3, text: T("Unavailable", table: "Settings"))
             }
         } else {
-            if setup.isReady {
-                SettingsRow(title: T("On this Mac", table: "App"),
-                            detail: T("Ready · Chosen automatically for your Mac", table: "Settings")) {
+            SettingsRow(title: title, detail: setup.isReady
+                        ? T("Ready · Chosen automatically for your Mac", table: "Settings")
+                        : T("Not set up yet", table: "Settings")) {
+                if usesOnlineAI {
                     Button(T("Use this Mac", table: "Settings")) { useLocal() }
                         .pippa(.secondary)
                         .disabled(busy)
+                } else {
+                    ActiveBadge()
                 }
-            } else if setup.lead == .online {
-                SettingsRow(title: T("On this Mac", table: "App"),
-                            detail: T("Needs 16 GB memory · Online AI is active", table: "Settings")) {
-                    SettingsStatus(symbol: "info.circle", color: Theme.ink3, text: T("Unavailable", table: "Settings"))
-                }
-            } else {
-                SettingsRow(title: T("On this Mac", table: "App"),
-                            detail: T("Not set up yet", table: "Settings")) {
-                    Button(T("Use this Mac", table: "Settings")) { useLocal() }
-                        .pippa(.quiet)
-                        .disabled(busy)
-                }
-            }
-        }
-    }
-
-    @ViewBuilder private var onlineAIRow: some View {
-        if usesOnlineAI {
-            HStack(spacing: Space.l) {
-                VStack(alignment: .leading, spacing: Space.xxs) {
-                    Text(T("Online AI", table: "Settings"))
-                        .font(Typo.callout)
-                        .foregroundStyle(Theme.ink)
-                    HStack(spacing: Space.s) {
-                        Text(activeServiceName)
-                            .font(Typo.footnote.weight(.medium))
-                            .foregroundStyle(Theme.ink2)
-                        SettingsStatus(symbol: "checkmark.circle.fill", color: Theme.ok, text: T("Connected", table: "Settings"))
-                    }
-                }
-                .layoutPriority(1)
-                Spacer(minLength: Space.m)
-                Button(T("Change…", table: "Settings")) { showsOnlineSetup = true }
-                    .pippa(.secondary)
-                    .disabled(busy)
-                    .fixedSize()
-            }
-            .settingsBlock()
-        } else {
-            SettingsRow(title: T("Online AI", table: "Settings"),
-                        detail: T("Off · Optional. Connect ChatGPT, Claude, or another service.", table: "Settings")) {
-                Button(T("Connect…", table: "Settings")) { showsOnlineSetup = true }
-                    .pippa(.secondary)
-                    .disabled(busy)
             }
         }
     }
@@ -603,17 +548,6 @@ struct AISettings: View {
         }
     }
 
-    private func resolveDestination() async {
-        let current = settings.inferenceSettings
-        guard current.usesOnlineAI else {
-            activeDestinationState.wrappedValue = nil
-            return
-        }
-        let resolved = await Task.detached { ShareDestination.active(current) }.value
-        guard !Task.isCancelled, settings.inferenceSettings == current else { return }
-        activeDestinationState.wrappedValue = resolved
-    }
-
     private func reloadMemoryCount() {
         let url = PiConversationDefault.memoryFile(support: Pippa.supportDirectory)
         memoryCountState.wrappedValue = PersonalMemoryStore.load(from: url).count
@@ -623,80 +557,54 @@ struct AISettings: View {
 /// What may go to an online AI: 2 plain choices, per-app disclosure, and Mac access with explicit confirmation.
 struct SharingSettings: View {
     @ObservedObject var settings: SettingsModel
-    var active: ShareDestination?
     var handoff: ShareDestination?
-    var onRefreshDestination: () async -> Void
 
     private let failureState = State<String?>(initialValue: nil)
     private let perAppExpandedState = State(initialValue: false)
     private let pendingMacAccessState = State<ShareDestination?>(initialValue: nil)
 
     private var sharing: SourceSharing { settings.inferenceSettings.sharing }
-    private var allAsk: Bool { SharingSource.allCases.allSatisfy { sharing[$0] == .ask } }
-    private var allLocalOnly: Bool { SharingSource.allCases.allSatisfy { sharing[$0] == .localOnly } }
-    private var isCustomMix: Bool { !allAsk && !allLocalOnly }
-    private var macAccess: Bool { settings.inferenceSettings.allowsMacAccess(active) }
-
+    private var commonRule: SharingRule? {
+        SharingSource.allCases.allSatisfy { sharing[$0] == sharing.mail } ? sharing.mail : nil
+    }
     private var serviceName: String {
-        if settings.inferenceSettings.usesOnlineAI {
-            return OnlineServiceNames.activeLabel(for: settings.inferenceSettings)
-        }
-        if let handoff {
-            return handoffDisplayName(handoff)
-        }
-        return T("Online AI", table: "Settings")
+        if let handoff { return OnlineServiceNames.displayName(for: handoff) }
+        return OnlineServiceNames.activeLabel(for: settings.inferenceSettings)
     }
 
     var body: some View {
         SettingsSection(title: T("What may go to %@", table: "Settings", serviceName), footer: failureState.wrappedValue) {
-            sharingChoiceRow(
-                selected: allAsk,
-                title: T("Ask before sharing (recommended)", table: "Settings"),
-                detail: T("Pippa shows you the exact text before sending anything from your apps or files.", table: "Settings")
-            ) {
-                applyToAll(.ask)
-            }
-            SettingsDivider()
-            sharingChoiceRow(
-                selected: allLocalOnly,
-                title: T("Never share Mac data", table: "Settings"),
-                detail: T("Only what you type goes online.", table: "Settings")
-            ) {
-                applyToAll(.localOnly)
-            }
-            SettingsDivider()
-            DisclosureGroup(isExpanded: perAppExpandedState.projectedValue) {
-                VStack(alignment: .leading, spacing: 0) {
-                    if macAccess {
-                        SettingsNote(T("While Mac access is on, these rules only apply when you manually share via +.", table: "Settings"))
-                            .padding(.top, Space.s)
-                            .padding(.bottom, Space.s)
-                    }
-                    sourceRows
-                }
-                .opacity(macAccess ? 0.6 : 1)
-            } label: {
-                HStack(spacing: Space.s) {
-                    Text(T("Choose per app", table: "Settings"))
-                        .font(Typo.callout)
-                        .foregroundStyle(Theme.ink)
-                    if isCustomMix {
-                        Text(T("Custom", table: "Views"))
-                            .font(Typo.caption)
-                            .foregroundStyle(Theme.ink2)
+            if settings.inferenceSettings.usesOnlineAI {
+                if let active = settings.activeDestination {
+                    macAccessRow(active, allowed: settings.hasMacAccess)
+                } else {
+                    SettingsRow(title: T("Mac access", table: "Settings"), detail: T("Checking…", table: "Settings")) {
+                        ProgressView().controlSize(.small)
                     }
                 }
-                .opacity(macAccess ? 0.6 : 1)
+                SettingsDivider()
+            }
+            SettingsRow(title: settings.hasMacAccess ? T("Manual sharing with +", table: "Settings") : T("Apps and files", table: "Settings"),
+                        detail: sharingDetail) {
+                Picker(T("Apps and files", table: "Settings"), selection: Binding(
+                    get: { commonRule }, set: { if let rule = $0 { applyToAll(rule) } }
+                )) {
+                    Text(T("Ask before sharing", table: "Settings")).tag(SharingRule.ask as SharingRule?)
+                    Text(T("Only on this Mac", table: "Settings")).tag(SharingRule.localOnly as SharingRule?)
+                    if commonRule == nil {
+                        Text(T("Custom", table: "Views")).tag(nil as SharingRule?).disabled(true)
+                    }
+                }
+                .labelsHidden()
+            }
+            SettingsDivider()
+            DisclosureGroup(T("Choose per app", table: "Settings"), isExpanded: perAppExpandedState.projectedValue) {
+                VStack(spacing: 0) { sourceRows }
             }
             .settingsBlock()
 
-            if let active, settings.inferenceSettings.usesOnlineAI {
-                SettingsDivider()
-                macAccessRow(active, allowed: macAccess)
-            }
-
             if let handoff {
-                let handoffName = handoffDisplayName(handoff)
+                let handoffName = OnlineServiceNames.displayName(for: handoff)
                 SettingsDivider()
                 SettingsRow(title: T("Single questions", table: "Settings"),
                             detail: T("While Pippa uses this Mac, “Ask %@…” in chat sends one reviewed question to %@.", table: "Settings",
@@ -708,11 +616,8 @@ struct SharingSettings: View {
                 }
             }
         }
-        .onAppear {
-            if isCustomMix { perAppExpandedState.wrappedValue = true }
-        }
-        .onChange(of: sharing) { _, _ in
-            if isCustomMix { perAppExpandedState.wrappedValue = true }
+        .onChange(of: commonRule, initial: true) { _, rule in
+            if rule == nil { perAppExpandedState.wrappedValue = true }
         }
         .sheet(isPresented: Binding(
             get: { pendingMacAccessState.wrappedValue != nil },
@@ -721,46 +626,23 @@ struct SharingSettings: View {
                 MacAccessConfirmationSheet(
                     settings: settings,
                     destination: pending,
-                    serviceName: serviceName,
+                    serviceName: OnlineServiceNames.displayName(for: pending),
                     close: { pendingMacAccessState.wrappedValue = nil },
-                    onSuccess: {
-                        failureState.wrappedValue = nil
-                        Task { await onRefreshDestination() }
-                    },
-                    onFailure: { message in
-                        failureState.wrappedValue = message
-                        Task { await onRefreshDestination() }
-                    }
+                    onResult: { failureState.wrappedValue = $0 }
                 )
             }
         }
     }
 
-    private func sharingChoiceRow(selected: Bool, title: String, detail: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(alignment: .top, spacing: Space.m) {
-                Image(systemName: selected ? "largecircle.fill.circle" : "circle")
-                    .font(Typo.body)
-                    .foregroundStyle(selected ? Theme.accent : Theme.ink3)
-                    .padding(.top, 1)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: Space.xxs) {
-                    Text(title)
-                        .font(Typo.callout)
-                        .foregroundStyle(Theme.ink)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text(detail)
-                        .font(Typo.footnote)
-                        .foregroundStyle(Theme.ink2)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 0)
-            }
-            .contentShape(Rectangle())
-            .settingsBlock()
+    private var sharingDetail: String {
+        if settings.hasMacAccess {
+            return T("These rules apply to reviewed excerpts. They don’t limit direct Mac access.", table: "Settings")
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        switch commonRule {
+        case .ask: return T("Review the exact text before sharing it.", table: "Settings")
+        case .localOnly: return T("Only what you type goes online.", table: "Settings")
+        case nil: return T("Review the rules for each app below.", table: "Settings")
+        }
     }
 
     private var sourceRows: some View {
@@ -785,10 +667,17 @@ struct SharingSettings: View {
 
     /// Turning OFF is 1 immediate click; turning ON requires explicit confirmation with re-verification.
     private func macAccessRow(_ active: ShareDestination, allowed: Bool) -> some View {
-        let title = T("Let %@ use your Mac apps & files", table: "Settings", serviceName)
-        let detail = active.isVerified
-            ? T("%@ can read Mail, Calendar, Reminders, Notes, Contacts, Photos, and your files when you ask. Confirmations and macOS permissions still apply, and you can turn this off anytime.", table: "Settings", serviceName)
-            : T("Pippa can’t confirm which account %@ uses, so Mac access isn’t available.", table: "Settings", serviceName)
+        let title = T("Mac access", table: "Settings")
+        let detail: String
+        if !active.isVerified {
+            detail = T("Pippa can’t confirm which account %@ uses, so Mac access isn’t available.", table: "Settings", serviceName)
+        } else if allowed {
+            detail = T("%@ can read Mail, your other apps and files directly when you ask.", table: "Settings", serviceName)
+        } else if settings.inferenceSettings.macAccess != nil {
+            detail = T("Off for this model. Your previous permission belongs to a different model or account.", table: "Settings")
+        } else {
+            detail = T("Let %@ read Mail, your other apps and files when you ask. macOS permissions still apply.", table: "Settings", serviceName)
+        }
         return SettingsRow(title: title, detail: detail) {
             Toggle(title, isOn: Binding(get: { allowed }, set: { on in
                 if on {
@@ -796,11 +685,10 @@ struct SharingSettings: View {
                     pendingMacAccessState.wrappedValue = active
                 } else {
                     do {
-                        try settings.saveMacAccess(active, allowed: false)
+                        try settings.revokeMacAccess()
                         failureState.wrappedValue = nil
                     } catch {
                         failureState.wrappedValue = error.localizedDescription
-                        Task { await onRefreshDestination() }
                     }
                 }
             }))
@@ -826,16 +714,6 @@ struct SharingSettings: View {
             failureState.wrappedValue = error.localizedDescription
         }
     }
-
-    private func handoffDisplayName(_ handoff: ShareDestination) -> String {
-        if let model = settings.inferenceSettings.handoffModel {
-            return OnlineServiceNames.displayName(for: model.providerID, fallback: model.providerName)
-        }
-        if let conn = settings.inferenceSettings.handoffLegacyConnection {
-            return OnlineServiceNames.displayName(for: conn.provider.rawValue, fallback: conn.provider.displayName)
-        }
-        return handoff.provider
-    }
 }
 
 /// Calm explicit confirmation sheet before granting an online AI access to Mac apps and files.
@@ -844,8 +722,7 @@ private struct MacAccessConfirmationSheet: View {
     var destination: ShareDestination
     var serviceName: String
     var close: () -> Void
-    var onSuccess: () -> Void
-    var onFailure: (String) -> Void
+    var onResult: (String?) -> Void
 
     private let verifyingState = State(initialValue: false)
     private var verifying: Bool {
@@ -871,9 +748,9 @@ private struct MacAccessConfirmationSheet: View {
                 bullet(symbol: "arrow.up.right.circle",
                        text: T("What %@ reads from your apps, files, and saved details goes directly to %@.", table: "Settings", serviceName, serviceName))
                 bullet(symbol: "hand.raised",
-                       text: T("Pippa still asks before sending emails, editing files, or updating your calendar and reminders.", table: "Settings"))
+                       text: T("macOS permissions still apply. Sending an email always requires your confirmation.", table: "Settings"))
                 bullet(symbol: "person.crop.circle.badge.checkmark",
-                       text: T("Only applies to this account. You can turn it off in one click anytime.", table: "Settings"))
+                       text: T("This replaces any previous grant and applies only to %@ on this account.", table: "Settings", destination.label))
             }
             .padding(Space.l)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -918,24 +795,14 @@ private struct MacAccessConfirmationSheet: View {
     private func confirm() {
         guard !verifying else { return }
         verifying = true
-        let expected = destination
-        let currentSettings = settings.inferenceSettings
-        Task { @MainActor in
-            let live = await Task.detached { ShareDestination.active(currentSettings) }.value
-            verifying = false
-            guard let live, live.isVerified, live == expected else {
-                onFailure(T("The online AI changed. Check it and try again.", table: "Settings"))
-                close()
-                return
-            }
+        Task {
             do {
-                try settings.saveMacAccess(live, allowed: true)
-                onSuccess()
-                close()
+                try await settings.grantMacAccess(to: destination)
+                onResult(nil)
             } catch {
-                onFailure(error.localizedDescription)
-                close()
+                onResult(error.localizedDescription)
             }
+            close()
         }
     }
 }
@@ -958,17 +825,14 @@ struct OptionalCapabilitySettings: View {
     var body: some View {
         SettingsSection(title: T("What Pippa can use", table: "Settings"),
                         footer: failureState.wrappedValue ?? T("Changes apply from your next question.", table: "Settings")) {
-            if showsOnlineWeb {
-                SettingsRow(title: T("Web search", table: "Settings"),
-                            detail: T("Look things up online when you ask. Pippa always asks first.", table: "Settings")) {
+            SettingsRow(title: T("Web search", table: "Settings"),
+                        detail: T("Look things up online when you ask. Pippa always asks first.", table: "Settings")) {
+                if showsOnlineWeb {
                     VStack(alignment: .trailing, spacing: Space.xs) {
                         labeledToggle(T("On this Mac", table: "App"), title: T("Web search", table: "Settings"), online: false, \.web)
                         labeledToggle(T("Online", table: "Settings"), title: T("Web search", table: "Settings"), online: true, \.web)
                     }
-                }
-            } else {
-                SettingsRow(title: T("Web search", table: "Settings"),
-                            detail: T("Look things up online when you ask. Pippa always asks first.", table: "Settings")) {
+                } else {
                     Toggle(T("Web search", table: "Settings"), isOn: binding(online: false, \.web))
                         .labelsHidden()
                         .toggleStyle(.switch)

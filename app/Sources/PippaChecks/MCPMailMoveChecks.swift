@@ -457,7 +457,6 @@ extension MCPCheckContext {
             let rows = data(r)["mails"] as? [[String: Any]] ?? []
             let keys = Set(rows.flatMap(\.keys))
             let cursor = data(r)["cursor"] as? String
-            let next = cursor.map { _ in () }
             var all = rows.count
             if let cursor {
                 let more = await call(w.tools, "mail_search", ["cursor": cursor, "limit": 100])
@@ -466,7 +465,7 @@ extension MCPCheckContext {
             let twenty = await call(try world(fakeMail(inbox: 150)).tools, "mail_search", ["account": "Privat", "limit": 20])
             let twentyKeys = Set((data(twenty)["mails"] as? [[String: Any]] ?? []).flatMap(\.keys))
             let over = await call(w.tools, "mail_search", ["limit": 101])
-            return !r.isError && r.bytes <= PippaMCPTools.maxResultBytes && rows.count > 20 && rows.count < 100 && next != nil
+            return !r.isError && r.bytes <= PippaMCPTools.maxResultBytes && rows.count > 20 && rows.count < 100 && cursor != nil
                 && keys == ["mail_ref", "from", "subject", "date"] && data(r)["read_depth"] as? String == "header_only"
                 && rows.allSatisfy { $0["mail_ref"] is String } && all == 100
                 && twentyKeys.isSuperset(of: ["start", "unread", "mailbox"]) && data(twenty)["read_depth"] as? String == "header_and_start"
@@ -1385,7 +1384,10 @@ extension MCPCheckContext {
             let off = await MailMoveProbe.execute(["--mail-move-probe", "--account", "Privat", "--recheck", "0"], mail: { kept }, pause: {},
                                                   settle: FakeSettleClock().settle)
             let offReport = (try? JSONSerialization.jsonObject(with: Data(off.stdout.utf8))) as? [String: Any] ?? [:]
-            func usage(_ arguments: [String]) async -> Int32 { await MailMoveProbe.execute(arguments, mail: { fake }, pause: {}).exitCode }
+            func usage(_ arguments: [String]) async -> Int32 {
+                let result = await MailMoveProbe.execute(arguments, mail: { fake }, pause: {})
+                return result.exitCode
+            }
             let wrong = [await usage(["--mail-move-probe", "--account", "Privat", "--recheck", "x"]),
                          await usage(["--mail-move-probe", "--account", "Privat", "--diagnose", "--recheck", "5"]),
                          await usage(["--mail-move-probe", "--recheck", "5"])]

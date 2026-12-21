@@ -7,12 +7,36 @@ import SwiftUI
 final class SettingsModel: ObservableObject {
     static let shared = SettingsModel()
     @Published private(set) var inferenceSettings = InferenceSettings.load(from: PiSession.settingsDirectory)
+    /// One off-main lookup for every view. Display only: sending, granting access and picking a
+    /// photo check the live recipient again. Never carry a grant across a change of route.
+    @Published private(set) var activeDestination: ShareDestination?
+    private var lookup: Task<Void, Never>?
+    var hasMacAccess: Bool { inferenceSettings.usesOnlineAI && inferenceSettings.allowsMacAccess(activeDestination) }
+    var isRestrictedOnline: Bool { inferenceSettings.isRestrictedOnline(activeDestination) }
+
+    func refreshDestination(accountChanged: Bool = false) {
+        if accountChanged {
+            lookup?.cancel()
+            lookup = nil
+            activeDestination = nil
+        }
+        let settings = inferenceSettings
+        guard settings.usesOnlineAI, lookup == nil else { return }
+        lookup = Task {
+            let destination = await Task.detached { ShareDestination.active(settings) }.value
+            guard !Task.isCancelled else { return }
+            lookup = nil
+            if activeDestination != destination { activeDestination = destination }
+        }
+    }
+
     var isActiveWork: Bool { ChatModel.shared.isAnswering }
 
     func saveInferenceSettings(_ settings: InferenceSettings) throws {
         guard !isActiveWork else { throw InferenceError.busy }
         try settings.save(to: PiSession.settingsDirectory)
         inferenceSettings = settings
+        refreshDestination(accountChanged: true)
         PiSession.shared.settingsChanged()
         SetupModel.shared.objectWillChange.send()
     }
@@ -31,18 +55,22 @@ final class SettingsModel: ObservableObject {
         SetupModel.shared.objectWillChange.send()
     }
 
-    /// "Allow Mac access" (issue #196): on only for `shown`, the online AI the page names, while it is still the verified
-    /// recipient in use; off at any time. The next question starts Pi with the new tools in a session of its own.
-    func saveMacAccess(_ shown: ShareDestination, allowed: Bool) throws {
-        var settings = inferenceSettings
-        if allowed {
-            guard shown.isVerified, ShareDestination.active(settings) == shown else {
-                throw InferenceError.invalidConnection(T("The online AI changed. Check it and try again.", table: "Settings"))
-            }
-            settings.macAccess = shown
-        } else {
-            settings.macAccess = nil
+    /// Recheck the account named in the confirmation sheet without blocking the main thread.
+    func grantMacAccess(to shown: ShareDestination) async throws {
+        let settings = inferenceSettings
+        let live = await Task.detached { ShareDestination.active(settings) }.value
+        guard shown.isVerified, live == shown, settings == inferenceSettings else {
+            refreshDestination(accountChanged: true)
+            throw InferenceError.invalidConnection(T("The online AI changed. Check it and try again.", table: "Settings"))
         }
+        try saveMacAccess(shown)
+    }
+
+    func revokeMacAccess() throws { try saveMacAccess(nil) }
+
+    private func saveMacAccess(_ destination: ShareDestination?) throws {
+        var settings = inferenceSettings
+        settings.macAccess = destination
         try settings.save(to: PiSession.settingsDirectory)
         inferenceSettings = settings
         PiSession.shared.settingsChanged()
@@ -58,7 +86,10 @@ final class SettingsModel: ObservableObject {
     }
 
     /// Snapshots only: sets in-memory inference settings without writing to disk.
-    func showForSnapshot(_ settings: InferenceSettings) {
+    func showForSnapshot(_ settings: InferenceSettings, destination: ShareDestination? = nil) {
+        lookup?.cancel()
+        lookup = nil
+        activeDestination = destination
         inferenceSettings = settings
         SetupModel.shared.objectWillChange.send()
     }
@@ -101,6 +132,7 @@ final class SettingsWindow {
 
     /// Opens on `tab`, or where the person left it.
     func show(_ tab: SettingsTab? = nil) {
+        SettingsModel.shared.refreshDestination()
         if window == nil {
             let tabs = SettingsTabsController()
             let window = NSWindow(contentViewController: tabs)

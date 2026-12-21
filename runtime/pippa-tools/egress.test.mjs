@@ -20,6 +20,10 @@ test("egress: every tool outside the list is blocked with a sentence for the per
 	for (const tool of ["read", "bash", "write", "search_files", "list_folder", "move_files", "remember", "mcp__pippa__mail_read", "mcp__pippa__front_read"]) {
 		assert.match(blockReason(guard, tool), /stays_on_mac/, tool);
 	}
+	const guidance = JSON.parse(blockReason(guard, "mcp__pippa__mail_read")).next;
+	assert.doesNotMatch(guidance, /Settings/);
+	assert.match(guidance, /\+/);
+	assert.match(guidance, /Mac access/);
 	assert.equal(blockReason(guard, "ask"), undefined);
 	assert.equal(blockReason(guard, "mcp__pippa__calendar_add"), undefined);
 });

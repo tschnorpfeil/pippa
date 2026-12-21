@@ -262,7 +262,8 @@ func runMCPMailSendChecks() async {
             let mail = MailDraft(messageID: nil, to: "anna@example.test", toName: nil, subject: "Termin", body: "Hallo Anna",
                                  isReply: false, exactSubject: true)
             let runner: MailReplyScript.StepRunner = { _, _, _ in [.text("Termin"), .text("Hallo Anna"), .list([.text("anna@example.test")]), reported] }
-            return try await MailReplyScript.insertDraft(mail, runner: runner).outgoingID
+            let inserted = try await MailReplyScript.insertDraft(mail, runner: runner)
+            return inserted.outgoingID
         }
         let zero = try await made(.number(0)), none = try await made(.text("none")), negative = try await made(.number(-3))
         return id != nil && world.fake.lastID == 0 && result.json["verified"] as? String == "1 of 1" && world.fake.sendCount == 1

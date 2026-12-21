@@ -179,6 +179,12 @@ public struct InferenceSettings: Codable, Sendable, Equatable {
         guard let destination, destination.isVerified, let allowed = macAccess else { return false }
         return allowed.key == destination.key && allowed.recipient == destination.recipient
     }
+
+    /// A pending or unverified lookup never enables Mac tools. A grant belongs to one exact recipient.
+    public func isRestrictedOnline(_ destination: ShareDestination?) -> Bool {
+        usesOnlineAI && !allowsMacAccess(destination)
+    }
+
     /// "Use this Mac": conversations stay here; the online AI used until now stays the recipient for single questions.
     public func onThisMac() -> Self {
         var saved = self

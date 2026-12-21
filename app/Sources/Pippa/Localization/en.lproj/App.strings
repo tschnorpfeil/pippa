@@ -66,7 +66,6 @@
 "Undo" = "Undo";
 "Use an Online AI…" = "Use an Online AI…";
 "Using a tool" = "Using a tool";
-"What’s on my calendar this week?" = "What’s on my calendar this week?";
 "Writing %@" = "Writing %@";
 "Writing a Mail draft" = "Writing a Mail draft";
 "Moving mails" = "Moving mails";
@@ -97,7 +96,7 @@
 "Thought it through" = "Thought it through";
 "Today" = "Today";
 "Yesterday" = "Yesterday";
-"Your conversations appear here." = "Your conversations appear here.";
+"No conversations yet" = "No conversations yet";
 "Loading AI…" = "Loading AI…";
 "Drop something on me!" = "Drop something on me!";
 "Writing…" = "Writing…";
@@ -335,18 +334,15 @@
 "Answered directly — nothing was opened or changed on your Mac." = "Answered directly — nothing was opened or changed on your Mac.";
 "Appointments & due reminders" = "Appointments & due reminders";
 "Ask anything, or drop a letter, bill, or photos below." = "Ask anything, or drop a letter, bill, or photos below.";
-"Ask anything, or share a file or email after reviewing it first." = "Ask anything, or share a file or email after reviewing it first.";
 "Changed" = "Changed";
 "Check Again" = "Check Again";
 "Check an email" = "Check an email";
 "Check my emails" = "Check my emails";
-"Combine scans ready to send" = "Combine scans ready to send";
 "Connect ChatGPT or Claude" = "Connect ChatGPT or Claude";
 "Current Reminders" = "Current Reminders";
 "Downloading Pippa’s AI" = "Downloading Pippa’s AI";
 "Downloading Pippa’s private AI" = "Downloading Pippa’s private AI";
-"Draft calmly, never sends" = "Draft calmly, never sends";
-"Drop a letter, bill, or photos here" = "Drop a letter, bill, or photos here";
+"Start with your own words" = "Start with your own words";
 "Everything stays on your Mac. No account needed." = "Everything stays on your Mac. No account needed.";
 "Explain a letter or bill" = "Explain a letter or bill";
 "Explain this document in plain words, what I need to do, and any deadlines." = "Explain this document in plain words, what I need to do, and any deadlines.";
@@ -392,10 +388,16 @@
 "Works privately on this Mac" = "Works privately on this Mac";
 "Write a polite reply" = "Write a polite reply";
 "You can keep using your Mac — progress stays visible at the top of your screen." = "You can keep using your Mac — progress stays visible at the top of your screen.";
-"You review what’s shared first" = "You review what’s shared first";
 "Your review for %@ is saved" = "Your review for %@ is saved";
 "You’re on a hotspot or Low Data Mode. Wi-Fi is recommended for this download." = "You’re on a hotspot or Low Data Mode. Wi-Fi is recommended for this download.";
 "⌃⇧ Space (Control + Shift + Space)" = "⌃⇧ Space (Control + Shift + Space)";
 "⌃⌥ P (Control + Option + P)" = "⌃⌥ P (Control + Option + P)";
 "⌃⌥ Space (Control + Option + Space)" = "⌃⌥ Space (Control + Option + Space)";
 "⌥ Space (Option + Space)" = "⌥ Space (Option + Space)";
+
+/* Mac access and reviewed sharing */
+"Mac access off" = "Mac access off";
+"Mac access on" = "Mac access on";
+"Choose a message in Mail first" = "Choose a message in Mail first";
+"Use + to review what you share from your Mac." = "Use + to review what you share from your Mac.";
+"What’s on my calendar and reminders this week?" = "What’s on my calendar and reminders this week?";

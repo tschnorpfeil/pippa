@@ -19,6 +19,13 @@ enum OnlineServiceNames {
         }
     }
 
+    /// Use the recipient captured for a review, even if a different model is active now.
+    static func displayName(for destination: ShareDestination) -> String {
+        let parts = destination.key.split(separator: "|", maxSplits: 2)
+        let id = parts.count == 3 && parts[0] == "pi" ? String(parts[1]) : destination.provider
+        return displayName(for: id, fallback: destination.provider)
+    }
+
     /// Short plain-language subtitle for the consumer picker in OnlineSetupSheet.
     static func subtitle(for id: String) -> String? {
         switch id.lowercased() {

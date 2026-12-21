@@ -98,7 +98,6 @@
 "Open For You…" = "„Für dich“ öffnen …";
 
 "Microphone" = "Mikrofon";
-"%@ can read Mail, Calendar, Reminders, Notes, Contacts, Photos, and your files when you ask. Confirmations and macOS permissions still apply, and you can turn this off anytime." = "%@ kann Mail, Kalender, Erinnerungen, Notizen, Kontakte, Fotos und deine Dateien lesen, wenn du fragst. Bestätigungen und macOS-Zugriffe gelten weiterhin, und du kannst das jederzeit wieder ausschalten.";
 "%@ can read your Mac apps and files when you ask. Confirmations still apply." = "%@ kann deine Mac-Apps und Dateien lesen, wenn du fragst. Bestätigungen gelten weiterhin.";
 "%lld active routines" = "%lld aktive Routinen";
 "%lld items ready" = "%lld Einträge bereit";
@@ -118,7 +117,6 @@
 "Allow Focus access so notices pause while you’re in a Focus." = "Erlaube den Fokus-Zugriff, damit Hinweise während eines Fokus pausieren.";
 "Allow Mac Access" = "Mac-Zugriff erlauben";
 "Approve Pippa in System Settings → General → Login Items to finish." = "Bestätige Pippa in den Systemeinstellungen → Allgemein → Anmeldeobjekte.";
-"Ask before sharing (recommended)" = "Vor dem Teilen fragen (empfohlen)";
 "Automatic updates are available in the installed app" = "Automatische Updates sind in der installierten App verfügbar";
 "Automatic updates are on" = "Automatische Updates sind an";
 "Changes apply from your next question." = "Änderungen gelten ab deiner nächsten Frage.";
@@ -149,7 +147,6 @@
 "Goes straight from your Mac to %@" = "Geht direkt von deinem Mac an %@";
 "Goes straight from your Mac to the online AI you choose" = "Geht direkt von deinem Mac an die gewählte Online-KI";
 "Keyboard shortcut" = "Tastenkürzel";
-"Let %@ use your Mac apps & files" = "%@ darf deine Mac-Apps & Dateien nutzen";
 "Lets you dictate questions directly on this Mac." = "Lässt dich Fragen direkt auf diesem Mac diktieren.";
 "Loading online AIs…" = "Online-KIs werden geladen …";
 "Look things up online when you ask. Pippa always asks first." = "Schlägt Dinge online nach, wenn du fragst. Pippa fragt vorher immer.";
@@ -162,7 +159,6 @@
 "Muted updates" = "Stummgeschaltete Hinweise";
 "Needs 16 GB memory · Online AI is active" = "Braucht 16 GB Arbeitsspeicher · Online-KI ist aktiv";
 "Needs 16 GB memory · Use an online AI below" = "Braucht 16 GB Arbeitsspeicher · Nutze unten eine Online-KI";
-"Never share Mac data" = "Nie Mac-Daten teilen";
 "No matching versions" = "Keine passenden Versionen";
 "No options are available for this account yet. Refresh or reconnect to try again." = "Für dieses Konto sind noch keine Optionen verfügbar. Aktualisiere die Liste oder verbinde das Konto erneut.";
 "None. Pippa summarizes new files placed in a folder you choose." = "Keiner. Pippa fasst neue Dateien zusammen, die in einem Ordner deiner Wahl landen.";
@@ -174,7 +170,6 @@
 "Off · Optional. Connect ChatGPT, Claude, or another service." = "Aus · Optional. Verbinde ChatGPT, Claude oder einen anderen Dienst.";
 "Online AIs aren’t available right now. Please try again." = "Online-KIs sind gerade nicht verfügbar. Bitte versuche es noch einmal.";
 "Online service" = "Online-Dienst";
-"Only applies to this account. You can turn it off in one click anytime." = "Gilt nur für dieses Konto. Du kannst es jederzeit mit einem Klick wieder ausschalten.";
 "Only what you type goes online." = "Nur was du selbst schreibst, geht online.";
 "Open %@ to connect" = "Öffne %@ zum Verbinden";
 "Open & Allow" = "Öffnen & erlauben";
@@ -189,7 +184,6 @@
 "Pippa never asks for Full Disk Access. You decide per app." = "Pippa fragt nie nach Festplattenvollzugriff. Du entscheidest pro App.";
 "Pippa only uses your apps when you ask. Changes can be undone, and sending always asks first." = "Pippa nutzt deine Apps nur, wenn du fragst. Änderungen lassen sich rückgängig machen, und vor dem Senden fragt sie immer.";
 "Pippa prepares helpful updates quietly in the background." = "Pippa bereitet hilfreiche Hinweise ruhig im Hintergrund vor.";
-"Pippa shows you the exact text before sending anything from your apps or files." = "Pippa zeigt dir den genauen Text, bevor etwas aus deinen Apps oder Dateien gesendet wird.";
 "Pippa will forget all %lld saved details. You can always tell her again in chat." = "Pippa vergisst alle %lld gespeicherten Details. Du kannst sie ihr im Chat jederzeit wieder sagen.";
 "Pippa will forget this saved detail. You can always tell her again in chat." = "Pippa vergisst dieses gespeicherte Detail. Du kannst es ihr im Chat jederzeit wieder sagen.";
 "Pippa will sign out of %@ and switch back to this Mac. You can reconnect anytime." = "Pippa meldet %@ ab und wechselt zurück zu diesem Mac. Du kannst das Konto jederzeit erneut verbinden.";
@@ -213,7 +207,6 @@
 "Sign in with your Claude account" = "Mit deinem Claude-Konto anmelden";
 "Sign in with your Google account" = "Mit deinem Google-Konto anmelden";
 "Sits at the top of your screen for quick questions and live status." = "Sitzt oben am Bildschirm für schnelle Fragen und den aktuellen Status.";
-"Switch to this Mac" = "Zu diesem Mac wechseln";
 "This online AI needs to be set up outside Pippa first. Once it’s ready, come back and try again." = "Diese Online-KI muss zuerst außerhalb von Pippa eingerichtet werden. Komm danach zurück und versuche es noch einmal.";
 "This service needs extra setup outside Pippa. Once it’s set up, refresh the list here." = "Dieser Dienst muss außerhalb von Pippa eingerichtet werden. Aktualisiere danach hier die Liste.";
 "Today’s appointments and reminders from Calendar and Reminders." = "Heutige Termine und Erinnerungen aus Kalender und Erinnerungen.";
@@ -229,10 +222,8 @@
 "What Pippa remembers" = "Was sich Pippa merkt";
 "What may go to %@" = "Was an %@ gehen darf";
 "Where Pippa thinks" = "Wo Pippa denkt";
-"While Mac access is on, these rules only apply when you manually share via +." = "Solange Mac-Zugriff an ist, gelten diese Regeln nur beim manuellen Teilen über +.";
 "While Pippa uses this Mac, “Ask %@…” in chat sends one reviewed question to %@." = "Während Pippa diesen Mac nutzt, schickt „%@ fragen …“ im Chat eine geprüfte Frage an %@.";
 "Your Mac apps & files" = "Deine Mac-Apps & Dateien";
-"Your questions go to %@. Pippa asks before sharing anything from your Mac." = "Deine Fragen gehen an %@. Bevor etwas von deinem Mac mitgeht, fragt Pippa.";
 "Your questions, files, and notes never leave this Mac." = "Deine Fragen, Dateien und Notizen verlassen diesen Mac nicht.";
 "Your sign-in stays private on this Mac and is never shared with Pippa." = "Deine Anmeldung bleibt privat auf diesem Mac und wird nie mit Pippa geteilt.";
 "Your sign-in stays private on this Mac." = "Deine Anmeldung bleibt privat auf diesem Mac.";
@@ -242,8 +233,23 @@
 "Details Pippa saved across your chats. Shared with %@ while Mac access is on." = "Details, die sich Pippa über deine Gespräche hinweg gemerkt hat. Werden mit %@ geteilt, solange Mac-Zugriff an ist.";
 "No online AIs are available right now. Try refreshing the list." = "Es sind gerade keine Online-KIs verfügbar. Aktualisiere die Liste und versuch es noch einmal.";
 "Online AI setup isn’t available right now. Please reopen Pippa." = "Die Online-KI-Einrichtung ist gerade nicht verfügbar. Beende Pippa und öffne sie erneut.";
-"Pippa still asks before sending emails, editing files, or updating your calendar and reminders." = "Pippa fragt weiterhin, bevor sie E-Mails sendet, Dateien bearbeitet oder Kalender und Erinnerungen ändert.";
 "Ready to use" = "Einsatzbereit";
 "This Mac doesn’t have enough memory for the built-in AI. Connect ChatGPT, Claude, or another service below." = "Dieser Mac hat nicht genug Arbeitsspeicher für die eingebaute KI. Verbinde unten ChatGPT, Claude oder einen anderen Dienst.";
 "Your sign-in expired. Sign in again and try once more." = "Deine Anmeldung ist abgelaufen. Melde dich neu an und versuch es noch einmal.";
 "and" = "bis";
+
+/* Mac access and reviewed sharing */
+"%@ can read Mail, your other apps and files directly when you ask." = "%@ kann auf deine Bitte hin Mail, andere Apps und Dateien direkt lesen.";
+"Apps and files" = "Apps und Dateien";
+"Let %@ read Mail, your other apps and files when you ask. macOS permissions still apply." = "Erlaube %@, auf deine Bitte hin Mail, andere Apps und Dateien zu lesen. Die macOS-Berechtigungen gelten weiterhin.";
+"Mac access" = "Mac-Zugriff";
+"Manual sharing with +" = "Manuell mit + teilen";
+"Off for this model. Your previous permission belongs to a different model or account." = "Für dieses Modell ist der Zugriff aus. Deine bisherige Freigabe gilt für ein anderes Modell oder Konto.";
+"Review the exact text before sharing it." = "Du prüfst vor dem Teilen den genauen Text.";
+"Review the rules for each app below." = "Unten siehst du die Regeln für jede App.";
+"These rules apply to reviewed excerpts. They don’t limit direct Mac access." = "Diese Regeln gelten für geprüfte Auszüge. Sie schränken den direkten Mac-Zugriff nicht ein.";
+"This replaces any previous grant and applies only to %@ on this account." = "Die Freigabe ersetzt eine frühere und gilt nur für %@ mit diesem Konto.";
+"Your questions go to %@. To share something from your Mac, review it first with +." = "Deine Fragen gehen an %@. Mit + prüfst du vorab, was du von deinem Mac teilst.";
+"macOS permissions still apply. Sending an email always requires your confirmation." = "Die macOS-Berechtigungen gelten weiterhin. Jede E-Mail schickst du erst mit deiner Bestätigung ab.";
+"These permissions apply to Pippa. %@ can’t read your apps directly." = "Diese Berechtigungen gelten für Pippa. %@ kann deine Apps nicht direkt lesen.";
+"Check Mac access in AI settings…" = "Mac-Zugriff in den KI-Einstellungen prüfen…";

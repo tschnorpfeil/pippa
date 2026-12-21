@@ -3,17 +3,13 @@ import PippaCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Before the first question: Pippa's mark, one calm greeting, the composer, a whisper-light drop strip, and four
-/// outcome-driven task cards. While initial state is still being checked, shows a calm spinner instead of flickering.
-/// While no AI is ready yet, the setup card and immediate One PDF drop card replace the composer so users never see a
-/// dead input box.
+/// The composer and shortcuts when ready, setup and local PDF tools before the first download.
 struct Welcome: View {
     @ObservedObject var chat: ChatModel
     @ObservedObject var setup: SetupModel
     @ObservedObject private var proactivity = ProactivityCoordinator.shared
     @ObservedObject private var settingsModel = SettingsModel.shared
     private let focusTriggerState = State(initialValue: 0)
-    private let resolvedMacAccessState = State(initialValue: false)
 
     /// First run with no AI ready yet: hide the dead composer and keep the One PDF file-drop path prominent instead.
     private var hidesComposer: Bool { setup.needsAttention && !setup.canAnswer }
@@ -26,11 +22,6 @@ struct Welcome: View {
     private var isDownloading: Bool {
         if case .downloading = setup.state { return true }
         return false
-    }
-
-    /// Online AI active without verified Mac access: tailor task cards to review-first / privacy-honest flows.
-    private var isOnlineWithoutMacAccess: Bool {
-        setup.usesOnlineAI && !resolvedMacAccessState.wrappedValue
     }
 
     var body: some View {
@@ -51,7 +42,6 @@ struct Welcome: View {
             }
             .scrollIndicators(.never)
         }
-        .task(id: settingsModel.inferenceSettings) { await resolveMacAccess() }
     }
 
     private var checkingState: some View {
@@ -83,16 +73,7 @@ struct Welcome: View {
                     .padding(.horizontal, Layout.gutter)
                     .transition(.opacity)
             } else {
-                VStack(spacing: 0) {
-                    Composer(chat: chat, setup: setup, focusTrigger: focusTriggerState.wrappedValue)
-                    if setup.canAnswer && chat.attachments.isEmpty {
-                        slimDropStrip
-                            .frame(maxWidth: Layout.cardMax)
-                            .padding(.horizontal, Layout.gutter)
-                            .padding(.top, -Space.m)
-                            .transition(.opacity)
-                    }
-                }
+                Composer(chat: chat, setup: setup, focusTrigger: focusTriggerState.wrappedValue)
             }
             if showsReady {
                 ReadyStrip(matters: Array(proactivity.openMatters.prefix(2)), coordinator: proactivity)
@@ -101,7 +82,14 @@ struct Welcome: View {
                     .transition(.opacity)
             }
             if setup.canAnswer && !setup.needsAttention {
-                taskCardsGrid.transition(.opacity)
+                // Keep the field in place while typing. A shortcut must never replace a draft or send its files.
+                let idle = chat.composer.isEmpty && !chat.isAnswering && chat.review == nil
+                taskCardsGrid
+                    .opacity(idle ? 1 : 0)
+                    .allowsHitTesting(idle)
+                    .accessibilityHidden(!idle)
+                    .disabled(!idle)
+                    .animation(Theme.quick, value: idle)
             }
         }
         .animation(Theme.arrive, value: setup.needsAttention)
@@ -132,36 +120,10 @@ struct Welcome: View {
         if !setup.canAnswer {
             return T("Private help for your mail, calendar, reminders, photos, and files — right on this Mac.", table: "App")
         }
-        if isOnlineWithoutMacAccess {
-            return T("Ask anything, or share a file or email after reviewing it first.", table: "App")
+        if settingsModel.isRestrictedOnline {
+            return T("Use + to review what you share from your Mac.", table: "App")
         }
         return T("Ask anything, or drop a letter, bill, or photos below.", table: "App")
-    }
-
-    /// Whisper-light drop strip kept right under the composer after setup so users always know they can drop files.
-    private var slimDropStrip: some View {
-        HStack(spacing: Space.m) {
-            Image(systemName: "arrow.down.doc")
-                .font(Typo.footnote.weight(.medium))
-                .foregroundStyle(Theme.ink3)
-                .accessibilityHidden(true)
-            Text(T("Drop a letter, bill, or photos here", table: "App"))
-                .font(Typo.footnote)
-                .foregroundStyle(Theme.ink3)
-                .lineLimit(1)
-            Spacer(minLength: Space.s)
-            Button(T("Pick Files…", table: "App")) { addFiles(types: []) }
-                .pippa(.quiet)
-                .font(Typo.footnote.weight(.medium))
-        }
-        .padding(.horizontal, Space.card)
-        .padding(.vertical, Space.m)
-        .frame(maxWidth: .infinity)
-        .background(Theme.fill.opacity(0.7), in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
-                .strokeBorder(Theme.hairline, lineWidth: 1)
-        }
     }
 
     /// Immediate One PDF drop target shown while no AI is ready yet: lets users drop or pick photos/PDFs and build
@@ -185,22 +147,8 @@ struct Welcome: View {
                 ActionPill(title: T("Pick Files…", table: "App")) { addFiles(types: [.image, .pdf]) }
             }
             if !chat.attachments.isEmpty {
-                HStack(spacing: Space.m) {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: Space.s) {
-                            ForEach(chat.attachments, id: \.self) { url in
-                                FirstRunFileChip(url: url) {
-                                    withAnimation(Theme.leave) { chat.attachments.removeAll { $0 == url } }
-                                }
-                            }
-                        }
-                    }
-                    if chat.canMakePDF && !chat.isMakingPDF {
-                        ActionPill(title: T("One PDF", table: "App"), primary: true) { chat.makePDF() }
-                            .help(T("Make one PDF from these files, right here on your Mac", table: "App"))
-                    }
-                }
-                .transition(.opacity)
+                AttachmentStrip(chat: chat, thumbnailSize: 36)
+                    .transition(.opacity)
             }
         }
         .padding(Space.l)
@@ -226,123 +174,46 @@ struct Welcome: View {
     }
 
     private func askNow(_ prompt: String) {
+        guard setup.canAnswer, !chat.isAnswering, chat.composer.isEmpty else { return }
         chat.draft = prompt
-        if setup.canAnswer && !chat.isAnswering { chat.send() }
-    }
-
-    private func resolveMacAccess() async {
-        let current = settingsModel.inferenceSettings
-        guard current.usesOnlineAI else {
-            resolvedMacAccessState.wrappedValue = false
-            return
-        }
-        let active = await Task.detached { ShareDestination.active(current) }.value
-        guard !Task.isCancelled, settingsModel.inferenceSettings == current else { return }
-        resolvedMacAccessState.wrappedValue = current.allowsMacAccess(active)
-    }
-
-    private struct TaskCardItem: Identifiable {
-        let id: String
-        let symbol: String
-        let tint: Theme.DiscoveryTint
-        let title: String
-        let subtitle: String
-        let action: () -> Void
-    }
-
-    private var taskCards: [TaskCardItem] {
-        let explainPrompt = T("Explain this document in plain words, what I need to do, and any deadlines.", table: "App")
-        if isOnlineWithoutMacAccess {
-            return [
-                TaskCardItem(
-                    id: "polite-reply",
-                    symbol: "envelope.badge",
-                    tint: .mail,
-                    title: T("Write a polite reply", table: "App"),
-                    subtitle: T("Draft calmly, never sends", table: "App")
-                ) {
-                    chat.draft = T("Help me write a polite reply to:", table: "App") + " "
-                    focusTriggerState.wrappedValue &+= 1
-                },
-                TaskCardItem(
-                    id: "explain-online",
-                    symbol: "doc.text.magnifyingglass",
-                    tint: .document,
-                    title: T("Explain a letter or bill", table: "App"),
-                    subtitle: T("Review before sharing", table: "App")
-                ) {
-                    addFiles(types: [.pdf, .image], prefill: explainPrompt)
-                },
-                TaskCardItem(
-                    id: "check-email-online",
-                    symbol: "envelope",
-                    tint: .mail,
-                    title: T("Check an email", table: "App"),
-                    subtitle: T("You review what’s shared first", table: "App")
-                ) {
-                    if settingsModel.inferenceSettings.sharing.mail == .ask {
-                        chat.share(.mail)
-                    } else {
-                        SettingsWindow.shared.show(.ai)
-                    }
-                },
-                TaskCardItem(
-                    id: "one-pdf-online",
-                    symbol: "doc.richtext",
-                    tint: .pdf,
-                    title: T("Photos into 1 PDF", table: "App"),
-                    subtitle: T("Works privately on this Mac", table: "App")
-                ) {
-                    addFiles(types: [.image, .pdf])
-                },
-            ]
-        }
-        return [
-            TaskCardItem(
-                id: "week-ahead",
-                symbol: "calendar",
-                tint: .calendar,
-                title: T("My week ahead", table: "App"),
-                subtitle: T("Appointments & due reminders", table: "App")
-            ) {
-                askNow(T("What’s on my calendar this week?", table: "App"))
-            },
-            TaskCardItem(
-                id: "check-emails",
-                symbol: "envelope",
-                tint: .mail,
-                title: T("Check my emails", table: "App"),
-                subtitle: T("See what still needs a reply", table: "App")
-            ) {
-                askNow(T("Which emails still need a reply from me?", table: "App"))
-            },
-            TaskCardItem(
-                id: "explain-letter",
-                symbol: "doc.text.magnifyingglass",
-                tint: .document,
-                title: T("Explain a letter or bill", table: "App"),
-                subtitle: T("Pick a PDF or photo for deadlines", table: "App")
-            ) {
-                addFiles(types: [.pdf, .image], prefill: explainPrompt)
-            },
-            TaskCardItem(
-                id: "one-pdf",
-                symbol: "doc.richtext",
-                tint: .pdf,
-                title: T("Photos into 1 PDF", table: "App"),
-                subtitle: T("Combine scans ready to send", table: "App")
-            ) {
-                addFiles(types: [.image, .pdf])
-            },
-        ]
+        chat.send()
     }
 
     private var taskCardsGrid: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 230), spacing: Space.ml)], spacing: Space.ml) {
-            ForEach(Array(taskCards.enumerated()), id: \.element.id) { index, item in
-                TaskCardButton(symbol: item.symbol, tint: item.tint, title: item.title, subtitle: item.subtitle, action: item.action)
-                    .arrives(true, delay: Double(index + 1) * Theme.stagger)
+        let limited = settingsModel.isRestrictedOnline
+        let rules = settingsModel.inferenceSettings.sharing
+        return LazyVGrid(columns: [GridItem(.adaptive(minimum: 230), spacing: Space.ml)], spacing: Space.ml) {
+            if limited {
+                TaskCardButton(symbol: "envelope.badge", tint: .mail, title: T("Write a polite reply", table: "App"),
+                               subtitle: T("Start with your own words", table: "App")) {
+                    chat.draft = T("Help me write a polite reply to:", table: "App") + " "
+                    focusTriggerState.wrappedValue &+= 1
+                }
+                if rules.mail == .ask {
+                    TaskCardButton(symbol: "envelope", tint: .mail, title: T("Check an email", table: "App"),
+                                   subtitle: T("Choose a message in Mail first", table: "App")) { chat.share(.mail) }
+                }
+            } else {
+                TaskCardButton(symbol: "calendar", tint: .calendar, title: T("My week ahead", table: "App"),
+                               subtitle: T("Appointments & due reminders", table: "App")) {
+                    askNow(T("What’s on my calendar and reminders this week?", table: "App"))
+                }
+                TaskCardButton(symbol: "envelope", tint: .mail, title: T("Check my emails", table: "App"),
+                               subtitle: T("See what still needs a reply", table: "App")) {
+                    askNow(T("Which emails still need a reply from me?", table: "App"))
+                }
             }
+            if !limited || rules.documents == .ask || rules.photos == .ask {
+                TaskCardButton(symbol: "doc.text.magnifyingglass", tint: .document, title: T("Explain a letter or bill", table: "App"),
+                               subtitle: limited ? T("Review before sharing", table: "App") : T("Pick a PDF or photo for deadlines", table: "App")) {
+                    var types: [UTType] = []
+                    if !limited || rules.documents == .ask { types.append(.pdf) }
+                    if !limited || rules.photos == .ask { types.append(.image) }
+                    addFiles(types: types, prefill: T("Explain this document in plain words, what I need to do, and any deadlines.", table: "App"))
+                }
+            }
+            TaskCardButton(symbol: "doc.richtext", tint: .pdf, title: T("Photos into 1 PDF", table: "App"),
+                           subtitle: T("Works privately on this Mac", table: "App")) { addFiles(types: [.image, .pdf]) }
         }
         .frame(maxWidth: Layout.cardMax)
         .padding(.horizontal, Layout.gutter)
@@ -389,36 +260,6 @@ private struct ReadyStrip: View {
             }
         }
         .raised(Radius.card)
-    }
-}
-
-/// A dropped or chosen file waiting to be combined into One PDF before an AI is set up.
-private struct FirstRunFileChip: View {
-    var url: URL
-    var remove: () -> Void
-
-    var body: some View {
-        HStack(spacing: Space.s) {
-            NativeFilePreviewButton(url: url) {
-                HStack(spacing: Space.s) {
-                    NativeFileThumbnail(url: url, size: CGSize(width: 36, height: 36))
-                    Text(url.lastPathComponent).lineLimit(1).truncationMode(.middle)
-                        .frame(maxWidth: 150, alignment: .leading)
-                }
-                .contentShape(Rectangle())
-            }
-            Button(action: remove) {
-                Image(systemName: "xmark").font(Typo.caption.weight(.bold)).imageScale(.small).foregroundStyle(Theme.ink3)
-                    .frame(width: 24, height: 24).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help(T("Remove", table: "App"))
-            .accessibilityLabel(T("Remove", table: "App") + ": " + url.lastPathComponent)
-        }
-        .font(Typo.footnote).foregroundStyle(Theme.ink)
-        .padding(.horizontal, Space.xs).padding(.vertical, Space.xs)
-        .background(Theme.chatCard, in: RoundedRectangle(cornerRadius: Radius.row, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: Radius.row, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 1) }
     }
 }
 

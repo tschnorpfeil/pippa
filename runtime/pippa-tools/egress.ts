@@ -28,8 +28,8 @@ export function blockReason(egress: Egress, tool: string): string | undefined {
 	if (allows(egress, tool)) return undefined;
 	return JSON.stringify({
 		done: false, status: "stays_on_mac", tool,
-		next: "This online AI cannot read or change files, mail, calendar, reminders or photos on this Mac. Tell the person in one "
-			+ "sentence: they can add what you need with the + button in Pippa, check it, and send it, or ask the AI on this Mac.",
+		next: "This question has no direct Mac access. Explain that Pippa limits this tool. "
+			+ "Suggest reviewing and sharing via + where available.",
 	});
 }
 

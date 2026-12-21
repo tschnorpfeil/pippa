@@ -586,30 +586,20 @@ final class Island: ObservableObject {
         let chat = ChatModel.shared
         // The microphone closes before the words go anywhere; what is in the field stays as it is.
         if VoiceInputModel.shared.isActive { VoiceInputModel.shared.stopForImmediateAction() }
-        let text = chat.draft, files = chat.attachments
         // While she answers here, typed words go into that answer: Pi reads them after its current step.
         if chat.isAnswering {
-            if chat.canSteerHere, files.isEmpty, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-               chat.currentID == nil || chat.answeringID == chat.currentID {
-                chat.steer()
-            }
+            if chat.canSteerHere { chat.steer() }
             return
         }
         // Like the composer: until the AI can answer, the question stays in the field (the island shows the setup above it).
-        guard SetupModel.shared.canAnswer,
-              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !files.isEmpty else { return }
-        if chat.hasReviewHere, followUp?.id != chat.currentID {
+        guard SetupModel.shared.canAnswer, !chat.composer.isEmpty else { return }
+        let target = followUp?.id
+        if chat.hasReviewHere, target != chat.currentID {
             openChat(in: chat.currentID)
             return
         }
-        // The app in front when the island opened goes with this question, into whichever conversation it lands in.
-        let front = chat.frontApp
-        if let followUp { chat.select(followUp.id) } else { chat.newConversation() }
+        chat.sendFromIsland(following: target)
         startsFresh = false
-        chat.draft = text
-        chat.attachments = files
-        chat.frontApp = front
-        chat.send()
         // The next question in this opening goes on with this one, however the clock or the answer turns out.
         continuing = chat.currentID
     }

@@ -24,7 +24,6 @@ struct MemorySettingsSheet: View {
         get { errorState.wrappedValue }
         nonmutating set { errorState.wrappedValue = newValue }
     }
-    private let sharedWithOnlineState = State(initialValue: false)
 
     private var memoryURL: URL {
         PiConversationDefault.memoryFile(support: Pippa.supportDirectory)
@@ -36,7 +35,7 @@ struct MemorySettingsSheet: View {
 
     private var subtitle: String {
         let current = settings.inferenceSettings
-        if current.usesOnlineAI, current.capabilities.local.memory, sharedWithOnlineState.wrappedValue {
+        if current.capabilities.local.memory, settings.hasMacAccess {
             return T("Details Pippa saved across your chats. Shared with %@ while Mac access is on.",
                      table: "Settings", OnlineServiceNames.activeLabel(for: current))
         }
@@ -98,7 +97,6 @@ struct MemorySettingsSheet: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             reload()
         }
-        .task(id: settings.inferenceSettings) { await resolveMacAccess() }
         .confirmationDialog(T("Forget everything Pippa remembers?", table: "Settings"),
                             isPresented: confirmClearState.projectedValue) {
             Button(T("Forget Everything", table: "Settings"), role: .destructive) { clearAll() }
@@ -174,16 +172,6 @@ struct MemorySettingsSheet: View {
         facts = PersonalMemoryStore.load(from: memoryURL)
     }
 
-    private func resolveMacAccess() async {
-        let current = settings.inferenceSettings
-        guard current.usesOnlineAI, current.macAccess != nil else {
-            sharedWithOnlineState.wrappedValue = false
-            return
-        }
-        let active = await Task.detached { ShareDestination.active(current) }.value
-        guard !Task.isCancelled, settings.inferenceSettings == current else { return }
-        sharedWithOnlineState.wrappedValue = current.allowsMacAccess(active)
-    }
 
     private func remove(_ fact: String) {
         guard !busy else { return }

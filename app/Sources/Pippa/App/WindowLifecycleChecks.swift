@@ -8,12 +8,12 @@ import WebKit
 @MainActor
 enum WindowLifecycleChecks {
     static func run() async -> Int32 {
-        var failures = 0
+        var failures: [String] = []
         var skipped = 0
         var foregroundAvailable = false
         func check(_ name: String, _ result: Bool) {
             print("\(result ? "✓" : "✗") \(name)")
-            if !result { failures += 1 }
+            if !result { failures.append(name) }
         }
         check("A typed web address accepts a bare hostname and preserves HTTPS paths",
               WKBrowserSession.webAddress("example.com/path")?.absoluteString == "https://example.com/path"
@@ -270,8 +270,12 @@ enum WindowLifecycleChecks {
         await settle()
         check("Opening Pippa unhides it and restores chat", !NSApp.isHidden && chat.isVisible && !chat.isMiniaturized)
         if skipped > 0 { print("\(skipped) foreground checks require an unlocked interactive desktop.") }
-        print(failures == 0 ? "Window lifecycle checks passed." : "Window lifecycle checks failed.")
-        return failures == 0 ? 0 : 1
+        guard failures.isEmpty else {
+            print("Window lifecycle checks failed:\n" + failures.joined(separator: "\n"))
+            return 1
+        }
+        print("Window lifecycle checks passed.")
+        return 0
     }
 
     private static func checkIslandQuestionKeys(_ panel: NSPanel, check: (String, Bool) -> Void) async {

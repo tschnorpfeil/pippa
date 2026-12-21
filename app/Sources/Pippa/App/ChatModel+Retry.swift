@@ -8,8 +8,13 @@ extension ChatModel {
     /// An approved question is never sent again as it was: it goes back through the review (no replay).
     func retry(in conversationID: String? = nil) {
         let targetID = conversationID ?? currentID
-        guard !isAnswering, review == nil, let id = targetID, let index = conversations.firstIndex(where: { $0.id == id }) else { return }
-        if currentID != id { select(id) }
+        guard !isAnswering, review == nil, let id = targetID else { return }
+        if currentID != id {
+            guard conversations.contains(where: { $0.id == id }) else { return }
+            select(id)
+        }
+        // Selection can park an unsent draft at the top, shifting every index.
+        guard let index = conversations.firstIndex(where: { $0.id == id }) else { return }
         let messages = conversations[index].messages
         guard messages.count >= 2, messages[messages.count - 1].role == .assistant, messages[messages.count - 2].role == .user else { return }
         let question = messages[messages.count - 2]
@@ -28,10 +33,10 @@ extension ChatModel {
             if draft.isEmpty && attachments.isEmpty { draft = question.text; attachments = files }
             return
         }
+        let original = ShareComposer(text: question.text, files: files)
+        guard !original.isEmpty else { return }
         conversations[index].removeTurnForRetry()
-        draft = question.text
-        attachments = files
-        send()
+        submit(original)
     }
 
     /// Pi waits before it tries again: how long, and whether the online AI said "too many requests".
@@ -85,12 +90,6 @@ extension ChatModel {
         return [now] + (0..<left).map { until.addingTimeInterval(-Double(left - 1 - $0)) }
     }
 
-    /// The session typed words go to now (`PiSession.typedScope`).
-    private static func typedScope() -> String? {
-        let settings = SettingsModel.shared.inferenceSettings
-        return PiSession.typedScope(settings, ShareDestination.active(settings))
-    }
-
     /// The answer offers Continue: it stopped at the limit. Whether the route still leads to its session is checked when
     /// the button is pressed (`resume`), not on every redraw: that reads the provider's files and the Keychain.
     func offersResume(_ message: ChatMessage) -> Bool { message.resumeAfter != nil }
@@ -102,8 +101,9 @@ extension ChatModel {
         guard !isAnswering, review == nil, let id = targetID, let index = conversations.firstIndex(where: { $0.id == id }),
               let last = conversations[index].messages.indices.last, let after = conversations[index].messages[last].resumeAfter,
               after <= now else { return }
-        if currentID != id { select(id) }
-        let scope = Self.typedScope()
+        let settings = SettingsModel.shared.inferenceSettings
+        let destination = ShareDestination.active(settings)
+        let scope = PiSession.typedScope(settings, destination)
         // Another AI, account or Mac access since the answer stopped: its session is not reachable from here. Continue
         // goes, and the answer offers Try Again like any other failed one.
         if scope == nil || conversations[index].messages[last].resumeScope != scope {
@@ -112,12 +112,10 @@ extension ChatModel {
             return
         }
         guard Self.resumable(conversations[index].messages, now: now, scope: scope) else { return }
-        let settings = SettingsModel.shared.inferenceSettings
-        let destination = ShareDestination.active(settings)
-        let limited = destination != nil && !settings.allowsMacAccess(destination)
-        guard let outgoing = Self.outgoing(Self.resumePrompt, files: [], frontApp: nil, undone: [], online: limited) else { return }
+        let outgoing: PiSession.Outgoing = settings.isRestrictedOnline(destination) ? .typed(Self.resumePrompt) : .local(Self.resumePrompt)
         conversations[index].messages[last].resumeAfter = nil
         conversations[index].messages[last].resumeScope = nil
+        if currentID != id { select(id) }
         ask(T("Continue", table: "App"), files: [], outgoing: outgoing, in: id, destination: destination?.label)
     }
 

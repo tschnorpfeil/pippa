@@ -39,6 +39,26 @@ import PiRPC
     let noWeb = PippaPiLaunch.Capabilities(web: false, memory: false, online: .init())
     check("Online AI with web access off and every source on “Only on this Mac”: only ask",
           PippaPiLaunch.tools(noWeb) == ["ask"] && PippaPiLaunch.extensions(paths, capabilities: noWeb) == ["pippa-tools.ts", "pippa-assist.ts"].map { t.appendingPathComponent($0) })
+    for language in ["de", "en"] {
+        func prompt(_ mode: PippaPiLaunch.Capabilities) -> String {
+            let arguments = PippaPiLaunch.arguments(paths: paths, sessionID: nil, language: language, capabilities: mode)
+            return value(arguments, after: "--system-prompt") ?? ""
+        }
+        let restricted = prompt(online)
+        let routine = prompt(.init(online: .init(), readOnly: true))
+        let full = prompt(.all)
+        let access = language == "de" ? "Mac-Zugriff" : "Mac access"
+        let settings = language == "de" ? "Einstellungen → KI" : "Settings → AI"
+        check("Restricted questions (\(language)) explain the limit without assuming the active model lacks a grant",
+              restricted.contains(access) && !restricted.contains(settings) && restricted.contains("Mail")
+              && restricted.contains("+") && !restricted.contains("mail_send") && !restricted.contains("~/")
+              && !prompt(noWeb).contains("mail_send") && full.contains("mail_send") && !full.contains(settings))
+        check("Background routines (\(language)) describe read-only work without interactive or sending tools",
+              routine.contains(language == "de" ? "nur lesen" : "read-only")
+              && !routine.contains("ask") && !routine.contains("mail_send") && !routine.contains(settings))
+        check("With web search turned off, the assistant does not promise it (\(language))",
+              !prompt(.init(web: false)).contains(language == "de" ? "das Web" : "the web"))
+    }
     let local = PippaPiLaunch.configuration(launcher: PippaPiLaunch.Launcher(executable: URL(fileURLWithPath: "/usr/bin/true"),
                                                                               environment: [PippaPiLaunch.egressVariable: "online"]),
                                             workingDirectory: t, paths: paths, sessionID: "C0FFEE-1", language: "en")
