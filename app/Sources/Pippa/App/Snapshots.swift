@@ -92,6 +92,7 @@ enum Snapshots {
                              to: folder.appendingPathComponent("share-review-\(dark ? "dark" : "light").png"))
             }
             chat.review = nil
+            await renderMacAccess(into: folder)
             return finish(folder)
         }
         let fixtures = folder.appendingPathComponent("fixtures", isDirectory: true)
@@ -249,17 +250,30 @@ enum Snapshots {
                              to: folder.appendingPathComponent("settings-\(tab.rawValue)-\(dark ? "dark" : "light").png"))
             }
         }
-        // Online AI Settings snapshot (shows clean online banner, 2-choice sharing, Mac access).
-        var onlineSettings = InferenceSettings()
-        onlineSettings.piModel = PiModelSelection(providerID: "anthropic", modelID: "claude-sonnet-5-5", providerName: "Anthropic", modelName: "Claude Sonnet 5.5")
-        SettingsModel.shared.showForSnapshot(onlineSettings)
-        for dark in [false, true] {
-            await render(SettingsView(tab: .ai, settings: .shared, setup: setup, permissions: permissions),
-                         size: NSSize(width: SettingsWindow.width, height: 400), dark: dark, chrome: false, fits: true,
-                         to: folder.appendingPathComponent("settings-ai-online-\(dark ? "dark" : "light").png"))
-        }
-        SettingsModel.shared.showForSnapshot(InferenceSettings())
+        await renderMacAccess(into: folder)
         return finish(folder)
+    }
+
+    /// A model switch leaves the earlier grant behind. Use only fixture recipients, even on a signed-in Mac.
+    private static func renderMacAccess(into folder: URL) async {
+        let chat = ChatModel.shared, setup = SetupModel.shared
+        setup.showForSnapshot(.ready(adoptedFrom: nil))
+        chat.showSample([], current: nil, answering: false)
+        chat.composer = ShareComposer()
+        let model = PiModelSelection(providerID: "anthropic", modelID: "claude-sonnet-5-5", providerName: "Anthropic", modelName: "Claude Sonnet 5.5")
+        let current = ShareDestination(model, recipient: "snapshot-account")
+        let previous = ShareDestination(key: "pi|fixture|other", label: "Previous", provider: "Fixture", recipient: "snapshot-previous")
+        for (name, grant) in [("online", previous), ("mac", current)] {
+            SettingsModel.shared.showForSnapshot(InferenceSettings(piModel: model, macAccess: grant), destination: current)
+            for dark in [false, true] {
+                let suffix = "\(name)-\(dark ? "dark" : "light").png"
+                await render(SettingsView(tab: .ai, settings: .shared, setup: setup),
+                             size: NSSize(width: SettingsWindow.width, height: 400), dark: dark, chrome: false, fits: true,
+                             to: folder.appendingPathComponent("settings-ai-\(suffix)"))
+                await render(ChatView(chat: chat, setup: setup, inspector: false), size: NSSize(width: 1080, height: 740),
+                             dark: dark, to: folder.appendingPathComponent("welcome-\(suffix)"))
+            }
+        }
     }
 
     private static func finish(_ folder: URL) -> Int32 {
@@ -370,10 +384,7 @@ enum Snapshots {
         window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         let host = NSHostingView(rootView: view.environment(\.controlActiveState, .key))
         window.contentView = host
-        // ScreenCaptureKit only takes a window that touches a screen: a live one keeps a 2-point edge on the leftmost
-        // screen, so no other display lies under the rest of it.
-        let left = NSScreen.screens.min { $0.frame.minX < $1.frame.minX }?.frame ?? .zero
-        window.setFrameOrigin(live ? NSPoint(x: left.minX - size.width + 2, y: left.minY + 80) : NSPoint(x: -4000, y: -4000))
+        window.setFrameOrigin(NSPoint(x: -4000, y: -4000))
         window.makeKeyAndOrderFront(nil)
         // Let SwiftUI lay out, load images and run onAppear before drawing.
         for _ in 0..<6 { try? await Task.sleep(for: .milliseconds(120)); host.layoutSubtreeIfNeeded() }
@@ -382,6 +393,10 @@ enum Snapshots {
             host.layoutSubtreeIfNeeded()
         }
         if live {
+            // ScreenCaptureKit needs a visible edge. Fixed-width sheets can shrink during layout,
+            // so place the final frame two points onto the leftmost display.
+            let left = NSScreen.screens.min { $0.frame.minX < $1.frame.minX }?.frame ?? .zero
+            window.setFrameOrigin(NSPoint(x: left.minX - window.frame.width + 2, y: left.minY + 80))
             try? FileManager.default.removeItem(at: file)
             try? await Task.sleep(for: .milliseconds(400))   // the window server's first frame, glass included
             let png = await capture(window).flatMap { NSBitmapImageRep(cgImage: $0).representation(using: .png, properties: [:]) }

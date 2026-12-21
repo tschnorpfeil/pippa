@@ -153,11 +153,13 @@ public struct PippaMCPBrowserTool: Sendable {
     }
 
     /// Changes things on web pages and goes online (class `external`, asked per step), but deletes nothing on the Mac.
-    public static func toolList() -> [[String: Any]] {
+    public static func toolList(restricted: Bool = false) -> [[String: Any]] {
         let string: [String: Any] = ["type": "string"]
         let ref: [String: Any] = ["type": "string", "pattern": "^@e[1-9][0-9]*$"]
         return [["name": name, "title": "Browser",
-                  "description": "Browser panel. open url→@eN refs; click/fill/select ref+snapshot_id; form fields[{ref,text|value}]+submit: one OK; read from=more_from. Person does login/CAPTCHA.",
+                  "description": restricted
+                    ? "Browser for this answer. Open url for page and refs; click/fill/select with ref and snapshot_id. Sign-in and verification stay on this Mac."
+                    : "Browser panel. open url→@eN refs; click/fill/select ref+snapshot_id; form fields[{ref,text|value}]+submit: one OK; read from=more_from. Person does login/CAPTCHA.",
                   "inputSchema": ["type": "object", "additionalProperties": false, "required": ["action"], "properties": [
                     "action": ["enum": actions], "url": string, "ref": ref,
                     "text": string, "value": string, "snapshot_id": string,

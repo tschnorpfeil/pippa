@@ -11,7 +11,6 @@ struct Sidebar: View {
     /// "For You" shows in the middle instead of a conversation.
     var showingForYou: Binding<Bool>
     @ObservedObject private var proactivity = ProactivityCoordinator.shared
-    @ObservedObject private var settingsModel = SettingsModel.shared
     /// The conversation whose title is being edited right in its row.
     private let renamingState = State<String?>(initialValue: nil)
     @Environment(\.colorScheme) private var colorScheme
@@ -71,7 +70,7 @@ struct Sidebar: View {
         .background(Theme.sideTint)
         .searchable(text: search, placement: .sidebar, prompt: T("Search", table: "App"))
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            SidebarFooter(setup: setup, settings: settingsModel.inferenceSettings)
+            SidebarFooter(setup: setup)
         }
     }
 
@@ -82,14 +81,11 @@ struct Sidebar: View {
 
     private var emptyState: some View {
         VStack(spacing: Space.ml) {
-            // Pippa's own mark, still and in one colour, quieted to a hint.
-            PippaMark(size: 28, state: .ruht, monochrome: true)
-                .opacity(0.4)
-                .accessibilityHidden(true)
             Text(!query.isEmpty ? T("Nothing found", table: "App")
                  : chat.unreadable > 0 ? T("Pippa couldn’t read your saved conversations. Try restarting Pippa.", table: "App")
-                 : T("Your conversations appear here.", table: "App"))
+                 : T("No conversations yet", table: "App"))
                 .font(Typo.callout).foregroundStyle(Theme.ink2).multilineTextAlignment(.center)
+                .lineLimit(nil)
                 .fixedSize(horizontal: false, vertical: true)
             if !query.isEmpty {
                 Button(T("Clear Search", table: "App")) { search.wrappedValue = "" }.controlSize(.small)
@@ -373,27 +369,30 @@ private struct ConversationRow: View {
     }
 }
 
+/// Sidebar and Island describe the same selection, including a Mac that still needs setup.
+@MainActor
+enum AIBadge {
+    /// A laptop for this Mac, a cloud for an online AI; the island's badge uses the same.
+    static func symbol(_ setup: SetupModel) -> String { setup.usesOnlineAI ? "cloud" : "laptopcomputer" }
+
+    /// Which AI answers: on this Mac, or the familiar online service name (ChatGPT, Claude, Google Gemini).
+    static func label(_ setup: SetupModel) -> String {
+        let settings = SettingsModel.shared.inferenceSettings
+        if settings.usesOnlineAI { return OnlineServiceNames.activeLabel(for: settings) }
+        switch setup.state {
+        case .ready: return T("On this Mac", table: "App")
+        case .preparing: return T("Getting ready…", table: "App")
+        case .downloading: return T("Loading AI…", table: "App")
+        default: return T("Not set up", table: "App")
+        }
+    }
+}
+
 /// Quiet sidebar footer: direct Settings access on the left and a subtle privacy/AI pill on the right.
 private struct SidebarFooter: View {
     @ObservedObject var setup: SetupModel
-    var settings: InferenceSettings
     private let settingsHoverState = State(initialValue: false)
     private let aiHoverState = State(initialValue: false)
-
-    private var aiLabel: String {
-        if setup.usesOnlineAI {
-            return OnlineServiceNames.activeLabel(for: settings)
-        }
-        switch setup.state {
-        case .downloading: return T("Loading AI…", table: "App")
-        case .preparing: return T("Getting ready…", table: "App")
-        default: return T("On this Mac", table: "App")
-        }
-    }
-
-    private var aiSymbol: String {
-        setup.usesOnlineAI ? "cloud" : "laptopcomputer"
-    }
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -452,10 +451,10 @@ private struct SidebarFooter: View {
                 if case .preparing = setup.state, !setup.usesOnlineAI {
                     ProgressView().controlSize(.mini)
                 } else {
-                    Image(systemName: aiSymbol)
+                    Image(systemName: AIBadge.symbol(setup))
                         .font(Typo.caption.weight(.medium))
                 }
-                Text(aiLabel)
+                Text(AIBadge.label(setup))
                     .font(Typo.caption.weight(.medium))
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -470,7 +469,7 @@ private struct SidebarFooter: View {
         .buttonStyle(.plain)
         .onHover { hovering in withAnimation(Theme.quick) { aiHoverState.wrappedValue = hovering } }
         .help(T("Change in Settings", table: "App"))
-        .accessibilityLabel(aiLabel)
+        .accessibilityLabel(AIBadge.label(setup))
         .accessibilityHint(T("Change in Settings", table: "App"))
     }
 }

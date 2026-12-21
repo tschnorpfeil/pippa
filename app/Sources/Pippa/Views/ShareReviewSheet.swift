@@ -11,7 +11,7 @@ struct ShareReviewSheet: View {
 
     var body: some View {
         if let review = chat.review {
-            let service = serviceName(review.plan.destination)
+            let service = OnlineServiceNames.displayName(for: review.plan.destination)
             VStack(alignment: .leading, spacing: Space.l) {
                 VStack(alignment: .leading, spacing: Space.xs) {
                     Label(T("Send to %@", table: "App", service), systemImage: "cloud").font(Typo.headline)
@@ -50,14 +50,6 @@ struct ShareReviewSheet: View {
             .padding(Space.x3).frame(width: 600)
             .background(Color(nsColor: Theme.chatTint))
         }
-    }
-
-    private func serviceName(_ destination: ShareDestination) -> String {
-        let parts = destination.key.split(separator: "|", maxSplits: 2)
-        if parts.count >= 2, parts[0] == "pi" {
-            return OnlineServiceNames.displayName(for: String(parts[1]), fallback: destination.provider)
-        }
-        return OnlineServiceNames.displayName(for: destination.provider, fallback: destination.provider)
     }
 
     private func question(_ review: ShareReview) -> some View {

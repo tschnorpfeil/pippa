@@ -66,7 +66,6 @@
 "Undo" = "Rückgängig";
 "Use an Online AI…" = "Online-KI verwenden …";
 "Using a tool" = "Nutze ein Werkzeug";
-"What’s on my calendar this week?" = "Was steht diese Woche in meinem Kalender?";
 "Writing %@" = "Schreibe %@";
 "Writing a Mail draft" = "Schreibe einen Mail-Entwurf";
 "Moving mails" = "Verschiebe Mails";
@@ -97,7 +96,7 @@
 "Thought it through" = "Nachgedacht";
 "Today" = "Heute";
 "Yesterday" = "Gestern";
-"Your conversations appear here." = "Hier erscheinen deine Gespräche.";
+"No conversations yet" = "Noch keine Gespräche";
 "Loading AI…" = "KI wird geladen …";
 "Drop something on me!" = "Hier ablegen";
 "Writing…" = "Schreibt …";
@@ -335,18 +334,15 @@
 "Answered directly — nothing was opened or changed on your Mac." = "Direkt beantwortet – auf deinem Mac wurde nichts geöffnet oder geändert.";
 "Appointments & due reminders" = "Termine & fällige Erinnerungen";
 "Ask anything, or drop a letter, bill, or photos below." = "Frag einfach los oder zieh Briefe, Rechnungen oder Fotos hierher.";
-"Ask anything, or share a file or email after reviewing it first." = "Frag einfach los oder teile eine Datei oder E-Mail, nachdem du sie geprüft hast.";
 "Changed" = "Geändert";
 "Check Again" = "Erneut prüfen";
 "Check an email" = "Eine E-Mail prüfen";
 "Check my emails" = "Meine E-Mails prüfen";
-"Combine scans ready to send" = "Scans versandfertig zusammenfügen";
 "Connect ChatGPT or Claude" = "ChatGPT oder Claude verbinden";
 "Current Reminders" = "Offene Erinnerungen";
 "Downloading Pippa’s AI" = "Pippas KI wird geladen";
 "Downloading Pippa’s private AI" = "Pippas private KI wird geladen";
-"Draft calmly, never sends" = "In Ruhe entwerfen, wird nie gesendet";
-"Drop a letter, bill, or photos here" = "Brief, Rechnung oder Fotos hier ablegen";
+"Start with your own words" = "Mit deinen Worten beginnen";
 "Everything stays on your Mac. No account needed." = "Alles bleibt auf deinem Mac. Kein Konto nötig.";
 "Explain a letter or bill" = "Brief oder Rechnung erklären";
 "Explain this document in plain words, what I need to do, and any deadlines." = "Erklär mir dieses Dokument in einfachen Worten, was ich tun muss und welche Fristen gelten.";
@@ -392,10 +388,16 @@
 "Works privately on this Mac" = "Funktioniert privat auf diesem Mac";
 "Write a polite reply" = "Höfliche Antwort schreiben";
 "You can keep using your Mac — progress stays visible at the top of your screen." = "Du kannst deinen Mac ganz normal weiter nutzen – den Fortschritt siehst du oben am Bildschirm.";
-"You review what’s shared first" = "Du prüfst erst, was geteilt wird";
 "Your review for %@ is saved" = "Deine Prüfung für %@ ist gespeichert";
 "You’re on a hotspot or Low Data Mode. Wi-Fi is recommended for this download." = "Du nutzt einen Hotspot oder den Datensparmodus. Für diesen Download wird WLAN empfohlen.";
 "⌃⇧ Space (Control + Shift + Space)" = "⌃⇧ Leertaste (Control + Shift + Leertaste)";
 "⌃⌥ P (Control + Option + P)" = "⌃⌥ P (Control + Option + P)";
 "⌃⌥ Space (Control + Option + Space)" = "⌃⌥ Leertaste (Control + Option + Leertaste)";
 "⌥ Space (Option + Space)" = "⌥ Leertaste (Option + Leertaste)";
+
+/* Mac access and reviewed sharing */
+"Mac access off" = "Mac-Zugriff aus";
+"Mac access on" = "Mac-Zugriff an";
+"Choose a message in Mail first" = "Zuerst in Mail auswählen";
+"Use + to review what you share from your Mac." = "Mit + prüfst du, was du von deinem Mac teilst.";
+"What’s on my calendar and reminders this week?" = "Was steht diese Woche im Kalender und in meinen Erinnerungen?";

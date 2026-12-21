@@ -22,25 +22,18 @@ struct Composer: View {
     private let offersRoutineState = State(initialValue: false)
     /// Dismissed draft text for the contextual routine bar so dismissing stays dismissed until the user changes it.
     private let dismissedRoutineDraftState = State<String?>(initialValue: nil)
-    /// Whether the active online AI has verified Mac access (resolved off-main).
-    private let resolvedMacAccessState = State(initialValue: false)
 
     /// How far the drawer reaches under the body.
     private let tuck: CGFloat = 16
 
-    private var hasContent: Bool {
-        !(chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && chat.attachments.isEmpty)
-    }
+    private var hasContent: Bool { !chat.composer.isEmpty }
     private var canSend: Bool { setup.canAnswer && !chat.isAnswering && hasContent }
     /// Another conversation answers: Send lets this message wait and go out afterwards (`ChatModel.canQueueHere`).
     private var canQueue: Bool { setup.canAnswer && chat.canQueueHere }
     /// A follow-up for the answer running here (`ChatModel.canSteerHere`): typed words, nothing attached.
     private var canSteer: Bool { chat.canSteerHere && !chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-    private var isRestrictedOnline: Bool {
-        settingsModel.inferenceSettings.usesOnlineAI && !resolvedMacAccessState.wrappedValue
-    }
     private var visibleFrontApp: String? {
-        guard !isRestrictedOnline,
+        guard !settingsModel.isRestrictedOnline,
               let app = chat.frontApp?.trimmingCharacters(in: .whitespacesAndNewlines),
               !app.isEmpty else { return nil }
         return app
@@ -74,7 +67,6 @@ struct Composer: View {
         }
         .onChange(of: focusTrigger) { _, _ in focused = true }
         .onChange(of: chat.isAnswering) { _, _ in updateOffersRoutine() }
-        .task(id: settingsModel.inferenceSettings) { await resolveMacAccess() }
         .photosPicker(isPresented: pickingPhoto.projectedValue, selection: pickedPhoto.projectedValue, matching: .images,
                       preferredItemEncoding: .compatible)
         .onChange(of: pickedPhoto.wrappedValue) { _, item in
@@ -82,17 +74,6 @@ struct Composer: View {
             pickedPhoto.wrappedValue = nil
             handlePickedPhoto(item)
         }
-    }
-
-    private func resolveMacAccess() async {
-        let current = settingsModel.inferenceSettings
-        guard current.usesOnlineAI else {
-            resolvedMacAccessState.wrappedValue = false
-            return
-        }
-        let active = await Task.detached { ShareDestination.active(current) }.value
-        guard !Task.isCancelled, settingsModel.inferenceSettings == current else { return }
-        resolvedMacAccessState.wrappedValue = current.allowsMacAccess(active)
     }
 
     private func handlePickedPhoto(_ item: PhotosPickerItem) {
@@ -122,7 +103,7 @@ struct Composer: View {
             let active = await Task.detached { ShareDestination.active(current) }.value
             if Task.isCancelled { return true }
             if settingsModel.inferenceSettings == current {
-                return !current.allowsMacAccess(active)
+                return current.isRestrictedOnline(active)
             }
         }
     }
@@ -165,21 +146,7 @@ struct Composer: View {
     }
 
     private var drawer: some View {
-        HStack(spacing: Space.m) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: Space.s) {
-                    ForEach(chat.attachments, id: \.self) { url in
-                        Chip(url: url) {
-                            withAnimation(Theme.leave) { chat.attachments.removeAll { $0 == url } }
-                        }
-                    }
-                }
-            }
-            if chat.canMakePDF && !chat.isMakingPDF {
-                ActionPill(title: T("One PDF", table: "App"), primary: true) { chat.makePDF() }
-                    .help(T("Make one PDF from these files, right here on your Mac", table: "App"))
-            }
-        }
+        AttachmentStrip(chat: chat)
         .padding(.horizontal, Space.ml).padding(.top, Space.ml).padding(.bottom, Space.ml + tuck)
         .drawerSurface(UnevenRoundedRectangle(topLeadingRadius: Radius.panel, bottomLeadingRadius: Radius.chat,
                                               bottomTrailingRadius: Radius.chat, topTrailingRadius: Radius.panel,
@@ -213,6 +180,9 @@ struct Composer: View {
             if voice.state != .idle { voiceRow.transition(.opacity) }
             HStack(spacing: Space.m) {
                 addButton
+                if settingsModel.inferenceSettings.usesOnlineAI {
+                    macAccessButton
+                }
                 Spacer(minLength: Space.m)
                 if let recipient = chat.handoffDestination, hasContent {
                     askOnlineButton(recipient).transition(.opacity)
@@ -375,7 +345,7 @@ struct Composer: View {
 
     /// A review cancelled or not answered in this conversation, with every edit: continue it or let it go.
     private func parkedRow(_ parked: ShareReview) -> some View {
-        let serviceName = Self.serviceName(for: parked.plan.destination)
+        let serviceName = OnlineServiceNames.displayName(for: parked.plan.destination)
         return HStack(spacing: Space.m) {
             Image(systemName: "cloud").foregroundStyle(Theme.ink2).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
@@ -408,7 +378,7 @@ struct Composer: View {
         let rules = settings.sharing
         let showsOnlineExcerpts = settings.usesOnlineAI || chat.handoffDestination != nil
         let photoTitle = T("Photo from Photos…", table: "App")
-        let photoBlocked = isRestrictedOnline && rules.photos != .ask
+        let photoBlocked = settingsModel.isRestrictedOnline && rules.photos != .ask
         return Menu {
             Button(T("Files from Finder…", table: "App")) { addFiles() }
             Button(photoBlocked ? T("%@ (only on this Mac)", table: "App", photoTitle) : photoTitle) {
@@ -418,7 +388,7 @@ struct Composer: View {
             if showsOnlineExcerpts {
                 Divider()
                 if !settings.usesOnlineAI, let recipient = chat.handoffDestination {
-                    Text(T("For one question to %@", table: "App", Self.serviceName(for: recipient)))
+                    Text(T("For one question to %@", table: "App", OnlineServiceNames.displayName(for: recipient)))
                 }
                 shareItem(T("Selected Email in Mail", table: "App"), .mail, rules)
                 shareItem(T("Calendar, Next 7 Days", table: "App"), .calendar, rules)
@@ -440,7 +410,7 @@ struct Composer: View {
 
     /// While conversations stay on this Mac: one question to the online AI used before, after the review.
     private func askOnlineButton(_ recipient: ShareDestination) -> some View {
-        let serviceName = Self.serviceName(for: recipient)
+        let serviceName = OnlineServiceNames.displayName(for: recipient)
         return Button { chat.askOnline() } label: {
             Label(T("Ask %@…", table: "App", serviceName), systemImage: "cloud")
                 .font(Typo.caption.weight(.medium)).foregroundStyle(Theme.ink2)
@@ -453,14 +423,23 @@ struct Composer: View {
         .help(T("Check what goes to %@, then send this one question there", table: "App", serviceName))
     }
 
-    private static func serviceName(for destination: ShareDestination) -> String {
-        if destination.key.hasPrefix("pi|") {
-            let parts = destination.key.split(separator: "|")
-            if parts.count >= 2 {
-                return OnlineServiceNames.displayName(for: String(parts[1]), fallback: destination.provider)
-            }
+    /// One quiet shortcut to the active model’s permission, also when the sidebar is hidden.
+    private var macAccessButton: some View {
+        let granted = settingsModel.hasMacAccess
+        let status = granted ? T("Mac access on", table: "App") : T("Mac access off", table: "App")
+        let name = OnlineServiceNames.activeLabel(for: settingsModel.inferenceSettings)
+        return Button { SettingsWindow.shared.show(.ai) } label: {
+            Label(settingsModel.activeDestination == nil ? T("Checking…", table: "Settings") : status,
+                  systemImage: granted ? "lock.open" : "lock")
+                .font(Typo.caption.weight(.medium))
+                .foregroundStyle(Theme.ink2)
+                .lineLimit(1)
+                .frame(height: 28)
+                .contentShape(Rectangle())
         }
-        return OnlineServiceNames.displayName(for: destination.provider, fallback: destination.provider)
+        .buttonStyle(.plain)
+        .help(name + " · " + T("Change in Settings", table: "App"))
+        .accessibilityValue(name)
     }
 
     /// One 32 pt circle in one place: Send (the accent as soon as there is something to send, quiet grey before), or
@@ -537,38 +516,26 @@ private struct StopRing: View {
     }
 }
 
-/// Which AI answers: on this Mac, or the online one chosen in Settings. A click opens Settings.
-struct AIBadge: View {
-    @ObservedObject var setup: SetupModel
+/// Files and the local PDF action, shared by setup and the chat.
+struct AttachmentStrip: View {
+    @ObservedObject var chat: ChatModel
+    var thumbnailSize: CGFloat = 42
 
     var body: some View {
-        Button { SettingsWindow.shared.show(.ai) } label: {
-            HStack(spacing: Space.xs) {
-                if case .preparing = setup.state, !setup.usesOnlineAI { ProgressView().controlSize(.mini) }
-                else { Image(systemName: Self.symbol(setup)).font(Typo.caption.weight(.medium)) }
-                Text(Self.label(setup)).lineLimit(1)
+        HStack(spacing: Space.m) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: Space.s) {
+                    ForEach(chat.attachments, id: \.self) { url in
+                        Chip(url: url, size: thumbnailSize) {
+                            withAnimation(Theme.leave) { chat.attachments.removeAll { $0 == url } }
+                        }
+                    }
+                }
             }
-            .font(Typo.caption.weight(.medium)).foregroundStyle(Theme.ink2)
-            .padding(.horizontal, 9).frame(height: 24)
-            .background(Theme.rowHover, in: Capsule())
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .help(T("Change in Settings", table: "App"))
-    }
-
-    /// A laptop for this Mac, a cloud for an online AI; the island's badge uses the same.
-    @MainActor static func symbol(_ setup: SetupModel) -> String { setup.usesOnlineAI ? "cloud" : "laptopcomputer" }
-
-    /// Which AI answers: on this Mac, or the familiar online service name (ChatGPT, Claude, Google Gemini).
-    @MainActor static func label(_ setup: SetupModel) -> String {
-        let settings = SettingsModel.shared.inferenceSettings
-        if settings.usesOnlineAI { return OnlineServiceNames.activeLabel(for: settings) }
-        switch setup.state {
-        case .ready: return T("On this Mac", table: "App")
-        case .preparing: return T("Getting ready…", table: "App")
-        case .downloading: return T("Loading AI…", table: "App")
-        default: return T("Not set up", table: "App")
+            if chat.canMakePDF && !chat.isMakingPDF {
+                ActionPill(title: T("One PDF", table: "App"), primary: true) { chat.makePDF() }
+                    .help(T("Make one PDF from these files, right here on your Mac", table: "App"))
+            }
         }
     }
 }
@@ -576,13 +543,14 @@ struct AIBadge: View {
 /// A file attached to the next question, in the composer's drawer.
 private struct Chip: View {
     var url: URL
+    var size: CGFloat
     var remove: () -> Void
 
     var body: some View {
         HStack(spacing: Space.s) {
             NativeFilePreviewButton(url: url) {
                 HStack(spacing: Space.s) {
-                    NativeFileThumbnail(url: url, size: CGSize(width: 42, height: 42))
+                    NativeFileThumbnail(url: url, size: CGSize(width: size, height: size))
                     Text(url.lastPathComponent).lineLimit(1).truncationMode(.middle)
                         .frame(maxWidth: 150, alignment: .leading)
                 }
@@ -597,7 +565,7 @@ private struct Chip: View {
             .accessibilityLabel(T("Remove", table: "App") + ": " + url.lastPathComponent)
         }
         .font(Typo.footnote).foregroundStyle(Theme.ink)
-        .padding(.leading, Space.xs).padding(.trailing, Space.xs).padding(.vertical, Space.xs)
+        .padding(Space.xs)
         .background(Theme.chatCard, in: RoundedRectangle(cornerRadius: Radius.row, style: .continuous))
         .overlay { RoundedRectangle(cornerRadius: Radius.row, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 1) }
     }

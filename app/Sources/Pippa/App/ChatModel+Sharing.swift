@@ -89,7 +89,7 @@ extension ChatModel {
         let rules = SettingsModel.shared.inferenceSettings.sharing
         let fresh = handoff ? lastAnswerHere().map { [$0] } ?? [] : []
         let unread = desk.open(in: currentID, destination: destination, handoff: handoff,
-                               composer: composer ?? ShareComposer(text: draft, files: attachments), fresh: fresh, rules: rules, explicit: explicit)
+                               composer: composer ?? self.composer, fresh: fresh, rules: rules, explicit: explicit)
         problem = nil
         ChatWindow.shared.show()
         guard !unread.isEmpty, let reviewID = review?.id else { return }
@@ -120,8 +120,8 @@ extension ChatModel {
     func parkFailed(_ review: ShareReview, in conversation: String, problem: String?) {
         var review = review
         review.conversation = conversation
-        if let back = desk.failed(review, problem: problem, current: currentID, composer: ShareComposer(text: draft, files: attachments)) {
-            draft = back.text; attachments = back.files
+        if let back = desk.failed(review, problem: problem, current: currentID, composer: composer) {
+            composer = back
         }
     }
 
@@ -156,8 +156,8 @@ extension ChatModel {
     /// go into the composer if it still holds what the review opened with.
     func dismissReview() {
         guard review != nil else { return }
-        if let back = desk.cancel(current: currentID, composer: ShareComposer(text: draft, files: attachments)) {
-            draft = back.text; attachments = back.files
+        if let back = desk.cancel(current: currentID, composer: composer) {
+            composer = back
         }
     }
 
@@ -168,9 +168,9 @@ extension ChatModel {
         guard let current = review, !isAnswering else { return }
         let settings = SettingsModel.shared.inferenceSettings
         let now = current.handoff ? ShareDestination.handoff(settings) : ShareDestination.active(settings)
-        switch desk.approve(current: currentID, destination: now, composer: ShareComposer(text: draft, files: attachments), rules: settings.sharing) {
+        switch desk.approve(current: currentID, destination: now, composer: composer, rules: settings.sharing) {
         case .send(let approval, let sent, let clearComposer):
-            if clearComposer { draft = ""; attachments = []; frontApp = nil }
+            if clearComposer { composer = ShareComposer(); frontApp = nil }
             ask(approval.question, files: sent.files.map(\.path), outgoing: .approved(approval), in: sent.conversation, handoff: sent.handoff,
                 destination: approval.destination.label, shared: approval.parts.map(\.title), review: sent)
         case .destinationChanged:

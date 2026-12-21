@@ -68,6 +68,7 @@ final class PiProviderSettingsModel: ObservableObject {
                 }
                 guard self.generation == generation, !Task.isCancelled else { return }
                 connecting = false; operation = nil; task = nil; prompt = nil
+                SettingsModel.shared.refreshDestination(accountChanged: true)
                 refresh(online: true)
             } catch {
                 guard self.generation == generation else { return }

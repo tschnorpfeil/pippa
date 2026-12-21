@@ -171,6 +171,7 @@ final class PermissionStatus: ObservableObject {
 /// Permissions: top health banner, two grouped cards with plain explanations and 1-click Allow / Fix buttons.
 struct PermissionSettings: View {
     @ObservedObject var status: PermissionStatus
+    @ObservedObject private var settings = SettingsModel.shared
     @ObservedObject private var proactivity = ProactivityCoordinator.shared
 
     private var showsFocusRow: Bool {
@@ -279,10 +280,18 @@ struct PermissionSettings: View {
                             .fixedSize()
                     }
                 }
-                Text(T("Pippa never asks for Full Disk Access. You decide per app.", table: "Settings"))
-                    .font(Typo.footnote)
-                    .foregroundStyle(Theme.ink2)
-                    .fixedSize(horizontal: false, vertical: true)
+                if settings.isRestrictedOnline {
+                    Text(T("These permissions apply to Pippa. %@ can’t read your apps directly.", table: "Settings",
+                           OnlineServiceNames.activeLabel(for: settings.inferenceSettings)))
+                        .font(Typo.footnote).foregroundStyle(Theme.ink2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button(T("Check Mac access in AI settings…", table: "Settings")) { SettingsWindow.shared.show(.ai) }
+                        .buttonStyle(.link).font(Typo.footnote)
+                } else {
+                    Text(T("Pippa never asks for Full Disk Access. You decide per app.", table: "Settings"))
+                        .font(Typo.footnote).foregroundStyle(Theme.ink2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             .layoutPriority(1)
 

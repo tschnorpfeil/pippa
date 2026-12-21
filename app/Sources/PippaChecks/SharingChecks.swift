@@ -23,10 +23,10 @@ private func mcpCall(_ host: PippaMCPHost, _ name: String, _ arguments: [String:
     return (text, result?["isError"] as? Bool ?? true)
 }
 
-private func mcpList(_ host: PippaMCPHost) async -> [String] {
+private func mcpList(_ host: PippaMCPHost) async -> [[String: Any]] {
     let body = try! JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": 1, "method": "tools/list"])
     let reply = await PippaMCPTools(host: host).handle(body).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
-    return ((reply?["result"] as? [String: Any])?["tools"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String }
+    return (reply?["result"] as? [String: Any])?["tools"] as? [[String: Any]] ?? []
 }
 
 func runSharingChecks() async {
@@ -705,8 +705,30 @@ func runSharingChecks() async {
         let some = await mcpList(host(rules: strict, web: true, log: log).0)
         var unrestricted = host(log: log).0; unrestricted.egress = nil
         let everything = await mcpList(unrestricted)
-        return all == ["calendar_add", "reminder_add", "mail_draft"] && some == ["reminder_add", "browse"]
+        return all.compactMap { $0["name"] as? String } == ["calendar_add", "reminder_add", "mail_draft"]
+            && some.compactMap { $0["name"] as? String } == ["reminder_add", "browse"]
             && everything.count == PippaMCPTools.toolNames.count
+    }
+    await checkAsync("Online MCP: draft and calendar schemas offer only operations the route can perform") {
+        var fixture = host(log: NoteLog()).0
+        let online = await mcpList(fixture)
+        fixture.egress = nil
+        let local = await mcpList(fixture)
+        func schema(_ list: [[String: Any]], _ tool: String) -> [String: Any]? {
+            list.first { $0["name"] as? String == tool }?["inputSchema"] as? [String: Any]
+        }
+        let draft = schema(online, "mail_draft")
+        let event = schema(online, "calendar_add")
+        let localDraft = schema(local, "mail_draft")?["properties"] as? [String: Any]
+        let localEvent = schema(local, "calendar_add")?["properties"] as? [String: Any]
+        return (draft?["properties"] as? [String: Any])?.keys.sorted() == ["body", "subject", "to"]
+            && (draft?["required"] as? [String])?.sorted() == ["body", "subject"]
+            && (event?["properties"] as? [String: Any])?.keys.sorted() == ["date", "end", "end_date", "location", "minutes", "notes", "time", "title"]
+            && !online.contains { tool in
+                let description = tool["description"] as? String ?? ""
+                return description.contains("reply_to") || description.contains("if_free")
+            }
+            && localDraft?["reply_to"] != nil && localEvent?["calendar"] != nil && localEvent?["if_free"] != nil
     }
     await checkAsync("Online MCP: every reader is refused before it reads, with a way the person can take") {
         let log = NoteLog()
@@ -722,6 +744,7 @@ func runSharingChecks() async {
         }
         let text = replies.map(\.0).joined()
         return replies.allSatisfy { $0.1 } && text.contains("stays_on_mac") && !text.contains("312,48") && !text.contains("Zahnarzt")
+            && text.contains("+") && !text.contains("Settings") && !text.contains("Einstellungen")
             && log.all.isEmpty && demo.calendarReads.isEmpty && demo.mailLookups == 0
     }
     await checkAsync("Online MCP: a writer works, but its result carries back no calendar conflicts or list names") {

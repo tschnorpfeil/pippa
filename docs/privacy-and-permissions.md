@@ -8,7 +8,7 @@ is in German.
 
 - **Her AI runs on your Mac.** By default, her built-in AI reads your letters, PDFs and photos on your Mac. No Pippa
   account, no Pippa server, no tracking in the app.
-- **Online AI only if you turn it on.** Connect one of Pi’s providers in Settings, choose a model, then press **Use [provider]**. While it's on, that service receives what you type. Anything from Mail, documents, Calendar, Reminders or Photos goes along only after Pippa shows you the provider and the exact text, and you press **Send**.
+- **Online AI only if you turn it on.** Connect one of Pi’s providers in Settings, choose a model, then press **Use [provider]**. While it's on, that service receives what you type. By default you review the exact text from your Mac before sharing it. Turning on **Mac access** lets the selected model read apps and files directly.
 - **She acts, and you can take it back.** What Pippa can undo, she does without asking: an event, a reminder, an
   unsent draft, moving files or sorting mails into folders you already have. Under each answer one line says what she
   did, with one **Undo** for all of it.
@@ -51,7 +51,7 @@ Web searches never go through a signed-in online AI.
 
 ## What an online AI gets
 
-An online AI can't read anything on your Mac by itself. It has no access to your files, folders, Mail, Calendar,
+With **Mac access** off, an online AI can't read anything on your Mac by itself. It has no access to your files, folders, Mail, Calendar,
 Reminders, Photos, the app in front or Pippa's command line, and it never gets your personal notes or Pippa's working
 folder. What it receives:
 
@@ -67,7 +67,7 @@ folder. What it receives:
 - **Public web pages**, when web search is on for the online AI. The first search in a conversation asks you. Each answer
   opens pages in a fresh browser session with an empty cookie store. To work with a signed-in page, use the AI on this Mac.
 
-**Choose per source.** In Settings under **AI → Sharing with online AI**, set Mail, Documents, Calendar, Reminders and
+**Choose per source.** In **Settings → AI → Choose per app**, set Mail, Documents, Calendar, Reminders and
 Photos each to **Ask before sharing** (the default) or **Only on this Mac**. A source on **Only on this Mac** is never
 offered in the review, and the online AI can't add events, reminders or Mail drafts for it either. With an online AI
 on, it can still add an event or a reminder, or save a new unsent Mail draft, from what you wrote; it doesn't see your
@@ -81,15 +81,18 @@ to the AI on this Mac again. Settings → AI → **Single questions** removes th
 If the online AI changes while a review is open, nothing is sent and Pippa asks you to check again. An answer that
 failed is never sent again on its own: **Try again** opens the review.
 
-**Mac access, only if you allow it.** For the online AI you use, Settings → AI → **Allow Mac access** gives it the same
-Mac tools as the AI on this Mac: files, Pippa's command line, Mail, Calendar, Reminders and Photos, without the review. It then acts by the same rules as the AI on this Mac (see
-[Actions and copies](#actions-and-copies)).
-What those tools read, files you attach, the app in front and, with personal notes on, your notes then go to that
-provider. Direct file attachments also bypass the review; the source rules still apply to explicitly reviewed excerpts,
-such as **Selected Email in Mail** in the + menu. Pippa still asks before each command that goes online, before a
-command that changes your files, and before sending a mail. macOS still asks for each app, and app control from the
-command line stays off. It is off by default and holds only for the provider, model and account it
-was turned on for: another account, key, address or model, signing out, or turning it off returns to the limits above.
+**Mac access is optional.** Click the access status beside **+** or open **Settings → AI → Mac access**.
+Check the model and account before you confirm. This gives that model the same Mac tools as Pippa’s built-in AI,
+including Mail, Calendar, Reminders, Photos, files and the command line. The provider can receive what the tools
+read, your attachments, the app in front and any enabled personal notes without a review. **Choose per app**
+still controls excerpts you share manually with **+**. The usual [action confirmations](#actions-and-copies)
+and macOS permissions still apply.
+
+**If Mail is enabled in macOS but Pippa can't read it**, check the active model in **Settings → AI**.
+macOS lets Pippa use Mail. Pippa separately checks which model may use that permission. A custom Pi provider
+uses this check even when its address is `localhost`. Changing the model, account, key or endpoint can leave
+an earlier grant inactive. You can also share just one message with **+ → Selected Email in Mail** when allowed.
+
 Conversations with Mac access keep their own provider session, so that history never reaches a limited session, another
 account or the AI on this Mac. Changes apply to the next question; an answer already running keeps its original access
 until it finishes or you press Stop. Messages you approve in a review and single questions keep the limits.
@@ -164,8 +167,7 @@ given. Check results, especially for actions you didn't expect.
 
 - **She does what can be undone without asking.** Up to 0.8, Pippa carried out the specific action you asked for. From
   1.0 she also takes the undoable steps your request implies. "Tidy my inbox" moves mails into your existing folders.
-  "Prepare tomorrow" may add a reminder. This holds for the AI on this Mac and for an online AI with **Allow Mac
-  access**. An online AI without it keeps the limits above.
+  "Prepare tomorrow" may add a reminder. This holds for the AI on this Mac and for an online AI with **Mac access**. An online AI without it keeps the limits above.
 - **She always asks first** before anything that cannot be undone or that leaves your Mac: sending a mail, a command
   that goes online, the first web search in an answer, each new website, each click and each form in her browser. A command that changes files in your
   own folders asks too, because Pippa can only copy the files it names. She cannot delete files for good, pay, or
@@ -188,7 +190,7 @@ given. Check results, especially for actions you didn't expect.
 
 - **Facts you can check.** She keeps the facts you tell her about yourself in `memory.md` in her folder; ask her to
   forget one, or edit the file. She keeps at most 30, and refuses account, card, ID, tax and phone numbers and passwords.
-  Only the AI on this Mac uses them; an online AI gets them only with **Allow Mac access**.
+  Only the AI on this Mac uses them; an online AI gets them only with **Mac access**.
 - **Stored on your Mac.** Facts, conversations and task records are stored on your Mac.
 - **A log without contents.** The log in `~/Library/Logs/Pippa` records the version and events (such as AI error classes and HTTP status codes), never file or conversation contents.
 

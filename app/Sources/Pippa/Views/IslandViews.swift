@@ -248,13 +248,7 @@ struct IslandPanelView: View {
     @ObservedObject private var settingsModel = SettingsModel.shared
     /// Dictation into the field, started only by the microphone button beside it.
     @ObservedObject private var voice = VoiceInputModel.shared
-    /// Whether the active online AI has verified Mac access (resolved off-main).
-    private let resolvedMacAccessState = State(initialValue: false)
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private var isRestrictedOnline: Bool {
-        settingsModel.inferenceSettings.usesOnlineAI && !resolvedMacAccessState.wrappedValue
-    }
 
     struct MenuBarRow: Equatable {
         var height: CGFloat
@@ -303,19 +297,8 @@ struct IslandPanelView: View {
         .onChange(of: chat.isAnswering) { _, answering in if !answering && island.isOpen { focusField() } }
         // The field comes back once a question is answered, with the keyboard if it was asked for.
         .onChange(of: approvals.questions.isEmpty) { _, empty in if empty && island.isOpen && island.wantsFocus { focusField() } }
-        .task(id: settingsModel.inferenceSettings) { await resolveMacAccess() }
     }
 
-    private func resolveMacAccess() async {
-        let current = settingsModel.inferenceSettings
-        guard current.usesOnlineAI, current.macAccess != nil else {
-            resolvedMacAccessState.wrappedValue = false
-            return
-        }
-        let active = await Task.detached { ShareDestination.active(current) }.value
-        guard !Task.isCancelled, settingsModel.inferenceSettings == current else { return }
-        resolvedMacAccessState.wrappedValue = current.allowsMacAccess(active)
-    }
 
     /// While a question waits (or dead setup input is hidden) nothing asks for the keyboard there.
     private func focusField() {
@@ -528,16 +511,16 @@ struct IslandPanelView: View {
             IslandQuickPill(symbol: "mic.fill", title: T("Speak", table: "Island")) {
                 voice.toggle(into: chat)
             }
-            if !isRestrictedOnline {
+            if !settingsModel.isRestrictedOnline {
                 IslandQuickPill(symbol: "calendar", title: T("Today", table: "App")) {
                     island.sendQuickPrompt(T("What’s on my calendar and reminders today?", table: "Island"))
                 }
             }
-            if !isRestrictedOnline, chat.frontApp == "Mail" {
+            if !settingsModel.isRestrictedOnline, chat.frontApp == "Mail" {
                 IslandQuickPill(symbol: "envelope", title: T("This email", table: "Island")) {
                     island.sendQuickPrompt(T("Summarize the email I have open in Mail and tell me if anything needs a reply.", table: "Island"))
                 }
-            } else if !isRestrictedOnline, chat.frontApp == "Safari" {
+            } else if !settingsModel.isRestrictedOnline, chat.frontApp == "Safari" {
                 IslandQuickPill(symbol: "safari", title: T("This page", table: "Island")) {
                     island.sendQuickPrompt(T("Summarize the web page I have open in Safari.", table: "Island"))
                 }
@@ -573,8 +556,7 @@ struct IslandPanelView: View {
     private var showsStopInIsland: Bool { chat.isAnswering || chat.isMakingPDF }
 
     private var showsSendInIsland: Bool {
-        !showsStopInIsland && !(chat.isAnswering && !chat.canSteerHere) && setup.canAnswer
-            && (!chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !chat.attachments.isEmpty)
+        !showsStopInIsland && setup.canAnswer && !chat.composer.isEmpty
     }
 
     /// Under what she says: the answers to a question, or any dropped files and the field beside "Open Pippa".
@@ -613,7 +595,7 @@ struct IslandPanelView: View {
     private var sendOrStopButton: some View {
         let stops = showsStopInIsland
         return Button {
-            if stops { stopActiveWork() } else { island.send() }
+            if stops { chat.stopActiveWork() } else { island.send() }
         } label: {
             Image(systemName: stops ? "stop.fill" : "arrow.up")
                 .font(.system(size: stops ? 10 : 12, weight: .bold))
@@ -626,29 +608,6 @@ struct IslandPanelView: View {
         .buttonStyle(.plain)
         .help(stops ? T("Stop", table: "App") : T("Send", table: "App"))
         .accessibilityLabel(stops ? T("Stop", table: "App") : T("Send", table: "App"))
-    }
-
-    /// Stops whichever answer or PDF job the island is showing, even when it runs in a background conversation.
-    private func stopActiveWork() {
-        if chat.isAnswering {
-            if chat.isAnsweringHere {
-                chat.stop()
-            } else if let answeringID = chat.answeringID {
-                let previousID = chat.currentID
-                let previousDraft = chat.draft
-                chat.draft = ""
-                chat.currentID = answeringID
-                chat.stop()
-                let restoredSteer = chat.draft
-                chat.currentID = previousID
-                chat.draft = previousDraft
-                if !restoredSteer.isEmpty {
-                    chat.restoreDraft(restoredSteer, to: answeringID)
-                }
-            }
-        } else if chat.isMakingPDF {
-            chat.stopPDF()
-        }
     }
 
     /// Beside the field, as quiet as the AI badge; red with a stop square while it listens.

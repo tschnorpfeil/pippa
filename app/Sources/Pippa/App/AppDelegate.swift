@@ -39,6 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // The shortcut opens the island's question field; with the island switched off, the chat.
         HotkeyCenter.shared.onPress = { Island.shared.isShown ? Island.shared.ask() : AppActions.callPippa() }
         HotkeyCenter.shared.apply(Hotkey.current)
+        SettingsModel.shared.refreshDestination()
         SetupModel.shared.begin()
         Island.shared.start()
         Updates.shared.start()
@@ -46,6 +47,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ProactivityCoordinator.shared.start()
         // Ordinary launches show the chat; respect a hidden launch requested by macOS.
         if !NSApp.isHidden { ChatWindow.shared.show() }
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        SettingsModel.shared.refreshDestination()
     }
 
     private func makeStatusItem() -> NSStatusItem {

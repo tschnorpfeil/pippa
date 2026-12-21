@@ -99,6 +99,11 @@ enum SharingRouteChecks {
               && (try? PiSession.message(.approved(approval), route: handoff)) == approval.message,
               "a single question gets a fresh session of its own")
         let connection = ModelConnection(provider: .compatible, endpoint: URL(string: "https://llm.example.invalid/v1"), modelID: "m-fixture")
+        let invalid = InferenceSettings(policy: .customAlways, connection: ModelConnection(modelID: ""))
+        let unverified = InferenceSettings(piModel: gpt)
+        check(!invalid.usesOnlineAI && ShareDestination.active(invalid, recipients: .unresolved) == nil
+              && unverified.usesOnlineAI && ShareDestination.active(unverified, recipients: .unresolved)?.isVerified == false,
+              "invalid connections are inactive and an unknown account still has a restricted destination")
         let legacy = ShareDestination(connection, recipient: PiRecipient.fingerprint(connection, key: "KEY-ONE"))
         let legacyApproval = ShareApproval(destination: legacy, question: "Check", parts: [])
         var legacyRoute = PiSession.LaunchRoute(key: "handoff|online", online: (connection, "KEY-ONE"))
@@ -129,6 +134,16 @@ enum SharingRouteChecks {
         check(granted.allowsMacAccess(openai) && !granted.allowsMacAccess(otherAccount) && !granted.allowsMacAccess(otherModel)
               && !granted.allowsMacAccess(privatemode) && !granted.allowsMacAccess(nil),
               "Mac access holds only for the recipient it was given to: another account, model or provider name gets none")
+        let display = SettingsModel()
+        display.showForSnapshot(granted, destination: openai)
+        check(display.hasMacAccess && !display.isRestrictedOnline, "the composer shows Mac access for the verified recipient")
+        for destination in [otherModel, otherAccount, nil] {
+            display.showForSnapshot(granted, destination: destination)
+            check(!display.hasMacAccess && display.isRestrictedOnline,
+                  "the composer stays restricted for a changed model, account or pending lookup")
+        }
+        display.showForSnapshot(granted.onThisMac())
+        check(!display.hasMacAccess && !display.isRestrictedOnline, "returning to this Mac hides online access controls")
         var unverifiedGrant = InferenceSettings(piModel: gpt); unverifiedGrant.macAccess = ShareDestination(gpt)
         check(!unverifiedGrant.allowsMacAccess(ShareDestination(gpt)), "a recipient Pippa cannot verify never has Mac access")
         check(granted.disconnected(provider: "openai").macAccess == nil && granted.disconnected(provider: "anthropic").macAccess == openai,
