@@ -320,15 +320,6 @@ final class IslandPresenter: NSObject {
     var isIdle: Bool { !isPresented && opening.isSettled && opening.value == 0 && height.isSettled }
     /// Escape while open: true when it was used (a question declined), otherwise the island closes.
     var onEscape: (() -> Bool)?
-    /// Temporarily suspends outside-click closing while a modal picker (`NSOpenPanel`) is presented from the island.
-    var suspendOutsideClose = false {
-        didSet {
-            if suspendOutsideClose {
-                pressWatch?.invalidate()
-                pressWatch = nil
-            }
-        }
-    }
     var reduceMotion: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
     init(island: Island) {
@@ -581,7 +572,6 @@ final class IslandPresenter: NSObject {
         removeMonitors()
         let clicks: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
         let local = NSEvent.addLocalMonitorForEvents(matching: clicks.union(.keyDown)) { [weak self] event in
-            if MainActor.assumeIsolated({ self?.suspendOutsideClose == true }) { return event }
             // Escape is the island's only when typed there; in the chat window it stays the chat's.
             let inPanel = event.window === self?.panel
             let escape = event.type == .keyDown && event.keyCode == 53 && inPanel
@@ -610,7 +600,7 @@ final class IslandPresenter: NSObject {
         // Clicks in other apps are always outside; only the menu bar symbol keeps them.
         let global = NSEvent.addGlobalMonitorForEvents(matching: clicks) { [weak self] event in
             MainActor.assumeIsolated {
-                guard let self, !self.suspendOutsideClose, !self.sourceRect().contains(NSEvent.mouseLocation) else { return }
+                guard let self, !self.sourceRect().contains(NSEvent.mouseLocation) else { return }
                 if event.type == .leftMouseDown { self.pressedOutside() } else { self.close() }
             }
         }
@@ -618,8 +608,7 @@ final class IslandPresenter: NSObject {
         let center = NSWorkspace.shared.notificationCenter
         observers.append(center.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, !self.suspendOutsideClose else { return }
-                self.close()
+                self?.close()
             }
         })
     }
@@ -635,7 +624,6 @@ final class IslandPresenter: NSObject {
                 guard let self, NSEvent.pressedMouseButtons & 1 == 0 else { return }
                 self.pressWatch?.invalidate()
                 self.pressWatch = nil
-                guard !self.suspendOutsideClose else { return }
                 let dragged = NSPasteboard(name: .drag).changeCount != drags
                 let onIsland = self.view.shapeContains(self.panel.convertPoint(fromScreen: NSEvent.mouseLocation))
                 if !(dragged && onIsland) { self.close() }

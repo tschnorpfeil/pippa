@@ -532,24 +532,6 @@ final class Island: ObservableObject {
         focusToken += 1
     }
 
-    /// Opens a file picker without collapsing Pippa Island, then attaches any chosen files and restores focus.
-    func pickFiles() {
-        guard presenter?.suspendOutsideClose != true else { return }
-        presenter?.suspendOutsideClose = true
-        defer { presenter?.suspendOutsideClose = false }
-        let openPanel = NSOpenPanel()
-        openPanel.allowsMultipleSelection = true
-        openPanel.canChooseDirectories = true
-        openPanel.canChooseFiles = true
-        NSApp.activate()
-        let response = openPanel.runModal()
-        if response == .OK, !openPanel.urls.isEmpty {
-            attach(openPanel.urls)
-        } else if isOpen {
-            open(key: true, focus: true)
-        }
-    }
-
     /// The earlier conversation under the empty field: the next question goes on with it in the island. ⌘N starts a
     /// new one again, "Open Pippa" shows it in the chat.
     func continueConversation(_ id: String) {
