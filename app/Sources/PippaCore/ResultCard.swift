@@ -196,7 +196,8 @@ public struct MailCard: Codable, Sendable, Equatable {
     private static func names(_ item: Item, in line: [String]) -> Bool {
         let subject = words(threadKey(item)), sender = words(item.sender).filter { $0.count >= 3 }
         guard !subject.isEmpty else { return false }
-        if subject.joined().count >= 8, (" " + line.joined(separator: " ") + " ").contains(" " + subject.joined(separator: " ") + " ") { return true }
+        // One word alone is no name for a mail: "the Weihnachtsgruß is not in it" must not bring that mail in.
+        if subject.count >= 2, subject.joined().count >= 8, (" " + line.joined(separator: " ") + " ").contains(" " + subject.joined(separator: " ") + " ") { return true }
         let present = Set(line)
         guard let name = sender.last, present.contains(name) else { return false }
         let long = subject.filter { $0.count >= 4 }, wanted = long.isEmpty ? subject : long

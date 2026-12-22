@@ -66,7 +66,7 @@ func runResultCardChecks() async {
         func rows(_ answer: String) -> [[String]] {
             MailCard.focused([first, second], on: answer).map { if case .mail(let c) = $0 { c.items.compactMap(\.messageID) } else { [] } }
         }
-        let some = MailCard.focused([first, second], on: "Zwei Mails:\n1. **Uwe Borg**: „VIA NOVA – Auswahl Pressepartner“ fragt nach einem Termin.\n2. Die „Änderung Postanschrift“ braucht dein Ja.")
+        let some = MailCard.focused([first, second], on: "Zwei Mails:\n1. **Uwe Borg**: „VIA NOVA – Auswahl Pressepartner“ fragt nach einem Termin.\n2. Die „Änderung Postanschrift“ braucht dein Ja.\nNicht dabei: der Weihnachtsgruß.")
         guard some.count == 1, case .mail(let card) = some[0] else { return false }
         return card.items.compactMap(\.messageID) == ["m1@x.example", "m5@x.example"] && card.footer.contains("2") && card.footer.contains("9")
             && rows("Du hast 9 ungelesene Mails, die meisten sind Listen.") == [["m1", "m2", "m3", "m4"], ["m5", "m6"]].map { $0.map { $0 + "@x.example" } }
