@@ -85,14 +85,15 @@ struct SpinRing: View {
             Circle().stroke(color.opacity(0.22), lineWidth: lineWidth)
             Circle().trim(from: 0, to: 0.68)
                 .stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
-                .rotationEffect(.degrees(spinningState.wrappedValue ? 270 : -90))
+                // Only the rotation repeats. `withAnimation` here would also catch whatever else changes in the same
+                // update: the open island's title and row then swung between two places for good.
+                .animation(spinningState.wrappedValue ? .linear(duration: 0.85).repeatForever(autoreverses: false) : nil) {
+                    $0.rotationEffect(.degrees(spinningState.wrappedValue ? 270 : -90))
+                }
         }
         .frame(width: size, height: size)
         .onAppear {
-            guard !Theme.reduceMotion else { return }
-            withAnimation(.linear(duration: 0.85).repeatForever(autoreverses: false)) {
-                spinningState.wrappedValue = true
-            }
+            if !Theme.reduceMotion { spinningState.wrappedValue = true }
         }
     }
 }
