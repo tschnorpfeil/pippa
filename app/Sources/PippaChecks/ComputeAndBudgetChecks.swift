@@ -162,6 +162,23 @@ func runComputeAndBudgetChecks() async {
             && next.contains("Kündigung") && next.contains("do not guess") && next.contains("1-6")
             && empty.isError && empty.json["status"] as? String == "invalid_arguments"
     }
+    // What the local models send: a list of field names, not a phrase from the page.
+    await checkAsync("read_document: a query of several words finds pages with any of them when no page has the phrase") {
+        let list = await read(["path": pdf.path, "query": "Datum, Betrag, Nachzahlung/zum Bezahlen"])
+        let phrase = await read(["path": pdf.path, "query": "Ende der Seite 5"])
+        let note = folder.appendingPathComponent("Beleg Beispiel.txt")
+        write("Rechnung vom 03.02.2026\nGesamtbetrag 84,20 €\n", note)
+        let plain = await read(["path": note.path, "query": "Datum Gesamtbetrag gezahlt"])
+        let next = list.json["next"] as? String ?? ""
+        return !list.isError && list.data["matchedPages"] as? [Int] == [2, 5] && next.contains("any of these words")
+            && phrase.data["matchedPages"] as? [Int] == [5]
+            && (plain.data["text"] as? String ?? "").contains("84,20 €")
+    }
+    await checkAsync("read_document: short words alone never match a list, and no match says the text is readable without query") {
+        let r = await read(["path": pdf.path, "query": "Kündigung der Police"])
+        let next = r.json["next"] as? String ?? ""
+        return !r.isError && r.data["matchedPages"] as? [Int] == [] && next.contains("readable text") && next.contains("without query")
+    }
     await checkAsync("read_document: without the new arguments it reads as before") {
         let r = await read(["path": pdf.path])
         return !r.isError && r.data["pages"] as? String == "1-6" && r.data["matchedPages"] == nil
