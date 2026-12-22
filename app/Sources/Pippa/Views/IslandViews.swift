@@ -484,52 +484,39 @@ struct IslandPanelView: View {
         case .proactive:
             if let nudge = proactivity.activeNudge { IslandNudgeCard(matter: nudge, coordinator: proactivity).id(nudge.id) }
         case .empty:
+            // Only what the field below does not offer already: it has the question, the microphone and the follow-up, and
+            // files are dropped anywhere on the island. The invitation is for an island with nothing else to show.
             VStack(alignment: .leading, spacing: IslandStyle.buttonGap) {
-                // With a conversation to follow up, the field says "Follow up…": an invitation to ask anything would
-                // say the opposite right above it.
-                if island.followUp == nil && chat.attachments.isEmpty {
+                let ready = proactivity.settings.enabled && proactivity.activeNudge == nil && !proactivity.openMatters.isEmpty
+                if showsFrontAppPill { frontAppPill }
+                if ready { readyForYouPill }
+                if let recent {
+                    recentRow(recent)
+                } else if !showsFrontAppPill, !ready, chat.attachments.isEmpty {
                     Text(T("Ask me anything, or drop a file here.", table: "Island"))
                         .font(IslandStyle.body).foregroundStyle(IslandStyle.white(IslandStyle.secondary))
                 }
-                if showsIdleQuickRow { idleQuickRow }
-                if proactivity.settings.enabled && proactivity.activeNudge == nil && !proactivity.openMatters.isEmpty {
-                    readyForYouPill
-                }
-                if let recent { recentRow(recent) }
             }
         }
     }
 
-    private var showsIdleQuickRow: Bool {
-        phase == .empty && chat.attachments.isEmpty && chat.draft.isEmpty
-            && island.followUp == nil && !voice.isActive && setup.canAnswer
+    private var showsFrontAppPill: Bool {
+        (chat.frontApp == "Mail" || chat.frontApp == "Safari") && !settingsModel.isRestrictedOnline
+            && chat.attachments.isEmpty && chat.draft.isEmpty && island.followUp == nil && !voice.isActive && setup.canAnswer
     }
 
-    /// One quiet horizontal row of subtle capsules when the open island is idle and empty (never steals focus).
-    private var idleQuickRow: some View {
-        HStack(spacing: 6) {
-            IslandQuickPill(symbol: "mic.fill", title: T("Speak", table: "Island")) {
-                voice.toggle(into: chat)
-            }
-            if !settingsModel.isRestrictedOnline {
-                IslandQuickPill(symbol: "calendar", title: T("Today", table: "App")) {
-                    island.sendQuickPrompt(T("What’s on my calendar and reminders today?", table: "Island"))
-                }
-            }
-            if !settingsModel.isRestrictedOnline, chat.frontApp == "Mail" {
+    /// What the person has open in Mail or Safari, one tap away (never steals focus).
+    private var frontAppPill: some View {
+        Group {
+            if chat.frontApp == "Mail" {
                 IslandQuickPill(symbol: "envelope", title: T("This email", table: "Island")) {
                     island.sendQuickPrompt(T("Summarize the email I have open in Mail and tell me if anything needs a reply.", table: "Island"))
                 }
-            } else if !settingsModel.isRestrictedOnline, chat.frontApp == "Safari" {
+            } else {
                 IslandQuickPill(symbol: "safari", title: T("This page", table: "Island")) {
                     island.sendQuickPrompt(T("Summarize the web page I have open in Safari.", table: "Island"))
                 }
-            } else {
-                IslandQuickPill(symbol: "paperclip", title: T("Add file…", table: "Island")) {
-                    island.pickFiles()
-                }
             }
-            Spacer(minLength: 0)
         }
     }
 
