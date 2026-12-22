@@ -866,11 +866,14 @@ extension MCPCheckContext {
             let w = world(fake)
             let r = await call(w.tools, "mail_search", ["read_status": "unanswered", "limit": 50])
             let next = r.json["next"] as? String ?? ""
+            let opened = await call(w.tools, "mail_read", ["mail_ref": mails(r).first?["mail_ref"] as? String ?? ""])
+            let searchedSentAgain = fake.threadCalls
             fake.sentUnreadable = true
             let blind = await call(w.tools, "mail_search", ["read_status": "unanswered"])
             let sent = await call(w.tools, "mail_search", ["read_status": "unanswered", "mailbox": "sent"])
             guard case .mail(let card)? = w.notes.all.first?.card else { return false }
-            return Set(keys(r)) == ["Privat/Offen gelesen", "Privat/Offen neu"] && data(r)["read_depth"] as? String == "header_and_start"
+            return !opened.isError && data(opened)["sent_replied"] as? Bool == false && searchedSentAgain == 0
+                && Set(keys(r)) == ["Privat/Offen gelesen", "Privat/Offen neu"] && data(r)["read_depth"] as? String == "header_and_start"
                 && data(r)["window_days"] as? Int == 14 && next.contains("14 days") && !next.contains(PippaMCPTools.mailTriageHint) && !next.contains("Sent could not")
                 && (blind.json["next"] as? String ?? "").contains("Sent could not be checked") && sent.isError
                 && card.unanswered == true && card.items.allSatisfy { $0.note?.contains("3") == true && $0.opensByMessageID }

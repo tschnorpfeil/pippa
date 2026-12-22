@@ -276,6 +276,8 @@ struct MailRef: Sendable, Equatable {
     var path: [String]
     /// The top-level container the search read (Inbox, Sent or Drafts).
     var mailbox: MailBoxKind = .inbox
+    /// From an `unanswered` search that read Sent: opening it does not search Sent again (some 20 seconds on a large one).
+    var unanswered = false
 }
 
 /// One message read by its account, with where Mail says it is: the account id and the whole mailbox path.

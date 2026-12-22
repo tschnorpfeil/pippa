@@ -153,7 +153,11 @@ enum HeadlessAsk {
             say("FAILED: \(error.localizedDescription)")
             thrown = true
         }
-        for card in PippaMCPService.readNotes.take().compactMap(\.card) { say("[card] \(String(describing: card).prefix(200))") }
+        for card in MailCard.focused(PippaMCPService.readNotes.take().compactMap(\.card), on: answer) {
+            if case .mail(let mail) = card {
+                say("[card] mail, \(mail.footer): " + mail.items.map { "\($0.sender) | \($0.subject)\($0.note.map { " | " + $0 } ?? "")" }.joined(separator: "; "))
+            } else { say("[card] \(String(describing: card).prefix(200))") }
+        }
         for receipt in PippaMCPService.writeNotes.take() { say("[done] \(receipt.action) \(receipt.outcome) \(receipt.name)") }
         // The file changes it reported are in the journal before the process ends.
         _ = await PippaMCPService.runSummary(turnID)

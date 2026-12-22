@@ -213,7 +213,8 @@ extension PippaMCPTools {
             guard let row = item.row, row.accountID == item.entry.account.id, let path = row.path, !path.isEmpty, !path.contains(where: \.isEmpty),
                   let messageID = row.header.messageID.flatMap(MailReplySource.canonicalMessageID) else { return nil }
             return (token, MailRef(account: item.entry.account, label: item.entry.label, mailID: item.entry.id, messageID: messageID,
-                                   date: item.entry.date, path: path, mailbox: snapshot.mailbox))
+                                   date: item.entry.date, path: path, mailbox: snapshot.mailbox,
+                                   unanswered: snapshot.readStatus == .unanswered && snapshot.sentChecked))
         })
         let nextToken = MailPageStore.token("c")
         func sized(_ count: Int) -> (text: String, headers: [MailHeader], notRead: [String], gone: Int, isError: Bool) {
@@ -470,7 +471,9 @@ extension PippaMCPTools {
             }
             guard mailTurnIsLive(turn) else { return Self.mailCancelled }
             var extra: [String: Any] = [:]
-            if ref.mailbox == .inbox {
+            if ref.unanswered {
+                extra["sent_replied"] = false
+            } else if ref.mailbox == .inbox {
                 // Sent and Drafts of the same account, with their own short timeout: a failure there leaves the mail intact.
                 let activity: MailThreadActivity?
                 do {

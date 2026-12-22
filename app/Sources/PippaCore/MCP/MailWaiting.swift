@@ -70,6 +70,6 @@ public enum MailWaiting {
             + "If start does not settle it, call mail_read with its mail_ref. For each one: sender, subject as written, and what is expected, in one line. "
             + "If there is none, say so. Say that you looked at the last \(days) days"
             + (more ? "; more remain: call mail_search with only cursor, or say that you did not see all of them." : ".")
-            + " The person sees a card with exactly the emails you name."
+            + " The person sees a card with exactly the emails you name. Answer in the language of the person; keep subjects as written."
     }
 }
