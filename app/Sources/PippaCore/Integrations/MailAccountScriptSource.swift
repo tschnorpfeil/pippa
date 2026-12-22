@@ -213,6 +213,51 @@ extension MailAccountScript {
         end tell
     end matchDates
 
+    -- The inbox since `secondsBack`, one Apple Event per property, and subject and date of Sent since then.
+    -- Sent that cannot be read is reported, never taken as "nothing sent".
+    on accountWaiting(acctID, secondsBack)
+        tell application id "com.apple.mail"
+            try
+                with timeout of 30 seconds
+                    set cutoff to (current date) - secondsBack
+                    set box to my boxOf(acctID, "inbox")
+                    repeat 2 times
+                        set theIDs to (id of (messages of box whose date received > cutoff)) as list
+                        set theSubjects to (subject of (messages of box whose date received > cutoff)) as list
+                        set theSenders to (sender of (messages of box whose date received > cutoff)) as list
+                        set theDates to (date received of (messages of box whose date received > cutoff)) as list
+                        set theReplied to (was replied to of (messages of box whose date received > cutoff)) as list
+                        set n to count of theIDs
+                        if (count of theSubjects) is n and (count of theSenders) is n and (count of theDates) is n and (count of theReplied) is n then exit repeat
+                    end repeat
+                end timeout
+                set sentSubjects to {}
+                set sentDates to {}
+                set sentRead to false
+                try
+                    with timeout of 20 seconds
+                        set box to my boxOf(acctID, "sent")
+                        repeat 2 times
+                            set sentSubjects to (subject of (messages of box whose date sent > cutoff)) as list
+                            set sentDates to (date sent of (messages of box whose date sent > cutoff)) as list
+                            if (count of sentSubjects) is (count of sentDates) then
+                                set sentRead to true
+                                exit repeat
+                            end if
+                        end repeat
+                    end timeout
+                end try
+                if not sentRead then
+                    set sentSubjects to {}
+                    set sentDates to {}
+                end if
+            on error number errNum
+                return my problem(errNum)
+            end try
+            return {"ok", {{theIDs, theSubjects, theSenders, theDates, theReplied}, {sentSubjects, sentDates}, sentRead}}
+        end tell
+    end accountWaiting
+
     -- headerOnly: subject, sender, date, mailbox, Message-ID, read status and where it is; no content and no other flags.
     on accountRows(acctID, wantedIDs, boxKind, headerOnly)
         set out to {}

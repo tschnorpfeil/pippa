@@ -42,6 +42,8 @@ public protocol MailAccountReading: Sendable {
     func rows(account: String, ids: [Int], mailbox: MailBoxKind, headerOnly: Bool) async throws -> [MailSearchRow]
     /// As `message(account:mailID:messageID:path:)`, in the account's Inbox, Sent or Drafts.
     func message(account: String, mailID: Int, messageID: String, path: [String], mailbox: MailBoxKind) async throws -> MailInboxMessage?
+    /// Subject, sender, date and replied flag of this account's inbox since `cutoff`, and subject and date of its Sent.
+    func waiting(account: String, since cutoff: Date) async throws -> MailWaitingInput
     /// Whether this account's Sent or Drafts already hold a reply to this message (`nil`: this reader cannot tell).
     func threadActivity(account: String, messageID: String, subject: String, since: Date?) async throws -> MailThreadActivity?
     /// Every mailbox of this account with its whole path, message count, role and up to `samples` mails (sender, subject),
@@ -66,6 +68,7 @@ extension MailAccountReading {
         guard mailbox == .inbox else { throw MailAccountProblem.failed }
         switch readStatus {
         case .all: return try await candidates(account: account, query: query, unread: false)
+        case .unanswered: throw MailAccountProblem.failed
         case .unread: return try await candidates(account: account, query: query, unread: true)
         case .read:
             let unread = Set(try await candidates(account: account, query: query, unread: true).map(\.id))
@@ -89,6 +92,8 @@ extension MailAccountReading {
     }
 
     public func threadActivity(account: String, messageID: String, subject: String, since: Date?) async throws -> MailThreadActivity? { nil }
+
+    public func waiting(account: String, since cutoff: Date) async throws -> MailWaitingInput { throw MailAccountProblem.failed }
 
     /// Readers that cannot list, find or move: nothing is listed or moved.
     public func folders(account: String, samples: Int) async throws -> MailFolderList { throw MailAccountProblem.failed }
@@ -254,6 +259,8 @@ struct MailSnapshot: Sendable {
     var coverage: [MailAccountCoverage]
     /// The order mixes accounts so each one is reached within the previews of an answer: not newest first overall.
     var balanced = false
+    /// `unanswered`: every account's Sent was read as well.
+    var sentChecked = true
     /// Mails that changed or left the inbox on the pages so far: never shown, so the search is not complete.
     var gone = 0
 }
@@ -269,6 +276,8 @@ struct MailRef: Sendable, Equatable {
     var path: [String]
     /// The top-level container the search read (Inbox, Sent or Drafts).
     var mailbox: MailBoxKind = .inbox
+    /// From an `unanswered` search that read Sent: opening it does not search Sent again (some 20 seconds on a large one).
+    var unanswered = false
 }
 
 /// One message read by its account, with where Mail says it is: the account id and the whole mailbox path.
