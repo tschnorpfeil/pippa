@@ -22,7 +22,7 @@ extension PippaMCPTools {
             tool("reminders_read", "Erinnerungen lesen",
                  "Open; days=due in N (1=today).", ["days": integer]),
             tool("mail_search", "Mail suchen",
-                 "Newest first. query=subject/sender; unread/read_status/mailbox/account/cursor; limit≤100.",
+                 "Newest first. query=subject/sender; unanswered=waits for my reply; limit≤100.",
                  ["query": string, "unread": ["type": "boolean"], "read_status": ["enum": MailReadStatus.allCases.map(\.rawValue)],
                   "mailbox": ["enum": MailBoxKind.allCases.map(\.rawValue)], "limit": integer, "account": string, "cursor": string]),
             tool("mail_read", "Mail öffnen",

@@ -26,6 +26,13 @@ enum MailAccountScript {
             }) { try MailSearchFlow.parseCandidates($0) }
         }
 
+        func waiting(account: String, since cutoff: Date) async throws -> MailWaitingInput {
+            let seconds = Int32(max(0, min(-cutoff.timeIntervalSinceNow, 365 * 86_400)))
+            return try await run("accountWaiting", { [NSAppleEventDescriptor(string: account), NSAppleEventDescriptor(int32: seconds)] }) {
+                try MailAccountParse.waiting($0)
+            }
+        }
+
         func rows(account: String, ids: [Int]) async throws -> [MailSearchRow] {
             try await rows(account: account, ids: ids, mailbox: .inbox)
         }
@@ -124,6 +131,34 @@ public enum MailAccountParse {
             return name
         }
         return MailInboxMessage(message: message, accountID: account.trimmingCharacters(in: .whitespacesAndNewlines), path: path)
+    }
+
+    /// `{{ids, subjects, senders, dates, replied}, {subjects, dates}, sentRead}`, each list one value per mail.
+    public static func waiting(_ payload: NSAppleEventDescriptor) throws -> MailWaitingInput {
+        func columns(_ entry: NSAppleEventDescriptor?, _ count: Int) throws -> [[NSAppleEventDescriptor]] {
+            guard let entry, entry.descriptorType == typeAEList, entry.numberOfItems == count else { throw MailAccountProblem.failed }
+            let lists = try AppleEvents.items(entry).map { list -> [NSAppleEventDescriptor] in
+                guard list.descriptorType == typeAEList else { throw MailAccountProblem.failed }
+                return AppleEvents.items(list)
+            }
+            // One Apple Event per property: a mail that arrived in between must not shift one column against another.
+            guard lists.count == count, Set(lists.map(\.count)).count <= 1 else { throw MailAccountProblem.failed }
+            return lists
+        }
+        guard payload.numberOfItems == 3, let sentRead = payload.atIndex(3) else { throw MailAccountProblem.failed }
+        let inbox = try columns(payload.atIndex(1), 5), sent = try columns(payload.atIndex(2), 2)
+        do {
+            let ids = try inbox[0].map(MailSearchFlow.mailID)
+            guard Set(ids).count == ids.count else { throw MailAccountProblem.failed }
+            return MailWaitingInput(
+                inbox: try ids.indices.map { i in
+                    MailWaitingInput.Mail(id: ids[i], subject: inbox[1][i].stringValue ?? "", sender: inbox[2][i].stringValue ?? "",
+                                          date: try MailSearchFlow.parseOptionalDate(inbox[3][i]), replied: inbox[4][i].booleanValue)
+                },
+                sent: sentRead.booleanValue ? try sent[0].indices.map { i in
+                    MailWaitingInput.Sent(subject: sent[0][i].stringValue ?? "", date: try MailSearchFlow.parseOptionalDate(sent[1][i]))
+                } : nil)
+        } catch { throw MailAccountProblem.failed }
     }
 
     /// `{sent, drafts}`, each `{candidatesReply, coreIDs}`.

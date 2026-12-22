@@ -157,3 +157,5 @@
 "Searched Notes for “%@”: %lld found" = "Searched Notes for “%@”: %lld found";
 "Read Notes: newest notes" = "Read Notes: newest notes";
 "Searched Contacts for “%@”: %lld found" = "Searched Contacts for “%@”: %lld found";
+"No reply since yesterday" = "No reply since yesterday";
+"No reply for %lld days" = "No reply for %lld days";

@@ -74,6 +74,18 @@ private final class FakeMailAccounts: MailAccountReading, @unchecked Sendable {
         }.map { MailSearchCandidate(id: $0.id, date: $0.date) }
     }
 
+    var sentUnreadable = false
+    func waiting(account: String, since cutoff: Date) async throws -> MailWaitingInput {
+        let (failure, inbox, sent): (Error?, [Stored], [Stored]) = lock.withLock {
+            candidateCalls.append(account)
+            return (failCandidates[account], stored(account, .inbox), stored(account, .sent))
+        }
+        if let failure { throw failure }
+        func since(_ list: [Stored]) -> [Stored] { list.filter { ($0.date ?? .distantFuture) > cutoff } }
+        return MailWaitingInput(inbox: since(inbox).map { .init(id: $0.id, subject: $0.header.subject, sender: $0.header.sender, date: $0.date, replied: $0.header.replied) },
+                                sent: sentUnreadable ? nil : since(sent).map { .init(subject: $0.header.subject, date: $0.date) })
+    }
+
     func rows(account: String, ids: [Int]) async throws -> [MailSearchRow] { try await rows(account: account, ids: ids, mailbox: .inbox) }
 
     func rows(account: String, ids: [Int], mailbox: MailBoxKind) async throws -> [MailSearchRow] {
@@ -700,7 +712,7 @@ extension MCPCheckContext {
             guard case .mail(let card)? = w.notes.all.first?.card else { return false }
             let labels = card.items.compactMap(\.account)
             return labels.count == 2 && Set(labels).count == 2 && labels.allSatisfy { $0.hasSuffix(")") && $0.count <= 60 }
-                && card.items.allSatisfy { !$0.opensByMessageID }
+                && card.items.allSatisfy(\.opensByMessageID)
         }
         await checkAsync("Mail order: an older mail of a small account is reached within 100 previews, whatever the first page size") {
             let big = (2...160).map { n -> FakeMailAccounts.Stored in var s = stored("A", n); s.id = n; return s }
@@ -828,8 +840,68 @@ extension MCPCheckContext {
                 && data(page3)["gone_total"] as? Int == 2 && data(page1)["read_depth"] as? String == "header_and_start"
         }
 
-        check("Mail cards: a row from one account is not opened by Message-ID; a combined-search row still is") {
-            let one = MailCard(query: "", mails: [MailHeader(subject: "S", sender: "x@x.example", date: nil, mailbox: "INBOX", preview: "", messageID: "a1@x.example", account: "Privat")],
+        // MARK: unanswered
+
+        check("Mail unanswered: answered mails, threads written in later, older thread mails and no-reply senders are left out; repeated subjects stay") {
+            func mail(_ id: Int, _ subject: String, from sender: String = "Uwe Beispiel <uwe@x.example>", replied: Bool = false) -> MailWaitingInput.Mail {
+                .init(id: id, subject: subject, sender: sender, date: at(id), replied: replied)
+            }
+            let inbox = [mail(1, "Einsatzpläne"), mail(2, "Einsatzpläne"), mail(3, "Angebot", replied: true), mail(4, "Presse, hier: Auswahl"),
+                         mail(5, "AW: Presse, hier: Auswahl"), mail(6, "Re: Presse, hier: Auswahl"), mail(7, "Termin"), mail(8, "Zugang", from: "noreply@bank.example"),
+                         mail(9, "Rückfrage"), mail(10, "AW: Umzug", replied: true), mail(0, "Umzug")]
+            let sent: [MailWaitingInput.Sent] = [.init(subject: "AW: Termin", date: at(20)), .init(subject: "Re: Rückfrage", date: at(8)),
+                                                 .init(subject: "Einsatzpläne", date: at(20)), .init(subject: "WG: Presse, hier: Auswahl", date: at(20))]
+            let ids = MailWaiting.select(MailWaitingInput(inbox: inbox, sent: sent)).map(\.id)
+            let blind = MailWaiting.select(MailWaitingInput(inbox: inbox, sent: nil)).map(\.id)
+            return ids == [9, 6, 2, 1] && blind == [9, 7, 6, 2, 1]
+                && MailWaiting.select(MailWaitingInput(inbox: inbox, sent: sent), query: "presse").map(\.id) == [6]
+        }
+        await checkAsync("Mail unanswered: mail_search returns read and unread mails with their start, says what it checked, and refuses other mailboxes") {
+            let recent = now.addingTimeInterval(-3 * 86_400), old = now.addingTimeInterval(-30 * 86_400)
+            func one(_ n: Int, _ subject: String, _ date: Date, replied: Bool = false, unread: Bool = false) -> FakeMailAccounts.Stored {
+                var s = stored("A", n, subject: subject, unread: unread); s.date = date; s.header.date = date; s.header.replied = replied; return s
+            }
+            let fake = FakeMailAccounts([(privat, [one(1, "Offen gelesen", recent), one(2, "Offen neu", recent, unread: true), one(3, "Erledigt", recent, replied: true),
+                                                   one(4, "Uralt", old)])])
+            let w = world(fake)
+            let r = await call(w.tools, "mail_search", ["read_status": "unanswered", "limit": 50])
+            let next = r.json["next"] as? String ?? ""
+            fake.sentUnreadable = true
+            let blind = await call(w.tools, "mail_search", ["read_status": "unanswered"])
+            let sent = await call(w.tools, "mail_search", ["read_status": "unanswered", "mailbox": "sent"])
+            guard case .mail(let card)? = w.notes.all.first?.card else { return false }
+            return Set(keys(r)) == ["Privat/Offen gelesen", "Privat/Offen neu"] && data(r)["read_depth"] as? String == "header_and_start"
+                && data(r)["window_days"] as? Int == 14 && next.contains("14 days") && !next.contains(PippaMCPTools.mailTriageHint) && !next.contains("Sent could not")
+                && (blind.json["next"] as? String ?? "").contains("Sent could not be checked") && sent.isError
+                && card.unanswered == true && card.items.allSatisfy { $0.note?.contains("3") == true && $0.opensByMessageID }
+        }
+        check("Mail unanswered: Mail's columns are read strictly; a shifted or missing column fails instead of mixing mails up") {
+            func list(_ items: [NSAppleEventDescriptor]) -> NSAppleEventDescriptor {
+                let l = NSAppleEventDescriptor.list()
+                for (i, item) in items.enumerated() { l.insert(item, at: i + 1) }
+                return l
+            }
+            func text(_ s: String) -> NSAppleEventDescriptor { NSAppleEventDescriptor(string: s) }
+            func reply(subjects: [String], sentRead: Bool) -> NSAppleEventDescriptor {
+                list([list([list([NSAppleEventDescriptor(int32: 7), NSAppleEventDescriptor(int32: 8)]), list(subjects.map(text)), list([text("a@x.example"), text("b@x.example")]),
+                            list([NSAppleEventDescriptor(date: at(1)), NSAppleEventDescriptor(date: at(2))]),
+                            list([NSAppleEventDescriptor(boolean: true), NSAppleEventDescriptor(boolean: false)])]),
+                      list([list([text("Re: S")]), list([NSAppleEventDescriptor(date: at(3))])]), NSAppleEventDescriptor(boolean: sentRead)])
+            }
+            let good = try MailAccountParse.waiting(reply(subjects: ["S", "T"], sentRead: true))
+            let blind = try MailAccountParse.waiting(reply(subjects: ["S", "T"], sentRead: false))
+            let shifted = try? MailAccountParse.waiting(reply(subjects: ["S"], sentRead: true))
+            return good.inbox.map(\.id) == [7, 8] && good.inbox.map(\.replied) == [true, false] && good.inbox[1].subject == "T" && good.inbox[1].date == at(2)
+                && good.sent == [.init(subject: "Re: S", date: at(3))] && blind.sent == nil && shifted == nil
+        }
+        await checkAsync("Mail cards: a mail held by one account opens by Message-ID; one with a copy in another account does not") {
+            let w = world(twoAccounts(a: 3))
+            _ = await call(w.tools, "mail_search", ["limit": 20])
+            guard case .mail(let card)? = w.notes.all.first?.card else { return false }
+            return card.items.count == 6 && card.items.filter { !$0.opensByMessageID }.map(\.subject).sorted() == ["A 1", "B 1"]
+        }
+        check("Mail cards: a row without Message-ID is not opened; one with it is") {
+            let one = MailCard(query: "", mails: [MailHeader(subject: "S", sender: "x@x.example", date: nil, mailbox: "INBOX", preview: "", account: "Privat")],
                                total: 1, calendar: berlin)
             let combined = MailCard(query: "", mails: [MailHeader(subject: "S", sender: "x@x.example", date: nil, mailbox: "INBOX", preview: "", messageID: "a1@x.example")],
                                     total: 1, calendar: berlin)

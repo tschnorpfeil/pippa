@@ -184,7 +184,9 @@ accepts the follow-up.
 **MCP server (`app/Sources/PippaCore/MCP`).** Streamable HTTP on 127.0.0.1 inside the app (`PippaMCPServer`). Readers
 are dispatched in `PippaMCPTools.swift`, one file per app (`PippaMCPCalendarReaders`, `PippaMCPMailReaders`,
 `PippaMCPPhotoReaders`, `PippaMCPFrontReaders`), with `read_document` in `PippaMCPTurn.swift` (text recognition for
-scans). `mail_search` selects the newest matches before applying its limit and returns each message's `message_id`;
+scans). `mail_search` with `read_status: unanswered` returns inbox mails of the last 14 days that were not answered (Mail's replied
+flag, later replies in Sent; `MailWaiting`), and the card under an answer keeps only the mails the answer names
+(`MailCard.focused`). `mail_search` selects the newest matches before applying its limit and returns each message's `message_id`;
 `mail_read` opens the exact message by `message_id`, preserves inline document attachments, reports unsaved attachment
 occurrences, and feeds an openable `message://` source chip. Writers are dispatched in `PippaMCPWrite.swift`, one file
 per tool (`PippaMCPCalendarAdd`, `PippaMCPReminderAdd`, `PippaMCPMailDraft`; only during an answer). `prepare_files`

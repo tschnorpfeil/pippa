@@ -33,10 +33,12 @@ public struct MailHeader: Sendable, Equatable {
 /// Which mails a search keeps by Mail's read status.
 public enum MailReadStatus: String, Sendable, CaseIterable {
     case all, unread, read
+    /// Inbox mails of the last `MailWaiting.days` days the person has not answered, read or unread.
+    case unanswered
 
     public func matches(unread: Bool) -> Bool {
         switch self {
-        case .all: true
+        case .all, .unanswered: true
         case .unread: unread
         case .read: !unread
         }
@@ -106,6 +108,8 @@ extension HostDataReading {
     /// For readers that only know `unread`: read mails are every match minus the unread ones, so nothing is guessed.
     public func searchMail(_ query: String, readStatus: MailReadStatus, limit: Int) async throws -> HostFetch<MailHeader> {
         switch readStatus {
+        // Only the per-account search can check what was answered.
+        case .unanswered: throw PippaError.notAvailable
         case .all: return try await searchMail(query, unread: false, limit: limit)
         case .unread: return try await searchMail(query, unread: true, limit: limit)
         case .read:
@@ -332,6 +336,8 @@ extension MailSearchNative {
     /// For sources that only know `unread`: read mails are every match minus the unread ones.
     public func candidates(query: String, readStatus: MailReadStatus) throws -> [MailSearchCandidate] {
         switch readStatus {
+        // Only the per-account search can check what was answered.
+        case .unanswered: throw PippaError.notAvailable
         case .all: return try candidates(query: query, unread: false)
         case .unread: return try candidates(query: query, unread: true)
         case .read:
@@ -451,7 +457,7 @@ public enum MailSearchFlow {
         return rows
     }
 
-    private static func mailID(_ d: NSAppleEventDescriptor) throws -> Int {
+    static func mailID(_ d: NSAppleEventDescriptor) throws -> Int {
         guard [typeSInt16, typeSInt32, typeSInt64, typeUInt32].contains(d.descriptorType),
               let number = d.coerce(toDescriptorType: typeSInt64), number.data.count == MemoryLayout<Int64>.size else { throw PippaError.notAvailable }
         let value = number.data.withUnsafeBytes { $0.loadUnaligned(as: Int64.self) }

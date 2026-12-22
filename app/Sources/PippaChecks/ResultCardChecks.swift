@@ -55,6 +55,23 @@ func runResultCardChecks() async {
         let none = try? JSONDecoder().decode(ActionReceipt.self, from: Data(onlyUnknown.utf8))
         return mixed?.cards == [mail] && mixed?.items.count == 1 && none != nil && none?.cards == nil
     }
+    check("Mail card: an answer that names some mails keeps just those rows, once per thread; one that names none keeps every row") {
+        func mail(_ sender: String, _ subject: String, _ n: Int) -> MailHeader {
+            MailHeader(subject: subject, sender: "\(sender) <x\(n)@x.example>", date: nil, mailbox: "Eingang", preview: "", messageID: "m\(n)@x.example")
+        }
+        let first = ResultCard.mail(MailCard(query: "", mails: [
+            mail("Uwe Borg", "Re: VIA NOVA, hier: Auswahl Pressepartner", 1), mail("Uwe Borg", "AW: VIA NOVA, hier: Auswahl Pressepartner", 2),
+            mail("Melissa Fall", "Zahlungseingangsliste 17.12.2026", 3), mail("Uwe Borg", "Weihnachtsgruß", 4)], total: 9, calendar: berlin))
+        let second = ResultCard.mail(MailCard(query: "", mails: [mail("Ina Benz", "Änderung Postanschrift", 5), mail("Ina Benz", "Einsatzpläne", 6)], total: 9, calendar: berlin))
+        func rows(_ answer: String) -> [[String]] {
+            MailCard.focused([first, second], on: answer).map { if case .mail(let c) = $0 { c.items.compactMap(\.messageID) } else { [] } }
+        }
+        let some = MailCard.focused([first, second], on: "Zwei Mails:\n1. **Uwe Borg**: „VIA NOVA – Auswahl Pressepartner“ fragt nach einem Termin.\n2. Die „Änderung Postanschrift“ braucht dein Ja.")
+        guard some.count == 1, case .mail(let card) = some[0] else { return false }
+        return card.items.compactMap(\.messageID) == ["m1@x.example", "m5@x.example"] && card.footer.contains("2") && card.footer.contains("9")
+            && rows("Du hast 9 ungelesene Mails, die meisten sind Listen.") == [["m1", "m2", "m3", "m4"], ["m5", "m6"]].map { $0.map { $0 + "@x.example" } }
+            && rows("Uwe Borg hat dir geschrieben.").count == 2
+    }
     check("Mail card: at most 20 rows, footer counts what is shown") {
         let many = Array(repeating: DemoHostData.sampleMails[0], count: 25)
         let card = MailCard(query: "x", mails: many, total: 25, calendar: berlin)

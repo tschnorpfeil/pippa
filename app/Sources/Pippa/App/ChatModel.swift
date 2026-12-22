@@ -616,7 +616,7 @@ final class ChatModel: ObservableObject {
             let stopped = stopRequested
             if refused { end(); save(id); return }
             update(last, in: id) { message in
-                message.cards = cards
+                message.cards = MailCard.focused(cards, on: message.text)
                 message.receipts = receipts
                 message.run = run
                 let dates = evidence.unsupported(in: message.text)

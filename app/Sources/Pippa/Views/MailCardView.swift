@@ -22,6 +22,7 @@ struct MailCardView: View {
 
     private var title: String {
         if !card.query.isEmpty { return T("“%@” in Mail", table: "Views", card.query) }
+        if card.unanswered == true { return T("Waiting for your reply", table: "Views") }
         return card.unread ? T("Unread in Mail", table: "Views") : T("Newest in Mail", table: "Views")
     }
 }
@@ -29,7 +30,7 @@ struct MailCardView: View {
 private struct MailCardRow: View {
     var item: MailCard.Item
     var body: some View {
-        if item.account == nil {
+        if item.account == nil || item.opensByMessageID {
             CardRowButton(action: open) { content }
                 .help(T("Open in Mail", table: "Views"))
                 .accessibilityElement(children: .ignore)
@@ -37,7 +38,7 @@ private struct MailCardRow: View {
                 .accessibilityHint(T("Open in Mail", table: "Views"))
                 .accessibilityAddTraits(.isButton)
         } else {
-            // A row from one account: Mail's link could open another account's copy, so it is not a button.
+            // Another account holds a copy: Mail's link could open that one, so the row is not a button.
             content
                 .padding(.horizontal, Space.ml).padding(.vertical, 5)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -50,7 +51,7 @@ private struct MailCardRow: View {
     }
 
     private var label: String {
-        [item.sender, item.subject, item.account, item.dateLabel, item.preview].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
+        [item.sender, item.subject, item.account, item.dateLabel, item.note, item.preview].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
     private var content: some View {
@@ -63,7 +64,7 @@ private struct MailCardRow: View {
                 }
             }
             Text(item.subject).font(Typo.callout).foregroundStyle(Theme.ink).lineLimit(1)
-            if let account = item.account {
+            if let account = item.note.map({ note in item.account.map { note + " · " + $0 } ?? note }) ?? item.account {
                 Text(account).font(.scaled(size: 11.5)).foregroundStyle(Theme.ink3).lineLimit(1).truncationMode(.head)
             }
             if !item.preview.isEmpty {

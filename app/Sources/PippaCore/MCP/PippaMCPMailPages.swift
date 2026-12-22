@@ -97,7 +97,7 @@ extension PippaMCPTools {
         }
         let order = MailAccountFlow.order(lists.lists, page: min(limit, window), window: window)
         let snapshot = MailSnapshot(id: MailPageStore.token("s"), query: searched, readStatus: readStatus, mailbox: mailbox, account: input.account,
-                                    entries: order.entries, coverage: lists.coverage, balanced: order.balanced)
+                                    entries: order.entries, coverage: lists.coverage, balanced: order.balanced, sentChecked: lists.sentChecked)
         guard stillOwns(turn), store.save(snapshot, turn: owner) else { return Self.mailCancelled }
         return await page(reader, snapshot, offset: 0, limit: limit, turn: turn, from: nil)
     }
@@ -106,7 +106,8 @@ extension PippaMCPTools {
     /// once the answer is stopped or replaced, Mail is not asked again and the remaining accounts are `cancelled`.
     private func collect(_ reader: any MailAccountReading, _ scope: [(MailAccountInfo, String)], query: String, readStatus: MailReadStatus,
                          mailbox: MailBoxKind, turn: PippaMCPTurn?) async
-        -> (lists: [(account: MailAccountInfo, label: String, candidates: [MailSearchCandidate])], coverage: [MailAccountCoverage]) {
+        -> (lists: [(account: MailAccountInfo, label: String, candidates: [MailSearchCandidate])], coverage: [MailAccountCoverage], sentChecked: Bool) {
+        var sentChecked = true
         var lists: [(account: MailAccountInfo, label: String, candidates: [MailSearchCandidate])] = []
         var coverage: [MailAccountCoverage] = []
         for (account, label) in scope {
@@ -115,7 +116,14 @@ extension PippaMCPTools {
                 coverage.append(MailAccountCoverage(account: account, label: label, status: .failed)); continue
             }
             do {
-                let found = try await reader.candidates(account: account.id, query: query, readStatus: readStatus, mailbox: mailbox)
+                let found: [MailSearchCandidate]
+                if readStatus == .unanswered {
+                    let input = try await reader.waiting(account: account.id, since: host.now().addingTimeInterval(-Double(MailWaiting.days) * 86_400))
+                    if input.sent == nil { sentChecked = false }
+                    found = MailWaiting.select(input, query: query)
+                } else {
+                    found = try await reader.candidates(account: account.id, query: query, readStatus: readStatus, mailbox: mailbox)
+                }
                 guard Set(found.map(\.id)).count == found.count else {
                     coverage.append(MailAccountCoverage(account: account, label: label, status: .duplicate_candidates))
                     continue
@@ -126,7 +134,7 @@ extension PippaMCPTools {
                 coverage.append(MailAccountCoverage(account: account, label: label, status: MailAccountFlow.status(error)))
             }
         }
-        return (lists, coverage)
+        return (lists, coverage, sentChecked)
     }
 
     /// Only delivered previews consume the reservation. Failed accounts stay failed for the search,
@@ -303,8 +311,8 @@ extension PippaMCPTools {
         var result = PippaMCPToolResult(text: built.text, isError: built.isError)
         result.structured = structured.text
         if !built.headers.isEmpty {
-            result.card = .mail(MailCard(query: snapshot.query, unread: snapshot.readStatus == .unread, mails: built.headers, total: snapshot.entries.count, calendar: host.calendar,
-                                         first: offset + 1, last: end, notRead: built.notRead))
+            result.card = .mail(MailCard(query: snapshot.query, unread: snapshot.readStatus == .unread, unanswered: snapshot.readStatus == .unanswered, mails: built.headers, total: snapshot.entries.count, calendar: host.calendar,
+                                         now: host.now(), first: offset + 1, last: end, notRead: built.notRead))
         }
         return result
     }
@@ -348,7 +356,8 @@ extension PippaMCPTools {
                 if snapshot.coverage.count > 1 { value["account"] = field(item.entry.label, caps.account) }
             }
             if refs[tokens[index]] != nil { value["mail_ref"] = tokens[index] } else { unopenable += 1 }
-            m.messageID = nil
+            // A copy of the same mail in another account: Mail's link could open that one, so the card offers no click.
+            if let id = refs[tokens[index]]?.messageID, refs.values.contains(where: { $0.messageID == id && $0.account != item.entry.account }) { m.messageID = nil }
             m.subject = value["subject"] as? String ?? ""
             m.sender = value["from"] as? String ?? ""
             m.preview = value["start"] as? String ?? ""
@@ -401,7 +410,11 @@ extension PippaMCPTools {
             next += " No email in the \(Self.boxWord(snapshot.mailbox)) of the searched accounts matches."
         }
         if goneTotal > 0 { next += " \(goneTotal) mails changed or left the \(Self.boxWord(snapshot.mailbox)) since this search began; they are not shown, so this search is not complete." }
-        if offset == 0, snapshot.query.isEmpty, snapshot.mailbox == .inbox, !Self.mailTriageHint.isEmpty { next += " " + Self.mailTriageHint }
+        if snapshot.readStatus == .unanswered {
+            data["window_days"] = MailWaiting.days
+            next = MailWaiting.guidance(sentChecked: snapshot.sentChecked, more: more)
+            if !notRead.isEmpty { next += " " + Self.partialSentence }
+        } else if offset == 0, snapshot.query.isEmpty, snapshot.mailbox == .inbox, !Self.mailTriageHint.isEmpty { next += " " + Self.mailTriageHint }
         let nothingRead = mails.isEmpty && gone == 0 && skipped > 0
         let source = snapshot.account == nil ? "Mail on this Mac (\(Self.boxWord(snapshot.mailbox)) of all accounts)" : "Mail on this Mac (\(Self.boxWord(snapshot.mailbox)) of one account)"
         var envelope: [String: Any] = ["read": !nothingRead, "source": source,

@@ -111,13 +111,16 @@ public struct MailCard: Codable, Sendable, Equatable {
         public var messageID: String?
         /// The account whose inbox holds it; `nil` in cards from the combined inbox search and in older histories.
         public var account: String?
-        /// A click may open it by Message-ID. Not for a row from one account: the same Message-ID can be in several
-        /// accounts, and Mail's link cannot say which copy to open.
-        public var opensByMessageID: Bool { messageID != nil && account == nil }
+        /// "Seit 4 Tagen ohne Antwort", from the mail's date; only in an `unanswered` card.
+        public var note: String?
+        /// A click may open it by Message-ID. `mail_search` leaves the id out when another account holds a copy.
+        public var opensByMessageID: Bool { messageID != nil }
     }
     /// Empty: the newest mails, no search word.
     public var query: String
     public var unread: Bool
+    /// Mails the person has not answered; `nil` in other cards and older histories.
+    public var unanswered: Bool?
     public var items: [Item]
     public var total: Int
     /// "Mail auf diesem Mac · 3 von 7"
@@ -129,10 +132,11 @@ public struct MailCard: Codable, Sendable, Equatable {
 
     /// `first`, `last`: positions among all `total` matches this page covers (a later page starts after 1; mails that left
     /// the inbox in between still count toward the range). `notRead`: accounts that did not answer, with their reason.
-    public init(query: String, unread: Bool = false, mails: [MailHeader], total: Int, calendar: Calendar, first: Int = 1, last: Int? = nil,
+    public init(query: String, unread: Bool = false, unanswered: Bool = false, mails: [MailHeader], total: Int, calendar: Calendar, now: Date = Date(), first: Int = 1, last: Int? = nil,
                 notRead: [String] = []) {
         self.query = query
         self.unread = unread
+        self.unanswered = unanswered ? true : nil
         self.total = total
         let day = DateFormatter(), time = DateFormatter()
         for f in [day, time] { f.calendar = calendar; f.timeZone = calendar.timeZone; f.locale = calendar.locale ?? .autoupdatingCurrent }
@@ -144,7 +148,8 @@ public struct MailCard: Codable, Sendable, Equatable {
             return Item(subject: Self.line(m.subject, 120), sender: Self.line(MailCard.name(of: m.sender), 80), date: m.date, dateLabel: label,
                         preview: one.count > 160 ? String(one.prefix(159)) + "…" : one,
                         messageID: m.messageID.map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "<> ")) }.flatMap { $0.isEmpty ? nil : $0 },
-                        account: m.account.map { Self.line($0, 60) })
+                        account: m.account.map { Self.line($0, 60) },
+                        note: unanswered ? m.date.flatMap { Self.waiting(since: $0, now: now, calendar: calendar) } : nil)
         }
         if mails.count > Self.maxItems {
             footer = L("Mail on this Mac · %lld of %lld", table: "MCP", items.count, total)
@@ -154,6 +159,48 @@ public struct MailCard: Codable, Sendable, Equatable {
             footer = total > items.count ? L("Mail on this Mac · %lld of %lld", table: "MCP", items.count, total) : L("Mail on this Mac", table: "MCP")
         }
         notice = notRead.isEmpty ? nil : L("Not read: %@", table: "MCP", notRead.map { Self.line($0, 60) }.joined(separator: ", "))
+    }
+
+    private static func waiting(since date: Date, now: Date, calendar: Calendar) -> String? {
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: now)).day ?? 0
+        return days < 1 ? nil : days == 1 ? L("No reply since yesterday", table: "MCP") : L("No reply for %lld days", table: "MCP", days)
+    }
+
+    /// An answer that names some of the mails gets a card with just those: the rest of the search is noise under it. The
+    /// answer only selects; every row stays Pippa's own search result. An answer that names none keeps its cards.
+    public static func focused(_ cards: [ResultCard], on answer: String) -> [ResultCard] {
+        let lines = answer.split(whereSeparator: \.isNewline).map { words(String($0)) }
+        var named: MailCard?
+        for case .mail(let card) in cards {
+            var seen = Set(named?.items.map(threadKey) ?? [])
+            // Rows are newest first: of one thread the newest stands for it.
+            let items = card.items.filter { item in lines.contains { names(item, in: $0) } && seen.insert(threadKey(item)).inserted }
+            guard !items.isEmpty else { continue }
+            if named == nil { named = card; named?.items = items } else { named?.items += items }
+        }
+        guard var named else { return cards }
+        named.footer = named.total > named.items.count ? L("Mail on this Mac · %lld of %lld", table: "MCP", named.items.count, named.total) : L("Mail on this Mac", table: "MCP")
+        var placed = false
+        return cards.compactMap { card in
+            guard case .mail = card else { return card }
+            defer { placed = true }
+            return placed ? nil : .mail(named)
+        }
+    }
+
+    private static func threadKey(_ item: Item) -> String { MailThreadMatch.core(item.subject).lowercased() }
+    private static func words(_ text: String) -> [String] { text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init) }
+
+    /// A line names a mail by its whole subject, or by its sender and at least half of the subject's longer words
+    /// (models shorten subjects: "VIA NOVA – Auswahl" for "VIA NOVA, hier: Auswahl Pressepartner").
+    private static func names(_ item: Item, in line: [String]) -> Bool {
+        let subject = words(threadKey(item)), sender = words(item.sender).filter { $0.count >= 3 }
+        guard !subject.isEmpty else { return false }
+        if subject.joined().count >= 8, (" " + line.joined(separator: " ") + " ").contains(" " + subject.joined(separator: " ") + " ") { return true }
+        let present = Set(line)
+        guard let name = sender.last, present.contains(name) else { return false }
+        let long = subject.filter { $0.count >= 4 }, wanted = long.isEmpty ? subject : long
+        return wanted.filter(present.contains).count * 2 >= wanted.count
     }
 
     /// "Hausverwaltung Berger <info@berger-hv.de>" → "Hausverwaltung Berger".

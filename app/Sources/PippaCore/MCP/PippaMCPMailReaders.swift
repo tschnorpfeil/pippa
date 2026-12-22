@@ -156,21 +156,23 @@ extension PippaMCPTools {
         guard query.isEmpty || ((2...100).contains(query.count) && query.utf8.count <= 400) else { return invalid("query must be 2 to 100 characters, or omitted for the newest mails.") }
         var readStatus = MailReadStatus.all
         if let raw = input.readStatus {
-            guard let status = MailReadStatus(rawValue: raw) else { return invalid("read_status must be all, unread or read.") }
+            guard let status = MailReadStatus(rawValue: raw) else { return invalid("read_status must be all, unread, read or unanswered.") }
             readStatus = status
         }
         // `unread` stays for older callers: true is read_status unread, false is all (or read, when asked for).
         switch (input.unread, input.readStatus.flatMap(MailReadStatus.init(rawValue:))) {
         case (true?, nil): readStatus = .unread
         case (true?, .unread?), (false?, nil), (false?, .all?), (false?, .read?), (nil, _): break
-        case (true?, _?), (false?, .unread?): return invalid("unread and read_status contradict each other: pass only read_status.")
+        case (true?, _?), (false?, .unread?), (false?, .unanswered?): return invalid("unread and read_status contradict each other: pass only read_status.")
         }
         var mailbox = MailBoxKind.inbox
         if let raw = input.mailbox {
             guard let kind = MailBoxKind(rawValue: raw) else { return invalid("mailbox must be inbox, sent or drafts.") }
             mailbox = kind
         }
-        let limit = input.limit ?? 10
+        if readStatus == .unanswered, mailbox != .inbox { return invalid("read_status unanswered searches the inbox only: omit mailbox.") }
+        // Whether a mail asks for an answer shows only in its text, so these pages always bring its start.
+        let limit = readStatus == .unanswered ? min(input.limit ?? Self.mailDenseLimit, Self.mailDenseLimit) : input.limit ?? 10
         guard (1...Self.mailHeaderRowsLimit).contains(limit) else { return invalid("limit must be 1 to \(Self.mailHeaderRowsLimit).") }
         if input.cursor == nil, let account = input.account?.trimmingCharacters(in: .whitespacesAndNewlines), !(1...200).contains(account.count) || account.utf8.count > 400 {
             return invalid("account must be an account or account_id from accounts, or omitted for all accounts.")
@@ -179,6 +181,7 @@ extension PippaMCPTools {
         // Without the per-account reader there are no accounts, cursors or references to continue: never a wider search.
         guard let reader = host.mailAccounts else {
             if mailbox != .inbox { return Self.notRead("unsupported_mailbox", "Pippa can search only the inboxes here, not Sent or Drafts. Nothing was read. Omit mailbox.") }
+            if readStatus == .unanswered { return Self.notRead("unsupported_filter", "Pippa cannot check here what was answered. Nothing was read. Omit read_status and say so.") }
             if input.cursor != nil { return Self.notRead("stale_cursor", "This cursor is not from a mail_search in this answer. Nothing was read. Call mail_search again without cursor.") }
             if input.account != nil { return Self.notRead("unknown_account", "Pippa cannot tell Mail accounts apart here. Nothing was read. Omit account to search every inbox.") }
             return await mailSearchCombined(query: query, readStatus: readStatus, limit: limit, turn: turn)

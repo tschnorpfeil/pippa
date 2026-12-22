@@ -157,3 +157,5 @@
 "Searched Notes for “%@”: %lld found" = "In Notizen nach „%@“ gesucht: %lld gefunden";
 "Read Notes: newest notes" = "Notizen gelesen: neueste Notizen";
 "Searched Contacts for “%@”: %lld found" = "In Kontakten nach „%@“ gesucht: %lld gefunden";
+"No reply since yesterday" = "Seit gestern ohne Antwort";
+"No reply for %lld days" = "Seit %lld Tagen ohne Antwort";
