@@ -19,7 +19,10 @@ extension PippaMCPWriteTools {
             var locator: MailLocator?
             var mailbox: MailBoxKind?
             var explicitReplyTo: String?
-            if replyTo.lowercased() == "selected" {
+            // front_read gives the model the selected email's messageID: as reply_to it names that email and only that one.
+            let isPath = replyTo.hasPrefix("/") || replyTo.hasPrefix("~") || replyTo.hasPrefix("file://")
+            let wantedID = isPath ? nil : MailReplySource.canonicalMessageID(replyTo)
+            if wantedID != nil || replyTo.lowercased() == "selected" {
                 if case .blocked(let status, let tell) = await ensure(.mail) { return Self.blocked(status, tell, receipt: notDone(status)) }
                 do {
                     guard let mail = try await host.integrations.selectedMail() else {
@@ -29,6 +32,9 @@ extension PippaMCPWriteTools {
                     guard let found = mail.replySource else {
                         return Self.blocked("no_message_id", L("Pippa can’t reply to this email in its thread. Copy the text and reply in Mail yourself.", table: "MCP"),
                                             receipt: notDone("noMessageID"))
+                    }
+                    if let wantedID, found.messageID != wantedID {
+                        return Self.invalid("reply_to is not the email selected in Mail. Use its mail_ref from mail_search or its eml_path; selected means the email selected now.")
                     }
                     let strictSelected = mail.locator.flatMap {
                         MailLocator(account: $0.account, path: $0.path, mailID: $0.mailID, accountID: $0.accountID, strict: true)

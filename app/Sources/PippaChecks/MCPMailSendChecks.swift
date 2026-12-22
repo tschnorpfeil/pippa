@@ -552,6 +552,19 @@ func runMCPMailSendChecks() async {
             && round?.cards == [.mailDraft(replyCard), .mailDraft(newCard)]
     }
 
+    // front_read and mail_read give the model a messageID, so models pass it back as reply_to.
+    await checkAsync("Mail draft: the selected email's messageID replies to it; any other Message-ID drafts nothing") {
+        let world = World(answer: yes)
+        guard let id = try? await world.demo.selectedMail()?.replySource?.messageID else { return false }
+        let bare = await context.call(world.tools, "mail_draft", ["reply_to": id, "body": "Danke!"])
+        let bracketed = await context.call(world.tools, "mail_draft", ["reply_to": "<\(id)>", "body": "Danke!"])
+        let drafts = world.fake.lastID
+        let other = await context.call(world.tools, "mail_draft", ["reply_to": "other-1@example.test", "body": "Danke!"])
+        return !bare.isError && !bracketed.isError && drafts == 101 && world.fake.lastID == drafts
+            && other.isError && other.json["status"] as? String == "invalid_arguments"
+            && (other.json["error"] as? String)?.contains("not the email selected") == true
+    }
+
     // A12: failed or unclear mail_draft emits no card; replyNeedsPaste emits .needsPaste with full body preserved.
     await checkAsync("Mail draft card (A12): failed and unclear mail_draft emit no card; replyNeedsPaste emits .needsPaste with full body") {
         let world = World(answer: yes)
