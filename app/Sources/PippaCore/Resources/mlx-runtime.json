@@ -1,10 +1,10 @@
 {
-  "version": "0.8.3-1",
-  "omlx": "0.8.3",
+  "version": "0.8.8-1",
+  "omlx": "0.8.8",
   "python": "3.11.14",
   "native_kernels": true,
-  "file": "pippa-mlx-runtime-0.8.3-1-arm64.tar.gz",
-  "size": 330272616,
-  "sha256": "aaff26c094f861cdc81ac86e8023b9441134696dd632e6d90dd23b81da60c79b",
-  "url": "https://github.com/tschnorpfeil/pippa/releases/download/mlx-runtime-0.8.3-1/pippa-mlx-runtime-0.8.3-1-arm64.tar.gz"
+  "file": "pippa-mlx-runtime-0.8.8-1-arm64.tar.gz",
+  "size": 337153239,
+  "sha256": "e36bc94a307a37a076adb4c039ee0a5e4c6f73332cc041d086edf5d4bc51a1d7",
+  "url": "https://github.com/tschnorpfeil/pippa/releases/download/mlx-runtime-0.8.8-1/pippa-mlx-runtime-0.8.8-1-arm64.tar.gz"
 }

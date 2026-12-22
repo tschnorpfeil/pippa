@@ -45,14 +45,14 @@ RESOURCE_MANIFEST="$ROOT/app/Sources/PippaCore/Resources/mlx-runtime.json"
 CACHE="${PIPPA_CACHE:-$HOME/Library/Caches/pippa-build}/mlx-runtime"
 
 # --- Pins --------------------------------------------------------------------
-OMLX_VERSION="0.8.3"
+OMLX_VERSION="0.8.8"
 BUILD_REVISION="1"                       # bump when the archive changes without a new oMLX
 VERSION="$OMLX_VERSION-$BUILD_REVISION"
 PYTHON_VERSION="3.11.14"                 # python-build-standalone as uv ships it
 OMLX_URL="https://github.com/jundot/omlx/archive/refs/tags/v$OMLX_VERSION.tar.gz"
-OMLX_SHA256="ccc4939f6ee9ec57a56b8b26333d1e5c0f5b4723d8165ba33cb87832ddac01ac"
+OMLX_SHA256="5449a023373eacbd482f59f397f0b0229b0d4af9ed1d70082cf978d008706147"
 # Resolution date for PyPI packages: a relock picks what existed then, not whatever is newest.
-EXCLUDE_NEWER="2026-11-24T00:00:00Z"
+EXCLUDE_NEWER="2026-12-14T00:00:00Z"
 NAME="pippa-mlx-runtime-$VERSION-arm64"
 ARCHIVE="$OUT/$NAME.tar.gz"
 MANIFEST="$OUT/$NAME.json"
