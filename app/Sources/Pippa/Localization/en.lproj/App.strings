@@ -401,3 +401,15 @@
 "Stays on this Mac. The AI never sees it." = "Stays on this Mac. The AI never sees it.";
 "Password" = "Password";
 "Remember in Keychain" = "Remember in Keychain";
+
+/* Charts, drawings and HTML inside an answer */
+"Series %lld" = "Series %lld";
+"Picture – open in Pippa" = "Picture – open in Pippa";
+"Show Code" = "Show Code";
+"Show Table" = "Show Table";
+"Show Picture" = "Show Picture";
+"Save…" = "Save…";
+"Picture" = "Picture";
+"Value" = "Value";
+"Drawing a chart …" = "Drawing a chart …";
+"Drawing a picture …" = "Drawing a picture …";

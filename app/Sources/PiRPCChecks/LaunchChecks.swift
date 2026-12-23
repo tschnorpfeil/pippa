@@ -36,7 +36,8 @@ import PiRPC
     check("The system prompt follows the language and stays short",
           value(args, after: "--system-prompt") == PippaPiLaunch.systemPrompt(language: "de")
           && PippaPiLaunch.systemPrompt(language: "en") != PippaPiLaunch.systemPrompt(language: "de")
-          && ["de", "en"].allSatisfy { PippaPiLaunch.systemPrompt(language: $0).split(whereSeparator: \.isWhitespace).count < 200 })
+          && ["de", "en"].allSatisfy { PippaPiLaunch.systemPrompt(language: $0).split(whereSeparator: \.isWhitespace).count < 250
+              && PippaPiLaunch.systemPrompt(language: $0).contains("```chart") })
 
     let launcher = PippaPiLaunch.Launcher(executable: URL(fileURLWithPath: "/usr/bin/true"), launcherArguments: ["cli.js"],
                                           piArguments: ["--provider", "pippa-local"], environment: ["PI_OFFLINE": "0", "X": "1"])

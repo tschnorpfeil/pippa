@@ -1,0 +1,105 @@
+import AppKit
+import Network
+import PippaCore
+import WebKit
+
+/// Also run by `Pippa --check-approvals`: a drawing from an answer reaches nothing. A page full of everything that could
+/// call home points at a listener on this Mac; the same page in an ordinary web view proves that the listener would notice.
+@MainActor
+enum ArtifactChecks {
+    static func run() async -> Int32 {
+        var failures: Int32 = 0
+        func check(_ ok: Bool, _ name: String) {
+            print("\(ok ? "PASS" : "FAIL") artifact: \(name)")
+            if !ok { failures += 1 }
+        }
+        guard let trap = await Trap.start() else { check(false, "the listener starts"); return 1 }
+        defer { trap.stop() }
+        let home = "http://127.0.0.1:\(trap.port)"
+        let hostile = """
+        <link rel="stylesheet" href="\(home)/link"><LINK rel=preconnect href="\(home)">
+        <meta http-equiv="refresh" content="0;url=\(home)/refresh">
+        <style>@import url("\(home)/import"); body { background: url("\(home)/css") } @font-face { font-family: f; src: url("\(home)/font") } p { font-family: f }</style>
+        <p id="text">Text</p><img src="\(home)/img" srcset="\(home)/srcset 2x" onerror="document.title='ran'">
+        <svg width="400" height="100"><image href="\(home)/svg" width="10" height="10"/><script>document.title = 'ran'</script></svg>
+        <iframe src="\(home)/frame"></iframe><object data="\(home)/object"></object><embed src="\(home)/embed">
+        <video src="\(home)/video" poster="\(home)/poster" autoplay></video>
+        <script>document.title = 'ran'; fetch('\(home)/fetch'); location = '\(home)/location'</script>
+        <a id="out" href="\(home)/click" ping="\(home)/ping">out</a>
+        <form id="form" action="\(home)/form"><input name="a" value="b"></form><div style="height:300px"></div>
+        """
+
+        let window = NSWindow(contentRect: NSRect(x: -4000, y: -4000, width: 600, height: 400), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        func wait(_ seconds: Double = 5, until done: () -> Bool) async {
+            let end = Date().addingTimeInterval(seconds)
+            while !done(), Date() < end { try? await Task.sleep(for: .milliseconds(50)) }
+        }
+
+        let page = ArtifactWebView.Page.make()
+        let guardian = ArtifactWebView.Coordinator()
+        page.navigationDelegate = guardian
+        page.uiDelegate = guardian
+        var height: CGFloat = 0
+        page.measured = { height = $0 }
+        window.contentView = page
+        window.orderFront(nil)
+        guardian.show(ArtifactPage.html(Artifact(kind: .html, source: hostile, complete: true)), in: page)
+        await wait { height > 0 }
+        check(height > 300, "the page loads and reports its height (\(Int(height)))")
+        // Pippa's own script stands in for the person's click and a form sent by hand.
+        _ = try? await page.callAsyncJavaScript("document.getElementById('out').click(); document.getElementById('form').submit()", arguments: [:], in: nil, contentWorld: .defaultClient)
+        try? await Task.sleep(for: .seconds(1.5))
+        check(trap.hits.isEmpty, "nothing in it reaches the network, not even after a click \(trap.hits)")
+        check(page.title != "ran", "its scripts do not run")
+        check(page.url?.absoluteString == "about:blank", "it stays on its page")
+        let box = try? await page.callAsyncJavaScript("return document.querySelector('svg').getAttribute('viewBox')", arguments: [:], in: nil, contentWorld: .defaultClient) as? String
+        check(box == "0 0 400 100", "a drawing without a viewBox gets one, so it scales")
+
+        let open = WKWebView(frame: page.frame)
+        window.contentView = open
+        open.loadHTMLString(hostile, baseURL: URL(string: home))
+        await wait { !trap.hits.isEmpty }
+        check(!trap.hits.isEmpty, "the listener notices the same page in an ordinary web view")
+        window.orderOut(nil)
+
+        let json = #"{"type":"bar","title":"Kosten","unit":"€","labels":["A","B"],"series":[{"name":"S","values":[1,2.5]}]}"#
+        let png = ArtifactView(artifact: Artifact(kind: .chart, source: json, complete: true), chart: ChartSpec(json: json), style: .chat).png()
+        check(png.flatMap { NSBitmapImageRep(data: $0) }.map { $0.pixelsWide == 1440 && $0.pixelsHigh > 400 } == true, "a chart saves as a picture")
+        return failures == 0 ? 0 : 1
+    }
+
+    /// Counts what connects to a free port on this Mac.
+    private final class Trap: @unchecked Sendable {
+        private let listener: NWListener
+        private let lock = NSLock()
+        private var seen: [String] = []
+        var hits: [String] { lock.withLock { seen } }
+        var port: UInt16 { listener.port?.rawValue ?? 0 }
+
+        private init(_ listener: NWListener) { self.listener = listener }
+
+        static func start() async -> Trap? {
+            let parameters = NWParameters.tcp
+            parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+            guard let listener = try? NWListener(using: parameters) else { return nil }
+            let trap = Trap(listener)
+            let record: @Sendable (String) -> Void = { [weak trap] line in trap?.record(line) }
+            listener.newConnectionHandler = { connection in
+                connection.start(queue: .global())
+                connection.receive(minimumIncompleteLength: 1, maximumLength: 400) { data, _, _, _ in
+                    let line = data.map { String(decoding: $0, as: UTF8.self).prefix { $0 != "\r\n" && $0 != "\r" } } ?? "connected"
+                    record(String(line))
+                    connection.cancel()
+                }
+            }
+            listener.start(queue: .global())
+            for _ in 0..<100 where trap.port == 0 { try? await Task.sleep(for: .milliseconds(20)) }
+            return trap.port == 0 ? nil : trap
+        }
+
+        private func record(_ line: String) { lock.withLock { seen.append(line) } }
+
+        func stop() { listener.cancel() }
+    }
+}

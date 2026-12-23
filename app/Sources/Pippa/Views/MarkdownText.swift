@@ -10,11 +10,13 @@ struct MarkdownText: View {
     var highlights: [String] = []
     /// Sizes and spacing: the chat's reading text, or the smaller rounded text of Pippa Island.
     var style: MarkdownStyle = .chat
+    /// More of the answer is still coming: a picture without its end is announced, not shown as code.
+    var live = false
     private let renderState = State(initialValue: MarkdownRender())
 
     var body: some View {
         VStack(alignment: .leading, spacing: style.blockSpacing) {
-            ForEach(renderState.wrappedValue.blocks(for: text, highlights: highlights, style: style)) { block in
+            ForEach(renderState.wrappedValue.blocks(for: text, highlights: highlights, style: style, live: live)) { block in
                 MarkdownBlockView(block: block, style: style).equatable()
             }
         }
@@ -41,6 +43,7 @@ struct MarkdownStyle {
     var blockSpacing: CGFloat
     /// Added above a heading on top of `blockSpacing`, so a heading sits closer to the text it starts.
     var headingSpace: CGFloat = Space.xs
+    var island = false
 
     @MainActor static let chat = MarkdownStyle(body: Typo.body, heading: Typo.heading, code: Typo.code, cell: Typo.callout,
                                                lineSpacing: Typo.reading, blockSpacing: Space.l, headingSpace: Space.m)
@@ -49,7 +52,7 @@ struct MarkdownStyle {
                                                  heading: { _ in .system(size: 13, weight: .semibold, design: .rounded) },
                                                  code: .system(size: 12, design: .monospaced),
                                                  cell: .system(size: 12, design: .rounded),
-                                                 lineSpacing: 3, blockSpacing: Space.ml)
+                                                 lineSpacing: 3, blockSpacing: Space.ml, island: true)
 }
 
 /// One block with its inline Markdown already styled. `stamp` changes whenever its content does, so comparing two is
@@ -61,6 +64,8 @@ struct RenderedBlock: Identifiable, Equatable {
         case list([(text: AttributedString, indent: Int)], ordered: Bool)
         case quote(AttributedString)
         case code(String)
+        case artifact(Artifact, ChartSpec?)
+        case drawing(Artifact.Kind)
         case table([AttributedString], [[AttributedString]], numeric: [Bool])
         case rule
     }
@@ -78,6 +83,7 @@ final class MarkdownRender {
     private var stream = MarkdownStream()
     private var restarts = 0
     private var highlights: [String] = []
+    private var live = false
     private var closed: [RenderedBlock] = []
     private var openSource: [MarkdownBlock] = []
     private var open: [RenderedBlock] = []
@@ -85,7 +91,7 @@ final class MarkdownRender {
 
     private var style: MarkdownStyle?
 
-    func blocks(for text: String, highlights: [String], style: MarkdownStyle) -> [RenderedBlock] {
+    func blocks(for text: String, highlights: [String], style: MarkdownStyle, live: Bool) -> [RenderedBlock] {
         self.style = style
         stream.update(text)
         if highlights != self.highlights || stream.restarts != restarts {
@@ -98,8 +104,9 @@ final class MarkdownRender {
         for index in closed.count..<stream.closed.count {
             closed.append(render(stream.closed[index], id: index))
         }
-        if stream.open != openSource || open.first.map({ $0.id != closed.count }) == true {
+        if stream.open != openSource || live != self.live || open.first.map({ $0.id != closed.count }) == true {
             openSource = stream.open
+            self.live = live
             open = stream.open.enumerated().map { render($1, id: closed.count + $0) }
         }
         return closed + open
@@ -115,6 +122,11 @@ final class MarkdownRender {
         case .list(let items, let ordered): content = .list(items.map { (marked($0.text, code: body), $0.indent) }, ordered: ordered)
         case .quote(let text): content = .quote(marked(text, code: body))
         case .code(let text): content = .code(text)
+        case .artifact(let artifact) where !artifact.complete: content = live ? .drawing(artifact.kind) : .code(artifact.source)
+        case .artifact(let artifact) where artifact.kind == .chart:
+            // Numbers that do not add up are shown as they came.
+            content = ChartSpec(json: artifact.source).map { .artifact(artifact, $0) } ?? .code(artifact.source)
+        case .artifact(let artifact): content = .artifact(artifact, nil)
         case .table(let header, let rows):
             content = .table(header.map { Self.plainCode(MarkdownText.inline($0), font: cell) },
                              rows.map { $0.map { Self.plainCode(MarkdownText.inline($0), font: cell) } },
@@ -180,6 +192,11 @@ private struct MarkdownBlockView: View, Equatable {
             }
         case .code(let text):
             CodeBlock(text: text, font: style.code)
+        case .artifact(let artifact, let chart):
+            // Another picture is another view: the web view loads its page once.
+            ArtifactView(artifact: artifact, chart: chart, style: style).id(artifact.source)
+        case .drawing(let kind):
+            ArtifactPlaceholder(kind: kind, style: style)
         case .table(let header, let rows, let numeric):
             MarkdownTable(header: header, rows: rows, numeric: numeric, font: style.cell)
         case .rule:

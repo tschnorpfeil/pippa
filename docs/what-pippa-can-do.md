@@ -58,6 +58,9 @@ A few more things she can do when you ask:
 
 - **Documents.** Questions about PDFs (also locked ones: she asks for the password in a secure field the AI never sees), Word files, spreadsheets and photos of documents, with text recognition for
   scans.
+- **Charts and drawings.** Ask for a chart, a flow or an overview and it appears in the answer. A chart shows its numbers
+  as a table and saves as a picture; drawings and HTML save as files. They are shown without scripts and without
+  internet access. The island shows charts; drawings open in her window.
 - **Photos.** Find matching photos in your Photos library.
 - **The web.** Look something up online, after showing you the exact search text and getting your OK. When a page needs
   clicking through, she opens it in a browser panel in her window, asks before each new site and each click, typed text

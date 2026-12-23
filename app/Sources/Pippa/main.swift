@@ -72,7 +72,8 @@ if CommandLine.arguments.dropFirst().contains("--check-approvals") {
     Task { @MainActor in
         let approvals = await ApprovalsChecks.run()
         let admission = await SharingRouteChecks.admission()
-        exit(max(approvals, ConversationStoreChecks.run(), SharingRouteChecks.run(), admission, AnswerRetryChecks.run()))
+        let artifacts = await ArtifactChecks.run()
+        exit(max(approvals, ConversationStoreChecks.run(), SharingRouteChecks.run(), admission, AnswerRetryChecks.run(), artifacts))
     }
     app.run()
 }

@@ -401,3 +401,15 @@
 "Stays on this Mac. The AI never sees it." = "Bleibt auf diesem Mac. Die KI bekommt es nie zu sehen.";
 "Password" = "Passwort";
 "Remember in Keychain" = "Im Schlüsselbund merken";
+
+/* Charts, drawings and HTML inside an answer */
+"Series %lld" = "Reihe %lld";
+"Picture – open in Pippa" = "Bild – in Pippa öffnen";
+"Show Code" = "Code zeigen";
+"Show Table" = "Tabelle zeigen";
+"Show Picture" = "Bild zeigen";
+"Save…" = "Sichern …";
+"Picture" = "Bild";
+"Value" = "Wert";
+"Drawing a chart …" = "Zeichnet ein Diagramm …";
+"Drawing a picture …" = "Zeichnet ein Bild …";
