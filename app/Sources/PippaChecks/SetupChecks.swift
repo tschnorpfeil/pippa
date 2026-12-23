@@ -800,7 +800,15 @@ func runSetupFlowChecks() async {
         _ = try installFakeBundledModel(support: r.support, key: ornith)
         let earlier = PiSetupFlow(roots: r, model: ModelCatalog.bundled().model(ornith)!, contextWindow: 16384, searchRoots: [], runtime: runtime)
         let first = earlier.prepare()
-        let launch = ((try? JSONSerialization.jsonObject(with: Data(contentsOf: PiLocalServer.launchFile(support: r.support)))) as? [String: Any])?["modelID"] as? String
+        func launchModel() -> String? { ((try? JSONSerialization.jsonObject(with: Data(contentsOf: PiLocalServer.launchFile(support: r.support)))) as? [String: Any])?["modelID"] as? String }
+        let launch = launchModel()
+        // The model is there (another program had it), the runtime is not yet: also no switch before the question.
+        let qwen = "qwen4-35b-a3b-oQ3h"
+        _ = try installFakeBundledModel(support: r.support, key: qwen)
+        let noRuntime = MLXRuntime(support: r.support, environment: [:], manifest: fakeRuntimeManifest(size: 123_456, sha256: String(repeating: "0", count: 64)))!
+        let bigger = ModelCatalog.bundled().model(qwen)!
+        let early = PiSetupFlow(roots: r, model: bigger, contextWindow: 32768, searchRoots: [], runtime: noRuntime, freeSpace: { _ in .max }).prepare()
+        let untouched = PiInstaller.providerModelIDs(modelsJSON: r.modelsJSON) == [ornith] && launchModel() == ornith
         let (model, data) = dummyModel()
         func flow(_ free: Int64) -> PiSetupFlow {
             PiSetupFlow(roots: r, model: model, contextWindow: 4096, searchRoots: [], runtime: runtime, download: stubDownload(data), freeSpace: { _ in free })
@@ -811,11 +819,15 @@ func runSetupFlowChecks() async {
         let waiting = PiInstaller.providerModelIDs(modelsJSON: r.modelsJSON)
         let done = await next.download { _, _ in }
         let after = PiInstaller.providerModelIDs(modelsJSON: r.modelsJSON)
+        // Both there: models.json and the launch file name the new one.
+        let switched = PiSetupFlow(roots: r, model: bigger, contextWindow: 32768, searchRoots: [], runtime: runtime).prepare()
+        let named = PiInstaller.providerModelIDs(modelsJSON: r.modelsJSON) == [qwen] && launchModel() == qwen
         var refused = false
         if case .failed(let problem) = full, case .notEnoughSpace? = problem.failure { refused = true }
-        let ok = first == .ready(adoptedFrom: nil) && launch == ornith && refused && question == .askDownload(bytes: Int64(data.count))
+        let ok = first == .ready(adoptedFrom: nil) && launch == ornith && early == .askDownload(bytes: 123_456) && untouched
+            && switched == .ready(adoptedFrom: nil) && named && refused && question == .askDownload(bytes: Int64(data.count))
             && waiting == [ornith] && done == .ready(adoptedFrom: nil) && after == [model.key]
-        if !ok { print("   ", first, launch ?? "-", full, question, waiting, done, after) }
+        if !ok { print("   ", first, launch ?? "-", early, untouched, switched, named, full, question, waiting, done, after) }
         return ok
     }
 

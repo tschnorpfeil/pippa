@@ -690,6 +690,8 @@ final class PiSession {
             do { try PiLocalServer.publishLaunchFile(plan, support: launchSupport) }
             catch { UserMessage.record(error, context: "launch-file") }
         }.value
+        // A second caller (typing and sending at once) may have created it meanwhile: never stop that one.
+        if let localServer, localPlan == plan { return localServer }
         if let old = localServer { await old.stop() }
         let server = PiLocalServer.server(plan, logDirectory: support)
         localServer = server; localPlan = plan

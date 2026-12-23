@@ -106,20 +106,22 @@ public final class PiSetupFlow: @unchecked Sendable {
         case .modelReady(_, .some, let source): lock.withLock { adopted = source }
         default: break
         }
-        // While the new model is still to be downloaded, `pi` in the terminal keeps the one it has (a catalog update).
-        if !(modelMissing && earlierModelWorks), case .failed(let failure) = installer.perform(.provider, options).outcome {
+        // While something is still to be downloaded, `pi` in the terminal keeps the model it has (a catalog update).
+        let needsDownload = modelMissing || missing > 0 || runtime?.isInstalled != true
+        if !(needsDownload && earlierModelWorks), case .failed(let failure) = installer.perform(.provider, options).outcome {
             return .failed(PiSetupProblem(failure))
         }
-        if modelMissing || missing > 0 || runtime?.isInstalled != true {
+        if needsDownload {
             if let shortfall = spaceShortfall(remaining: room) { return .failed(PiSetupProblem(.notEnoughSpace(bytes: shortfall))) }
             return .askDownload(bytes: missing)
         }
-        if case .failed(let failure) = installer.perform(.ready, options).outcome { return .failed(PiSetupProblem(failure)) }
-        // `ready` removes the earlier model, so the terminal's launch file must name this one now, not after the next chat.
+        // `ready` removes the earlier model, so the terminal's launch file names this one first. A failure is not fatal:
+        // the next start of Pippa and the next chat write it again.
         do {
             let plan = try PiLocalServer.plan(roots: installer.roots, modelID: model.key, runtime: runtime)
             try PiLocalServer.publishLaunchFile(plan, support: installer.roots.support)
         } catch { UserMessage.record(error, context: "launch-file") }
+        if case .failed(let failure) = installer.perform(.ready, options).outcome { return .failed(PiSetupProblem(failure)) }
         return .ready(adoptedFrom: lock.withLock { adopted })
     }
 
