@@ -34,18 +34,19 @@ try {
 
   // Link previews: the first screen without the navigation.
   const bare = '.site-head,.sec,.site-foot,.hero .act{display:none!important}body{overflow:hidden}';
-  const layout = () => run('dispatchEvent(new Event("resize"))');
+  // The page places the files again only when its size really changes, so go one pixel taller after adding the styles.
+  const layout = (width, height) => send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
   for (const [page, out] of [['', 'og.jpg'], ['en/', 'og-en.jpg']]) {
-    await open(page, 1200, 630, 1, true);
-    await style(`${bare}.desk{min-height:630px;padding:70px 24px 60px}.hero h1{font-size:120px}.lede{font-size:25px;max-width:700px}.hand{display:none}`);
-    await layout(); await sleep(300);
+    await open(page, 1200, 629, 1, true);
+    await style(`${bare}.desk{padding:74px 24px 70px}.hero h1{font-size:122px}.lede{font-size:27px;max-width:760px}.hand{display:none}`);
+    await layout(1200, 630); await sleep(300);
     for (const q of [90, 84, 78, 70]) { const file = path.join(root, 'site', out); await shot(file, 'jpeg', q); if (execFileSync('stat', ['-f', '%z', file]) < 150_000) break; }
   }
 
   // The README animation, 12 frames a second in real time.
-  await open('en/', 1100, 720, 1, false);
-  await style(`${bare}.desk{min-height:720px;padding:80px 24px 170px}.hand{display:none}.nudge #go{animation:none}`);
-  await layout(); await sleep(300);
+  await open('en/', 1100, 719, 1, false);
+  await style(`${bare}.hand{display:none}.nudge #go{animation:none}`);
+  await layout(1100, 720); await sleep(300);
   const start = Date.now(), frames = [], clicks = [1500, 6500];
   while (Date.now() - start < 9500) {
     const at = Date.now() - start;
@@ -55,7 +56,7 @@ try {
   }
   writeFileSync(path.join(work, 'list.txt'), frames.map(([f, at], i) => `file '${f}'\nduration ${(((frames[i + 1]?.[1] ?? at + 80) - at) / 1000).toFixed(3)}`).join('\n'));
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', path.join(work, 'list.txt'), '-vf',
-    'fps=12,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=64:stats_mode=full[p];[b][p]paletteuse=dither=none:diff_mode=rectangle', path.join(root, 'docs/images/demo-undo.gif')]);
+    'fps=12,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=200:stats_mode=full[p];[b][p]paletteuse=dither=none:diff_mode=rectangle', path.join(root, 'docs/images/demo-undo.gif')]);
   ws.close();
   console.log(`Link previews and docs/images/demo-undo.gif written (${frames.length} frames).`);
 } finally { chrome.kill(); server.kill(); await sleep(300); rmSync(work, { recursive: true, force: true }); }

@@ -45,18 +45,17 @@ for (const [lang, html] of Object.entries(pages)) {
   assert.ok(head.includes(`<a class="langsw" href="${other[0]}" hreflang="${other[1]}" lang="${other[1]}" data-lang="${other[1]}">`), `${lang}: header language toggle missing`);
   assert.doesNotMatch(html, /location\.(replace|assign)\(/, `${lang}: requested locale is redirected`);
   assert.match(html, /<ol class="steps">(?:<li\b[^>]*>[\s\S]*?<\/li>){3}<\/ol>/, `${lang}: getting-started steps missing`);
-  // The first screen: the download, the link that opens the requirements answer, and a page that Pippa tidies and
+  // The first screen: the download, the link that leads to the requirements, and a page that Pippa tidies and
   // untidies. Every file has a folder, and every state has its words.
   assert.match(html, /<a class="link2" href="#passt">/, `${lang}: hero link to the requirements missing`);
-  assert.match(html, /<details id="passt">/, `${lang}: requirements answer missing`);
+  assert.match(html, /<div class="spec" id="passt">/, `${lang}: requirements table missing`);
   assert.equal(count(html, /class="d"/g), 4, `${lang}: four folders`);
   const folders = [...html.matchAll(/class="f" data-t="(\d)"/g)].map(m => +m[1]);
   assert.ok(folders.length >= 14 && folders.every(n => n < 4), `${lang}: a file without a folder`);
   assert.match(html, /<p id="say" aria-live="polite" data-ask="[^"]+" data-work="[^"#]*#[^"]*" data-done="[^"#]*#[^"]*" data-undone="[^"]+">/, `${lang}: a state of the tidy-up has no words or no file count`);
   assert.match(html, /<button type="button" id="go" data-ask="[^"]+" data-done="(Rückgängig|Undo)">/, `${lang}: tidy and Undo button missing`);
-  // The Send question can be answered both ways and asked again. Its people are marked as made up.
+  // The Send question can be answered both ways and asked again.
   for (const what of ['no', 'send', 'again']) assert.equal(count(html, new RegExp(`data-do="${what}"`, 'g')), 1, `${lang}: button ${what} missing`);
-  assert.ok(count(t, /erfunden|made up|made-up/g) >= 3, `${lang}: examples not marked as made up`);
   const faqs = count(html, /<details\b/g);
   assert.ok(faqs >= 5 && faqs <= 7, `${lang}: FAQ should have five to seven answers`);
   // Pictures exist and match the page's language.
@@ -65,9 +64,8 @@ for (const [lang, html] of Object.entries(pages)) {
     assert.ok(m[1].endsWith(`-${lang}.webp`), `${lang}: ${m[1]} is in the other language`);
   }
   // Every download button fetches the DMG; the hero one keeps its id for the visit count.
-  for (const m of html.matchAll(/<a class="btn[^"]*\bdl\b[^"]*"[^>]*>/g)) assert.match(m[0], /href="https:\/\/github\.com\/tschnorpfeil\/pippa\/releases\/latest\/download\/Pippa\.dmg"/, `${lang}: download button without the DMG`);
+  for (const m of html.matchAll(/<a class="[^"]*\bdl\b[^"]*"[^>]*>/g)) assert.match(m[0], /href="https:\/\/github\.com\/tschnorpfeil\/pippa\/releases\/latest\/download\/Pippa\.dmg"/, `${lang}: download button without the DMG`);
   assert.match(html, /<a class="btn dl" id="heroDl" /, `${lang}: hero download missing`);
-  assert.match(html, /class="mob-note"/, `${lang}: phone note missing`);
   // Template punctuation: no middle-dot strings or arrows glued to link text.
   assert.doesNotMatch(t, / · /, `${lang}: middle-dot meta string in copy`);
   assert.doesNotMatch(t, /[→↑]/, `${lang}: arrow in copy`);

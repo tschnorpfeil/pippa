@@ -5,16 +5,17 @@ For the website, the README, release notes and posts. Checked against version 1.
 ## What we say first
 
 **Does your Mac look like this?** The website opens as a desktop covered in loose files. Pippa tidies it, and Undo puts
-the mess back. Visitors have seen the two things that matter before they read a paragraph: she does the job, and you can
-take it back.
+the mess back. It shows both things that matter: she does the job, and you can take it back.
 
 German: **Sieht dein Mac auch so aus?**
 
-In a sentence: *Pippa is a free Mac app that tidies up your files, finds the emails you haven't answered yet and drafts
-a reply.* / *Pippa ist eine kostenlose Mac-App. Sie räumt deine Dateien auf, findet Mails, die du noch nicht beantwortet
-hast, und schreibt einen Entwurf für die Antwort.*
+In a sentence: *Pippa is a free AI agent for your Mac. She drafts emails, adds appointments and fills out forms.* /
+*Pippa ist eine kostenlose KI-Agentin für deinen Mac. Sie schreibt Mails, trägt Termine ein und füllt Formulare aus.*
 
-For page titles: *Pippa tidies up your Mac* / *Pippa räumt deinen Mac auf*.
+The desktop already shows that she sorts files, so the sentence names other jobs. Never introduce her as an app that
+sorts files. Show examples as jobs with a result ("Remind me to pay this bill."), not as questions to a search box.
+
+For page titles: *Pippa, a free AI agent for your Mac* / *Pippa, deine kostenlose KI-Agentin für den Mac*.
 
 ## Why this and not something else
 
@@ -51,46 +52,51 @@ Not yet: mini apps and "Pippa knows your life". They are not in the app.
 | Sorting hundreds of emails needs an online AI. | Handles any workload |
 | Pippa asks before she sends an email. | You stay in control |
 
-Write the way you would explain it to a friend at the kitchen table, in whole sentences. Name the file, the person, the
-button. Use the button names from the app. Say what does not work.
+Cut first. A section needs a headline and at most one short sentence, and some need no sentence. The drawing or the demo
+carries the point.
 
-Read it aloud before you publish it. These are the patterns that made earlier drafts sound machine-written:
-
-- Slogans in clipped pairs: "Said and done. Or undone."
-- Headlines that could belong to any app: "Your data stays yours."
-- A sentence that says what something is not before it says what it is.
-- Three of everything.
-- Noun phrases where a person would use a verb: "Changes saved with Undo" for "You can undo it".
-
-Pictures come from the app or from the website demo, with made-up data, and say so.
+- Say what she does. Leave out why, how it feels and what follows from it.
+- Limits go in the FAQ, in one or two sentences.
+- No disclaimers under pictures and examples. Use invented names and data.
+- No slogans ("Said and done. Or undone."), no jokes on the side, no three of everything.
+- Name the file, the person, the button. Use the button names from the app.
+- German and English are written separately, not translated.
 
 ## The look
 
-Flat yellow, black outlines, no shadows or gradients. Bagel Fat One for headlines, the system font for the rest, Gochi
-Hand for one handwritten note. The drawings are icons of ordinary files. Pippa is the black shape at the top edge of the
-screen, as in the app.
+Pippa's blue for the first screen and the last, yellow, coral and paper between them. Black outlines, no shadows or
+gradients. Pippa's own buttons are blue on black, download buttons are white on blue. Bagel Fat One for headlines, the
+system font for the rest, Gochi Hand for one handwritten note. The drawings are icons of ordinary files.
+
+Pippa is the black shape at the top edge of the screen, as in the app. Her face is blue while she waits or works, green
+when she is done and red for a moment after Undo or "Don't Send".
+
+Scrolling tidies. Each section arrives crooked and is straight once it fills the screen; scrolling back undoes it. The
+first screen always fits the window, files and folders included.
 
 ## Ready to post
 
-**One line.** Pippa is a free, open-source Mac assistant that sorts files, finds unanswered emails and drafts replies.
-You see what she changed and can undo it.
+**One line.** Pippa is a free, open-source AI agent for your Mac. Ask her to reply to an email and add the appointment
+to Calendar. One click undoes both changes.
 
-**Show HN.** Title: *Show HN: Pippa, a Mac assistant with an undo button (local AI, MIT)*
+**Show HN.** Title: *Show HN: Pippa, an open-source Mac AI agent with Undo*
 
-> I made a Mac assistant that works in your own files, Mail and Calendar. You press ⌥ Space and say "tidy up my
-> Downloads" or "which emails still need an answer from me".
+> I built an AI agent for my Mac. I press ⌥ Space and ask her which emails I still need to answer. Then I can say
+> “Tell Clara Tuesday works and put it on my calendar.”
 >
-> Every tool has a class in code. Sorting files or adding an appointment runs at once and is written to a journal, and
-> Undo works from that journal. Sending an email waits for a button. The model has no say in that. Known gap: a move to
-> another drive has no Undo yet.
+> Pippa saves the reply as a draft and adds the appointment. The app records both changes in a journal so one click
+> can undo them. Sending requires a separate click on Send, enforced in code. Undo doesn’t cover moves between drives
+> yet.
 >
-> It runs a 9B model on Macs with 16 GB and a larger one from 32 GB, through oMLX. The small model is fine for letters,
-> replies and finding files. It fails at big jobs: in our test with 240 emails it moved none of them, while an online
-> model sorted all 190 that belonged in a folder. You can connect one if you want.
+> Pippa runs a 9B model through oMLX on Macs with 16 GB of memory and a larger model on Macs with 32 GB or more. The
+> smaller model handles everyday jobs, but in our 240-email test it didn’t move a single message. An online model with
+> Mac access correctly filed all 190 messages that belonged in folders.
 >
-> Needs Apple silicon and macOS 26.2. Native Swift, MIT.
+> Requires Apple silicon and macOS 26.2 or later. Written in Swift, MIT licensed.
 
-**r/macapps.** Title: *Pippa: free, open-source assistant that tidies files and drafts replies, with an Undo button under each answer*
+**r/macapps.** Title: *Pippa: a free, open-source AI agent for Mac that can tidy your Downloads and undo it in one
+click*
 
-**Deutsch, kurz.** Pippa räumt Ordner auf, findet Rechnungen und entwirft Antworten auf deinem Mac. Was sie geändert hat,
-nimmst du mit einem Klick zurück. Kostenlos, Open Source, die KI läuft auf deinem Mac.
+**Deutsch, kurz.** Pippa ist eine kostenlose KI-Agentin für deinen Mac. Sag ihr, dass der Termin am Dienstag passt.
+Sie legt die Antwort als Entwurf in Mail ab und trägt den Termin im Kalender ein. Beides kannst du mit einem Klick
+rückgängig machen. Open Source, ab 16 GB Arbeitsspeicher auch offline.
