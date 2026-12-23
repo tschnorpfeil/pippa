@@ -339,6 +339,8 @@ func runSetupChecks() async {
         let models = [PiProviderModel(id: ornith, name: "Ornith", contextWindow: 16384),
                       PiProviderModel(id: inkling, name: "Inkling 2 Mini", contextWindow: 32768, maxTokens: 16384, input: ["text", "image"]),
                       PiProviderModel(id: "other-model", name: "Other", contextWindow: 32768)]
+        let qwen = "qwen4-35b-a3b-oQ3h"
+        let qwenLevels = PiModelTuning.merge(into: [:], models: [PiProviderModel(id: qwen, name: "Qwen", contextWindow: 32768)])["modelThinkingLevels"] as? [String: String]
         let wrote = PiInstaller(roots: r).writeModelTuning(models: models)
         let doc = try JSONSerialization.jsonObject(with: Data(contentsOf: r.piSettingsJSON)) as? [String: Any]
         let overrides = (doc?["compaction"] as? [String: Any])?["modelOverrides"] as? [String: [String: Int]]
@@ -378,6 +380,7 @@ func runSetupChecks() async {
             && levels?["pippa-local/\(ornith)"] == "medium" && levels?["pippa-local/\(inkling)"] == "medium"
             && levels?["pippa-local/other-model"] == "high"
             && kept?["pippa-local/\(ornith)"] == "off"
+            && qwenLevels?["pippa-local/\(qwen)"] == "low"
             && PiReasoningStyle.of(modelKey: ornith) == .enableThinking
             && PiReasoningStyle.of(modelKey: inkling) == .reasoningEffort
             && PiReasoningStyle.of(modelKey: "other-model") == nil
@@ -785,6 +788,34 @@ func runSetupFlowChecks() async {
             && ModelDownloader(directory: modelFolder(r, model)).isInstalled(model)
             && text.contains("10") && text.contains("GB") && !text.contains("Pi ")
         if !ok { print("   ", question, done, seen.all, text) }
+        return ok
+    }
+
+    await checkAsync("Setup: a new catalog model leaves the installed one in models.json until it is downloaded") {
+        let home = fakeHome("flow-switch"); defer { discard(home) }
+        let payload = try fakePayload(in: home.appendingPathComponent("src"))
+        let r = roots(home, payload)
+        let runtime = installedRuntime(r)
+        let ornith = "ornith-1.5-9b-mlx-4bit"
+        _ = try installFakeBundledModel(support: r.support, key: ornith)
+        let earlier = PiSetupFlow(roots: r, model: ModelCatalog.bundled().model(ornith)!, contextWindow: 16384, searchRoots: [], runtime: runtime)
+        let first = earlier.prepare()
+        let launch = ((try? JSONSerialization.jsonObject(with: Data(contentsOf: PiLocalServer.launchFile(support: r.support)))) as? [String: Any])?["modelID"] as? String
+        let (model, data) = dummyModel()
+        func flow(_ free: Int64) -> PiSetupFlow {
+            PiSetupFlow(roots: r, model: model, contextWindow: 4096, searchRoots: [], runtime: runtime, download: stubDownload(data), freeSpace: { _ in free })
+        }
+        let full = flow(0).prepare()
+        let next = flow(.max)
+        let question = next.prepare()
+        let waiting = PiInstaller.providerModelIDs(modelsJSON: r.modelsJSON)
+        let done = await next.download { _, _ in }
+        let after = PiInstaller.providerModelIDs(modelsJSON: r.modelsJSON)
+        var refused = false
+        if case .failed(let problem) = full, case .notEnoughSpace? = problem.failure { refused = true }
+        let ok = first == .ready(adoptedFrom: nil) && launch == ornith && refused && question == .askDownload(bytes: Int64(data.count))
+            && waiting == [ornith] && done == .ready(adoptedFrom: nil) && after == [model.key]
+        if !ok { print("   ", first, launch ?? "-", full, question, waiting, done, after) }
         return ok
     }
 
