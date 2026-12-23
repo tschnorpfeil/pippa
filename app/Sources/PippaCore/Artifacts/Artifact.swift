@@ -45,7 +45,7 @@ public struct ChartSpec: Equatable, Sendable {
               let kind = Kind(rawValue: raw.type.lowercased()) else { return nil }
         let labels = raw.labels.map(\.text)
         let rows = raw.series ?? raw.values.map { [Raw.Row(name: nil, values: $0)] } ?? []
-        guard !labels.isEmpty, labels.count <= Self.maxPoints, !rows.isEmpty, rows.count <= 50,
+        guard !labels.isEmpty, labels.count <= Self.maxPoints, !rows.isEmpty, rows.count <= 20,
               rows.allSatisfy({ $0.values.count == labels.count }),
               rows.contains(where: { $0.values.contains { $0 != nil } }) else { return nil }
         self.kind = kind
@@ -74,9 +74,14 @@ public struct ChartSpec: Equatable, Sendable {
     /// Digits after the decimal point, the same for every number of the chart; money has two or none.
     public var decimals: Int {
         let values = series.flatMap(\.values).compactMap { $0 }
-        func whole(_ value: Double) -> Bool { abs(value - value.rounded()) < 0.005 }
-        if values.allSatisfy(whole) { return 0 }
-        return !["€", "$", "£", "EUR", "USD", "CHF", "GBP"].contains(unit) && values.allSatisfy { whole($0 * 10) } ? 1 : 2
+        let largest = values.map(abs).max() ?? 0
+        // Two digits are enough from 1 up; smaller numbers get as many as it takes to tell them apart.
+        let most = largest >= 1 || largest == 0 ? 2 : min(8, 2 + Int(-log10(largest).rounded(.down)))
+        let needed = (0..<most).first { digits in
+            let scale = pow(10, Double(digits))
+            return values.allSatisfy { abs($0 - ($0 * scale).rounded() / scale) < pow(10, -Double(most)) / 2 }
+        } ?? most
+        return needed == 1 && ["€", "$", "£", "EUR", "USD", "CHF", "GBP"].contains(unit) ? 2 : needed
     }
 
     /// The JSON, read forgivingly where the meaning is clear: years as numbers, `values` without `series`.

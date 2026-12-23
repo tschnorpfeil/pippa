@@ -56,6 +56,23 @@ enum ArtifactChecks {
         let box = try? await page.callAsyncJavaScript("return document.querySelector('svg').getAttribute('viewBox')", arguments: [:], in: nil, contentWorld: .defaultClient) as? String
         check(box == "0 0 400 100", "a drawing without a viewBox gets one, so it scales")
 
+        // Short content is not stretched to the view, a stray end tag hides nothing, a width in percent is no viewBox.
+        func measured(_ source: String) async -> (CGFloat, WKWebView) {
+            let page = ArtifactWebView.Page.make(), guardian = ArtifactWebView.Coordinator()
+            page.navigationDelegate = guardian
+            var height: CGFloat = 0
+            page.measured = { height = $0 }
+            window.contentView = page
+            guardian.show(ArtifactPage.html(Artifact(kind: .html, source: source, complete: true)), in: page)
+            await wait { height > 0 }
+            return (height, page)
+        }
+        let short = await measured("<p>a</p>").0, stray = await measured("<p>a</p></div></div><div style='height:700px'>b</div>").0
+        check(short > 20 && short < 120 && stray > 700, "the height follows the content (\(Int(short)), \(Int(stray)))")
+        let percent = await measured("<svg width='100%' height='200'><rect width='9' height='9'/></svg>").1
+        let has = try? await percent.callAsyncJavaScript("return document.querySelector('svg').hasAttribute('viewBox')", arguments: [:], in: nil, contentWorld: .defaultClient) as? Bool
+        check(has == false, "a width in percent makes no viewBox")
+
         let open = WKWebView(frame: page.frame)
         window.contentView = open
         open.loadHTMLString(hostile, baseURL: URL(string: home))

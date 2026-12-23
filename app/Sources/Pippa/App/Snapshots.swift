@@ -161,7 +161,7 @@ enum Snapshots {
             ("cards", { chat.showSample(sampleCards() + sampleConversations(), current: "cards", answering: false) }, 1480, false, false),
             // An answer from the web: the pill with the sites stacked, closed and open.
             // Charts in the answer; drawings and HTML need PIPPA_SNAPSHOT_LIVE=1 (the window server draws web views).
-            ("artifacts-charts", { chat.showSample(sampleCharts(island: false), current: "charts", answering: false) }, 2300, false, false),
+            ("artifacts-charts", { chat.showSample(sampleCharts(island: false), current: "charts", answering: false) }, 3000, false, false),
             ("artifacts-pages", { chat.showSample(samplePages(), current: "pages", answering: false) }, 1300, false, false),
             ("artifacts-writing", { chat.showSample(sampleDrawing(), current: "drawing", answering: true, writing: true) }, 760, false, false),
             ("web-sources", { chat.showSample(sampleWeb() + sampleConversations(), current: "web", answering: false) }, 760, false, false),
@@ -530,6 +530,8 @@ enum Snapshots {
             #"{"type":"bar","title":"Strom und Gas","unit":"€","labels":["Q1","Q2","Q3","Q4"],"series":[{"name":"Strom","values":[210,180,175,230]},{"name":"Gas","values":[420,190,90,380]}]}"#,
             #"{"type":"bar","title":"Ausgaben im November","unit":"€","labels":["Miete und Nebenkosten","Lebensmittel","Versicherungen","Mobilität","Freizeit und Kultur","Erstattung Krankenkasse"],"values":[1240,512.4,186,96.5,143,-88.2]}"#,
             #"{"type":"line","title":"Depotwert","unit":"€","labels":["Jan","Feb","Mär","Apr","Mai","Jun","Jul","Aug","Sep","Okt","Nov","Dez"],"series":[{"name":"ETF Welt","values":[10200,10450,10100,10800,11200,11150,11600,null,11900,12400,12650,13010]},{"name":"Anleihen","values":[8000,8020,8050,8010,8080,8120,8150,8160,8200,8210,8260,8300]}]}"#,
+            #"{"type":"bar","title":"Mit Lücken","labels":["Jan","Feb","Mär"],"series":[{"name":"A","values":[null,null,10]},{"name":"B","values":[20,null,30]}]}"#,
+            #"{"type":"line","title":"Enger Bereich","labels":["Mo","Di","Mi"],"values":[10010,10020,10040]}"#,
             #"{"type":"area","title":"Schritte","labels":["Mo","Di","Mi","Do","Fr","Sa","So"],"values":[6400,8200,5100,9300,7800,12400,4300]}"#,
         ]
         let pie = #"{"type":"pie","title":"Aufteilung","unit":"%","labels":["MSCI World","Anleihen","Tagesgeld"],"values":[62,20,18]}"#

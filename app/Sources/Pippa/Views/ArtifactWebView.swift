@@ -42,21 +42,29 @@ struct ArtifactWebView: NSViewRepresentable {
         /// Loads the page once the block on every address is in place. Without the block nothing loads.
         func show(_ html: String, in page: Page) {
             Task { @MainActor [weak page] in
-                guard let rules = await Self.blockAll(), let page else { return }
+                // Also not when the card is gone by now.
+                guard let rules = await Self.blockAll(), let page, page.measured != nil else { return }
                 page.configuration.userContentController.add(rules)
                 loading = true
                 page.loadHTMLString(html, baseURL: nil)
             }
         }
 
-        private static var rules: WKContentRuleList?
+        /// Compiled once for all cards; a failure is tried again with the next card.
+        private static var rules: Task<WKContentRuleList?, Never>?
         private static func blockAll() async -> WKContentRuleList? {
-            if let rules { return rules }
+            let task = rules ?? Task { await compile() }
+            rules = task
+            let list = await task.value
+            if list == nil { rules = nil }
+            return list
+        }
+
+        private static func compile() async -> WKContentRuleList? {
             let json = "[" + ["https?:", "wss?:", "ftp:", "file:"].map {
                 #"{"trigger":{"url-filter":"^\#($0)"},"action":{"type":"block"}}"#
             }.joined(separator: ",") + "]"
-            rules = try? await WKContentRuleListStore.default()?.compileContentRuleList(forIdentifier: "pippa-artifact", encodedContentRuleList: json)
-            return rules
+            return try? await WKContentRuleListStore.default()?.compileContentRuleList(forIdentifier: "pippa-artifact", encodedContentRuleList: json)
         }
 
         /// Only Pippa's own load goes through; a link or a redirect in the page goes nowhere.
@@ -69,12 +77,18 @@ struct ArtifactWebView: NSViewRepresentable {
         func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction,
                      windowFeatures: WKWindowFeatures) -> WKWebView? { nil }
 
-        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { (webView as? Page)?.measure() }
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            guard let page = webView as? Page else { return }
+            page.loaded = true
+            page.measure()
+        }
     }
 
     final class Page: WKWebView {
         var measured: ((CGFloat) -> Void)?
+        var loaded = false
         private var measuredWidth: CGFloat = 0
+        private var measurement = 0
         private var contentHeight: CGFloat = 0
 
         static func make() -> Page {
@@ -94,19 +108,24 @@ struct ArtifactWebView: NSViewRepresentable {
 
         /// Pippa's own script, apart from the page: an SVG without a viewBox gets one so it scales, then the height.
         func measure() {
-            guard measured != nil else { return }
+            guard measured != nil, loaded, bounds.width > 0 else { return }
             measuredWidth = bounds.width
+            measurement += 1
+            let current = measurement
             let script = """
             const root = document.getElementById(id);
-            for (const svg of root.querySelectorAll('svg:not([viewBox])')) {
-                const w = parseFloat(svg.getAttribute('width')), h = parseFloat(svg.getAttribute('height'));
+            for (const svg of document.querySelectorAll('svg:not([viewBox])')) {
+                const size = (name) => /^\\s*\\d+(\\.\\d+)?\\s*(px)?\\s*$/i.test(svg.getAttribute(name) ?? '') ? parseFloat(svg.getAttribute(name)) : 0;
+                const w = size('width'), h = size('height');
                 if (w > 0 && h > 0) svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
             }
-            return Math.max(root.scrollHeight, root.getBoundingClientRect().height);
+            // A stray </div> in the source ends the root early; the body has the rest.
+            return Math.max(document.body.scrollHeight, root.scrollHeight, root.getBoundingClientRect().height);
             """
             Task { @MainActor [weak self] in
                 guard let self, let value = try? await self.callAsyncJavaScript(script, arguments: ["id": ArtifactPage.rootID],
-                                                                                in: nil, contentWorld: .defaultClient) as? Double else { return }
+                                                                                in: nil, contentWorld: .defaultClient) as? Double,
+                      current == measurement else { return }
                 contentHeight = value
                 measured?(value)
             }
@@ -114,7 +133,7 @@ struct ArtifactWebView: NSViewRepresentable {
 
         override func setFrameSize(_ size: NSSize) {
             super.setFrameSize(size)
-            if measuredWidth > 0, abs(size.width - measuredWidth) > 1, !isLoading { measure() }
+            if loaded, abs(size.width - measuredWidth) > 1 { measure() }
         }
 
         /// A page that fits scrolls the conversation, not itself.

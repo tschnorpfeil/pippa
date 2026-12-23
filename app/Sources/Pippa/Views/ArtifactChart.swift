@@ -23,13 +23,18 @@ struct ArtifactChart: View {
         return spec.unit.isEmpty ? text : text + "\u{00A0}" + spec.unit
     }
 
-    /// Short numbers on the whole axis once it reaches ten thousand.
-    private func tick(_ value: Double) -> String {
-        largest < 10_000 ? value.formatted(.number.precision(.fractionLength(0...2)).locale(Self.locale))
-            : value.formatted(.number.notation(.compactName).precision(.fractionLength(0...1)).locale(Self.locale))
+    /// Axis numbers: short ("12K") only when the values spread far enough that no two ticks read the same.
+    private var tick: (Double) -> String {
+        let all = spec.series.flatMap(\.values).compactMap { $0 }
+        let largest = all.map(abs).max() ?? 0
+        let low = drawing == .line ? all.min() ?? 0 : min(0, all.min() ?? 0)
+        let spread = (all.max() ?? 0) - low
+        if largest >= 10_000, spread >= largest / 10 {
+            return { $0.formatted(.number.notation(.compactName).precision(.fractionLength(0...2)).locale(Self.locale)) }
+        }
+        let digits = spread > 0 && spread < 1 ? min(8, 2 + Int(-log10(spread).rounded(.down))) : 2
+        return { $0.formatted(.number.precision(.fractionLength(0...digits)).locale(Self.locale)) }
     }
-
-    private var largest: Double { spec.series.flatMap(\.values).compactMap { $0 }.map(abs).max() ?? 0 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.l) {
@@ -61,6 +66,7 @@ struct ArtifactChart: View {
     /// Long or many names need a line each: the bars lie down.
     private var lyingBars: Bool {
         spec.labels.reduce(0) { $0 + max($1.count, 3) } > (island ? 32 : 72) || spec.labels.count > 16
+            || spec.labels.count * spec.series.count > (island ? 24 : 48)
     }
 
     private func bars(lying: Bool) -> some View {
@@ -79,7 +85,9 @@ struct ArtifactChart: View {
         return Chart {
             ForEach(spec.labels.indices, id: \.self) { index in
                 ForEach(spec.series.indices, id: \.self) { series in
-                    if let value = spec.series[series].values[index] {
+                    // A missing number keeps its place, empty: without a mark the label would vanish and the order change.
+                    if let given = Optional(spec.series[series].values[index]) {
+                        let value = given ?? 0
                         let number = PlottableValue.value("Value", value), place = PlottableValue.value("Label", String(index))
                         let beside = PlottableValue.value("Series", String(series))
                         (lying ? BarMark(x: number, y: place, height: .fixed(thickness))
@@ -89,12 +97,13 @@ struct ArtifactChart: View {
                             .clipShape(Self.barShape(lying: lying, negative: value < 0))
                             .opacity(hoverState.wrappedValue.map { $0 == index } ?? true ? 1 : 0.45)
                             .annotation(position: lying ? (value < 0 ? .leading : .trailing) : (value < 0 ? .bottom : .top), spacing: 4) {
-                                if labelled {
+                                if labelled, given != nil {
                                     Text(Self.number(value, in: spec)).font(Typo.caption).foregroundStyle(Theme.ink2).monospacedDigit()
                                 }
                             }
                             .accessibilityLabel(several ? "\(spec.labels[index]), \(name(series))" : spec.labels[index])
                             .accessibilityValue(Self.number(value, in: spec))
+                            .accessibilityHidden(given == nil)
                     }
                 }
             }
@@ -107,7 +116,7 @@ struct ArtifactChart: View {
             }
         }
         .frame(height: lying ? CGFloat(spec.labels.count) * row + (labelled ? 8 : 28) : (island ? 160 : 240))
-        .overlay(alignment: .topTrailing) { if !labelled { readout } }
+        .overlay(alignment: readoutSide) { if !labelled { readout } }
     }
 
     /// Round at the end of the value, square where the bar starts.
@@ -179,7 +188,7 @@ struct ArtifactChart: View {
             }
         }
         .frame(height: island ? 160 : 240)
-        .overlay(alignment: .topTrailing) { readout }
+        .overlay(alignment: readoutSide) { readout }
     }
 
     /// As many labels as fit side by side, evenly spaced from the first.
@@ -239,6 +248,9 @@ struct ArtifactChart: View {
         }
     }
 
+    /// Away from the pointer.
+    private var readoutSide: Alignment { (hoverState.wrappedValue ?? 0) * 2 < spec.labels.count ? .topTrailing : .topLeading }
+
     /// What the pointer is on: the label and each series' number.
     @ViewBuilder private var readout: some View {
         if let index = hoverState.wrappedValue, spec.labels.indices.contains(index) {
@@ -258,7 +270,10 @@ struct ArtifactChart: View {
             .font(Typo.caption)
             .padding(.horizontal, Space.ml).padding(.vertical, Space.m)
             .raised(Radius.control)
-            .frame(maxWidth: 260, alignment: .trailing)
+            .frame(maxWidth: 260, alignment: readoutSide == .topTrailing ? .trailing : .leading)
+            // Clear of the axis numbers, and of the card's buttons when no title or legend stands above the plot.
+            .padding(.leading, readoutSide == .topLeading ? 48 : 0)
+            .padding(.top, spec.title.isEmpty && spec.series.count == 1 ? 28 : 0)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
         }

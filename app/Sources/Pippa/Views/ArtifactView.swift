@@ -104,9 +104,14 @@ struct ArtifactView: View {
 
     private func table(_ chart: ChartSpec) -> some View {
         let text = Self.cells(chart)
+        // Every cell is laid out at once: a long table shows its beginning, Copy and Save have all of it.
+        let shown = max(20, 1000 / text[0].count), more = text.count - 1 - shown
         return ScrollView(.vertical) {
-            MarkdownTable(header: text[0].map { AttributedString($0) }, rows: text.dropFirst().map { $0.map { AttributedString($0) } },
-                          numeric: text[0].indices.map { $0 > 0 }, font: style.cell)
+            VStack(alignment: .leading, spacing: Space.m) {
+                MarkdownTable(header: text[0].map { AttributedString($0) }, rows: text.dropFirst().prefix(shown).map { $0.map { AttributedString($0) } },
+                              numeric: text[0].indices.map { $0 > 0 }, font: style.cell)
+                if more > 0 { Text(T("%lld more rows – Copy has them all", table: "App", more)).font(Typo.footnote).foregroundStyle(Theme.ink3) }
+            }
         }
         .frame(maxHeight: 400).fixedSize(horizontal: false, vertical: true)
     }
@@ -126,14 +131,16 @@ struct ArtifactView: View {
     // MARK: Save
 
     private func save() {
-        let type: UTType = artifact.kind == .chart ? .png : artifact.kind == .svg ? .svg : .html
+        // A chart too large for a picture saves its numbers.
+        let numbers = chart.flatMap { $0.drawing == nil ? Self.tabbed($0) : nil }
+        let type: UTType = numbers != nil ? .tabSeparatedText : artifact.kind == .chart ? .png : artifact.kind == .svg ? .svg : .html
         let title = (chart?.title ?? "").components(separatedBy: CharacterSet(charactersIn: "/:\n")).joined(separator: "-")
         let panel = NSSavePanel()
         panel.allowedContentTypes = [type]
         panel.nameFieldStringValue = title.isEmpty ? T("Picture", table: "App") : String(title.prefix(80))
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
-            guard let data = chart == nil ? Data(ArtifactPage.file(artifact).utf8) : png() else { throw CocoaError(.fileWriteUnknown) }
+            guard let data = numbers.map({ Data($0.utf8) }) ?? (chart == nil ? Data(ArtifactPage.file(artifact).utf8) : png()) else { throw CocoaError(.fileWriteUnknown) }
             try data.write(to: url, options: .atomic)
         } catch {
             NSAlert(error: error).runModal()

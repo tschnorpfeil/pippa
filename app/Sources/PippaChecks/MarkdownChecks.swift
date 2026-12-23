@@ -118,6 +118,14 @@ func runMarkdownChecks() {
             && drawing("line", many) == .line && drawing("line", [1]) == .bar && drawing("line", [1, 2], rows: 9) == nil
     }
 
+    check("Chart: as many decimals as the numbers need, two or none for money") {
+        func decimals(_ values: String, _ unit: String = "") -> Int? {
+            ChartSpec(json: #"{"type":"line","unit":"\#(unit)","labels":[1,2],"values":[\#(values)]}"#)?.decimals
+        }
+        return decimals("1,2") == 0 && decimals("1.5,2") == 1 && decimals("1.5,2", "€") == 2 && decimals("1.234,2") == 2
+            && decimals("0.001,0.004") == 3 && decimals("0,0") == 0 && decimals("0.25,0.5") == 2
+    }
+
     check("Artifact page: a policy without network or scripts, loading tags inert, text and drawing untouched") {
         let page = ArtifactPage.html(Artifact(kind: .html, source: "<LINK rel=preconnect><Script>x</script><meta/><p>a < b, linked</p><linearGradient id='g'/>", complete: true))
         let named = ArtifactPage.file(Artifact(kind: .svg, source: "<svg viewBox='0 0 1 1'/>", complete: true))
