@@ -562,16 +562,17 @@ node scripts/check-site.cjs           # content and behavior checks
 node scripts/check-site-launch.cjs    # publication gate: required files
 ```
 
-**Social preview images.** `site/og.jpg` and `site/og-en.jpg` (1200×630, under 150 KB) are drawn by
-`scripts/render-og.swift`, not taken from a screenshot: warm paper matching the homepage on the left with her
-icon, name, the page's two-line SF Pro headline and "free for Mac"; on the right Pippa Island in dark obsidian with one
-answer to the website's made-up letter, in each page's language and large enough to read at half size. After changing
-the island's look or the headline, render both, look at them at about 500 px wide, and bump `?v=` on every og/twitter
-image URL in both pages so link previews refresh.
+**Pictures.** Nothing on the website or in the README is retouched by hand. Both scripts overwrite their output; look
+at the result before committing, and bump `?v=` on every og/twitter image URL in both pages when a preview changes.
 
 ```sh
-swift scripts/render-og.swift   # writes site/og.jpg and site/og-en.jpg
+scripts/render-app-pictures.sh        # real app views with made-up conversations: docs/images, site/img
+node scripts/render-site-media.mjs    # from the website demo: site/og*.jpg and docs/images/demo-undo.gif
 ```
+
+`render-app-pictures.sh` runs `Pippa --snapshot-press` (`app/Sources/Pippa/App/PressSnapshots.swift`) from a throwaway
+bundle, in English and German. Its window pictures have the pixel density of the display they are rendered on, so run it
+on a Retina display for a release. The words to use for Pippa are in [messaging.md](messaging.md).
 
 ### Provider integration checks
 

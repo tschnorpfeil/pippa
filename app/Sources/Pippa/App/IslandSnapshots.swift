@@ -231,7 +231,7 @@ enum IslandSnapshots {
     }
 
     /// `tool`: another notch tool shows right of the housing, like tinyStats, in front of the island.
-    private static func render(notch: Bool, open: Bool, tool: Bool = true, status: IslandStatus, to file: URL) async {
+    static func render(notch: Bool, open: Bool, tool: Bool = true, status: IslandStatus, to file: URL) async {
         let size = NSSize(width: 640, height: open ? 420 : 110)
         let barHeight: CGFloat = notch ? 32 : 24
         let canvas = Canvas(frame: NSRect(origin: .zero, size: size))

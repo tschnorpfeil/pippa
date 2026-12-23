@@ -12,7 +12,7 @@ import SwiftUI
 @MainActor
 enum Snapshots {
     private static var fixtureDirectory: URL?
-    private static let live = ProcessInfo.processInfo.environment["PIPPA_SNAPSHOT_LIVE"] == "1"
+    static let live = ProcessInfo.processInfo.environment["PIPPA_SNAPSHOT_LIVE"] == "1"
     /// Live captures that failed: the run then ends with 1, and no older PNG stands in for them.
     private static var failed: [String] = []
     static func run(into folder: URL) async -> Int32 {
@@ -394,7 +394,7 @@ enum Snapshots {
 
     /// `chrome`: a titled window with its buttons (the chat); without, just the view (a settings page). `fits`: the
     /// height follows the view once it has loaded (a settings page, as tall as its window).
-    private static func render<V: View>(_ view: V, size: NSSize, dark: Bool, chrome: Bool = true, fits: Bool = false, to file: URL) async {
+    static func render<V: View>(_ view: V, size: NSSize, dark: Bool, chrome: Bool = true, fits: Bool = false, to file: URL) async {
         NSApp.setActivationPolicy(.accessory)
         NSApp.activate()
         let window = SnapshotWindow(contentRect: NSRect(origin: .zero, size: size),
@@ -656,7 +656,7 @@ enum Snapshots {
 
     /// A sample step labelled the way Pippa labels that tool, in the language the snapshot runs in.
     /// `seconds`: how long it took (or, still running, has taken so far).
-    private static func step(_ id: String, _ tool: String, _ arguments: [String: String] = [:], done: Bool = true,
+    static func step(_ id: String, _ tool: String, _ arguments: [String: String] = [:], done: Bool = true,
                              failed: Bool = false, seconds: TimeInterval? = nil) -> ChatStep {
         let json = (try? JSONSerialization.data(withJSONObject: arguments)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
         let now = Date()
