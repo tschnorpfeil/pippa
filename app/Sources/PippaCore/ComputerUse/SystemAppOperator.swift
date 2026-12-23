@@ -1,0 +1,424 @@
+import AppKit
+import ApplicationServices
+import Foundation
+
+/// The real layer: one window of another app through Accessibility. It reads attributes, performs an element's own
+/// action or sets its own attribute, and sends a named key to that app's process. No mouse event, no point on screen.
+///
+/// Every call to another app has its own short timeout and runs off the main thread, one after the other, so a hanging
+/// app never holds up Pippa.
+public final class SystemAppOperator: AppOperating, @unchecked Sendable {
+    /// For a whole look.
+    static let lookLimit: TimeInterval = 5
+    /// For one attribute.
+    static let readTimeout: Float = 0.7
+    /// For one action. An app that opens a modal window answers late although it did it.
+    static let actionTimeout: Float = 2
+    /// Marks Pippa's own key events, so she never takes them for the person's (`AppUsePresenter`).
+    public static let keyMark: Int64 = 0x5049_5050_41
+
+    private let queue = DispatchQueue(label: "Pippa.app-use", qos: .userInitiated)
+    public init() {}
+
+    private func run<Value: Sendable>(_ body: @escaping @Sendable () throws -> Value) async throws -> Value {
+        try await withCheckedThrowingContinuation { done in queue.async { done.resume(with: Result(catching: body)) } }
+    }
+
+    // MARK: Access and apps
+
+    public func access() -> IntegrationAccess { SystemAccessibilityFrontReader().accessibilityAccess(ask: false) }
+    public func requestAccess() -> IntegrationAccess { SystemAccessibilityFrontReader().accessibilityAccess(ask: true) }
+
+    public func runningApps() async -> [AppUseApp] {
+        await MainActor.run {
+            NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular && !$0.isTerminated }.map(Self.app)
+        }
+    }
+
+    static func app(_ running: NSRunningApplication) -> AppUseApp {
+        let info = running.bundleURL.flatMap { CFBundleCopyInfoDictionaryInDirectory($0 as CFURL) as? [String: Any] } ?? [:]
+        let schemes = (info["CFBundleURLTypes"] as? [[String: Any]] ?? []).flatMap { $0["CFBundleURLSchemes"] as? [String] ?? [] }.map { $0.lowercased() }
+        let shell = (info["CFBundleDocumentTypes"] as? [[String: Any]] ?? []).contains { ($0["CFBundleTypeRole"] as? String)?.lowercased() == "shell" }
+        let bundleID = running.bundleIdentifier ?? ""
+        return AppUseApp(name: AppUseText.line(running.localizedName ?? bundleID, 60), bundleID: bundleID, pid: running.processIdentifier,
+                         opensWebPages: schemes.contains("http") || schemes.contains("https"),
+                         runsCommands: shell || schemes.contains("ssh") || schemes.contains("telnet"))
+    }
+
+    /// Still that app in that process.
+    private static func isSame(_ app: AppUseApp) -> Bool {
+        guard app.pid != getpid(), let running = NSRunningApplication(processIdentifier: app.pid), !running.isTerminated else { return false }
+        return running.bundleIdentifier == app.bundleID
+    }
+
+    // MARK: Look
+
+    public func look(at app: AppUseApp) async throws -> AppWindowView {
+        try await run {
+            guard AXIsProcessTrusted(), Self.isSame(app) else { throw AppUseError.notOpen }
+            let element = AXUIElementCreateApplication(app.pid)
+            guard let window = Self.frontWindow(element) else { throw AppUseError.noWindow }
+            let deadline = Date().addingTimeInterval(Self.lookLimit)
+            let front = Self.front(of: window)
+            let standard = Self.defaultButton(front, window)
+            let result = AppUseWalk.collect(front, in: .init(inDialog: Self.isDialog(front) || Self.isDialog(window)), facts: Self.facts,
+                                            children: Self.children, handle: Self.handle, isDefault: { Self.same($0, standard) },
+                                            stop: { Date() > deadline })
+            return AppWindowView(app: app, window: Self.handle(window), title: Self.title(window), items: result.items,
+                                 menus: Self.menus(element).map(\.title), clipped: result.clipped)
+        }
+    }
+
+    private static func frontWindow(_ app: AXUIElement) -> AXUIElement? {
+        if let window = app.element("AXFocusedWindow") ?? app.element("AXMainWindow") { return window }
+        let windows = app.elements("AXWindows")
+        return windows.first { $0.value("AXMinimized") as? Bool != true } ?? windows.first
+    }
+
+    private static func same(_ one: AXUIElement, _ other: AXUIElement?) -> Bool { other.map { CFEqual(one, $0) } ?? false }
+
+    /// The sheet in front of a window, or the window.
+    private static func front(of window: AXUIElement) -> AXUIElement {
+        var front = window
+        for _ in 0..<4 {
+            guard let sheet = front.elements("AXChildren").first(where: { $0.value("AXRole") as? String == "AXSheet" }) else { break }
+            front = sheet
+        }
+        return front
+    }
+
+    private static func title(_ window: AXUIElement) -> String { AppUseText.line(window.value("AXTitle") as? String ?? "", 200) }
+
+    private static func defaultButton(_ front: AXUIElement, _ window: AXUIElement) -> AXUIElement? {
+        front.element("AXDefaultButton") ?? window.element("AXDefaultButton")
+    }
+
+    private static func isDialog(_ element: AXUIElement) -> Bool {
+        AppUseWalk.isDialog(AppNode(role: element.value("AXRole") as? String ?? "", subrole: element.value("AXSubrole") as? String,
+                                    modal: element.value("AXModal") as? Bool ?? false))
+    }
+
+    static func handle(_ element: AXUIElement) -> AppHandle { AppHandle(AnyHashable(element)) }
+
+    private static func element(_ handle: AppHandle) throws -> AXUIElement {
+        let value = handle.base.base as CFTypeRef
+        guard CFGetTypeID(value) == AXUIElementGetTypeID() else { throw AppUseError.stale }
+        return value as! AXUIElement
+    }
+
+    private static func children(_ element: AXUIElement) -> [AXUIElement] {
+        // Only the rows on screen: a table may have a hundred thousand.
+        if let role = element.value("AXRole") as? String, role == "AXTable" || role == "AXOutline" {
+            let rows = element.elements("AXVisibleRows")
+            if !rows.isEmpty { return rows }
+        }
+        return element.elements("AXChildren")
+    }
+
+    private static let read = ["AXTitle", "AXDescription", "AXEnabled", "AXFocused", "AXSelected", "AXPosition", "AXSize", "AXHelp", "AXPlaceholderValue",
+                               "AXIndex", "AXURL", "AXModal", "AXTitleUIElement"]
+
+    private static func facts(_ element: AXUIElement) -> AppNode {
+        let kind = element.values(["AXRole", "AXSubrole"])
+        var node = AppNode(role: kind[0] as? String ?? "", subrole: kind[1] as? String)
+        guard !AppUseWalk.skipped.contains(node.role) else { return node }
+        let values = element.values(read)
+        func text(_ index: Int) -> String? { (values[index] as? String).flatMap { AppUseText.line($0, 2).isEmpty ? nil : $0 } }
+        node.name = text(0) ?? text(1) ?? label(values[12]) ?? text(8) ?? text(7) ?? ""
+        node.enabled = values[2] as? Bool ?? true
+        node.focused = values[3] as? Bool ?? false
+        node.selected = values[4] as? Bool ?? false
+        node.frame = frame(values[5], values[6])
+        node.index = values[9] as? Int
+        node.url = values[10] as? URL
+        node.modal = values[11] as? Bool ?? false
+        // A password field's value is not even asked for.
+        if !AppUseRules.isSecret(role: node.role, subrole: node.subrole, name: node.role == "AXTextField" || node.role == "AXTextArea" ? node.name : "") {
+            node.value = element.value("AXValue").flatMap(plain)
+        }
+        if node.role != "AXStaticText" { node.actions = element.actions }
+        node.settable = Set(["AXValue", "AXFocused", "AXSelected", "AXSelectedText"].filter { element.isSettable($0) })
+        return node
+    }
+
+    private static func label(_ value: CFTypeRef?) -> String? {
+        guard let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+        let label = value as! AXUIElement
+        return label.value("AXValue") as? String ?? label.value("AXTitle") as? String
+    }
+
+    private static func plain(_ value: CFTypeRef) -> String? {
+        if let text = value as? String { return text }
+        if let text = value as? NSAttributedString { return text.string }
+        if let number = value as? NSNumber { return number.stringValue }
+        return nil
+    }
+
+    private static func frame(_ position: CFTypeRef?, _ size: CFTypeRef?) -> CGRect? {
+        guard let position, let size, CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID() else { return nil }
+        var point = CGPoint.zero, extent = CGSize.zero
+        guard AXValueGetValue(position as! AXValue, .cgPoint, &point), AXValueGetValue(size as! AXValue, .cgSize, &extent),
+              extent.width > 0, extent.height > 0 else { return nil }
+        return CGRect(origin: point, size: extent)
+    }
+
+    // MARK: Check again
+
+    public func recheck(_ seen: AppElement, in view: AppWindowView) async throws -> AppElement {
+        try await run {
+            guard AXIsProcessTrusted(), Self.isSame(view.app) else { throw AppUseError.notOpen }
+            let app = AXUIElementCreateApplication(view.app.pid), window = try Self.element(view.window)
+            let windows = app.elements("AXWindows")
+            guard windows.contains(where: { CFEqual($0, window) }) || Self.same(window, app.element("AXFocusedWindow")),
+                  Self.title(window) == view.title,
+                  // A modal window of the app that opened since then is what the person would see now.
+                  !windows.contains(where: { !CFEqual($0, window) && $0.value("AXModal") as? Bool == true }) else { throw AppUseError.stale }
+            if seen.handle == AppUseSession.menuBar { return seen }
+            let element = try Self.element(seen.handle)
+            let front = Self.front(of: window)
+            // From the element up to the window or sheet in front: still in it, and in a dialog or not.
+            var context = AppUseWalk.Context(inDialog: Self.isDialog(front) || Self.isDialog(window))
+            var parent: AXUIElement? = element, inside = false
+            for _ in 0..<(AppUseWalk.maxDepth + 5) {
+                guard let step = parent else { break }
+                if CFEqual(step, front) { inside = true; break }
+                if !CFEqual(step, element), Self.isDialog(step) { context.inDialog = true }
+                parent = step.element("AXParent")
+            }
+            guard inside else { throw AppUseError.stale }
+            let standard = Self.defaultButton(front, window)
+            let deadline = Date().addingTimeInterval(2)
+            let now = AppUseWalk.collect(element, in: context, facts: Self.facts, children: Self.children, handle: Self.handle,
+                                         isDefault: { Self.same($0, standard) }, stop: { Date() > deadline })
+            guard case .element(var found)? = now.items.first, found.handle == seen.handle else { throw AppUseError.stale }
+            found.place = seen.place
+            return found
+        }
+    }
+
+    // MARK: Menu bar
+
+    /// The menus without the Apple menu: it lists the person's recent files and can put the Mac to sleep.
+    private static func menus(_ app: AXUIElement) -> [(title: String, element: AXUIElement)] {
+        guard let bar = app.element("AXMenuBar") else { return [] }
+        return bar.elements("AXChildren").dropFirst().compactMap { item in
+            let title = AppUseText.line(item.value("AXTitle") as? String ?? "", 60)
+            return title.isEmpty ? nil : (title, item)
+        }
+    }
+
+    private static func items(_ item: AXUIElement) -> [(title: String, element: AXUIElement)] {
+        guard let menu = item.elements("AXChildren").first(where: { $0.value("AXRole") as? String == "AXMenu" }) else { return [] }
+        return menu.elements("AXChildren").prefix(300).compactMap { item in
+            let title = AppUseText.line(item.value("AXTitle") as? String ?? "", 120)
+            return title.isEmpty ? nil : (title, item)
+        }
+    }
+
+    private static func find(_ path: [String], in app: AXUIElement) throws -> (item: AppMenuItem, element: AXUIElement) {
+        let bar = menus(app)
+        var level = bar, titles: [String] = [], found: AXUIElement?
+        for (depth, title) in path.enumerated() {
+            guard let match = AppUseMenu.match(title, in: level.map(\.title)), let next = level.first(where: { $0.title == match }) else {
+                throw AppUseError.noSuchItem(level.map(\.title))
+            }
+            titles.append(match); found = next.element
+            level = items(next.element)
+            // The app's own menu holds the Services: they hand the selection to other programs. Whatever they are called,
+            // they are the submenus there, so those are left out.
+            if depth == 0, let first = bar.first, CFEqual(first.element, next.element) { level = level.filter { items($0.element).isEmpty } }
+        }
+        guard let found, level.isEmpty else { throw AppUseError.noSuchItem(level.map(\.title)) }
+        return (AppMenuItem(path: titles, enabled: found.value("AXEnabled") as? Bool ?? true), found)
+    }
+
+    public func menuItem(_ path: [String], in app: AppUseApp) async throws -> AppMenuItem {
+        try await run {
+            guard AXIsProcessTrusted(), Self.isSame(app) else { throw AppUseError.notOpen }
+            return try Self.find(path, in: AXUIElementCreateApplication(app.pid)).item
+        }
+    }
+
+    // MARK: Steps
+
+    public func perform(_ step: AppStep, on element: AppElement, in view: AppWindowView) async throws -> Bool? {
+        try await run {
+            guard AXIsProcessTrusted(), Self.isSame(view.app) else { throw AppUseError.notOpen }
+            let app = AXUIElementCreateApplication(view.app.pid)
+            if element.handle == AppUseSession.menuBar {
+                guard case .pick(let path) = step else { throw AppUseError.unsupported }
+                try Self.act(try Self.find(path, in: app).element, "AXPress")
+                return nil
+            }
+            let target = try Self.element(element.handle)
+            // The last look before the step: never a password field, whatever happened since.
+            guard target.value("AXSubrole") as? String != "AXSecureTextField", target.value("AXRole") as? String != "AXSecureTextField" else {
+                throw AppUseError.unsupported
+            }
+            switch step {
+            case .press:
+                if element.selects {
+                    try Self.set(target, "AXSelected", kCFBooleanTrue)
+                    return Self.settles { target.value("AXSelected") as? Bool == true }
+                }
+                try Self.act(target, target.actions.contains("AXPress") ? "AXPress" : "AXPick")
+                return nil
+            case .set(let text): return try Self.fill(target, text)
+            case .pick(let path):
+                guard let option = path.last else { throw AppUseError.unsupported }
+                return try Self.choose(target, option)
+            case .scroll(let down):
+                try Self.act(target, down ? "AXScrollDownByPage" : "AXScrollUpByPage")
+                return nil
+            case .key(let key):
+                try Self.press(key, target, app, view.app.pid)
+                return nil
+            }
+        }
+    }
+
+    private static func act(_ element: AXUIElement, _ action: String) throws {
+        AXUIElementSetMessagingTimeout(element, actionTimeout)
+        try check(AXUIElementPerformAction(element, action as CFString))
+    }
+
+    private static func set(_ element: AXUIElement, _ attribute: String, _ value: CFTypeRef) throws {
+        AXUIElementSetMessagingTimeout(element, actionTimeout)
+        try check(AXUIElementSetAttributeValue(element, attribute as CFString, value))
+    }
+
+    private static func check(_ error: AXError) throws {
+        switch error {
+        case .success: return
+        // No answer in time: a modal window or a busy app. It may have done it.
+        case .cannotComplete, .failure: throw AppUseError.failed(dispatched: true)
+        case .invalidUIElement: throw AppUseError.stale
+        case .actionUnsupported, .attributeUnsupported, .noValue: throw AppUseError.unsupported
+        default: throw AppUseError.failed(dispatched: false)
+        }
+    }
+
+    /// `true` as soon as `condition` holds, `false` after half a second.
+    private static func settles(_ seconds: TimeInterval = 0.5, _ condition: () -> Bool) -> Bool {
+        let deadline = Date().addingTimeInterval(seconds)
+        while !condition() {
+            if Date() > deadline { return false }
+            usleep(25_000)
+        }
+        return true
+    }
+
+    private static func fill(_ target: AXUIElement, _ text: String) throws -> Bool? {
+        // Focused first: the app then takes it as typing and tells its own code. This never brings the app forward.
+        if target.isSettable("AXFocused") { _ = try? set(target, "AXFocused", kCFBooleanTrue) }
+        if target.value("AXValue") is NSNumber {
+            guard let number = Double(text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")) else { throw AppUseError.unsupported }
+            try set(target, "AXValue", number as CFNumber)
+            return nil
+        }
+        if target.isSettable("AXValue") {
+            try set(target, "AXValue", text as CFString)
+        } else {
+            var all = CFRange(location: 0, length: target.value("AXNumberOfCharacters") as? Int ?? 0)
+            guard let range = AXValueCreate(.cfRange, &all) else { throw AppUseError.unsupported }
+            try set(target, "AXSelectedTextRange", range)
+            try set(target, "AXSelectedText", text as CFString)
+        }
+        func plain(_ text: String) -> String { text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n") }
+        return settles { (target.value("AXValue") as? String).map { plain($0) == plain(text) } ?? false }
+    }
+
+    private static func choose(_ target: AXUIElement, _ option: String) throws -> Bool? {
+        func menu() -> AXUIElement? { target.elements("AXChildren").first { $0.value("AXRole") as? String == "AXMenu" } }
+        if menu() == nil || items(target).isEmpty {
+            // Opening the menu may only answer once it is closed again, so no answer here is no failure.
+            do { try act(target, target.actions.contains("AXPress") ? "AXPress" : "AXShowMenu") }
+            catch AppUseError.failed(dispatched: true) {}
+            _ = settles(1.5) { !items(target).isEmpty }
+        }
+        let options = items(target)
+        guard let match = AppUseMenu.match(option, in: options.map(\.title)), let item = options.first(where: { $0.title == match }),
+              item.element.value("AXEnabled") as? Bool != false else {
+            if let open = menu() { _ = try? act(open, "AXCancel") }
+            guard !options.isEmpty else { throw AppUseError.failed(dispatched: false) }
+            throw AppUseError.noSuchItem(options.filter { $0.element.value("AXEnabled") as? Bool != false }.map(\.title))
+        }
+        try act(item.element, "AXPress")
+        guard target.value("AXRole") as? String == "AXPopUpButton" else { return nil }
+        return settles(1) { (target.value("AXValue") as? String).map { AppUseMenu.key($0) == AppUseMenu.key(match) } ?? false }
+    }
+
+    private static func press(_ key: AppKey, _ target: AXUIElement, _ app: AXUIElement, _ pid: pid_t) throws {
+        func focused() -> Bool {
+            var step = app.element("AXFocusedUIElement")
+            guard step?.value("AXSubrole") as? String != "AXSecureTextField" else { return false }
+            for _ in 0..<12 {
+                guard let element = step else { return false }
+                if CFEqual(element, target) { return true }
+                step = element.element("AXParent")
+            }
+            return false
+        }
+        if !focused() { try set(target, "AXFocused", kCFBooleanTrue) }
+        // The key goes to whatever has the focus in that app, so it is sent only once this element has it.
+        guard settles(0.7, focused) else { throw AppUseError.notFocused }
+        let code: CGKeyCode = switch key {
+        case .return: 36
+        case .tab: 48
+        case .escape: 53
+        case .left: 123
+        case .right: 124
+        case .down: 125
+        case .up: 126
+        }
+        let source = CGEventSource(stateID: .privateState)
+        guard let down = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: true),
+              let up = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: false) else { throw AppUseError.failed(dispatched: false) }
+        for event in [down, up] {
+            event.flags = []
+            event.setIntegerValueField(.eventSourceUserData, value: keyMark)
+            // To that process only, never into the stream of real key presses.
+            event.postToPid(pid)
+        }
+    }
+}
+
+private extension AXUIElement {
+    func value(_ attribute: String) -> CFTypeRef? {
+        AXUIElementSetMessagingTimeout(self, SystemAppOperator.readTimeout)
+        var value: CFTypeRef?
+        return AXUIElementCopyAttributeValue(self, attribute as CFString, &value) == .success ? value : nil
+    }
+
+    /// Several attributes in one question to the app; `nil` where it has none.
+    func values(_ attributes: [String]) -> [CFTypeRef?] {
+        AXUIElementSetMessagingTimeout(self, SystemAppOperator.readTimeout)
+        var list: CFArray?
+        guard AXUIElementCopyMultipleAttributeValues(self, attributes as CFArray, [], &list) == .success, let values = list as? [AnyObject],
+              values.count == attributes.count else { return attributes.map { _ in nil } }
+        return values.map { value in
+            if CFGetTypeID(value) == AXValueGetTypeID(), AXValueGetType(value as! AXValue) == .axError { return nil }
+            return value is NSNull ? nil : value
+        }
+    }
+
+    func element(_ attribute: String) -> AXUIElement? {
+        guard let value = value(attribute), CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+        return (value as! AXUIElement)
+    }
+
+    func elements(_ attribute: String) -> [AXUIElement] { value(attribute).flatMap(SystemAccessibilityFrontReader.axElements) ?? [] }
+
+    var actions: Set<String> {
+        AXUIElementSetMessagingTimeout(self, SystemAppOperator.readTimeout)
+        var names: CFArray?
+        guard AXUIElementCopyActionNames(self, &names) == .success else { return [] }
+        return Set(names as? [String] ?? [])
+    }
+
+    func isSettable(_ attribute: String) -> Bool {
+        AXUIElementSetMessagingTimeout(self, SystemAppOperator.readTimeout)
+        var settable = DarwinBoolean(false)
+        return AXUIElementIsAttributeSettable(self, attribute as CFString, &settable) == .success && settable.boolValue
+    }
+}

@@ -47,7 +47,7 @@ public enum SharingSource: String, Codable, Sendable, CaseIterable, Hashable, Co
         case "notes_read": return [.documents]
         case "compute": return []
         case "prepare_files": return [.photos, .documents]
-        case "front_read", "bash", "read", "read_document", "browse": return Set(allCases)
+        case "front_read", "bash", "read", "read_document", "browse", "app_use": return Set(allCases)
         case "write", "edit", "search_files", "list_folder", "move_files": return Set(allCases)
         default: return []
         }

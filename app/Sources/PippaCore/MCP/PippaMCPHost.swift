@@ -59,6 +59,21 @@ public struct PippaMCPHost: Sendable {
     public var browser: (any BrowserOperating)?
     /// The person's OK before `browse` opens a new host or clicks, types or chooses. `nil`: nothing happens.
     public var confirmBrowser: (@Sendable (_ action: String, _ title: String, _ message: String) async -> Bool)?
+    /// Other apps for `app_use` (PippaMCPAppUse.swift). `nil`, the default: the tool is neither listed nor known. The app
+    /// sets it only while the person's switch is on and the AI may use Mac tools.
+    public var appUse: (any AppOperating)?
+    /// The switch as it is now: turning it off ends the tool in the running answer too.
+    public var appUseAllowed: @Sendable () -> Bool = { true }
+    /// What was seen and allowed in the running answer (shared by every copy of this host).
+    public var appUseSession = AppUseSession()
+    /// Resolves the text of a set-text step: the seam for the Vault (AppUseTextResolving).
+    public var appUseText: any AppUseTextResolving = PlainAppUseText()
+    /// The frame, the line and Stop. `nil`: Pippa may look but does nothing.
+    public var appUseStage: (any AppUseStaging)?
+    /// The person's answer on the card of `app_use`. `nil`: nothing is read or done.
+    public var confirmAppUse: (@Sendable (AppUseCard) async -> AppUseAnswer)?
+    /// Before the looks that follow a step; checks do not wait.
+    public var appUseWaits: [Duration] = [.milliseconds(300), .milliseconds(600)]
     /// The person's yes on a card before an `irreversible` or `external` tool runs (`PippaMCPTools.gate`). The app answers
     /// from a button on its question card; `Pippa --ask` answers no. `nil`: nothing of those classes runs.
     public var confirmAction: (@Sendable (PippaMCPConfirmation) async -> Bool)?

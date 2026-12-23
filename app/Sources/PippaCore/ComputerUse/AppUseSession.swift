@@ -1,0 +1,148 @@
+import CoreGraphics
+import Foundation
+
+/// What was seen and allowed in the running answer. A new answer starts with nothing: no app allowed, no element known.
+public final class AppUseSession: @unchecked Sendable {
+    /// What the person allowed for one app until the answer ends.
+    enum Grant { case nothing, look, steps }
+
+    private let lock = NSLock()
+    private var turn: UUID?
+    private var grants: [String: Grant] = [:]
+    private var view: AppWindowView?
+    private var refs: [(ref: String, handle: AppHandle)] = []
+    /// Counts on for as long as Pippa runs, so a ref never comes to mean another element.
+    private var counter = 0
+    private var app: AppUseApp?
+
+    /// Values filled in through `AppUseTextResolving`. They outlive the answer: the field may still show them in the next one.
+    let secrets = AppUseSecrets()
+    /// One step at a time, also when a script asks for several at once.
+    let line = AppUseLine()
+
+    public init() {}
+
+    /// The app of the running answer, for the step labels.
+    public var appName: String? { lock.withLock { app.map { AppUseText.line($0.name, 40) } } }
+
+    /// Without an answer (`nil`) nothing is remembered from one call to the next.
+    func begin(_ turn: UUID?) {
+        lock.withLock {
+            guard turn == nil || self.turn != turn else { return }
+            self.turn = turn; grants = [:]; view = nil; refs = []; app = nil
+        }
+    }
+
+    func grant(_ app: AppUseApp) -> Grant { lock.withLock { grants[app.identity] ?? .nothing } }
+
+    func allow(_ app: AppUseApp, _ grant: Grant) {
+        lock.withLock { if turn != nil, grants[app.identity] != .steps { grants[app.identity] = grant } }
+    }
+
+    var current: AppWindowView? { lock.withLock { view } }
+
+    /// A look: every ref is new, so a ref belongs to one look and what came after its steps.
+    func see(_ view: AppWindowView) {
+        lock.withLock { refs = []; adopt(view) }
+    }
+
+    /// After a step: an element that is still there keeps its ref, a new one gets a new ref, a gone one loses it.
+    func update(_ view: AppWindowView) {
+        lock.withLock { adopt(view) }
+    }
+
+    private func adopt(_ view: AppWindowView) {
+        self.view = view; app = view.app
+        let known = Dictionary(refs.map { ($0.handle, $0.ref) }, uniquingKeysWith: { first, _ in first })
+        var seen: Set<AppHandle> = []
+        refs = (view.elements.filter { !$0.can.isEmpty }.map(\.handle) + (view.menus.isEmpty ? [] : [AppUseSession.menuBar])).compactMap { handle in
+            guard seen.insert(handle).inserted else { return nil }
+            if let ref = known[handle] { return (ref, handle) }
+            counter += 1
+            return ("@a\(counter)", handle)
+        }
+    }
+
+    /// Nothing seen counts any more: after a step whose outcome is unclear, or a window that is gone.
+    func forget() { lock.withLock { view = nil; refs = [] } }
+
+    func ref(_ handle: AppHandle) -> String? { lock.withLock { refs.first { $0.handle == handle }?.ref } }
+
+    /// The element behind a ref, as it was seen.
+    func element(_ ref: String) -> (AppElement, AppWindowView)? {
+        lock.withLock {
+            guard let view, let handle = refs.first(where: { $0.ref == ref })?.handle else { return nil }
+            if handle == Self.menuBar { return (Self.menuBarElement, view) }
+            return view.elements.first { $0.handle == handle }.map { ($0, view) }
+        }
+    }
+
+    /// The menu bar is not in the window; its items are looked up by name.
+    static let menuBar = AppHandle(AnyHashable("menu bar"))
+    static let menuBarElement = AppElement(handle: menuBar, role: .menuBar, name: "", can: [.pick])
+}
+
+/// Lets one call through at a time, in order.
+actor AppUseLine {
+    private var busy = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    func enter() async {
+        if !busy { busy = true; return }
+        await withCheckedContinuation { waiting.append($0) }
+    }
+
+    func leave() {
+        if waiting.isEmpty { busy = false } else { waiting.removeFirst().resume() }
+    }
+}
+
+// MARK: - What the person sees
+
+/// The frame, the line and Stop (`AppUsePresenter` in the app). Without a stage Pippa does not act in any app:
+/// nobody could see or stop her.
+public protocol AppUseStaging: Sendable {
+    func show(_ moment: AppUseMoment) async
+    /// Right before a step. Waits while the person uses the app. `answered`: they just said yes to exactly this step, so
+    /// what they did in the app before that does not count.
+    func admit(_ app: AppUseApp, answered: Bool) async -> AppUseAdmission
+}
+
+public enum AppUseAdmission: Sendable, Equatable {
+    case go
+    /// The person uses the app themselves and did not let her go on.
+    case paused
+    case stopped
+}
+
+/// What Pippa is doing, for the line beside the frame. Never holds the text she types.
+public struct AppUseMoment: Sendable, Equatable {
+    public enum Phase: Sendable, Equatable { case looking, asking, acting, done }
+    public var phase: Phase
+    public var app: AppUseApp
+    public var kind: AppStepKind?
+    public var role: AppRole?
+    /// The element's name or menu path, already harmless and short.
+    public var label: String
+    /// The element on screen, from the top left of the main display.
+    public var frame: CGRect?
+    /// The person just answered Pippa's card, so bringing the app forward takes nothing out of their hands.
+    public var answered: Bool
+
+    public init(phase: Phase, app: AppUseApp, kind: AppStepKind? = nil, role: AppRole? = nil, label: String = "", frame: CGRect? = nil,
+                answered: Bool = false) {
+        self.phase = phase; self.app = app; self.kind = kind; self.role = role; self.label = label; self.frame = frame; self.answered = answered
+    }
+}
+
+/// The question before a step, built by Pippa from what macOS reports and the exact values of the step.
+public struct AppUseCard: Sendable, Equatable {
+    public var title: String
+    public var message: String
+    public var decline: String
+    public var allow: String
+    /// "Allow in Numbers for this answer". `nil`: this step asks every time.
+    public var standing: String?
+}
+
+public enum AppUseAnswer: Sendable, Equatable { case no, once, forThisAnswer }
