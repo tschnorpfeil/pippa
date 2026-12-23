@@ -14,9 +14,12 @@ public enum PiReasoningStyle: String, Codable, Sendable, Equatable {
     case enableThinking
     /// OpenAI-style `reasoning_effort` (Inkling 2 Mini: none/minimal/low/medium/high/xhigh).
     case reasoningEffort
+    /// Qwen 4: `reasoning_effort` with only low, high and xhigh.
+    case qwenEffort
 
     public static func of(modelKey key: String, catalog: ModelCatalog = .bundled()) -> PiReasoningStyle? {
         if let declared = catalog.model(key)?.reasoningStyle { return declared }
+        if key.hasPrefix("qwen4") { return .qwenEffort }
         if key.hasPrefix("ornith") || key.hasPrefix("qwen3") { return .enableThinking }
         if key.hasPrefix("inkling") { return .reasoningEffort }
         return nil
@@ -24,7 +27,9 @@ public enum PiReasoningStyle: String, Codable, Sendable, Equatable {
 
     /// Fields added to the model's entry in models.json.
     public var modelFields: [String: Any] {
-        switch self {
+        let effortCompat: [String: Any] = ["supportsReasoningEffort": true, "maxTokensField": "max_tokens",
+                                           "supportsDeveloperRole": false, "supportsStore": false, "supportsUsageInStreaming": true]
+        return switch self {
         case .enableThinking:
             ["reasoning": true,
              "thinkingLevelMap": ["off": "off", "minimal": NSNull(), "low": NSNull(), "medium": "medium", "high": NSNull(),
@@ -34,8 +39,12 @@ public enum PiReasoningStyle: String, Codable, Sendable, Equatable {
             ["reasoning": true,
              "thinkingLevelMap": ["off": "none", "minimal": "minimal", "low": "low", "medium": "medium", "high": "high",
                                   "xhigh": "xhigh", "max": NSNull()] as [String: Any],
-             "compat": ["supportsReasoningEffort": true, "maxTokensField": "max_tokens",
-                        "supportsDeveloperRole": false, "supportsStore": false, "supportsUsageInStreaming": true] as [String: Any]]
+             "compat": effortCompat]
+        case .qwenEffort:
+            ["reasoning": true,
+             "thinkingLevelMap": ["off": "off", "minimal": NSNull(), "low": "low", "medium": NSNull(), "high": "high",
+                                  "xhigh": "xhigh", "max": NSNull()] as [String: Any],
+             "compat": effortCompat]
         }
     }
 }

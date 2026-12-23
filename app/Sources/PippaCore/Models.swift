@@ -46,6 +46,8 @@ public struct CatalogModel: Sendable, Codable, Hashable {
     public var sampling: Sampling?
     /// Explicit oMLX MTP toggle written to `model_settings.json` when set.
     public var mtpEnabled: Bool?
+    /// Whether oMLX reads Qwen 4's n-gram table from the SSD instead of memory (`qwen4_ple_ssd_offload`).
+    public var pleSSDOffload: Bool?
     /// oMLX memory guard tier (`safe`, `balanced`, `aggressive`); defaults to `balanced`.
     public var memoryGuardTier: String?
     /// Whether oMLX spreads long prefills across chunks to keep peak memory down.
@@ -83,7 +85,7 @@ public struct ModelChoice: Sendable, Hashable {
 }
 
 /// Selects the best-fitting catalog model for this Mac: Apple silicon with 16 GB or more (Ornith on 16–24 GB,
-/// Inkling 2 Mini on 32 GB+). 32K context from 24 GB, 16K on 16 GB. Smaller Macs use an online AI.
+/// Qwen 4 35B on 32 GB+). 32K context from 24 GB, 16K on 16 GB. Smaller Macs use an online AI.
 public enum ModelSelector {
     public static var isAppleSilicon: Bool {
         #if arch(arm64)

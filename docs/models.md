@@ -1,8 +1,8 @@
 # Pippa's local AI
 
 Pippa has no model picker. She picks the local model that fits your Mac's memory and serves it through
-[oMLX](https://github.com/jundot/omlx): **Inkling 2 Mini** in oQ3e
-([`mlx-community/Inkling-2-Mini-oQ3e-mtp`](https://huggingface.co/mlx-community/Inkling-2-Mini-oQ3e-mtp)) on 32 GB Macs
+[oMLX](https://github.com/jundot/omlx): **Qwen 4 35B** in oQ3h
+([`Jundot/Qwen4-35B-A3B-oQ3h-mtp`](https://huggingface.co/Jundot/Qwen4-35B-A3B-oQ3h-mtp)) on 32 GB Macs
 and up, and **Ornith 1.5 9B** in MLX 4-bit
 ([`ornith-ai/Ornith-1.5-9B-MLX-4bit`](https://huggingface.co/ornith-ai/Ornith-1.5-9B-MLX-4bit)) on 16 and 24 GB Macs.
 She tells you the download size and asks before downloading. With an online AI switched on, she works without that
@@ -14,10 +14,13 @@ The [README](../README.md#will-it-run-on-my-mac) has the short version.
 
 | Mac | Local AI | Context | Thinking | Download | Memory in use |
 |---|---|---|---|---|---|
-| Apple silicon, 32 GB or more | Inkling 2 Mini (oQ3e, vision) | 32K tokens | Medium (`reasoning_effort`) | ~13.4 GB | ~16.7 GB |
+| Apple silicon, 32 GB or more | Qwen 4 35B (oQ3h, vision) | 32K tokens | Low (`reasoning_effort`) | ~31.3 GB | ~17.8 GB |
 | Apple silicon, 24 GB | Ornith 1.5 9B (MLX 4-bit) | 32K tokens | Medium | ~5.4 GB | ~6.5 GB |
 | Apple silicon, 16 or 18 GB | Ornith 1.5 9B (MLX 4-bit) | 16K tokens | Medium | ~5.4 GB | ~6.5 GB |
 | Less than 16 GB | None; use an online AI | | | | |
+
+Qwen 4 reads its n-gram table from the SSD, so it needs less memory than its download size suggests. On a 32 GB Mac it
+still needs most of the memory oMLX may use: with many other apps open it may not load until some are closed.
 
 Sizes are decimal gigabytes and include the Python runtime with oMLX (~0.33 GB). oMLX unloads the model by itself when
 Pippa has been idle for a while, and upgrading a Mac to a new catalog model moves the old model folder to the Trash once

@@ -144,6 +144,7 @@ public enum PiLocalServer {
             entry["mtp_enabled"] = mtp
             entry["vlm_mtp_enabled"] = mtp
         }
+        if let offload = model.pleSSDOffload { entry["qwen4_ple_ssd_offload"] = offload }
         models[plan.modelID] = entry
         document["models"] = models
         let data = try JSONSerialization.data(withJSONObject: document, options: JSONFile.writingOptions)
