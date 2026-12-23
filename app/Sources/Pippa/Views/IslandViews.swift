@@ -473,9 +473,9 @@ struct IslandPanelView: View {
                         VStack(alignment: .leading, spacing: IslandStyle.buttonGap) {
                             if written { MarkdownText(text: result, style: .island) }
                             ForEach(Array(draftCards.enumerated()), id: \.offset) { MailDraftCardView(card: $1, island: true) }
-                                // Another answer is another card, not this one unfolded.
-                                .id(lastAnswer?.message.id)
                         }
+                            // Another answer brings its own cards, not these ones unfolded.
+                            .id(lastAnswer?.message.id)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             // Room under the last line: the fade below only ever covers text that scrolls on.
                             .padding(.bottom, IslandStyle.gap)
