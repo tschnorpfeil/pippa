@@ -7,8 +7,8 @@ version.
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="images/pippa-window-dark.png">
-    <img src="images/pippa-window-light.png" width="720" alt="Pippa's window on macOS 26, with made-up sample data: the sidebar with search and earlier conversations, and a conversation about an ETF overview and a letter from the utility company, with a reminder Pippa added and a date she marked to check.">
+    <source media="(prefers-color-scheme: dark)" srcset="images/window-dark.png">
+    <img src="images/window-light.png" width="720" alt="Pippa's window with made-up emails. Asked which emails still need an answer, she lists three with the days they have waited. Below, a draft and a calendar entry she made, with 2 changes saved and an Undo button.">
   </picture>
 </p>
 
@@ -101,10 +101,5 @@ A few more things she can do when you ask:
 
 ## Demo
 
-This animation was recorded from an earlier version of the scripted demo on [heypippa.app](https://heypippa.app/en/),
-with made-up files. It is not a recording of a live AI session, and the current app looks different (see the window at
-the top of this page).
-
-<p align="center">
-  <img src="images/demo-letter.gif" width="480" alt="Website demo with made-up files: asked when notice is due before moving out at the end of March, Pippa answers 'By December 31' and quotes the passage from the lease.">
-</p>
+On [heypippa.app](https://heypippa.app/en/) you can let Pippa tidy up the page, undo it, and answer a made-up email. The
+demo is scripted; there is no AI behind it.

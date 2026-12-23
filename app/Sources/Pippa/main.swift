@@ -67,6 +67,12 @@ if let index = CommandLine.arguments.firstIndex(of: "--snapshot-island"), Comman
     Task { @MainActor in exit(await IslandSnapshots.run(into: folder)) }
     app.run()
 }
+// `Pippa --snapshot-press <folder>`: the app pictures for the README and the website.
+if let index = CommandLine.arguments.firstIndex(of: "--snapshot-press"), CommandLine.arguments.count > index + 1 {
+    let folder = URL(fileURLWithPath: CommandLine.arguments[index + 1], isDirectory: true)
+    Task { @MainActor in exit(await PressSnapshots.run(into: folder)) }
+    app.run()
+}
 // `Pippa --check-approvals`: the in-app question flow (Approvals) and the conversation store, without a window.
 if CommandLine.arguments.dropFirst().contains("--check-approvals") {
     Task { @MainActor in
