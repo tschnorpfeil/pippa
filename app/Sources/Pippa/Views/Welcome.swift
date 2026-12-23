@@ -84,7 +84,7 @@ struct Welcome: View {
             if setup.canAnswer && !setup.needsAttention {
                 // Keep the field in place while typing. A shortcut must never replace a draft or send its files.
                 let idle = chat.composer.isEmpty && !chat.isAnswering && chat.review == nil
-                taskCardsGrid
+                suggestionGrid
                     .opacity(idle ? 1 : 0)
                     .allowsHitTesting(idle)
                     .accessibilityHidden(!idle)
@@ -179,44 +179,57 @@ struct Welcome: View {
         chat.send()
     }
 
-    private var taskCardsGrid: some View {
-        let limited = settingsModel.isRestrictedOnline
-        let rules = settingsModel.inferenceSettings.sharing
-        return LazyVGrid(columns: [GridItem(.adaptive(minimum: 230), spacing: Space.ml)], spacing: Space.ml) {
-            if limited {
-                TaskCardButton(symbol: "envelope.badge", tint: .mail, title: T("Write a polite reply", table: "App"),
-                               subtitle: T("Start with your own words", table: "App")) {
-                    chat.draft = T("Help me write a polite reply to:", table: "App") + " "
-                    focusTriggerState.wrappedValue &+= 1
-                }
-                if rules.mail == .ask {
-                    TaskCardButton(symbol: "envelope", tint: .mail, title: T("Check an email", table: "App"),
-                                   subtitle: T("Choose a message in Mail first", table: "App")) { chat.share(.mail) }
-                }
-            } else {
-                TaskCardButton(symbol: "calendar", tint: .calendar, title: T("My week ahead", table: "App"),
-                               subtitle: T("Appointments & due reminders", table: "App")) {
-                    askNow(T("What’s on my calendar and reminders this week?", table: "App"))
-                }
-                TaskCardButton(symbol: "envelope", tint: .mail, title: T("Check my emails", table: "App"),
-                               subtitle: T("See what still needs a reply", table: "App")) {
-                    askNow(T("Which emails still need a reply from me?", table: "App"))
-                }
-            }
-            if !limited || rules.documents == .ask || rules.photos == .ask {
-                TaskCardButton(symbol: "doc.text.magnifyingglass", tint: .document, title: T("Explain a letter or bill", table: "App"),
-                               subtitle: limited ? T("Review before sharing", table: "App") : T("Pick a PDF or photo for deadlines", table: "App")) {
-                    var types: [UTType] = []
-                    if !limited || rules.documents == .ask { types.append(.pdf) }
-                    if !limited || rules.photos == .ask { types.append(.image) }
-                    addFiles(types: types, prefill: T("Explain this document in plain words, what I need to do, and any deadlines.", table: "App"))
-                }
-            }
-            TaskCardButton(symbol: "doc.richtext", tint: .pdf, title: T("Photos into 1 PDF", table: "App"),
-                           subtitle: T("Works privately on this Mac", table: "App")) { addFiles(types: [.image, .pdf]) }
+    private var suggestions: [WelcomeTask] {
+        WelcomeTask.suggestions(sharing: settingsModel.isRestrictedOnline ? settingsModel.inferenceSettings.sharing : nil,
+                                frontApp: chat.frontApp, hasPreparedItems: showsReady)
+    }
+
+    private var suggestionGrid: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: Space.m)], spacing: Space.m) {
+            ForEach(suggestions, id: \.self) { suggestion($0) }
         }
         .frame(maxWidth: Layout.cardMax)
         .padding(.horizontal, Layout.gutter)
+    }
+
+    /// "…" marks the ones that need something from the person first; the others ask right away and only read.
+    @ViewBuilder private func suggestion(_ task: WelcomeTask) -> some View {
+        switch task {
+        case .openEmail:
+            SuggestionButton(symbol: "envelope.open", title: T("Summarize this email", table: "App")) {
+                askNow(T("Summarize the email I have open in Mail and tell me if anything needs a reply.", table: "Island"))
+            }
+        case .openPage:
+            SuggestionButton(symbol: "safari", title: T("Summarize this page", table: "App")) {
+                askNow(T("Summarize the web page I have open in Safari.", table: "Island"))
+            }
+        case .unansweredEmails:
+            SuggestionButton(symbol: "envelope", title: T("Emails to answer", table: "App")) {
+                askNow(T("Which emails still need a reply from me?", table: "App"))
+            }
+        case .week:
+            SuggestionButton(symbol: "calendar", title: T("My week ahead", table: "App")) {
+                askNow(T("What’s on my calendar and reminders this week?", table: "App"))
+            }
+        case .explainLetter:
+            SuggestionButton(symbol: "doc.text.magnifyingglass", title: T("Explain a letter or bill…", table: "App")) {
+                let limited = settingsModel.isRestrictedOnline
+                let rules = settingsModel.inferenceSettings.sharing
+                var types: [UTType] = []
+                if !limited || rules.documents == .ask { types.append(.pdf) }
+                if !limited || rules.photos == .ask { types.append(.image) }
+                addFiles(types: types, prefill: T("Explain this document in plain words, what I need to do, and any deadlines.", table: "App"))
+            }
+        case .onePDF:
+            SuggestionButton(symbol: "doc.richtext", title: T("Photos into 1 PDF…", table: "App")) { addFiles(types: [.image, .pdf]) }
+        case .politeReply:
+            SuggestionButton(symbol: "square.and.pencil", title: T("Write a polite reply…", table: "App")) {
+                chat.draft = T("Help me write a polite reply to:", table: "App") + " "
+                focusTriggerState.wrappedValue &+= 1
+            }
+        case .selectedEmail:
+            SuggestionButton(symbol: "envelope", title: T("Check the email selected in Mail…", table: "App")) { chat.share(.mail) }
+        }
     }
 }
 
@@ -263,47 +276,31 @@ private struct ReadyStrip: View {
     }
 }
 
-private struct TaskCardButton: View {
+/// One quiet line: a grey symbol and what it does.
+private struct SuggestionButton: View {
     var symbol: String
-    var tint: Theme.DiscoveryTint
     var title: String
-    var subtitle: String
     var action: () -> Void
     private let hoverState = State(initialValue: false)
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
         Button(action: action) {
-            HStack(alignment: .top, spacing: Space.ml) {
+            HStack(spacing: Space.m) {
                 Image(systemName: symbol)
-                    .font(Typo.callout.weight(.semibold))
-                    .foregroundStyle(tint.foreground)
-                    .frame(width: 28, height: 28)
-                    .background(tint.background, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+                    .font(Typo.callout)
+                    .foregroundStyle(Theme.ink2)
+                    .frame(width: 20)
                     .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: Space.xxs) {
-                    Text(title)
-                        .font(Typo.callout.weight(.semibold))
-                        .foregroundStyle(Theme.ink)
-                        .lineLimit(1)
-                    Text(subtitle)
-                        .font(Typo.footnote)
-                        .foregroundStyle(Theme.ink2)
-                        .multilineTextAlignment(.leading)
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                Text(title)
+                    .font(Typo.callout)
+                    .foregroundStyle(Theme.ink)
+                    .lineLimit(1)
                 Spacer(minLength: 0)
             }
-            .padding(Space.card)
-            .frame(maxWidth: .infinity, minHeight: 68, alignment: .topLeading)
-            .background {
-                if hoverState.wrappedValue {
-                    Color.clear.raised(Radius.card, lifted: true)
-                } else {
-                    shape.fill(Theme.fill)
-                }
-            }
+            .padding(.horizontal, Space.l)
+            .frame(maxWidth: .infinity, minHeight: 40)
+            .background(hoverState.wrappedValue ? Theme.fill2 : Theme.fill, in: shape)
             .contentShape(shape)
         }
         .buttonStyle(.plain)

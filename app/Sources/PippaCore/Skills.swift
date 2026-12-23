@@ -12,7 +12,7 @@ import Foundation
 /// - `pippa-label`: button text, English. Without it there is no button.
 /// - `pippa-prompt`: the message in the history, English (otherwise the button text).
 /// - `pippa-label-de`, `pippa-prompt-de`: the same in German, used when the UI is German (`prefersGerman`).
-/// - `pippa-suggest`: where the button appears, list of `brief` (letter), `text`, `tabelle` (table), `dokument` (document), `immer` (always: empty conversation).
+/// - `pippa-suggest`: where the button appears, list of `brief` (letter), `text`, `tabelle` (table), `dokument` (document).
 /// - `pippa-draft: true`: the result is a draft to copy.
 public struct PippaSkill: Identifiable, Sendable, Hashable {
     public var name: String
@@ -27,8 +27,8 @@ public struct PippaSkill: Identifiable, Sendable, Hashable {
 
     public var id: String { name }
 
-    /// Where in the conversation the buttons appear: at the letter or mail, at selected text, at table or document, in the empty conversation.
-    public enum Place: String, Sendable, Hashable, CaseIterable { case brief, text, tabelle, dokument, immer }
+    /// Where in the conversation the buttons appear: at the letter or mail, at selected text, at table or document.
+    public enum Place: String, Sendable, Hashable, CaseIterable { case brief, text, tabelle, dokument }
 
     /// German buttons and messages when the UI is German: the same choice as `L` (Bundle.module.preferredLocalizations).
     public static var prefersGerman: Bool {

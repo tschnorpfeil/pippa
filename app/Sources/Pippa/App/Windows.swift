@@ -44,7 +44,11 @@ final class ChatWindow: NSObject, NSWindowDelegate {
         window?.orderOut(nil)
     }
     func windowDidBecomeKey(_ notification: Notification) { ChatModel.shared.unseen = nil }
-    func windowWillClose(_ notification: Notification) { stopDictationIfWindowOwned() }
+    func windowWillClose(_ notification: Notification) {
+        stopDictationIfWindowOwned()
+        // Like the closed island: without a question being written, the app in front counts for this opening only.
+        if !Island.shared.isOpen, ChatModel.shared.composer.isEmpty { ChatModel.shared.frontApp = nil }
+    }
     func windowWillMiniaturize(_ notification: Notification) { stopDictationIfWindowOwned() }
 
     private func stopDictationIfWindowOwned() {

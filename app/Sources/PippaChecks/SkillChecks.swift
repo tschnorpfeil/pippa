@@ -56,14 +56,29 @@ func runSkillChecks() {
         return bad.isEmpty
     }
     check("Skills: read the header (Pippa fields, quotation marks) and reject invalid headers") {
-        let ok = PippaSkill.parse("---\nname: ein-skill\ndescription: \"Tut etwas.\"\npippa-label: Los\npippa-suggest: tabelle, immer, unsinn\npippa-draft: true\n---\nText", folder: "ein-skill")
-        return ok?.description == "Tut etwas." && ok?.title == "Los" && ok?.prompt == "Los" && ok?.writesDraft == true && ok?.places == [.tabelle, .immer]
+        let ok = PippaSkill.parse("---\nname: ein-skill\ndescription: \"Tut etwas.\"\npippa-label: Los\npippa-suggest: tabelle, text, unsinn\npippa-draft: true\n---\nText", folder: "ein-skill")
+        return ok?.description == "Tut etwas." && ok?.title == "Los" && ok?.prompt == "Los" && ok?.writesDraft == true && ok?.places == [.tabelle, .text]
             && PippaSkill.parse("---\nname: anders\ndescription: x\n---\n", folder: "ein-skill") == nil
             && PippaSkill.parse("---\nname: Ein_Skill\ndescription: x\n---\n", folder: "Ein_Skill") == nil
             && PippaSkill.parse("---\nname: a--b\ndescription: x\n---\n", folder: "a--b") == nil
             && PippaSkill.parse("---\nname: ein-skill\n---\n", folder: "ein-skill") == nil
             && PippaSkill.parse("kein Kopf", folder: "ein-skill") == nil
             && PippaSkill.parse("---\nname: ohne-knopf\ndescription: x\npippa-suggest: brief\n---\n", folder: "ohne-knopf")?.places == []
+    }
+    check("Welcome: at most four suggestions, two beside prepared items, and the app in front comes first") {
+        func tasks(_ sharing: SourceSharing? = nil, _ app: String? = nil, ready: Bool = false) -> [WelcomeTask] {
+            WelcomeTask.suggestions(sharing: sharing, frontApp: app, hasPreparedItems: ready)
+        }
+        let closed = SourceSharing(mail: .localOnly, documents: .localOnly, photos: .localOnly)
+        return tasks() == [.unansweredEmails, .explainLetter, .week, .onePDF]
+            && tasks(nil, "Notes") == tasks()
+            && tasks(nil, "Mail") == [.openEmail, .explainLetter, .week, .onePDF]
+            && tasks(nil, "Safari") == [.openPage, .unansweredEmails, .explainLetter, .week]
+            && tasks(ready: true) == [.unansweredEmails, .explainLetter]
+            && tasks(nil, "Safari", ready: true) == [.openPage, .unansweredEmails]
+            // Without Mac access the app in front is never offered, and a source kept on this Mac isn't either.
+            && tasks(SourceSharing(), "Mail") == [.politeReply, .explainLetter, .selectedEmail, .onePDF]
+            && tasks(closed, "Safari") == [.politeReply, .onePDF]
     }
     check("Skills: button and message in English, German with -de fields; if the translation is missing, English applies") {
         let head = "---\nname: zwei\ndescription: x\npippa-label: Summarize\npippa-label-de: Zusammenfassen\npippa-prompt: Please summarize this.\npippa-prompt-de: Fass das bitte zusammen.\n---\n"

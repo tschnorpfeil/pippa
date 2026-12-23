@@ -332,19 +332,14 @@
 "Add files or a photo" = "Add files or a photo";
 "Add files, a photo, or share something from your Mac after checking it" = "Add files, a photo, or share something from your Mac after checking it";
 "Answered directly — nothing was opened or changed on your Mac." = "Answered directly — nothing was opened or changed on your Mac.";
-"Appointments & due reminders" = "Appointments & due reminders";
 "Ask anything, or drop a letter, bill, or photos below." = "Ask anything, or drop a letter, bill, or photos below.";
 "Changed" = "Changed";
 "Check Again" = "Check Again";
-"Check an email" = "Check an email";
-"Check my emails" = "Check my emails";
 "Connect ChatGPT or Claude" = "Connect ChatGPT or Claude";
 "Current Reminders" = "Current Reminders";
 "Downloading Pippa’s AI" = "Downloading Pippa’s AI";
 "Downloading Pippa’s private AI" = "Downloading Pippa’s private AI";
-"Start with your own words" = "Start with your own words";
 "Everything stays on your Mac. No account needed." = "Everything stays on your Mac. No account needed.";
-"Explain a letter or bill" = "Explain a letter or bill";
 "Explain this document in plain words, what I need to do, and any deadlines." = "Explain this document in plain words, what I need to do, and any deadlines.";
 "Files from Finder…" = "Files from Finder…";
 "Finish setting up Pippa’s AI to chat." = "Finish setting up Pippa’s AI to chat.";
@@ -355,13 +350,18 @@
 "How can I help you today?" = "How can I help you today?";
 "Looking at %@" = "Looking at %@";
 "My week ahead" = "My week ahead";
+"Check the email selected in Mail…" = "Check the email selected in Mail…";
+"Emails to answer" = "Emails to answer";
+"Explain a letter or bill…" = "Explain a letter or bill…";
+"Photos into 1 PDF…" = "Photos into 1 PDF…";
+"Summarize this email" = "Summarize this email";
+"Summarize this page" = "Summarize this page";
+"Write a polite reply…" = "Write a polite reply…";
 "Nothing read or changed yet." = "Nothing read or changed yet.";
 "One-time download of %1$@ (%2$@)." = "One-time download of %1$@ (%2$@).";
 "Only your message and the selected items go to %@. You can edit both before sending." = "Only your message and the selected items go to %@. You can edit both before sending.";
 "Open Applications Folder" = "Open Applications Folder";
-"Photos into 1 PDF" = "Photos into 1 PDF";
 "Pick Files…" = "Pick Files…";
-"Pick a PDF or photo for deadlines" = "Pick a PDF or photo for deadlines";
 "Pippa couldn’t read your saved conversations. Try restarting Pippa." = "Pippa couldn’t read your saved conversations. Try restarting Pippa.";
 "Pippa couldn’t verify the connection to %@. Check it in AI settings, then try again." = "Pippa couldn’t verify the connection to %@. Check it in AI settings, then try again.";
 "Pippa is ready" = "Pippa is ready";
@@ -369,8 +369,6 @@
 "Private help for your mail, calendar, reminders, photos, and files — right on this Mac." = "Private help for your mail, calendar, reminders, photos, and files — right on this Mac.";
 "Private on this Mac" = "Private on this Mac";
 "Read in an earlier conversation" = "Read in an earlier conversation";
-"Review before sharing" = "Review before sharing";
-"See what still needs a reply" = "See what still needs a reply";
 "Set Up on This Mac" = "Set Up on This Mac";
 "Set up" = "Set up";
 "Show notes" = "Show notes";
@@ -385,8 +383,6 @@
 "Want Pippa to do this regularly?" = "Want Pippa to do this regularly?";
 "Welcome to Pippa" = "Welcome to Pippa";
 "Which emails still need a reply from me?" = "Which emails still need a reply from me?";
-"Works privately on this Mac" = "Works privately on this Mac";
-"Write a polite reply" = "Write a polite reply";
 "You can keep using your Mac — progress stays visible at the top of your screen." = "You can keep using your Mac — progress stays visible at the top of your screen.";
 "Your review for %@ is saved" = "Your review for %@ is saved";
 "You’re on a hotspot or Low Data Mode. Wi-Fi is recommended for this download." = "You’re on a hotspot or Low Data Mode. Wi-Fi is recommended for this download.";
@@ -398,6 +394,5 @@
 /* Mac access and reviewed sharing */
 "Mac access off" = "Mac access off";
 "Mac access on" = "Mac access on";
-"Choose a message in Mail first" = "Choose a message in Mail first";
 "Use + to review what you share from your Mac." = "Use + to review what you share from your Mac.";
 "What’s on my calendar and reminders this week?" = "What’s on my calendar and reminders this week?";
