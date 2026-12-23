@@ -66,6 +66,7 @@ struct RenderedBlock: Identifiable, Equatable {
         case code(String)
         case artifact(Artifact, ChartSpec?)
         case drawing(Artifact.Kind)
+        case draft(DraftText)
         case table([AttributedString], [[AttributedString]], numeric: [Bool])
         case rule
     }
@@ -122,6 +123,8 @@ final class MarkdownRender {
         case .list(let items, let ordered): content = .list(items.map { (marked($0.text, code: body), $0.indent) }, ordered: ordered)
         case .quote(let text): content = .quote(marked(text, code: body))
         case .code(let text): content = .code(text)
+        // A draft is text: it is read while it is written.
+        case .artifact(let artifact) where artifact.kind == .draft: content = .draft(DraftText(artifact.source))
         case .artifact(let artifact) where !artifact.complete: content = live ? .drawing(artifact.kind) : .code(artifact.source)
         case .artifact(let artifact) where artifact.kind == .chart:
             // Numbers that do not add up are shown as they came.
@@ -195,6 +198,8 @@ private struct MarkdownBlockView: View, Equatable {
         case .artifact(let artifact, let chart):
             // Another picture is another view: the web view loads its page once.
             ArtifactView(artifact: artifact, chart: chart, style: style).id(artifact.source)
+        case .draft(let draft):
+            MailDraftCardView(text: draft, island: style.island)
         case .drawing(let kind):
             ArtifactPlaceholder(kind: kind, style: style)
         case .table(let header, let rows, let numeric):

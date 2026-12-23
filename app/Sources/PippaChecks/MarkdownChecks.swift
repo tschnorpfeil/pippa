@@ -126,6 +126,23 @@ func runMarkdownChecks() {
             && decimals("0.001,0.004") == 3 && decimals("0,0") == 0 && decimals("0.25,0.5") == 2
     }
 
+    check("Draft: recipient and subject from the top, the rest is the text; the mail link carries all of it") {
+        let mail = DraftText("An: Anna Weber <anna@example.org>\n**Betreff:** Übergabe & Schlüssel\n\nHallo Anna,\n\npasst 10:00?\n")
+        let letter = DraftText("Muster GmbH\nWeg 1\n\nBetreff: Kündigung\n\nHiermit")
+        let odd = DraftText("To: x@example.org?bcc=y@example.org\n\na")
+        return mail.recipient == "Anna Weber" && mail.address == "anna@example.org" && mail.subject == "Übergabe & Schlüssel"
+            && mail.body == "Hallo Anna,\n\npasst 10:00?"
+            && mail.mailURL?.absoluteString == "mailto:anna@example.org?subject=%C3%9Cbergabe%20%26%20Schl%C3%BCssel&body=Hallo%20Anna%2C%0D%0A%0D%0Apasst%2010%3A00%3F"
+            && letter.recipient == nil && letter.body.hasPrefix("Muster GmbH") && letter.body.hasSuffix("Hiermit")
+            && odd.address == nil && DraftText("To: x@example.org?attach=a").address == nil
+            && DraftText("To: Anna <anna@example.org>, Bob <bob@example.org>").address == nil
+            && DraftText("To: Anna <anna@example.org> <evil@example.net>").address == nil
+            && DraftText("An: Anna <anna@example.org>\r\nBetreff: B\r\n\r\nAn: Alle\r\nText") == DraftText("An: Anna <anna@example.org>\nBetreff: B\n\nAn: Alle\nText")
+            && DraftText("An: Anna\n\nAn: Alle\nText").body == "An: Alle\nText"
+            && DraftText("").body.isEmpty
+            && MarkdownBlock.parse("```draft\nHallo") == [.artifact(Artifact(kind: .draft, source: "Hallo", complete: false))]
+    }
+
     check("Artifact page: a policy without network or scripts, loading tags inert, text and drawing untouched") {
         let page = ArtifactPage.html(Artifact(kind: .html, source: "<LINK rel=preconnect><Script>x</script><meta/><p>a < b, linked</p><linearGradient id='g'/>", complete: true))
         let named = ArtifactPage.file(Artifact(kind: .svg, source: "<svg viewBox='0 0 1 1'/>", complete: true))

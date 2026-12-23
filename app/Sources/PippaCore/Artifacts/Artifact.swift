@@ -1,8 +1,9 @@
 import Foundation
 
-/// Something the answer shows instead of describing it: a fenced block marked `chart`, `svg` or `html`.
+/// Something the answer shows instead of describing it: a fenced block marked `chart`, `svg`, `html`
+/// or `draft` (`DraftText`).
 public struct Artifact: Equatable, Sendable {
-    public enum Kind: String, Sendable { case chart, svg, html }
+    public enum Kind: String, Sendable { case chart, svg, html, draft }
 
     public var kind: Kind
     public var source: String

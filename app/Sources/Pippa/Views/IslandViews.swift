@@ -379,8 +379,13 @@ struct IslandPanelView: View {
         }.first
     }
 
+    /// Drafts Pippa saved in Mail: their text belongs to the answer.
+    private var draftCards: [MailDraftCard] {
+        (lastAnswer?.message.cards ?? []).compactMap { if case .mailDraft(let draft) = $0 { draft } else { nil } }
+    }
+
     private var hasDisplayableAnswer: Bool {
-        if preparedFilesCard != nil { return true }
+        if preparedFilesCard != nil || !draftCards.isEmpty { return true }
         if let text = lastAnswer?.message.text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return true }
         return false
     }
@@ -461,10 +466,16 @@ struct IslandPanelView: View {
                     }
                 }
                 let result = lastAnswer?.message.result ?? ""
-                if !result.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                let written = !result.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                if written || !draftCards.isEmpty {
                     // The answer as in the chat (bold, lists, headings, tables), scrolling inside the island when it is long.
                     ScrollView {
-                        MarkdownText(text: result, style: .island)
+                        VStack(alignment: .leading, spacing: IslandStyle.buttonGap) {
+                            if written { MarkdownText(text: result, style: .island) }
+                            ForEach(Array(draftCards.enumerated()), id: \.offset) { MailDraftCardView(card: $1, island: true) }
+                        }
+                            // Another answer brings its own cards, not these ones unfolded.
+                            .id(lastAnswer?.message.id)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             // Room under the last line: the fade below only ever covers text that scrolls on.
                             .padding(.bottom, IslandStyle.gap)

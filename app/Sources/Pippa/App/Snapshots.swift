@@ -148,6 +148,8 @@ enum Snapshots {
             // mail_draft: expandable unsent Mail draft card (saved + needs-paste states).
             ("mail-draft-card", { chat.showSample(sampleMailDraft() + sampleConversations(), current: "draft", answering: false) }, 920, false, false),
             // mail_send: the card with the draft as Mail has it (a long text scrolls inside the card), then its receipt.
+            // A draft that is only text in the answer.
+            ("mail-draft-text", { chat.showSample(sampleDraftText(), current: "text", answering: false) }, 760, false, false),
             ("mail-send-card", {
                 chat.showSample(sampleConversations(answering: true), current: "c1", answering: true)
                 askSampleMailSend()
@@ -350,7 +352,30 @@ enum Snapshots {
         ])]
     }
 
-    private static func sampleMailDraft() -> [Conversation] {
+    static func sampleDraftText() -> [Conversation] {
+        [Conversation(id: "text", title: "Mail an Anna", updated: Date(), messages: [
+            ChatMessage(role: .user, text: "Schreib mir eine Mail an Anna wegen Freitag."),
+            ChatMessage(role: .assistant, text: """
+            Hier ist der Entwurf:
+
+            ```draft
+            An: Anna Weber <anna@example.org>
+            Betreff: Wohnungsübergabe am Freitag
+
+            Hallo Anna,
+
+            passt dir Freitag um 10 Uhr für die Übergabe der Wohnung? Ich bringe beide Schlüssel und das Protokoll mit.
+
+            Viele Grüße
+            [Dein Name]
+            ```
+
+            Setz noch deinen Namen ein.
+            """),
+        ])]
+    }
+
+    static func sampleMailDraft() -> [Conversation] {
         let saved = MailDraftCard(
             recipient: "Anna Weber", recipientAddress: "anna@example.org",
             subject: "Wohnungsübergabe am Freitag",

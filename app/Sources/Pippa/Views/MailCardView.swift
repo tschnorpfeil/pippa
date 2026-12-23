@@ -118,23 +118,35 @@ struct ResultCardsView: View {
 /// status badge, copy button, and "Open in Mail". Never offers a direct Send button.
 struct MailDraftCardView: View {
     var card: MailDraftCard
+    /// Set for a draft that is only text in the answer: shown whole, and nothing claims that Mail has it.
+    private var text: DraftText?
+    /// On the island the card itself scrolls with the answer, and a long text starts folded so the buttons stay in reach.
+    private var island = false
     private let expandedState: State<Bool>
     private let copiedState = State(initialValue: false)
 
-    init(card: MailDraftCard) {
+    init(card: MailDraftCard, island: Bool = false) {
         self.card = card
-        expandedState = State(initialValue: card.status == .needsPaste)
+        self.island = island
+        expandedState = State(initialValue: card.status == .needsPaste && !island)
     }
 
-    private var expanded: Bool { expandedState.wrappedValue }
+    init(text: DraftText, island: Bool = false) {
+        self.init(card: MailDraftCard(recipient: text.recipient, recipientAddress: text.address, subject: text.subject,
+                                      body: text.body, status: .opened, isReply: false, footer: ""), island: island)
+        self.text = text
+    }
+
+    private var expanded: Bool { (text != nil && !island) || !isCollapsible || expandedState.wrappedValue }
     private var copied: Bool { copiedState.wrappedValue }
     private var needsPaste: Bool { card.status == .needsPaste }
     private var lineCount: Int { card.body.split(separator: "\n", omittingEmptySubsequences: false).count }
-    private var isCollapsible: Bool { lineCount > 3 || card.body.count > 160 }
-    private var needsScroll: Bool { lineCount > 12 || card.body.count > 700 }
+    private var isCollapsible: Bool { (text == nil || island) && (lineCount > 3 || card.body.count > 160) }
+    private var needsScroll: Bool { text == nil && !island && (lineCount > 12 || card.body.count > 700) }
 
     private var title: String {
-        switch card.status {
+        if text != nil { return T("Draft", table: "Views") }
+        return switch card.status {
         case .saved: T("Draft in Mail, not sent", table: "Views")
         case .opened: T("Email open in Mail, not sent", table: "Views")
         case .needsPaste: T("Reply open in Mail — paste text", table: "Views")
@@ -156,7 +168,7 @@ struct MailDraftCardView: View {
                 draftBody
             }
             actions
-            CardFooter(text: card.footer)
+            if text == nil { CardFooter(text: card.footer) } else { Spacer().frame(height: Space.m) }
         }
         .resultCard()
         .accessibilityElement(children: .contain)
@@ -164,7 +176,7 @@ struct MailDraftCardView: View {
 
     private var header: some View {
         HStack(spacing: Space.m) {
-            Image(systemName: "envelope.badge")
+            Image(systemName: text == nil ? "envelope.badge" : "square.and.pencil")
                 .font(Typo.caption.weight(.semibold))
                 .foregroundStyle(needsPaste ? Theme.need : Theme.ok)
                 .frame(width: 22, height: 22)
@@ -176,13 +188,15 @@ struct MailDraftCardView: View {
                 .foregroundStyle(Theme.ink)
                 .lineLimit(1)
             Spacer(minLength: Space.s)
-            Text(badgeText)
-                .font(Typo.caption.weight(.medium))
-                .foregroundStyle(needsPaste ? Theme.need : Theme.ok)
-                .padding(.horizontal, Space.s)
-                .padding(.vertical, 2)
-                .background(needsPaste ? Theme.needTint : Theme.okTint, in: Capsule())
-                .fixedSize()
+            if text == nil {
+                Text(badgeText)
+                    .font(Typo.caption.weight(.medium))
+                    .foregroundStyle(needsPaste ? Theme.need : Theme.ok)
+                    .padding(.horizontal, Space.s)
+                    .padding(.vertical, 2)
+                    .background(needsPaste ? Theme.needTint : Theme.okTint, in: Capsule())
+                    .fixedSize()
+            }
         }
         .padding(.horizontal, Space.card).padding(.top, Space.l).padding(.bottom, Space.s)
         .accessibilityElement(children: .combine)
@@ -300,7 +314,7 @@ struct MailDraftCardView: View {
         HStack(spacing: Space.s) {
             if !card.body.isEmpty {
                 ActionPill(title: copied ? T("Copied", table: "Views") : T("Copy text", table: "Views"),
-                           primary: needsPaste) {
+                           primary: needsPaste || text != nil) {
                     copyBody()
                 }
             }
@@ -317,9 +331,13 @@ struct MailDraftCardView: View {
         CopyButton.copy(card.body, flag: copiedState)
     }
 
-    /// Brings Mail to the front; no-op in demo mode.
+    /// A new email with the text, or Mail in front where the draft already is; no-op in demo mode.
     private func openInMail() {
         guard ProcessInfo.processInfo.environment["PIPPA_DEMO"] != "1" else { return }
-        Task { await PippaMCPService.showMail() }
+        if let text {
+            if let url = text.mailURL { NSWorkspace.shared.open(url) }
+        } else {
+            Task { await PippaMCPService.showMail() }
+        }
     }
 }
