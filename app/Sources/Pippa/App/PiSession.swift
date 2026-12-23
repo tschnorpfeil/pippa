@@ -686,10 +686,12 @@ final class PiSession {
         if let localServer, localPlan == plan { return localServer }
         // Pi in the terminal starts the same server from this file when the app isn't running.
         let launchSupport = target.roots.support
-        Task.detached {
+        await Task.detached {
             do { try PiLocalServer.publishLaunchFile(plan, support: launchSupport) }
             catch { UserMessage.record(error, context: "launch-file") }
-        }
+        }.value
+        // A second caller (typing and sending at once) may have created it meanwhile: never stop that one.
+        if let localServer, localPlan == plan { return localServer }
         if let old = localServer { await old.stop() }
         let server = PiLocalServer.server(plan, logDirectory: support)
         localServer = server; localPlan = plan

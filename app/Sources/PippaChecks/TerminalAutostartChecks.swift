@@ -224,7 +224,17 @@ func runTerminalAutostartChecks() async {
             && inkScheduler?["chunked_prefill"] as? Bool == true
             && inkMS?["temperature"] as? Double == 1.0 && inkMS?["mtp_enabled"] as? Bool == false
             && inkMS?["vlm_mtp_enabled"] as? Bool == false && msMode == 0o600
-        return ornithOK && inkOK
+        // Qwen 4 turns MTP on and keeps its n-gram table on the SSD.
+        let qwen = "qwen4-35b-a3b-oQ3h"
+        _ = try installFakeBundledModel(support: roots.support, key: qwen)
+        let qwenPlan = try PiLocalServer.plan(roots: roots, modelID: qwen, physicalMemory: 32 << 30, environment: env)
+        try PiLocalServer.writeServerSettings(qwenPlan)
+        let qwenDoc = try JSONSerialization.jsonObject(with: Data(contentsOf: qwenPlan.modelSettingsFile)) as? [String: Any] ?? [:]
+        let qwenMS = (qwenDoc["models"] as? [String: Any])?[qwen] as? [String: Any]
+        let levels = PiReasoningStyle.of(modelKey: qwen)?.modelFields["thinkingLevelMap"] as? [String: Any]
+        let qwenOK = qwenMS?["mtp_enabled"] as? Bool == true && qwenMS?["qwen4_ple_ssd_offload"] as? Bool == true
+            && qwenMS?["top_k"] as? Int == 20 && levels?["low"] as? String == "low" && levels?["medium"] is NSNull
+        return ornithOK && inkOK && qwenOK
     }
 
     await checkAsync("Prewarming: healthy server still loads weights, concurrent callers share a load, failure retries and later calls reload") {

@@ -56,8 +56,8 @@ public enum PiLocalServer {
     /// Everything the server needs, without starting anything.
     public static func plan(roots: PiInstallRoots, agentDirectory: URL? = nil, modelID: String,
                             physicalMemory: UInt64 = ProcessInfo.processInfo.physicalMemory,
-                            environment: [String: String] = ProcessInfo.processInfo.environment) throws -> Plan {
-        guard let runtime = MLXRuntime(support: roots.support, environment: environment), runtime.isInstalled else { throw Failure.runtimeMissing }
+                            environment: [String: String] = ProcessInfo.processInfo.environment, runtime: MLXRuntime? = nil) throws -> Plan {
+        guard let runtime = runtime ?? MLXRuntime(support: roots.support, environment: environment), runtime.isInstalled else { throw Failure.runtimeMissing }
         let catalog = ModelCatalog.bundled()
         guard let model = catalog.model(modelID) else { throw Failure.unknownModel(modelID) }
         let modelsJSON = (agentDirectory ?? roots.agentDirectory).appendingPathComponent("models.json")
@@ -129,7 +129,7 @@ public enum PiLocalServer {
     /// mismatched defaults or loads a slow draft head when the catalog disables it.
     private static func writeModelSettings(_ plan: Plan) throws {
         let model = plan.choice.model
-        guard model.sampling != nil || model.mtpEnabled != nil else { return }
+        guard model.sampling != nil || model.mtpEnabled != nil || model.pleSSDOffload != nil else { return }
         var document = JSONFile.readObject(plan.modelSettingsFile) ?? ["version": 2]
         if document["version"] == nil { document["version"] = 2 }
         var models = document["models"] as? [String: Any] ?? [:]
@@ -144,6 +144,7 @@ public enum PiLocalServer {
             entry["mtp_enabled"] = mtp
             entry["vlm_mtp_enabled"] = mtp
         }
+        if let offload = model.pleSSDOffload { entry["qwen4_ple_ssd_offload"] = offload } else { entry.removeValue(forKey: "qwen4_ple_ssd_offload") }
         models[plan.modelID] = entry
         document["models"] = models
         let data = try JSONSerialization.data(withJSONObject: document, options: JSONFile.writingOptions)

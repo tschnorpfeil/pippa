@@ -106,13 +106,32 @@ public final class PiSetupFlow: @unchecked Sendable {
         case .modelReady(_, .some, let source): lock.withLock { adopted = source }
         default: break
         }
-        if case .failed(let failure) = installer.perform(.provider, options).outcome { return .failed(PiSetupProblem(failure)) }
-        if modelMissing || missing > 0 || runtime?.isInstalled != true {
+        // While something is still to be downloaded, `pi` in the terminal keeps the model it has (a catalog update).
+        let needsDownload = modelMissing || missing > 0 || runtime?.isInstalled != true
+        if !(needsDownload && earlierModelWorks), case .failed(let failure) = installer.perform(.provider, options).outcome {
+            return .failed(PiSetupProblem(failure))
+        }
+        if needsDownload {
             if let shortfall = spaceShortfall(remaining: room) { return .failed(PiSetupProblem(.notEnoughSpace(bytes: shortfall))) }
             return .askDownload(bytes: missing)
         }
+        // `ready` removes the earlier model, so the terminal's launch file names this one first. A failure is not fatal:
+        // the next start of Pippa and the next chat write it again.
+        do {
+            let plan = try PiLocalServer.plan(roots: installer.roots, modelID: model.key, runtime: runtime)
+            try PiLocalServer.publishLaunchFile(plan, support: installer.roots.support)
+        } catch { UserMessage.record(error, context: "launch-file") }
         if case .failed(let failure) = installer.perform(.ready, options).outcome { return .failed(PiSetupProblem(failure)) }
         return .ready(adoptedFrom: lock.withLock { adopted })
+    }
+
+    /// models.json lists another model of the catalog that is still installed.
+    private var earlierModelWorks: Bool {
+        let catalog = ModelCatalog.bundled()
+        return PiInstaller.providerModelIDs(modelsJSON: installer.roots.modelsJSON).contains { id in
+            guard id != model.key, let earlier = catalog.model(id), let folder = installer.modelDirectory(earlier) else { return false }
+            return ModelDownloader(directory: folder).isInstalled(earlier)
+        }
     }
 
     /// After "Load": runtime, then the model (both resumable and verified), then the rest as in `prepare`.
