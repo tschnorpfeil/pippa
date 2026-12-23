@@ -24,6 +24,11 @@ func runLetterChecks() async {
         return !draft.isConfirmed(byReadback: truncated) && draft.isConfirmed(byReadback: wrapped)
             && !empty.isConfirmed(byReadback: "")
     }
+    check("Scripts: only showing a photo brings another app to the front; a new Mail draft stays in the background") {
+        IntegrationScripts.sources.filter { $0.source.range(of: #"\bactivate\b"#, options: [.regularExpression, .caseInsensitive]) != nil }
+            .map(\.name) == ["PhotosShow"]
+    }
+
     check("Mail: original search ignores the selection and has no compose fallback") {
         guard let source = IntegrationScripts.sources.first(where: { $0.name == "MailReply" })?.source else { return false }
         return source.contains("on replyAt") && source.contains("on findIn") && source.contains("on mailboxList")
