@@ -136,6 +136,12 @@ enum WindowLifecycleChecks {
         _ = delegate.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false)
         await settle()
         check("Dock reopen restores a closed chat", chat.isVisible)
+        ChatModel.shared.draft = ""
+        ChatModel.shared.frontApp = "Mail"
+        chat.performClose(nil)
+        _ = delegate.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false)
+        await settle()
+        check("Closing an empty chat forgets the app in front", chat.isVisible && ChatModel.shared.frontApp == nil)
 
         // One live mark at a time while she works: beside a notch the island carries it and the menu bar symbol rests;
         // under the symbol, or with the island off, the symbol shows it. Switching the island must update the symbol.

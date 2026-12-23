@@ -1,7 +1,7 @@
 /// The suggestions under an empty conversation. A fixed list, so they are there at once and always in the same order;
 /// the only thing that changes them is what the person can see too: the app they came from ("Looking at Mail") and
 /// whether prepared items already wait. Nothing private is read to choose them.
-public enum WelcomeTask: String, CaseIterable, Sendable {
+public enum WelcomeTask: Sendable {
     case openEmail, openPage, unansweredEmails, explainLetter, week, onePDF
     /// An online AI without Mac access: only what the person writes or checks before sharing.
     case politeReply, selectedEmail
