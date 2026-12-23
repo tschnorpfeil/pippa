@@ -43,6 +43,8 @@ enum PippaMCPService {
         host.turns = PippaMCPTurns()
         host.onWrite = nil
         host.onRead = nil
+        // An alert: the chat's card belongs to the running answer and would close with it.
+        host.askDocumentPassword = { await askPassword($0, asksForAccess: asksForAccess, inChat: false) }
         host.turns.begin(turn)
         defer {
             host.turns.end(turn)
@@ -204,7 +206,7 @@ enum PippaMCPService {
     }
 
     /// The secure card for a locked PDF. `Pippa --ask` never shows it: the question counts as declined.
-    /// `inChat` false: an alert, where a sheet covers the chat (the sharing review).
+    /// `inChat` false: an alert, where a sheet covers the chat (the sharing review) or no answer is asking (`makePDF`).
     static func askPassword(_ request: DocumentPasswords.Request, asksForAccess: Bool = true, inChat: Bool = true) async -> DocumentPasswords.Answer {
         let question = PiUIRequest(id: UUID().uuidString, method: "password",
                                    title: T("Password for “%@”", table: "App", request.fileName),
@@ -215,6 +217,7 @@ enum PippaMCPService {
             if case .headless(let declined) = PiSession.shared.interaction { declined(question) }
             return .cancelled
         }
+        guard !Task.isCancelled else { return .cancelled }
         let response = !inChat ? Confirmations.alert(question) : await withTaskCancellationHandler {
             await Confirmations.ask(question)
         } onCancel: { Task { @MainActor in Approvals.shared.answer(question.id, .cancelled) } }

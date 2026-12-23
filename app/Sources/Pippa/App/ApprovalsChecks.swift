@@ -239,6 +239,12 @@ extension ApprovalsChecks {
         await settle()
         stopped.cancel()
         check(await stopped.value == .cancelled && approvals.questions.isEmpty, "stopping the file job closes its password card")
+        let late = Task { () -> DocumentPasswords.Answer in
+            withUnsafeCurrentTask { $0?.cancel() }
+            return await PippaMCPService.askPassword(.init(fileName: "Statement.pdf", isRetry: false), inChat: false)
+        }
+        check(await late.value == .cancelled, "a stopped job shows no password dialog")
+
         // The app's own wiring from the tool call to the text: MCP request, card, PDFKit.
         let locked = FileManager.default.temporaryDirectory.appendingPathComponent("pippa-locked-\(UUID().uuidString).pdf")
         defer { try? FileManager.default.removeItem(at: locked) }
