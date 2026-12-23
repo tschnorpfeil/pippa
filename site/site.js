@@ -9,8 +9,8 @@
 
   /* Pippa's face: blue while she waits and works, green when things are tidy, red for a moment when you say no. */
   const mark = $('#islMark') && window.PippaMark ? new PippaMark($('#islMark'), { size: 34, state: 'ruht' }) : { setState() {} };
-  let sulk = 0;
-  const face = state => { if (performance.now() > sulk) mark.setState(state); };
+  let sulk = 0, writing = false;
+  const face = state => { if (performance.now() > sulk) mark.setState(writing ? 'schreibt' : state); };
   const no = after => { mark.setState('fehler'); sulk = performance.now() + 1100; setTimeout(() => { sulk = 0; face(after); }, 1120); };
 
   /* The first screen: the page is a messy desktop. Files lie wherever headline, buttons and Pippa leave room. */
@@ -18,19 +18,19 @@
   const files = $$('.f', desk).map(el => ({ el, goal: +el.dataset.t })), folders = $$('.d', desk);
   let count = 0;
   const lay = () => {
-    const W = desk.clientWidth, H = desk.clientHeight, narrow = W < 761 && H > W, small = W < 861 || H < 640, base = desk.getBoundingClientRect();
+    const W = desk.clientWidth, H = desk.clientHeight, narrow = W < 761 && H > W, small = W < 861 || H < 640, b = isl.offsetTop + 1, base = desk.getBoundingClientRect();
     desk.classList.toggle('small-files', small); seed = 11;
-    const w = small ? 84 : 96, h = small ? 74 : 88, cols = Math.floor((W - 12) / (w + (small ? 4 : 12))), cw = (W - 12) / cols, ch = h + (small ? 5 : 18);
+    const w = small ? 84 : 96, h = small ? 74 : 88, w0 = W - 12 - 2 * b, cols = Math.floor(w0 / (w + (small ? 4 : 12))), cw = w0 / cols, ch = h + (small ? 5 : 18);
     const box = (e, dy, p) => { const r = e.getBoundingClientRect(); return [r.left - p, r.top + dy - p, r.right + p, r.bottom + dy + p]; };
     /* The crooked words reach a little beyond the headline's box. Pippa may be small right now: reserve her full width. */
     const taken = [box($('.hero h1'), -base.top, 14), ...[$('.swap'), $('.hero .act'), $('#hand')].filter(e => e.offsetWidth).map(e => box(e, -base.top, 8)),
-      ...$$('.site-head a').filter(e => e.offsetWidth).map(e => box(e, scrollY, 8)), [W / 2 - Math.min(270, W / 2 - 10), 0, W / 2 + Math.min(270, W / 2 - 10), 82]];
+      ...$$('.site-head a').filter(e => e.offsetWidth).map(e => box(e, scrollY, 8)), [W / 2 - Math.min(285, W / 2 - 10), 0, W / 2 + Math.min(285, W / 2 - 10), 82 + b]];
     /* A phone has no room beside the headline: fill the strips above and below it. */
-    const strips = narrow ? [[116, taken[0][1]], [taken[2][3], H - 6]] : [[8, H - 6]], free = [], jx = Math.max(0, (cw - w) / 2 - 3);
+    const strips = narrow ? [[116 + b, taken[0][1]], [taken[2][3], H - 6 - b]] : [[8 + b, H - 6 - b]], free = [], jx = Math.max(0, (cw - w) / 2 - 3);
     for (const [from, to] of strips) {
       const rows = Math.floor((to - from) / ch), rh = (to - from) / rows, jy = Math.max(0, (rh - h) / 2 - 4);
       for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
-        const l = 6 + x * cw + (cw - w) / 2 + spread(jx), t = from + y * rh + (rh - h) / 2 + spread(Math.min(jy, 26));
+        const l = 6 + b + x * cw + (cw - w) / 2 + spread(jx), t = from + y * rh + (rh - h) / 2 + spread(Math.min(jy, 26));
         if (!taken.some(b => l < b[2] && l + w > b[0] && t < b[3] && t + h > b[1])) free.push([l, t]);
       }
     }
@@ -55,8 +55,8 @@
     });
     folders.forEach((d, i) => { d.style.transform = `translateY(${((1 - ease(clamp(p * 4 - i * .3))) * (H() - dirs.offsetTop + 20)).toFixed(1)}px)`; });
     desk.style.setProperty('--k', (1 - ease(clamp(p * 2.2))).toFixed(3));
-    desk.classList.toggle('tidy', p >= .5);
-    if (p > 0) { desk.classList.add('tried'); isl.classList.remove('nudge'); }
+    desk.classList.toggle('tidy', p >= .5); desk.classList.toggle('full', p > .72);
+    if (p > 0) { desk.classList.add('tried'); root.classList.remove('nudge'); }
     const done = p > .985, back = p < .01;
     go.textContent = go.dataset[p >= .5 ? 'done' : 'ask'];
     if (done) { words('done'); face('offen'); wasTidy = true; }
@@ -131,15 +131,40 @@
   if (motion) {
     addEventListener('scroll', wake, { passive: true });
     if ('ResizeObserver' in window) new ResizeObserver(() => { measure(); wake(); }).observe(document.body);
-    setTimeout(() => { if (!desk.classList.contains('tried')) isl.classList.add('nudge'); }, 2600);
+    setTimeout(() => { if (!desk.classList.contains('tried')) root.classList.add('nudge'); }, 2600);
   }
 
   /* The question before sending. */
-  const card = $('#card');
+  const card = $('#card'), hers = window.PippaMark ? new PippaMark($('#cardMark'), { size: 40, state: 'ruht' }) : { setState() {} };
+  /* She writes the reply when the card comes into view: word by word, with the handwriting she has in the app. */
+  const letter = [];
+  let pen = 0;
+  const write = () => {
+    clearTimeout(pen); writing = true; card.classList.add('writing'); hers.setState('schreibt'); face('schreibt');
+    letter.forEach(w => w.classList.add('off'));
+    let i = 0;
+    const next = () => {
+      if (i < letter.length) { letter[i++].classList.remove('off'); pen = setTimeout(next, 110 + Math.random() * 130); return; }
+      writing = false; card.classList.remove('writing'); hers.setState('ruht'); face('offen');
+    };
+    pen = setTimeout(next, 800);
+  };
+  if (motion && 'IntersectionObserver' in window) {
+    $$('.letter p:not(:first-child)', card).forEach(p => [...p.childNodes].filter(n => n.nodeType === 3).forEach(n => {
+      n.replaceWith(...n.data.split(/(\s+)/).map(w => {
+        if (!w.trim()) return w;
+        const word = Object.assign(document.createElement('span'), { className: 'w off', textContent: w }); letter.push(word); return word;
+      }));
+    }));
+    card.classList.add('writing');
+    const seen = new IntersectionObserver(e => { if (e.some(x => x.isIntersecting)) { seen.disconnect(); write(); } }, { threshold: .45 });
+    seen.observe(card);
+  }
   card.addEventListener('click', e => {
     const what = e.target.closest('button')?.dataset.do; if (!what) return;
     card.dataset.st = what === 'again' ? 'ask' : what;
     if (what === 'no') no('offen');
+    if (what === 'again' && motion) { write(); card.tabIndex = -1; card.focus({ preventScroll: true }); return; }
     $(what === 'again' ? '.ask-st button' : '.end-st button', card).focus({ preventScroll: true });
   });
 

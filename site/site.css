@@ -3,17 +3,26 @@
    outlines, no shadows. Bagel Fat One for headlines, the system font for everything else. */
 @font-face{font-family:Bagel;src:url("fonts/bagel-fat-one.ttf") format("truetype");font-display:swap}
 @font-face{font-family:Gochi;src:url("fonts/gochi-hand.ttf") format("truetype");font-display:swap}
-:root{--ink:#17150c;--yellow:#ffd23f;--paper:#fffdf5;--blue:#005bcd;--coral:#ff8a5f;--line:2.5px solid var(--ink);--sys:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;color-scheme:light}
+:root{--ink:#17150c;--sky:#a9d0ff;--paper:#fff;--blue:#005bcd;--line:2.5px solid var(--ink);--sys:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;color-scheme:light}
+/* The edge of the screen in whole pixels, never vw: half pixels blur the corners. --bz is its width, --sr the radius of
+   the screen's top corners and of the two hollow corners beside Pippa, --sb the radius of the bottom corners. */
+:root{--bz:7px;--sr:10px;--sb:8px}
+@media (max-width:360px){:root{--sr:8px}}
+@media (min-width:761px){:root{--bz:10px;--sr:16px}}
+@media (min-width:1100px){:root{--bz:14px;--sr:20px}}
+@media (min-width:1500px){:root{--bz:18px;--sr:24px;--sb:10px}}
 *{box-sizing:border-box;margin:0}
 html{scroll-behavior:smooth;scroll-padding-top:92px;-webkit-text-size-adjust:100%}
-body{background:var(--blue);color:var(--ink);font:500 18px/1.5 var(--sys);overflow-x:clip}
+body{background:#000;color:var(--ink);font:500 18px/1.5 var(--sys);overflow-x:clip}
+/* The page is the screen of a MacBook: a black edge stays around it, and Pippa hangs in its notch. */
+body::before{content:"";position:fixed;z-index:5;inset:var(--bz);border-radius:var(--sr) var(--sr) var(--sb) var(--sb);box-shadow:0 0 0 60px #000;pointer-events:none}
 a{color:inherit;text-underline-offset:4px;text-decoration-thickness:2px}
 button{font:inherit;color:inherit;cursor:pointer}
 ul,ol{list-style:none;padding:0}
 svg{overflow:visible}
 :focus-visible{outline:3px solid var(--blue);outline-offset:4px;border-radius:6px}
 main:focus{outline:none}
-::selection{background:var(--ink);color:var(--yellow)}
+::selection{background:var(--ink);color:var(--sky)}
 .wrap{width:100%;max-width:1160px;margin:0 auto;padding:0 32px}
 .skip{position:fixed;left:16px;top:-80px;z-index:20;background:var(--ink);color:#fff;padding:14px 18px;border-radius:10px}.skip:focus{top:12px}
 h1,h2{font-family:Bagel,var(--sys);font-weight:400;letter-spacing:-.005em;text-wrap:balance}
@@ -22,49 +31,63 @@ h2{font-size:clamp(36px,min(4.9vw,9vh),68px);line-height:1.08}
 h3{font-size:19px;line-height:1.35;font-weight:750}
 .small{font-size:16px;line-height:1.5}
 .btn{display:inline-flex;align-items:center;justify-content:center;min-height:56px;padding:0 28px;border-radius:16px;background:#fff;color:var(--ink);font-size:19px;font-weight:700;text-decoration:none}
-.btn:hover{background:var(--yellow)}
+.btn:hover{background:var(--sky)}
 .link2{display:inline-flex;align-items:center;min-height:44px;font-weight:650}
 .act{display:flex;flex-wrap:wrap;align-items:center;gap:12px 28px}
 
 /* Pippa at the top edge of the screen, black, with the concave corners and the colors she has in the app. She stays
    while you scroll; after the first screen she shrinks to her face, her name and the download. */
 .isl{--pippa-ink:#80b8ff;--pippa-ink-offen:#00d84f;--pippa-ink-fehler:#ff6b75;background:#000;color:#fff}
+/* Inner corners run parallel to outer ones: radius minus gap. */
+/* --odd: one more pixel in a window of odd width, so that both of her sides land on whole pixels. */
+.top-isl{--r:28px;--g:11px;--w:500px;--odd:0px}@supports (width:mod(100%,2px)){.top-isl{--odd:mod(100%,2px)}}.isl.top-isl button,.isl.top-isl .isl-dl{border-radius:calc(var(--r) - var(--g))}
 .isl button,.isl-dl{flex:none;border:0;min-height:46px;padding:0 18px;border-radius:13px;background:var(--blue);color:#fff;font-size:17px;font-weight:700}
 .isl button:hover,.isl-dl:hover{background:#fff;color:var(--ink)}
 .isl :focus-visible{outline-color:#fff}
-.top-isl{position:fixed;z-index:5;top:0;left:50%;width:min(500px,100% - 44px);height:74px;transform:translateX(-50%);display:flex;align-items:center;gap:14px;border-radius:0 0 28px 28px;padding:0 14px 4px 20px}
-.top-isl p{flex:1;font-size:17px;line-height:1.25;font-weight:600}
+/* She starts 1px inside the black edge so that no seam shows; the first pixel of height and padding makes up for it. */
+.top-isl{position:fixed;z-index:6;top:calc(var(--bz) - 1px);left:0;right:0;margin:0 auto;width:calc(var(--w) + var(--odd));height:69px;display:flex;align-items:center;gap:14px;border-radius:0 0 var(--r) var(--r);padding:1px var(--g) 0 20px}
+.top-isl p{flex:1;text-wrap:balance;font-size:17px;line-height:1.25;font-weight:600}
 .top-isl canvas{flex:none}
-.top-isl::before,.top-isl::after{content:"";position:absolute;top:0;right:100%;width:13px;height:13px;background:radial-gradient(circle at 0 100%,#0000 12.5px,#000 13px)}
-.top-isl::after{right:auto;left:100%;transform:scaleX(-1)}
+/* The hollow corners: a quarter circle of --sr that ends flush with the edge above and with her side. 1px of overlap. */
+.top-isl::before,.top-isl::after{content:"";position:absolute;top:0;right:calc(100% - 1px);width:calc(var(--sr) + 1px);height:calc(var(--sr) + 1px);background:radial-gradient(circle at 0 100%,#0000 calc(var(--sr) - .25px),#000 calc(var(--sr) + .25px))}
+.top-isl::after{right:auto;left:calc(100% - 1px);background:radial-gradient(circle at 100% 100%,#0000 calc(var(--sr) - .25px),#000 calc(var(--sr) + .25px))}
 .isl-name{flex:1;font:400 23px/1 Bagel,var(--sys);text-decoration:none}
 .isl-name,.isl-dl,.away #say,.away #go{display:none}
 .away .isl-name{display:block}.away .isl-dl{display:inline-flex;align-items:center;min-height:42px;text-decoration:none}
 .fx .top-isl{transition:width .45s cubic-bezier(.3,1.35,.5,1),height .3s}
-.away.top-isl{width:266px;height:62px}
-.nudge #go{animation:nudge .9s 2 ease-in-out}
-@keyframes nudge{0%,60%,100%{transform:none}15%{transform:rotate(-5deg) scale(1.05)}30%{transform:rotate(5deg) scale(1.05)}45%{transform:rotate(-3deg)}}
+.away.top-isl{--w:266px;height:65px}
+.nudge #go{animation:glow .8s 2 ease-in-out}.nudge #hand{animation:nudge .9s 2 ease-in-out}
+@keyframes glow{50%{background:#3d8dff}}
+@keyframes nudge{0%,60%,100%{transform:rotate(-4deg)}15%{transform:rotate(-9deg) scale(1.06)}30%{transform:rotate(1deg) scale(1.06)}45%{transform:rotate(-7deg)}}
 
 /* The desktop, exactly one screen high, so that the mess, the folders and Undo are always in view. --dirs is the strip
    for the folders; headline, text and buttons share the rest, sized by width and height. With motion it stays pinned
    for one more screen of scrolling, and the scroll position decides how tidy it is. */
-.site-head{position:absolute;z-index:4;color:#fff;inset:0 0 auto;display:flex;justify-content:space-between;padding:12px 28px;pointer-events:none}
+.site-head{position:absolute;z-index:4;color:#fff;inset:var(--bz) var(--bz) auto;display:flex;justify-content:space-between;padding:12px 28px;pointer-events:none}
 .site-head a{pointer-events:auto;display:inline-flex;align-items:center;min-height:44px;padding:0 6px;font-weight:650;text-decoration:none}
 .site-head nav a+a{margin-left:14px}.site-head nav a:hover{text-decoration:underline}
 .site-head .brand{font:400 27px/1 Bagel,var(--sys)}
 .fx .pin{height:200vh;height:200svh}
-.desk{--dirs:clamp(92px,24vh,190px);--k:1;position:sticky;top:0;height:100vh;height:100svh;min-height:350px;display:flex;flex-direction:column;justify-content:center;padding:80px 24px var(--dirs);overflow:hidden;background:var(--blue);color:#fff}
+.desk{--dirs:clamp(92px,24vh,190px);--k:1;position:sticky;top:0;height:100vh;height:100svh;min-height:350px;display:flex;flex-direction:column;justify-content:center;padding:calc(80px + var(--bz)) 24px var(--dirs);overflow:hidden;background:var(--blue);color:#fff}
 .desk :focus-visible,.site-head :focus-visible{outline-color:#fff}
-.desk ::selection{background:var(--yellow);color:var(--ink)}
+.desk ::selection{background:var(--sky);color:var(--ink)}
 .hero{position:relative;z-index:1;display:grid;justify-items:center;text-align:center}
 .hero h1,.swap{display:grid}
 .hero h1>span,.swap>p{grid-area:1/1}
 .hero h1{font-size:min(9.4vw,15.5vh,160px);line-height:1.02;justify-items:center;white-space:nowrap}
 .a i{transform:rotate(calc(var(--r)*var(--k))) translateY(calc(var(--y)*var(--k)))}
 .a i:nth-of-type(1){--r:-5deg;--y:4px}.a i:nth-of-type(2){--r:3deg;--y:-6px}.a i:nth-of-type(3){--r:-3deg;--y:6px}.a i:nth-of-type(4){--r:4deg;--y:2px}.a i:nth-of-type(5){--r:-4deg;--y:-4px}.a i:nth-of-type(6){--r:5deg;--y:4px}
-/* One headline is gone before the other appears. */
-.fx .a,.fx .b{transition:opacity .1s,visibility .1s}
-.fx .tidy .b,.fx .desk:not(.tidy) .a{transition-delay:.1s}
+/* The old words shrink away one by one, the new ones pop up in their place. It runs on its own clock, so stopping halfway
+   down never leaves half a headline. translate and scale leave transform to the crooked words. */
+.fx .hero h1 i{transition:opacity .16s,translate .26s ease-in,scale .26s ease-in}
+.fx .hero h1 i:nth-of-type(2){--n:1}.fx .hero h1 i:nth-of-type(3){--n:2}.fx .hero h1 i:nth-of-type(4){--n:3}.fx .hero h1 i:nth-of-type(5){--n:4}.fx .hero h1 i:nth-of-type(6){--n:5}
+.fx .hero h1 i{transition-delay:calc(var(--n,0)*28ms)}
+.fx .desk:not(.tidy) .b i,.fx .tidy .a i{opacity:0;translate:0 -.3em;scale:.55}
+.fx .desk:not(.tidy) .a i,.fx .tidy .b i{transition:opacity .18s,translate .5s cubic-bezier(.3,1.7,.5,1),scale .5s cubic-bezier(.3,1.7,.5,1);transition-delay:calc(.26s + var(--n,0)*60ms)}
+.fx .hero h1 .a,.fx .hero h1 .b{opacity:1;transition:visibility 0s .42s}.fx .desk:not(.tidy) h1 .a,.fx .tidy h1 .b{transition-delay:0s}
+.fx .lede{transition:opacity .2s,translate .3s ease-in,visibility .2s}
+.fx .desk:not(.tidy) .lede.a,.fx .tidy .lede.b{transition:opacity .3s .34s,translate .45s .34s cubic-bezier(.2,.9,.3,1),visibility 0s .2s}
+.fx .desk:not(.tidy) .lede.b,.fx .tidy .lede.a{translate:0 -10px}
 .hero .b,.tidy .hero .a{opacity:0;visibility:hidden}
 .tidy .hero .b{opacity:1;visibility:visible}
 .lede{max-width:700px;margin-top:min(24px,2.6vh);font-size:clamp(16px,2.7vh,22px);line-height:1.4;text-wrap:balance}
@@ -73,15 +96,17 @@ h3{font-size:19px;line-height:1.35;font-weight:750}
 @media (max-height:480px){.hero h1{font-size:min(9.4vw,12.5vh)}.lede{font-size:15px;line-height:1.3}}
 .hero .btn{min-height:clamp(44px,7vh,56px)}
 .mob .hero .link2{display:none}
-.hand{position:absolute;z-index:2;top:62px;left:calc(50% + 262px);display:flex;align-items:flex-end;gap:8px;font:25px/1 Gochi,cursive;transform:rotate(-4deg);transform-origin:0 0}
+.hand{position:absolute;z-index:2;top:calc(62px + var(--bz));left:calc(50% + 262px);display:flex;align-items:flex-end;gap:8px;font:25px/1 Gochi,cursive;transform:rotate(-4deg);transform-origin:0 0}
 .hand svg{width:52px;height:36px;fill:none;stroke:#fff;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;margin-bottom:10px}
 .tried .hand{visibility:hidden}
 .f{position:absolute;left:0;top:0;width:96px;text-align:center;font-size:12.5px;line-height:1.2;font-weight:650;overflow-wrap:anywhere;visibility:hidden;will-change:transform}
 .f.on{visibility:visible}
 .f svg{display:block;width:52px;height:54px;margin:0 auto 5px}
 .small-files .f{width:84px;font-size:11.5px}.small-files .f svg{width:40px;height:40px;margin-bottom:3px}
-.dirs{position:absolute;bottom:min(34px,3vh);left:50%;width:min(920px,100% - 40px);transform:translateX(-50%);display:grid;grid-template-columns:repeat(4,1fr)}
+.dirs{position:absolute;bottom:calc(var(--bz) + min(30px,2.4vh));left:50%;width:min(920px,100% - 40px);transform:translateX(-50%);display:grid;grid-template-columns:repeat(4,1fr)}
 .d{display:grid;justify-items:center;gap:min(8px,1vh);font-size:clamp(13px,2.3vh,18px);line-height:1.3;font-weight:700;transform:translateY(300px)}
+/* Paper sticks out of the Trash once the old installers are in. */
+.paper{opacity:var(--full,0);transition:opacity .15s}.full .d{--full:1}
 .d svg{height:clamp(44px,11.5vh,92px);width:auto;aspect-ratio:64/52}
 
 /* The rest of the page: one screen per section where it fits */
@@ -97,17 +122,22 @@ h3{font-size:19px;line-height:1.35;font-weight:750}
 .slips li{background:#fff;border:var(--line);border-radius:10px;padding:14px 18px;display:grid;grid-template-columns:1fr auto;gap:2px 16px;align-items:center}
 .slips span{grid-area:2/1/3/3;font-size:17px;line-height:1.35}
 .slips em{grid-area:1/2;font-style:normal;font-size:15px;font-weight:650;padding:3px 9px;border-radius:7px}
-.slips .w em{background:var(--yellow)}
+.slips .w em{background:var(--sky)}
 .slips li:not(.w){width:78%;justify-self:end;padding:9px 16px;color:#6b675a;border-color:#a9a593;border-style:dashed;background:none}
 .slips li:not(.w) span{font-size:15px}.slips li:not(.w) em{padding-right:0;font-weight:500}
 .fx .slips em{opacity:calc(var(--p)*4 - 3)}
 
 /* The question before sending */
-.send{background:var(--yellow)}
+.send{background:var(--sky)}
 .flip .txt{order:2}
 .card{position:relative;border-radius:30px;padding:26px 28px 28px;min-height:438px;display:flex;flex-direction:column}
 .card .q{align-self:flex-end;background:#2c2c2e;border-radius:18px;padding:10px 16px;margin-bottom:22px}
-.card .need{color:var(--yellow);font-weight:700;font-size:16px}
+.card .need{display:flex;align-items:center;gap:12px;color:var(--sky);font-weight:700;font-size:16px}
+/* While she writes, the words come in one by one; the question and the buttons wait until she is done. */
+.card .wr,.writing .ok{display:none}.writing .wr{display:inline}
+.fx .letter .w{color:inherit;transition:opacity .22s}.fx .letter .off{opacity:0}
+.fx .ask-st .hd,.fx .ask-st .bt{transition:opacity .3s,translate .45s cubic-bezier(.3,1.6,.5,1)}
+.writing .ask-st .hd,.writing .ask-st .bt{opacity:0;visibility:hidden;translate:0 8px}
 .card .hd{font-size:22px;line-height:1.35;font-weight:700;margin-top:4px}
 .letter{margin:16px 0 22px;padding-top:16px;border-top:1px solid #48484a;display:grid;gap:12px;font-size:18px}
 .letter span{color:#a5a5aa}
@@ -127,14 +157,14 @@ h3{font-size:19px;line-height:1.35;font-weight:750}
 .rows h3{font:400 clamp(21px,3.3vh,28px)/1.18 Bagel,var(--sys);text-wrap:balance}
 
 /* What she may do */
-.rule{background:var(--coral)}
+.rule{background:var(--sky)}
 .cols{display:grid;grid-template-columns:1fr 1fr;gap:28px;margin:clamp(28px,5vh,48px) 0 0}
 .cols>div{background:var(--paper);border:var(--line);border-radius:14px;padding:26px 28px 14px}
 .cols li{padding:13px 0;border-top:1.5px solid var(--ink)}
 .cols h3{margin-bottom:16px}
 
 /* The app: the keys go down, the window drops out of the top edge */
-.real{background:var(--yellow)}
+.real{background:var(--blue);color:#fff}.real kbd{color:var(--ink)}
 .keys{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:18px 24px;margin-bottom:clamp(22px,4.5vh,52px)}
 .keys span{display:inline-flex;gap:12px;white-space:nowrap}
 kbd{display:inline-flex;align-items:center;justify-content:center;min-width:76px;height:76px;padding:0 24px;background:#fff;border:var(--line);border-bottom-width:8px;border-radius:14px;font:650 28px/1 var(--sys)}
@@ -148,7 +178,7 @@ kbd+kbd{padding:0 54px}
 /* Data */
 .data .two{align-items:start}
 .data h3{margin:32px 0 10px}.plain li{padding:9px 0 9px 26px;position:relative}
-.plain li::before{content:"";position:absolute;left:2px;top:19px;width:11px;height:11px;background:var(--coral);border:2px solid var(--ink);border-radius:50%}
+.plain li::before{content:"";position:absolute;left:2px;top:19px;width:11px;height:11px;background:var(--blue);border:2px solid var(--ink);border-radius:50%}
 .data .small{margin-top:20px}
 .spec{border:var(--line);border-radius:14px;padding:26px 28px 12px;background:#fff}
 .data .spec h3{margin:0 0 14px}
@@ -166,22 +196,22 @@ summary::after{transform:rotate(90deg)}details[open] summary::after{display:none
 details p{padding:0 44px 24px 0;max-width:38em}
 
 /* End */
-.end{background:var(--blue);color:#fff}
+.end{background:var(--blue);color:#fff;border-radius:0 0 var(--sb) var(--sb)}
 .end :focus-visible{outline-color:#fff}
 .end h2{margin-bottom:28px}
 .steps{counter-reset:s;display:grid;gap:26px}
 .steps li{counter-increment:s;position:relative;min-height:42px;padding-left:66px;font-size:19px}
 .steps li::before{content:counter(s);position:absolute;left:0;top:-5px;font:400 46px/1 Bagel,var(--sys)}
-.site-foot{background:var(--ink);color:#fff;padding:44px 0 56px}
+.site-foot{background:#000;color:#fff;padding:44px 0 56px}
 .foot-links{display:flex;flex-wrap:wrap;gap:4px 28px;margin-bottom:18px}.foot-links a{display:inline-flex;align-items:center;min-height:44px}
 .fine{font-size:15px;line-height:1.55;color:#c9c5b6;max-width:62em}
-.site-foot :focus-visible{outline-color:var(--yellow)}
+.site-foot :focus-visible{outline-color:var(--sky)}
 
-@media (max-width:1080px){.hand{display:none}.top-isl{width:min(440px,100% - 44px)}.rows li{grid-template-columns:64px 1fr;gap:4px 24px}.rows p{grid-column:2}.rows svg{grid-row:1/3}}
+@media (max-width:1080px){.hand{display:none}.top-isl{--w:440px}.rows li{grid-template-columns:64px 1fr;gap:4px 24px}.rows p{grid-column:2}.rows svg{grid-row:1/3}}
 @media (max-width:860px){
   body{font-size:17px}.wrap{padding:0 22px}.sec{padding:100px 0 64px}
   .two,.faq .wrap,.cols{grid-template-columns:1fr;gap:40px}.faq .wrap{gap:28px}.cols{gap:18px;margin-top:32px}.flip .txt{order:0}
-  .top-isl{width:min(400px,100% - 44px);gap:12px;border-radius:0 0 24px 24px;padding-left:16px;padding-right:12px}.top-isl p{font-size:16px}.isl button,.isl-dl{padding:0 14px;font-size:16px}
+  .top-isl{--w:360px;max-width:calc(100% - 2*(var(--bz) + 2*var(--sr)));gap:12px;padding-left:16px}.top-isl p{font-size:16px}.isl button,.isl-dl{padding:0 14px;font-size:16px}
   .site-head{padding:12px 16px}
   .txt h2+p{font-size:18px}.keys{gap:14px;margin-bottom:32px}kbd{min-width:58px;height:58px;font-size:22px;padding:0 18px;border-radius:12px;border-bottom-width:6px}kbd+kbd{padding:0 34px}
   .rows{margin-top:32px}.rows li{grid-template-columns:44px 1fr;gap:6px 18px;align-items:start;padding:18px 0}.rows svg{width:40px;height:42px}.rows h3{font-size:24px}
@@ -191,13 +221,15 @@ details p{padding:0 44px 24px 0;max-width:38em}
 }
 /* Too narrow for name and language beside Pippa: they move below her */
 @media (max-width:760px){
-  .site-head{top:74px;padding:0 20px}
-  .desk{--dirs:clamp(92px,17vh,150px);padding:122px 18px var(--dirs)}
+  .site-head{top:calc(74px + var(--bz));padding:0 20px}
+  .desk{--dirs:clamp(92px,17vh,150px);padding:calc(118px + var(--bz)) 18px var(--dirs)}
   .hero h1{font-size:min(13.2vw,9.5vh,84px)}
   .lede{font-size:clamp(16px,2.3vh,18px);margin-top:12px}
   .hero .act{gap:0 18px;margin-top:14px}.hero .btn{padding:0 22px;font-size:18px}.hero .link2{font-size:16px}
-  .dirs{width:calc(100% - 16px)}.d{font-size:clamp(11px,3.2vw,14px)}.d svg{height:clamp(42px,7vh,62px)}
+  .dirs{width:calc(100% - 30px)}.d{font-size:clamp(11px,3.2vw,14px)}.d svg{height:clamp(42px,7vh,62px)}
 }
+/* A phone on its side: name and language sit beside the headline */
+@media (max-height:480px){.desk{--dirs:86px;padding-top:calc(80px + var(--bz))}.dirs{bottom:calc(var(--bz) + 5px)}.d{gap:2px;font-size:12px}.d svg{height:38px}.hero .act{margin-top:6px}}
 @media (max-width:560px){.only-phone{display:block}.not-phone{display:none}.opt{display:none!important}.spec dl>div{grid-template-columns:96px 1fr}}
-@media (max-width:360px){.top-isl:not(.away) canvas{display:none}.top-isl{width:calc(100% - 30px)}.top-isl p{font-size:15px}}
+@media (max-width:360px){.top-isl:not(.away) canvas{display:none}.top-isl p{font-size:15px}}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{transition:none!important;animation:none!important}}

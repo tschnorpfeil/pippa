@@ -64,12 +64,14 @@ carries the point.
 
 ## The look
 
-Pippa's blue for the first screen and the last, yellow, coral and paper between them. Black outlines, no shadows or
-gradients. Pippa's own buttons are blue on black, download buttons are white on blue. Bagel Fat One for headlines, the
-system font for the rest, Gochi Hand for one handwritten note. The drawings are icons of ordinary files.
+The page is the screen of a MacBook. A black edge stays around it while you scroll, and Pippa hangs in its notch. Only her
+colors: blue, light blue, white and black. No yellow or coral, no shadows or gradients. Her own buttons are blue on
+black, download buttons are white on blue. Bagel Fat One for headlines, the system font for the rest, Gochi Hand for one
+handwritten note. The drawings are icons of ordinary files, folders are light blue as on the Mac.
 
-Pippa is the black shape at the top edge of the screen, as in the app. Her face is blue while she waits or works, green
-when she is done and red for a moment after Undo or "Don't Send".
+Her face is blue while she waits or works, green when she is done and red for a moment after Undo or "Don't Send".
+While she types the reply, it turns into the same handwriting as in the app. One line bends from shape to shape; two
+shapes never lie on top of each other.
 
 Scrolling tidies. Each section arrives crooked and is straight once it fills the screen; scrolling back undoes it. The
 first screen always fits the window, files and folders included.

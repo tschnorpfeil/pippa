@@ -4,7 +4,7 @@
 
 <p align="center"><a href="https://github.com/tschnorpfeil/pippa/releases/latest/download/Pippa.dmg"><b>Download for Mac</b></a> &nbsp;|&nbsp; <a href="https://heypippa.app/en/">Try the demo</a> &nbsp;|&nbsp; <a href="https://github.com/tschnorpfeil/pippa/releases/latest">What's new</a></p>
 
-<p align="center"><img src="docs/images/demo-undo.gif" width="900" alt="“Does your Mac look like this?” appears on a cluttered blue desktop. Click Tidy up and Pippa sorts 28 files into four folders. Undo puts them back."></p>
+<p align="center"><img src="docs/images/demo-undo.gif" width="900" alt="“Does your Mac look like this?” appears on a cluttered blue desktop. Click Tidy up and Pippa sorts 28 files into three folders and the Trash. Undo puts them back."></p>
 
 Press ⌥ Space and type “Tidy up my Downloads.” Click **Undo** to put the files back where they were.
 
