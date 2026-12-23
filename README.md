@@ -1,89 +1,85 @@
 <p align="center"><img src="site/icon-512.png" width="104" height="104" alt="Pippa's app icon: three wobbly blue rings on a light tile"></p>
 <h1 align="center">Pippa</h1>
-<p align="center"><b>A free Mac app that tidies up your files and helps you answer your email.</b><br>
-You tell her what you need, she does it, and there is an Undo button if you don't like the result.</p>
+<p align="center"><b>A free, open-source AI agent that gets things done on your Mac.</b></p>
 
-<p align="center"><a href="https://github.com/tschnorpfeil/pippa/releases/latest/download/Pippa.dmg"><b>Download for Mac</b></a> &nbsp;|&nbsp; <a href="https://heypippa.app/en/">Try it on the website</a> &nbsp;|&nbsp; <a href="https://github.com/tschnorpfeil/pippa/releases/latest">What's new</a></p>
+<p align="center"><a href="https://github.com/tschnorpfeil/pippa/releases/latest/download/Pippa.dmg"><b>Download for Mac</b></a> &nbsp;|&nbsp; <a href="https://heypippa.app/en/">Try the demo</a> &nbsp;|&nbsp; <a href="https://github.com/tschnorpfeil/pippa/releases/latest">What's new</a></p>
 
-<p align="center"><img src="docs/images/demo-undo.gif" width="900" alt="A yellow desktop full of loose files asks: Does your Mac look like this? A click on Tidy up sends 28 files into four folders. A click on Undo puts them all back."><br>
-<sub>This is the demo from the website. Further down you can see the real app.</sub></p>
+<p align="center"><img src="docs/images/demo-undo.gif" width="900" alt="“Does your Mac look like this?” appears on a cluttered blue desktop. Click Tidy up and Pippa sorts 28 files into three folders and the Trash. Undo puts them back."></p>
 
-Press ⌥ Space anywhere on your Mac and ask for something like "Tidy up my Downloads" or "Which emails still need an answer from me?" Pippa works with your own files, Mail, Calendar and Reminders. Under her answer she lists what she changed, and next to it is the **Undo** button.
+Press ⌥ Space and type “Tidy up my Downloads.” Click **Undo** to put the files back where they were.
 
-You need a Mac with an M1 chip or later and macOS 26.2. If it has at least 16 GB of memory, Pippa's AI runs on the Mac itself and you don't need an account anywhere. The code is open source under the MIT license.
+Pippa needs an M1 Mac or later with macOS 26.2 or newer. With at least 16 GB of memory, her AI works offline without an account.
 
-## What you can ask her
+## What she does for you
 
 | You say | You get |
 |---|---|
-| Where is the invoice for my bike helmet? | The file, even if it is called RE-88210. Pippa searches the text inside your files. |
-| Which emails still need an answer from me? | A short list from the past 14 days with how long each person has waited. Emails you already answered are left out. |
+| Where is the invoice for my bike helmet? | Pippa can find the invoice by its contents, even if it’s called RE-88210. |
+| Which emails still need an answer from me? | A list of people waiting for a reply and how long they’ve been waiting. Pippa skips emails you’ve already answered. |
 | Tell her Tuesday works, and put it in my calendar. | A reply saved as a draft in Mail and an appointment in Calendar. |
-| How much do I owe, and by when? | The amount, the date and the sentence from the letter that says so. A phone photo of the letter is enough. |
-| Make one PDF from these photos, under 10 MB. | One file, pages in your order. Without a size limit, the **One PDF** button does this with no AI at all. |
-| Does the total in this spreadsheet add up? | The sum, calculated again, and the rows that were left out. |
-| Tidy up my Downloads. | Files sorted into folders. She never overwrites a file. |
+| How much do I owe, and by when? | The amount and due date, with a quote from the letter. A photo taken on your phone works too. |
+| Make one PDF from these photos, under 10 MB. | One PDF in the order you chose. Pippa aims for 10 MB. If size doesn’t matter, **One PDF** works without AI. |
+| Does the total in this spreadsheet add up? | A fresh total and a list of any rows the calculation missed. |
+| Tidy up my Downloads. | Files sorted into folders. Moving a file never overwrites another one. |
 
-She can also open locked PDFs (she asks for the password in a field the AI never sees), work through a website in a browser panel while you watch, and prepare a morning overview if you switch that on. You can type, talk or drop files on her. Everything, with limits: [What Pippa can do](docs/what-pippa-can-do.md).
+You can type, dictate or drop files on Pippa. She can open a locked PDF without showing the password to the AI, and fill out a form on a website after you’ve checked the entries. Turn on **Morning overview** for a rundown of your day. More in [What Pippa can do](docs/what-pippa-can-do.md).
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/window-dark.png">
-    <img src="docs/images/window-light.png" width="860" alt="Pippa's window. Asked which emails still need an answer, she lists three with sender, subject and days waiting. Told that Tuesday works, she saves a reply as a draft and adds an appointment. Below: 2 changes saved, with an Undo button.">
+    <img src="docs/images/window-light.png" width="860" alt="Three people are waiting for a reply. Clara Berger has waited six days. Pippa drafts a reply confirming Tuesday and adds the heating appointment to Calendar. Undo reverses both changes.">
   </picture>
-  <br><sub>Pippa 1.3, drawn by the app itself with made-up emails.</sub>
+  <br><sub>Pippa 1.3</sub>
 </p>
 
 ## When she asks first
 
-Tidying up is something she just does, because you can undo it. An email can't be called back, so she shows it to you first.
-
-| Without asking | Only after you say yes |
+| Without asking | With your approval |
 |---|---|
 | Move and rename files | Send an email |
-| Add appointments and reminders | Search the web, one OK per conversation |
-| Save a reply as a draft | Fill in a form on a website |
-| Sort emails into your folders | Run a command that changes your files or goes online |
+| Add appointments and reminders | Search the web, asked once per answer |
+| Save a reply as a draft | Fill out a web form |
+| Sort emails into existing folders | Run a command that changes your files or goes online |
 
-This list is built into the app, so the AI can't talk its way around it. Files she removes go to the Trash. When she has sorted files into new folders, Undo puts the files back and leaves the empty folders. If she moves files to another drive, Undo can't bring them back from there and you have to move them yourself.
+The app enforces this, not the AI. Removed files go to the Trash. **Undo** leaves new folders behind, empty, and can’t bring files back from another drive.
 
-<p align="center"><img src="docs/images/island-send.png" width="440" alt="Pippa Island under the notch: Needs your OK. Send this mail? With recipient, subject and the full text, and the buttons Open Pippa, Don't Send and Send."></p>
+<p align="center"><img src="docs/images/island-send.png" width="440" alt="Pippa Island asks “Send this mail?” and shows Alex’s reply to Clara confirming Tuesday at 10. The buttons are Open Pippa, Don’t Send and Send."></p>
 
 ## Where your data goes
 
-If your Mac has at least 16 GB of memory, Pippa's AI runs right on it, so your files don't have to be uploaded anywhere for her to read them. Once the AI is downloaded, it works without internet. You don't need an account, and the app doesn't track you.
+Once downloaded, Pippa’s built-in AI works offline. You don’t need an account, and the app doesn’t track you.
 
-She goes online to download her AI and updates, for web searches and websites after you agree, and to send an email you approved. You can also switch on an online AI such as ChatGPT, Claude or OpenRouter. Your questions then go to that provider. Content from Mail, documents, Calendar, Reminders and Photos goes along only after you have checked it, unless you turn on **Mac access** for that AI. All of it in detail: [Privacy and permissions](docs/privacy-and-permissions.md).
+Pippa goes online to download her AI and updates, to search the web and open websites with your approval, and to send emails when you click **Send**. You can also connect ChatGPT, Claude or another provider. That provider then receives what you type. You review text from your Mac before sharing it. If you turn on **Mac access**, the provider’s AI can read files and apps directly without that review. More in [Privacy and permissions](docs/privacy-and-permissions.md).
 
-## Will it run on my Mac?
+## Will Pippa run on my Mac?
 
-Every Mac with Apple silicon (M1 or later) and macOS 26.2 or later can run Pippa. Intel Macs cannot. Memory decides which AI she uses:
+Pippa needs Apple silicon (M1 or later) and macOS 26.2 or later. Which AI runs on your Mac depends on its memory:
 
-| Memory | Her AI | Download |
+| Memory | AI | Download |
 |---|---|---|
-| 32 GB or more | Inkling 2 Mini, can also look at pictures | about 13.4 GB |
+| 32 GB or more | Inkling 2 Mini, with image support | about 13.4 GB |
 | 16 to 24 GB | Ornith 1.5 9B | about 5.4 GB |
-| Less than 16 GB | An online AI you choose | none |
+| Less than 16 GB | An online AI you choose | No AI download |
 
-With less than 16 GB you sign in to an online provider. To let that AI sort files or read your inbox, you also have to turn on **Mac access** for it.
+With less than 16 GB, connect an online AI. To let it sort files or check your inbox, turn on **Mac access** in Settings → AI.
 
-The app is under 100 MB. She checks your free space and asks before downloading her AI. If you already have the same model from oMLX, LM Studio or Hugging Face, she uses that. Why these models: [Pippa's local AI](docs/models.md).
+The app is under 100 MB. Pippa checks your free space and asks before downloading her AI. If you already have the same model in oMLX, LM Studio or Hugging Face, she uses that. More in [Pippa’s local AI](docs/models.md).
 
 ## When something else fits better
 
-- **ChatGPT or Claude** are stronger at long texts and hard questions. You can use either as Pippa's online AI.
-- **Siri** is quicker for a timer or a single command.
-- **Large jobs**, such as sorting hundreds of emails, are too much for the AI on a small Mac. Connect an online AI for those.
-- **Amounts and deadlines that matter** need your own look at the original. A local AI can miss details. Pippa marks full dates in her answer that she did not find in what she read.
+- For **long documents or difficult questions**, switch to ChatGPT or Claude in Pippa’s settings.
+- For **timers**, use Siri.
+- For **hundreds of emails**, use an online AI with **Mac access**. In our test with 240 emails, the smaller built-in AI moved none.
+- **Check important amounts and deadlines** against the original. Pippa flags dates with a year that she couldn’t find in the document, but she can still miss details.
 
 If she gets something wrong, [open an issue](https://github.com/tschnorpfeil/pippa/issues) with your version, what you asked and what happened. Please use made-up examples.
 
 ## Good to know
 
-- Her built-in instructions for letters and deadlines are in German, so an answer may come back in German.
-- She runs outside the App Sandbox, because a sandboxed app could not work with your folders and Mac apps this way. macOS still asks before she reaches your files, Mail, Calendar or Photos. She does not need Full Disk Access.
+- Pippa may answer in German when you ask about letters or deadlines. Her instructions for those tasks are in German.
+- Pippa runs outside Apple’s App Sandbox so she can work with your folders and apps. macOS asks before she reaches protected folders, Mail, Calendar or Photos. She doesn’t need Full Disk Access.
 - She checks for updates once a day and installs them when you quit or step away.
-- To remove her and her files, follow [these steps](docs/privacy-and-permissions.md#remove-pippa).
+- [How to uninstall Pippa and remove her files](docs/privacy-and-permissions.md#remove-pippa)
 
 ## Build from source
 

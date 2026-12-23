@@ -2,11 +2,13 @@
  * PippaMark: Pippas Figur. Drei organische Ringe als 2D-Röhren auf einem Canvas,
  * ohne WebGL und ohne Framework.
  *
- * Vier Zustände, alle Übergänge unterbrechbar über kritisch gedämpfte Federn:
+ * Fünf Zustände, alle Übergänge unterbrechbar über kritisch gedämpfte Federn:
  *  • ruht     Drei organische Kreise liegen übereinander, leicht wobbelnd, mit Leuchten.
  *  • arbeitet Die Ringe drehen nacheinander im Raum, jede Drehung um eine feste
  *             Achse aus einer festen Folge, die inneren Ringe mit Nachlauf. Vorne
  *             liegende Teile sind breiter, hinten liegende schmaler.
+ *  • schreibt Die drei Ringe laufen als Handschrift weiter, die nie gleich ist
+ *             (wie `Scribble` in der App).
  *  • offen    Die Ringe werden zu einem Lächeln, in Grün.
  *  • fehler   Die Ringe werden zu einem traurigen Mund, in Rot.
  *
@@ -34,7 +36,7 @@
 
   const TAU = Math.PI * 2;
   const FRAME_MS = 1000 / 30;
-  const STATES = ['ruht', 'arbeitet', 'offen', 'fehler'];
+  const STATES = ['ruht', 'arbeitet', 'schreibt', 'offen', 'fehler'];
 
   /* Kontur der ruhenden Kreise */
   const IDLE_AMP = 1.35;
@@ -213,6 +215,20 @@
     return pose;
   }
 
+  /* Handschrift: dieselbe Formel wie Scribble.stroke in der App. Ein Strang zur Zeit in Sekunden, -1…1, y nach unten. */
+  const PEN_MORPH = 11;
+  const noise = (x, s) => 0.5 * Math.sin(x * 1.7 + s) + 0.3 * Math.sin(x * 3.1 + s * 1.9) + 0.2 * Math.sin(x * 5.3 + s * 0.7);
+  function schrift(k, time) {
+    const start = time * 0.55 - k * 0.012;
+    return Array.from({ length: 91 }, (_, i) => {
+      const u = i / 90, w = u * 1.6 + start;
+      const phase = w * TAU * 1.6 + 1.2 * noise(w * 0.8, 1);
+      const ax = 0.17 + 0.08 * (noise(w * 1.3, 2) + 1) / 2;
+      const ay = (0.2 + 0.12 * (noise(w * 1.1, 3) + 1) / 2) * (0.3 + 0.7 * Math.sin(Math.PI * u));
+      return { x: -0.6 + 1.2 * u + ax * Math.sin(phase) + k * 0.01, y: 0.04 + 0.05 * noise(w * 0.9, 4) + ay * Math.cos(phase) + k * 0.014 };
+    });
+  }
+
   /* Renderer */
   class PippaMark {
     constructor(canvas, opts) {
@@ -294,7 +310,7 @@
           return { x: scalar(size / 2 + point.x * radius), y: scalar(size / 2 + point.y * radius),
             depth: scalar(0), width: scalar(kreisStrich(size) * this.options.stroke / 2) };
         })),
-        color: this.colors.primary.map(scalar), kick: scalar(0), elapsed: 0, idle: 0, expression: 0,
+        color: this.colors.primary.map(scalar), kick: scalar(0), pen: scalar(0), written: 0, flat: false, elapsed: 0, idle: 0, expression: 0,
       };
     }
 
@@ -330,6 +346,11 @@
       const breath = living ? 1 + 0.025 * this.idleAmplitude * Math.sin(engine.idle / 9000 * TAU) : 1;
       const targetInk = current === 'fehler' ? colors.destructive : current === 'offen' ? colors.success : colors.primary;
       let moving = advanceMorph(engine.kick, 0, seconds, snap || reduced, attenuation, options.morph);
+      const writing = current === 'schreibt';
+      if (writing && !reduced) engine.written += seconds;
+      if (!writing) engine.flat = mouth;
+      moving = advanceMorph(engine.pen, writing ? 1 : 0, seconds, snap || reduced, Math.exp(-PEN_MORPH * seconds), PEN_MORPH) || moving;
+      const pen = Math.max(0, Math.min(1, engine.pen.value));
       const body = expression(current, engine.expression, engine.idle, this.alive, reduced);
       const cosine = Math.cos(body.angle), sine = Math.sin(body.angle);
       const emphasis = 1 + .055 * Math.max(0, engine.kick.value);
@@ -372,7 +393,7 @@
         return { edges, alpha: STRAENGE[strand].alpha };
       });
       // Erst die hinteren, dann die vorderen Teile jedes Rings.
-      for (const front of [false, true]) {
+      if (pen === 0) for (const front of [false, true]) {
         for (const tube of tubes) {
           ctx.globalAlpha = tube.alpha;
           // Kleine Marken bleiben scharf, ohne Leuchten.
@@ -410,6 +431,25 @@
           ctx.fill();
         }
       }
+      // Kein Überblenden: Jeder Strang ist eine Linie, die sich von der Handschrift zum Ring (oder Mund) biegt.
+      // Beim Ring treffen sich ihre Enden unten in der Mitte, beim Mund bleibt es ein Strich von links nach rechts.
+      if (pen > 0) {
+        const scale = size / 2 * 1.1, time = reduced ? 2 : engine.written;
+        ctx.strokeStyle = ink; ctx.lineCap = ctx.lineJoin = 'round';
+        ctx.lineWidth = Math.max(1.3, size * 0.08) * pen + kreisStrich(size) * options.stroke * (1 - pen);
+        tubes.forEach((tube, strand) => {
+          ctx.globalAlpha = tube.alpha;
+          ctx.shadowBlur = size <= 32 ? 0 : kreisGlow(size, engine.idle) * tube.alpha * options.glow * (1 - pen);
+          ctx.beginPath();
+          schrift(strand, time).forEach((p, i, line) => {
+            const u = i / (line.length - 1), at = (engine.flat ? 0.5 + u / 2 : 0.25 + u) * segments, index = Math.floor(at), part = at - index;
+            const from = tube.edges[index % segments], to = tube.edges[(index + 1) % segments];
+            ctx.lineTo((size / 2 + p.x * scale) * pen + (from.x + (to.x - from.x) * part) * (1 - pen),
+              (size / 2 + p.y * scale) * pen + (from.y + (to.y - from.y) * part) * (1 - pen));
+          });
+          ctx.stroke();
+        });
+      }
       if (current === 'ruht' && !moving) engine.elapsed = 0;
       ctx.globalAlpha = 1;
       ctx.shadowBlur = 0;
@@ -435,7 +475,7 @@
       this.moving = true;
       if (!document.hidden && this.visible && this.frame === 0) this.frame = requestAnimationFrame(t => this._draw(t));
     }
-    _animates() { return this.state === 'arbeitet' || this.moving || this.alive; }
+    _animates() { return this.state === 'arbeitet' || this.state === 'schreibt' || this.moving || this.alive; }
     _stop() { cancelAnimationFrame(this.frame); this.frame = 0; this.lastPaint = null; }
   }
 
