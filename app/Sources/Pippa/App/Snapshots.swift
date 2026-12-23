@@ -427,8 +427,8 @@ enum Snapshots {
     /// `chrome`: a titled window with its buttons (the chat); without, just the view (a settings page). `fits`: the
     /// height follows the view once it has loaded (a settings page, as tall as its window).
     static func render<V: View>(_ view: V, size: NSSize, dark: Bool, chrome: Bool = true, fits: Bool = false, to file: URL) async {
+        // Never the active app and never the keyboard: whoever works on this Mac keeps typing where they are.
         NSApp.setActivationPolicy(.accessory)
-        NSApp.activate()
         let window = SnapshotWindow(contentRect: NSRect(origin: .zero, size: size),
                               styleMask: chrome ? [.titled, .closable, .resizable, .fullSizeContentView] : [.borderless],
                               backing: .buffered, defer: false)
@@ -437,7 +437,7 @@ enum Snapshots {
         let host = NSHostingView(rootView: view.environment(\.controlActiveState, .key))
         window.contentView = host
         window.setFrameOrigin(NSPoint(x: -4000, y: -4000))
-        window.makeKeyAndOrderFront(nil)
+        window.orderFrontRegardless()
         // Let SwiftUI lay out, load images and run onAppear before drawing.
         for _ in 0..<6 { try? await Task.sleep(for: .milliseconds(120)); host.layoutSubtreeIfNeeded() }
         if fits {
