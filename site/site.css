@@ -67,8 +67,12 @@ h3{font-size:19px;line-height:1.35;font-weight:750}
 .site-head a{pointer-events:auto;display:inline-flex;align-items:center;min-height:44px;padding:0 6px;font-weight:650;text-decoration:none}
 .site-head nav a+a{margin-left:14px}.site-head nav a:hover{text-decoration:underline}
 .site-head .brand{font:400 27px/1 Bagel,var(--sys)}
+/* The blue goes on below the first screen when Safari folds its bar away and the window grows. */
+.pin{background:var(--blue)}
 .fx .pin{height:200vh;height:200svh}
-.desk{--dirs:clamp(92px,24vh,190px);--k:1;position:sticky;top:0;height:100vh;height:100svh;min-height:350px;display:flex;flex-direction:column;justify-content:center;padding:calc(80px + var(--bz)) 24px var(--dirs);overflow:hidden;background:var(--blue);color:#fff}
+/* Safari on the iPhone paints its bars in the background color of whatever sticks to the edge, so that color is black
+   like the bezel and the blue is an image on top. */
+.desk{--dirs:clamp(92px,24vh,190px);--k:1;position:sticky;top:0;height:100vh;height:100svh;min-height:350px;display:flex;flex-direction:column;justify-content:center;padding:calc(80px + var(--bz)) 24px var(--dirs);overflow:hidden;background:#000 linear-gradient(var(--blue),var(--blue));color:#fff}
 .desk :focus-visible,.site-head :focus-visible{outline-color:#fff}
 .desk ::selection{background:var(--sky);color:var(--ink)}
 .hero{position:relative;z-index:1;display:grid;justify-items:center;text-align:center}
@@ -196,7 +200,7 @@ summary::after{transform:rotate(90deg)}details[open] summary::after{display:none
 details p{padding:0 44px 24px 0;max-width:38em}
 
 /* End */
-.end{background:var(--blue);color:#fff;border-radius:0 0 var(--sb) var(--sb)}
+.end{background:var(--blue);color:#fff;clip-path:inset(0 var(--bz) round 0 0 var(--sb) var(--sb))}
 .end :focus-visible{outline-color:#fff}
 .end h2{margin-bottom:28px}
 .steps{counter-reset:s;display:grid;gap:26px}
