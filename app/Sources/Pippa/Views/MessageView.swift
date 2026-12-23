@@ -111,7 +111,7 @@ struct MessageView: View, Equatable {
                 }
             }
             if !message.text.isEmpty {
-                MarkdownText(text: message.text, highlights: live ? [] : message.unsupportedDates ?? [])
+                MarkdownText(text: message.text, highlights: live ? [] : message.unsupportedDates ?? [], live: live)
             }
             if !live, let dates = message.unsupportedDates, !dates.isEmpty { DateNote(dates: dates) }
             if !message.cards.isEmpty { ResultCardsView(cards: message.cards, arrivingFrom: seen?.cards) }

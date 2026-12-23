@@ -107,6 +107,11 @@ enum IslandSnapshots {
                 // Built directly: an online AI chosen on this Mac would hide the setup from `IslandStatus.current`.
                 island.showForSnapshot(IslandStatus(tone: .working, label: T("Loading my AI · %lld %%", table: "App", 42), progress: 0.42))
             }),
+            // Charts fit the panel; a drawing is a line that opens the window.
+            ("answer-charts", true, {
+                chat.showSample(Snapshots.sampleCharts(island: true), current: "charts", answering: false)
+                island.showForSnapshot(status(flash: .answer), fresh: chat.conversations.first?.messages.last?.id)
+            }),
             // An answer not seen yet: the island shows what she found, without what she said on the way.
             ("open", true, {
                 chat.showSample(sample(.answered), current: "s1", answering: false)

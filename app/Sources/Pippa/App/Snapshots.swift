@@ -160,6 +160,10 @@ enum Snapshots {
             ("rate-limit-continue", { chat.showSample(sampleConversations(limited: true), current: "c1", answering: false) }, 760, false, false),
             ("cards", { chat.showSample(sampleCards() + sampleConversations(), current: "cards", answering: false) }, 1480, false, false),
             // An answer from the web: the pill with the sites stacked, closed and open.
+            // Charts in the answer; drawings and HTML need PIPPA_SNAPSHOT_LIVE=1 (the window server draws web views).
+            ("artifacts-charts", { chat.showSample(sampleCharts(island: false), current: "charts", answering: false) }, 3000, false, false),
+            ("artifacts-pages", { chat.showSample(samplePages(), current: "pages", answering: false) }, 1300, false, false),
+            ("artifacts-writing", { chat.showSample(sampleDrawing(), current: "drawing", answering: true, writing: true) }, 760, false, false),
             ("web-sources", { chat.showSample(sampleWeb() + sampleConversations(), current: "web", answering: false) }, 760, false, false),
             ("web-sources-open", { chat.showSample(sampleWeb() + sampleConversations(), current: "web", answering: false) }, 760, true, false),
             // One receipt per answer from the run journal: all checked with Undo, unclear after a crash, and after Undo.
@@ -183,7 +187,9 @@ enum Snapshots {
                 chat.attachments = [fixtures.appendingPathComponent("Rechnung-Oktober.pdf"), fixtures.appendingPathComponent("IMG-2041.png")]
             }, 760, false, false),
         ]
-        for (name, prepare, height, expandsWork, inspector) in scenes {
+        // PIPPA_SNAPSHOT_ONLY=artifacts draws just the chat scenes whose name starts that way.
+        let only = ProcessInfo.processInfo.environment["PIPPA_SNAPSHOT_ONLY"]
+        for (name, prepare, height, expandsWork, inspector) in scenes where only.map(name.hasPrefix) ?? true {
             prepare()
             // Let a question asked in `prepare` reach the list before drawing.
             for _ in 0..<5 { await Task.yield() }
@@ -196,6 +202,7 @@ enum Snapshots {
             chat.frontApp = nil
             Approvals.shared.cancelAll()
         }
+        if only != nil { return finish(folder) }
         // For You: first visit (calm notices off, starter routines), then a day with prepared items and routines.
         let proactivity = ProactivityCoordinator.shared
         chat.showSample([], current: nil, answering: false)
@@ -513,6 +520,73 @@ enum Snapshots {
         answer.sources = [ChatSource(kind: .mail, name: "Nebenkostenabrechnung 2025", location: "", detail: "Hausverwaltung Berger")]
         return [Conversation(id: "cards", title: "Nebenkosten und Termine", updated: Date(), messages: [
             ChatMessage(role: .user, text: "Wie haben sich die Nebenkosten entwickelt, und was steht diese Woche an?"), answer,
+        ])]
+    }
+
+    /// Every kind of chart; `island`: only the ones for its small panel.
+    static func sampleCharts(island: Bool) -> [Conversation] {
+        let bars = #"{"type":"bar","title":"Nebenkosten pro Jahr","unit":"€","labels":[2021,2022,2023,2024,2025],"series":[{"name":"Kosten","values":[1640.5,1712,1874.12,2010.55,2224.37]}]}"#
+        let rest = [
+            #"{"type":"bar","title":"Strom und Gas","unit":"€","labels":["Q1","Q2","Q3","Q4"],"series":[{"name":"Strom","values":[210,180,175,230]},{"name":"Gas","values":[420,190,90,380]}]}"#,
+            #"{"type":"bar","title":"Ausgaben im November","unit":"€","labels":["Miete und Nebenkosten","Lebensmittel","Versicherungen","Mobilität","Freizeit und Kultur","Erstattung Krankenkasse"],"values":[1240,512.4,186,96.5,143,-88.2]}"#,
+            #"{"type":"line","title":"Depotwert","unit":"€","labels":["Jan","Feb","Mär","Apr","Mai","Jun","Jul","Aug","Sep","Okt","Nov","Dez"],"series":[{"name":"ETF Welt","values":[10200,10450,10100,10800,11200,11150,11600,null,11900,12400,12650,13010]},{"name":"Anleihen","values":[8000,8020,8050,8010,8080,8120,8150,8160,8200,8210,8260,8300]}]}"#,
+            #"{"type":"bar","title":"Mit Lücken","labels":["Jan","Feb","Mär"],"series":[{"name":"A","values":[null,null,10]},{"name":"B","values":[20,null,30]}]}"#,
+            #"{"type":"line","title":"Enger Bereich","labels":["Mo","Di","Mi"],"values":[10010,10020,10040]}"#,
+            #"{"type":"area","title":"Schritte","labels":["Mo","Di","Mi","Do","Fr","Sa","So"],"values":[6400,8200,5100,9300,7800,12400,4300]}"#,
+        ]
+        let pie = #"{"type":"pie","title":"Aufteilung","unit":"%","labels":["MSCI World","Anleihen","Tagesgeld"],"values":[62,20,18]}"#
+        let text = (island ? [bars, pie] : [bars] + rest + [pie]).map { "```chart\n\($0)\n```" }.joined(separator: "\n\n")
+        return [Conversation(id: "charts", title: "Diagramme", updated: Date(), messages: [
+            ChatMessage(role: .user, text: "Zeig mir die Zahlen als Diagramme."), ChatMessage(role: .assistant, text: "Hier sind sie:\n\n" + text),
+        ])]
+    }
+
+    /// The drawing is an unedited answer of the local Qwen 4.
+    private static func samplePages() -> [Conversation] {
+        [Conversation(id: "pages", title: "Ablaufplan", updated: Date(), messages: [
+            ChatMessage(role: .user, text: "Zeig mir den Ablauf und eine Übersicht."),
+            ChatMessage(role: .assistant, text: """
+            So läuft der Umzug ab:
+
+            ```svg
+            <svg viewBox="0 0 720 220" xmlns="http://www.w3.org/2000/svg" font-family="sans-serif">
+              <defs>
+                <marker id="pfeil" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto">
+                  <path d="M0,0 L8,3 L0,6 Z" fill="#555"/>
+                </marker>
+              </defs>
+              <rect x="20" y="60" width="190" height="90" rx="12" fill="#e8f0fe" stroke="#4285f4" stroke-width="2"/>
+              <text x="115" y="95" text-anchor="middle" font-size="15" font-weight="bold" fill="#1a3d7c">1. Wohnung kündigen</text>
+              <text x="115" y="118" text-anchor="middle" font-size="13" fill="#333">Frist beachten,</text>
+              <text x="115" y="136" text-anchor="middle" font-size="13" fill="#333">Kündigung bestätigen lassen</text>
+              <line x1="210" y1="105" x2="255" y2="105" stroke="#555" stroke-width="2" marker-end="url(#pfeil)"/>
+              <rect x="260" y="60" width="190" height="90" rx="12" fill="#fef3e0" stroke="#f4a242" stroke-width="2"/>
+              <text x="355" y="95" text-anchor="middle" font-size="15" font-weight="bold" fill="#8a5a12">2. Kartons packen</text>
+              <text x="355" y="118" text-anchor="middle" font-size="13" fill="#333">Karton für Karton,</text>
+              <text x="355" y="136" text-anchor="middle" font-size="13" fill="#333">mit Beschriftung + Helfer planen</text>
+              <line x1="450" y1="105" x2="495" y2="105" stroke="#555" stroke-width="2" marker-end="url(#pfeil)"/>
+              <rect x="500" y="60" width="190" height="90" rx="12" fill="#e6f4ea" stroke="#34a853" stroke-width="2"/>
+              <text x="595" y="95" text-anchor="middle" font-size="15" font-weight="bold" fill="#1e6b34">3. Übergabe</text>
+              <text x="595" y="118" text-anchor="middle" font-size="13" fill="#333">Wohnung besichtigt übergeben,</text>
+              <text x="595" y="136" text-anchor="middle" font-size="13" fill="#333">Protokoll + Schlüssel zurück</text>
+            </svg>
+            ```
+
+            Und die Übersicht:
+
+            ```html
+            <style>.g{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px}.g div{background:#f3f4f6;border-radius:10px;padding:14px}b{font-size:22px;display:block}</style>
+            <h3 style="margin-top:0">Umzug in Zahlen</h3><div class="g"><div><b>42</b>Kisten</div><div><b>3</b>Helfer</div><div><b>1.240 €</b>Kosten</div></div>
+            ```
+            """),
+        ])]
+    }
+
+    /// The block is still being written.
+    private static func sampleDrawing() -> [Conversation] {
+        [Conversation(id: "drawing", title: "Diagramm", updated: Date(), messages: [
+            ChatMessage(role: .user, text: "Zeig mir die Kosten als Diagramm."),
+            ChatMessage(role: .assistant, text: "Hier sind die Kosten:\n\n```chart\n{\"type\":\"bar\",\"labels\":["),
         ])]
     }
 

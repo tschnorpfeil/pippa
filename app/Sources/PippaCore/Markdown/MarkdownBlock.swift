@@ -15,6 +15,8 @@ public enum MarkdownBlock: Equatable, Sendable {
     case list([Item], ordered: Bool)
     case quote(String)
     case code(String)
+    /// A code fence marked `chart`, `svg` or `html`: shown as a picture.
+    case artifact(Artifact)
     case table([String], [[String]])
     case rule
 
@@ -31,7 +33,7 @@ public enum MarkdownBlock: Equatable, Sendable {
 struct MarkdownLineState: Sendable {
     private enum Mode: Sendable {
         case text
-        case code([String])
+        case code([String], Artifact.Kind?)
         case table([String], [[String]])
     }
 
@@ -51,13 +53,13 @@ struct MarkdownLineState: Sendable {
     mutating func take(_ raw: Substring, next: Substring?, into blocks: inout [MarkdownBlock]) -> Bool {
         let line = Self.trimmed(raw)
         switch mode {
-        case .code(var code):
+        case .code(var code, let kind):
             if line.hasPrefix("```") {
-                blocks.append(.code(code.joined(separator: "\n")))
+                blocks.append(Self.fenced(code, kind, complete: true))
                 mode = .text
             } else {
                 code.append(String(raw))
-                mode = .code(code)
+                mode = .code(code, kind)
             }
             return false
         case .table(let header, var rows):
@@ -76,7 +78,7 @@ struct MarkdownLineState: Sendable {
         if line.isEmpty { flush(into: &blocks); return false }
         if line.hasPrefix("```") {
             flush(into: &blocks)
-            mode = .code([])
+            mode = .code([], Artifact.kind(fence: line))
             return false
         }
         if let level = Self.headingLevel(line) {
@@ -124,11 +126,16 @@ struct MarkdownLineState: Sendable {
     /// The end of the text: whatever is still open becomes a block.
     mutating func finish(into blocks: inout [MarkdownBlock]) {
         switch mode {
-        case .code(let code): blocks.append(.code(code.joined(separator: "\n")))
+        case .code(let code, let kind): blocks.append(Self.fenced(code, kind, complete: false))
         case .table(let header, let rows): blocks.append(.table(header, rows))
         case .text: flush(into: &blocks)
         }
         mode = .text
+    }
+
+    private static func fenced(_ lines: [String], _ kind: Artifact.Kind?, complete: Bool) -> MarkdownBlock {
+        let source = lines.joined(separator: "\n")
+        return kind.map { .artifact(Artifact(kind: $0, source: source, complete: complete)) } ?? .code(source)
     }
 
     private mutating func flush(into blocks: inout [MarkdownBlock]) {

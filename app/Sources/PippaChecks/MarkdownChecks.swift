@@ -48,6 +48,7 @@ func runMarkdownChecks() {
         | keine | Tabelle |
         """,
         "Eine Zeile ohne Umbruch, die einfach weitergeht und weitergeht.",
+        "Hier:\n```chart\n{\"type\":\"bar\"}\n```\nDazu\n```svg\n<svg>\n\n</svg>\n```\n```HTML\n<p>offen</p>",
         "\n\n# A\n\n\n- a\n\n- b\n|a|\n|-|\n|1|\n\n___",
     ]
 
@@ -83,6 +84,53 @@ func runMarkdownChecks() {
         ]
         if blocks != expected { print("  got: \(blocks)") }
         return blocks == expected
+    }
+
+    check("Markdown: fences marked chart, svg and html are pictures, complete once closed; other code stays code") {
+        let blocks = MarkdownBlock.parse(fixtures[3] + "\n```\n```svgo\nx\n```\n```json\n{}\n```")
+        return blocks == [
+            .paragraph("Hier:"), .artifact(Artifact(kind: .chart, source: #"{"type":"bar"}"#, complete: true)),
+            .paragraph("Dazu"), .artifact(Artifact(kind: .svg, source: "<svg>\n\n</svg>", complete: true)),
+            .artifact(Artifact(kind: .html, source: "<p>offen</p>", complete: true)), .code("x"), .code("{}"),
+        ] && MarkdownBlock.parse(fixtures[3]).last == .artifact(Artifact(kind: .html, source: "<p>offen</p>", complete: false))
+    }
+
+    check("Chart: labels as text or numbers, gaps, and `values` without series") {
+        let chart = ChartSpec(json: #"{"type":"Line","unit":"€","labels":[2024,"2025",1.5],"values":[1,null,-3.5]}"#)
+        return chart?.labels == ["2024", "2025", "1.5"] && chart?.series == [.init(name: "", values: [1, nil, -3.5])]
+            && chart?.unit == "€" && chart?.decimals == 2 && chart?.drawing == .line
+    }
+
+    check("Chart: refuses what does not add up") {
+        [#"{"type":"bar","labels":["A","B"],"values":[1]}"#, #"{"type":"bar","labels":[],"values":[]}"#,
+         #"{"type":"radar","labels":["A"],"values":[1]}"#, #"{"type":"bar","labels":["A"],"values":[null]}"#,
+         #"{"type":"bar","labels":["A"]}"#, #"{"type":"bar","labels":["A"],"values":["1"]}"#, "{"].allSatisfy { ChartSpec(json: $0) == nil }
+    }
+
+    check("Chart: slices only for a few shares of a whole, a table for what no picture can show") {
+        func drawing(_ type: String, _ values: [Double], rows: Int = 1) -> ChartSpec.Kind? {
+            let row = #"{"values":\#(values)}"#
+            return ChartSpec(json: #"{"type":"\#(type)","labels":\#(Array(values.indices)),"series":[\#(Array(repeating: row, count: rows).joined(separator: ","))]}"#)?.drawing
+        }
+        let many = Array(repeating: 1.0, count: 41)
+        return drawing("pie", [1, 2]) == .pie && drawing("pie", [1, -2]) == .bar && drawing("pie", [0, 0]) == .bar
+            && drawing("pie", Array(many.prefix(7))) == .bar && drawing("pie", [1], rows: 2) == .bar && drawing("bar", many) == nil
+            && drawing("line", many) == .line && drawing("line", [1]) == .bar && drawing("line", [1, 2], rows: 9) == nil
+    }
+
+    check("Chart: as many decimals as the numbers need, two or none for money") {
+        func decimals(_ values: String, _ unit: String = "") -> Int? {
+            ChartSpec(json: #"{"type":"line","unit":"\#(unit)","labels":[1,2],"values":[\#(values)]}"#)?.decimals
+        }
+        return decimals("1,2") == 0 && decimals("1.5,2") == 1 && decimals("1.5,2", "€") == 2 && decimals("1.234,2") == 2
+            && decimals("0.001,0.004") == 3 && decimals("0,0") == 0 && decimals("0.25,0.5") == 2
+    }
+
+    check("Artifact page: a policy without network or scripts, loading tags inert, text and drawing untouched") {
+        let page = ArtifactPage.html(Artifact(kind: .html, source: "<LINK rel=preconnect><Script>x</script><meta/><p>a < b, linked</p><linearGradient id='g'/>", complete: true))
+        let named = ArtifactPage.file(Artifact(kind: .svg, source: "<svg viewBox='0 0 1 1'/>", complete: true))
+        return page.contains("default-src 'none'") && page.contains("<x-LINK rel=preconnect><x-Script>x</x-script><x-meta/><p>a < b, linked</p><linearGradient id='g'/>")
+            && named == #"<svg xmlns="http://www.w3.org/2000/svg" viewBox='0 0 1 1'/>"#
     }
 
     check("Markdown: every prefix in 37-character steps parses the same while streaming as in one go") {
