@@ -25,9 +25,8 @@ func runLetterChecks() async {
             && !empty.isConfirmed(byReadback: "")
     }
     check("Scripts: only showing a photo brings another app to the front; a new Mail draft stays in the background") {
-        IntegrationScripts.sources.filter { script in
-            script.source.split(separator: "\n").contains { $0.trimmingCharacters(in: .whitespaces).hasPrefix("activate") || $0.contains("to activate") }
-        }.map(\.name) == ["PhotosShow"]
+        IntegrationScripts.sources.filter { $0.source.range(of: #"\bactivate\b"#, options: [.regularExpression, .caseInsensitive]) != nil }
+            .map(\.name) == ["PhotosShow"]
     }
 
     check("Mail: original search ignores the selection and has no compose fallback") {
