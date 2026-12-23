@@ -112,6 +112,14 @@ enum IslandSnapshots {
                 chat.showSample(Snapshots.sampleCharts(island: true), current: "charts", answering: false)
                 island.showForSnapshot(status(flash: .answer), fresh: chat.conversations.first?.messages.last?.id)
             }),
+            ("answer-draft", true, {
+                chat.showSample(Snapshots.sampleMailDraft(), current: "draft", answering: false)
+                island.showForSnapshot(status(flash: .answer), fresh: chat.conversations.first?.messages.last?.id)
+            }),
+            ("answer-draft-text", true, {
+                chat.showSample(Snapshots.sampleDraftText(), current: "text", answering: false)
+                island.showForSnapshot(status(flash: .answer), fresh: chat.conversations.first?.messages.last?.id)
+            }),
             // An answer not seen yet: the island shows what she found, without what she said on the way.
             ("open", true, {
                 chat.showSample(sample(.answered), current: "s1", answering: false)

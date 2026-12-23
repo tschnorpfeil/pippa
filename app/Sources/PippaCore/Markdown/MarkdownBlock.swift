@@ -15,7 +15,7 @@ public enum MarkdownBlock: Equatable, Sendable {
     case list([Item], ordered: Bool)
     case quote(String)
     case code(String)
-    /// A code fence marked `chart`, `svg` or `html`: shown as a picture.
+    /// A code fence marked `chart`, `svg`, `html` or `draft`: shown as a picture or a card.
     case artifact(Artifact)
     case table([String], [[String]])
     case rule
