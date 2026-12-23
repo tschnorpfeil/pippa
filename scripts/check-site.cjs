@@ -10,7 +10,7 @@ const count = (html, re) => (html.match(re) || []).length;
 
 // Same structure in both languages.
 for (const re of [/<section\b/g, /<h2\b/g, /<h3\b/g, /<li\b/g, /<details\b/g, /<img\b/g, /role="img"/g, /class="btn[^"]*dl/g, /<canvas\b/g, /<script\b/g,
-  /class="ask"/g, /class="r\b/g, /class="sc"/g, /class="app\b/g, /class="try"/g, /class="f"/g, /data-do="/g]) {
+  /class="f"/g, /class="d"/g, /class="w"/g, /data-do="/g]) {
   assert.equal(count(pages.de, re), count(pages.en, re), `DE and EN differ in ${re}`);
 }
 const ids = html => [...html.matchAll(/\sid="([^"]+)"/g)].map(m => m[1]).filter(id => id !== 'language').sort();
@@ -45,27 +45,18 @@ for (const [lang, html] of Object.entries(pages)) {
   assert.ok(head.includes(`<a class="langsw" href="${other[0]}" hreflang="${other[1]}" lang="${other[1]}" data-lang="${other[1]}">`), `${lang}: header language toggle missing`);
   assert.doesNotMatch(html, /location\.(replace|assign)\(/, `${lang}: requested locale is redirected`);
   assert.match(html, /<ol class="steps">(?:<li\b[^>]*>[\s\S]*?<\/li>){3}<\/ol>/, `${lang}: getting-started steps missing`);
-  // The hero: the promise, one badge, the download and the link that opens the requirements answer.
-  assert.equal(count(html, /<p class="badge">/g), 1, `${lang}: hero badge missing`);
+  // The first screen: the download, the link that opens the requirements answer, and a page that Pippa tidies and
+  // untidies. Every file has a folder, and every state has its words.
   assert.match(html, /<a class="link2" href="#passt">/, `${lang}: hero link to the requirements missing`);
   assert.match(html, /<details id="passt">/, `${lang}: requirements answer missing`);
-  // The demo: four tasks, each with its button, its app and its scene. Undo or Send must be real buttons, every result
-  // must have its follow-up text, and the whole demo is marked as made up.
-  const order = re => [...html.matchAll(re)].map(m => +m[1]);
-  assert.deepEqual(order(/<button type="button" class="try" data-s="(\d)"/g), [0, 1, 2, 3], `${lang}: four task buttons in order`);
-  assert.deepEqual(order(/<div class="app [a-z]+" data-s="(\d)" role="img" aria-label="[^"]*(?:erfunden|Erfunden|Made-up)/g), [0, 1, 2, 3], `${lang}: each task needs a described, made-up app window`);
-  assert.deepEqual(order(/<div class="sc" data-s="(\d)"/g), [0, 1, 2, 3], `${lang}: each task needs its scene`);
-  for (const part of html.split('<div class="sc" ').slice(1).map(x => x.split('</section>')[0])) {
-    assert.match(part, /class="q"[\s\S]*class="st"[\s\S]*class="a"/, `${lang}: a scene needs question, steps and answer`);
-    if (/data-do="undo"/.test(part)) assert.match(part, /class="z"[\s\S]*data-do="again"/, `${lang}: Undo without its result`);
-    if (/data-do="send"/.test(part)) assert.match(part, /class="y"[\s\S]*data-do="again"/, `${lang}: Send without its result`);
-  }
-  // The number of files in the demo is the number Pippa names.
-  const files = count(html, /class="f" /g), inFolders = [...html.matchAll(/<em>(\d+)<\/em><em>0<\/em>/g)].reduce((n, m) => n + +m[1], 0);
-  assert.equal(files, inFolders, `${lang}: folder counts do not add up to the files`);
-  assert.match(t, new RegExp(`${files} (changes saved|Änderungen gespeichert)`), `${lang}: receipt names another number of files`);
-  assert.match(html, /<p class="caption">[^<]*(erfunden|made-up)[^<]*<\/p>/, `${lang}: demo not marked as made up`);
-  assert.match(html, /<p class="vh" id="say" aria-live="polite"><\/p>/, `${lang}: demo status for screen readers missing`);
+  assert.equal(count(html, /class="d"/g), 4, `${lang}: four folders`);
+  const folders = [...html.matchAll(/class="f" data-t="(\d)"/g)].map(m => +m[1]);
+  assert.ok(folders.length >= 14 && folders.every(n => n < 4), `${lang}: a file without a folder`);
+  assert.match(html, /<p id="say" aria-live="polite" data-ask="[^"]+" data-work="[^"#]*#[^"]*" data-done="[^"#]*#[^"]*" data-undone="[^"]+">/, `${lang}: a state of the tidy-up has no words or no file count`);
+  assert.match(html, /<button type="button" id="go" data-ask="[^"]+" data-done="(Rückgängig|Undo)">/, `${lang}: tidy and Undo button missing`);
+  // The Send question can be answered both ways and asked again. Its people are marked as made up.
+  for (const what of ['no', 'send', 'again']) assert.equal(count(html, new RegExp(`data-do="${what}"`, 'g')), 1, `${lang}: button ${what} missing`);
+  assert.ok(count(t, /erfunden|made up|made-up/g) >= 3, `${lang}: examples not marked as made up`);
   const faqs = count(html, /<details\b/g);
   assert.ok(faqs >= 5 && faqs <= 7, `${lang}: FAQ should have five to seven answers`);
   // Pictures exist and match the page's language.
@@ -86,7 +77,7 @@ for (const [lang, html] of Object.entries(pages)) {
 // README: its pictures exist.
 const readme = fs.readFileSync(path.join(__dirname, '../README.md'), 'utf8');
 for (const m of readme.matchAll(/(?:src|srcset)="((?:docs|site)\/[^"]+)"/g)) assert.ok(fs.existsSync(path.join(__dirname, '..', m[1])), `README: missing ${m[1]}`);
-console.log('Site checks passed: DE/EN in step, headings, descriptions, demo numbers, pictures, no external resources, no banned promises or emoji.');
+console.log('Site checks passed: DE/EN in step, headings, descriptions, demo states, pictures, no external resources, no banned promises or emoji.');
 
 // Legal pages: toggle in the header, and the placeholder sentence is gone.
 for (const f of ['datenschutz.html', 'impressum.html']) {

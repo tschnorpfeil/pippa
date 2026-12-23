@@ -4,28 +4,29 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light">
+<meta name="theme-color" content="#ffd23f">
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://heypippa.goatcounter.com; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'">
 <meta name="robots" content="index, follow, max-image-preview:large">
-<title>Pippa: tell your Mac what needs doing</title>
-<meta name="description" content="Pippa is a free assistant for your Mac. She sorts files, finds unanswered emails and drafts replies. You see what she changed, and you can undo it.">
+<title>Pippa tidies up your Mac</title>
+<meta name="description" content="Pippa is a free Mac app. She sorts your files, finds the emails you haven’t answered yet and drafts a reply. If you don’t like what she did, press Undo.">
 <meta property="og:type" content="website">
 <meta property="og:locale" content="en_US">
 <meta property="og:locale:alternate" content="de_DE">
 <meta property="og:site_name" content="Pippa">
-<meta property="og:title" content="Pippa: tell your Mac what needs doing">
-<meta property="og:description" content="Pippa is a free assistant for your Mac. She sorts files, finds unanswered emails and drafts replies. You see what she changed, and you can undo it.">
-<meta property="og:image" content="https://heypippa.app/og-en.jpg?v=9">
-<meta property="og:image:secure_url" content="https://heypippa.app/og-en.jpg?v=9">
-<meta property="og:image:alt" content="“Tell your Mac what needs doing.” beside Pippa Island on a blue desktop. Made-up example: asked to tidy up Downloads, Pippa has moved 14 files into four folders and shows an Undo button.">
+<meta property="og:title" content="Pippa tidies up your Mac">
+<meta property="og:description" content="Pippa is a free Mac app. She sorts your files, finds the emails you haven’t answered yet and drafts a reply. If you don’t like what she did, press Undo.">
+<meta property="og:image" content="https://heypippa.app/og-en.jpg?v=12">
+<meta property="og:image:secure_url" content="https://heypippa.app/og-en.jpg?v=12">
+<meta property="og:image:alt" content="A yellow desktop covered in loose files, with the question “Does your Mac look like this?” in the middle and Pippa at the top with the button Tidy up.">
 <meta property="og:image:type" content="image/jpeg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Pippa: tell your Mac what needs doing">
-<meta name="twitter:description" content="Pippa is a free assistant for your Mac. She sorts files, finds unanswered emails and drafts replies. You see what she changed, and you can undo it.">
-<meta name="twitter:image" content="https://heypippa.app/og-en.jpg?v=9">
-<meta name="twitter:image:alt" content="“Tell your Mac what needs doing.” beside Pippa Island on a blue desktop. Made-up example: asked to tidy up Downloads, Pippa has moved 14 files into four folders and shows an Undo button.">
+<meta name="twitter:title" content="Pippa tidies up your Mac">
+<meta name="twitter:description" content="Pippa is a free Mac app. She sorts your files, finds the emails you haven’t answered yet and drafts a reply. If you don’t like what she did, press Undo.">
+<meta name="twitter:image" content="https://heypippa.app/og-en.jpg?v=12">
+<meta name="twitter:image:alt" content="A yellow desktop covered in loose files, with the question “Does your Mac look like this?” in the middle and Pippa at the top with the button Tidy up.">
 <link rel="icon" href="../favicon.ico" sizes="48x48">
 <link rel="icon" type="image/svg+xml" href="../favicon.svg">
 <link rel="apple-touch-icon" href="../apple-touch-icon.png">
@@ -41,11 +42,11 @@
   "@context": "https://schema.org",
   "@graph": [
     { "@type": "WebSite", "@id": "https://heypippa.app/#website", "name": "Pippa", "url": "https://heypippa.app/", "inLanguage": ["de", "en"] },
-    { "@type": "WebPage", "@id": "https://heypippa.app/en/#page", "url": "https://heypippa.app/en/", "name": "Pippa: tell your Mac what needs doing",
-      "description": "Pippa is a free assistant for your Mac. She sorts files, finds unanswered emails and drafts replies. You see what she changed, and you can undo it.", "inLanguage": "en",
+    { "@type": "WebPage", "@id": "https://heypippa.app/en/#page", "url": "https://heypippa.app/en/", "name": "Pippa tidies up your Mac",
+      "description": "Pippa is a free Mac app. She sorts your files, finds the emails you haven’t answered yet and drafts a reply. If you don’t like what she did, press Undo.", "inLanguage": "en",
       "isPartOf": { "@id": "https://heypippa.app/#website" }, "about": { "@id": "https://heypippa.app/#app" } },
     { "@type": "SoftwareApplication", "@id": "https://heypippa.app/#app", "name": "Pippa", "url": "https://heypippa.app/", "inLanguage": ["de", "en"],
-      "description": "Pippa is a free assistant for your Mac. She sorts files, finds unanswered emails and drafts replies. You see what she changed, and you can undo it.", "operatingSystem": "macOS 26.2+", "softwareVersion": "1.3.0", "applicationCategory": "UtilitiesApplication",
+      "description": "Pippa is a free Mac app. She sorts your files, finds the emails you haven’t answered yet and drafts a reply. If you don’t like what she did, press Undo.", "operatingSystem": "macOS 26.2+", "softwareVersion": "1.3.0", "applicationCategory": "UtilitiesApplication",
       "processorRequirements": "Apple silicon (M1 or later)", "isAccessibleForFree": true,
       "offers": { "@type": "Offer", "price": "0", "priceCurrency": "EUR", "url": "https://github.com/tschnorpfeil/pippa/releases/latest" },
       "downloadUrl": "https://github.com/tschnorpfeil/pippa/releases/latest/download/Pippa.dmg",
@@ -56,229 +57,216 @@
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
-  <symbol id="s-dl" viewBox="0 0 16 16"><path d="M8 2.5v8M4.4 7.2 8 10.8l3.6-3.6M3 13.5h10"/></symbol>
-  <symbol id="s-ok" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.3"/><path d="M5.3 8.2l1.9 1.9 3.6-3.9"/></symbol>
-  <symbol id="s-plus" viewBox="0 0 16 16"><path d="M2.5 8h11"/><path class="v" d="M8 2.5v11"/></symbol>
-  <symbol id="s-pdf" viewBox="0 0 40 48"><path d="M4 2h22l10 10v34H4z" fill="#fff" stroke="#c9ccd3"/><path d="M26 2v10h10" fill="#eef0f3" stroke="#c9ccd3"/><path d="M10 19h20M10 24h20M10 29h13" stroke="#b9bec8" stroke-width="2"/><path d="M4 35h32v8H4z" fill="#d13a32"/></symbol>
-  <symbol id="s-img" viewBox="0 0 48 40"><rect x="1" y="1" width="46" height="38" rx="3" fill="#fff" stroke="#c9ccd3"/><path d="M4 4h40v32H4z" fill="#9cc7ee"/><circle cx="34" cy="13" r="4" fill="#ffe08a"/><path d="M4 36V27l11-10 10 10 6-5 13 10v4z" fill="#4f8f63"/></symbol>
-  <symbol id="s-scr" viewBox="0 0 48 40"><rect x="1" y="3" width="46" height="34" rx="3" fill="#2b3040"/><rect x="5" y="11" width="24" height="21" rx="2" fill="#e9ecf2"/><rect x="32" y="11" width="11" height="9" rx="2" fill="#7fb1ff"/><rect x="32" y="23" width="11" height="9" rx="2" fill="#59617a"/><path d="M5 7h6" stroke="#8a93ab" stroke-width="2"/></symbol>
-  <symbol id="s-dmg" viewBox="0 0 44 48"><path d="M7 6h30l5 26v10a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V32z" fill="#dfe3ea" stroke="#b4bac7"/><path d="M2 32h40" stroke="#b4bac7"/><circle cx="35" cy="39" r="2" fill="#3fae5a"/></symbol>
-  <symbol id="s-dir" viewBox="0 0 64 52"><path d="M3 9a5 5 0 0 1 5-5h15l6 6h27a5 5 0 0 1 5 5v28a5 5 0 0 1-5 5H8a5 5 0 0 1-5-5z" fill="#4a9ae8"/><path d="M3 18a5 5 0 0 1 5-5h48a5 5 0 0 1 5 5v25a5 5 0 0 1-5 5H8a5 5 0 0 1-5-5z" fill="#79bbf5"/></symbol>
+  <symbol id="s-pdf" viewBox="0 0 40 48"><path d="M3 2h23l11 11v33H3z" fill="#fff" stroke="#17150c" stroke-width="2.4" stroke-linejoin="round"/><path d="M26 2v11h11M9 21h22M9 27h22M9 33h13" fill="none" stroke="#17150c" stroke-width="2.4"/></symbol>
+  <symbol id="s-img" viewBox="0 0 48 48"><path d="M2 6h44v36H2z" fill="#8ec5ff" stroke="#17150c" stroke-width="2.4"/><circle cx="34" cy="16" r="5" fill="#ff6a3d"/><path d="M3 41V31l12-11 10 10 6-5 14 11v5z" fill="#1d7a4c" stroke="#17150c" stroke-width="2.4"/></symbol>
+  <symbol id="s-scr" viewBox="0 0 48 48"><path d="M2 8h44v32H2z" fill="#17150c"/><path d="M7 16h20v18H7z" fill="#fff"/><path d="M31 16h10v7H31zM31 27h10v7H31z" fill="#ff6a3d"/></symbol>
+  <symbol id="s-dmg" viewBox="0 0 44 48"><path d="M7 6h30l5 26v12H2V32z" fill="#e9e3d2" stroke="#17150c" stroke-width="2.4" stroke-linejoin="round"/><path d="M2 32h40" stroke="#17150c" stroke-width="2.4"/><circle cx="35" cy="38" r="2.4" fill="#17150c"/></symbol>
+  <symbol id="s-dir" viewBox="0 0 64 52"><path d="M3 5h21l6 6h31v38H3z" fill="#005bcd" stroke="#17150c" stroke-width="2.4" stroke-linejoin="round"/><path d="M3 18h58" stroke="#17150c" stroke-width="2.4"/></symbol>
+  <symbol id="s-cal" viewBox="0 0 48 48"><path d="M4 8h40v36H4z" fill="#fff" stroke="#17150c" stroke-width="2.4" stroke-linejoin="round"/><path d="M4 8h40v11H4z" fill="#ff6a3d" stroke="#17150c" stroke-width="2.4" stroke-linejoin="round"/><path d="M14 3v9M34 3v9M12 27h6M21 27h6M30 27h6M12 35h6M21 35h6" stroke="#17150c" stroke-width="2.8"/></symbol>
+  <symbol id="s-sum" viewBox="0 0 48 48"><path d="M4 5h40v38H4z" fill="#fff" stroke="#17150c" stroke-width="2.4" stroke-linejoin="round"/><path d="M4 33h40v10H4z" fill="#ffd23f" stroke="#17150c" stroke-width="2.4"/><path d="M4 14h40M4 23h40M18 5v38M31 5v38" stroke="#17150c" stroke-width="2"/></symbol>
+  <symbol id="s-key" viewBox="0 0 40 48"><path d="M3 2h23l11 11v33H3z" fill="#fff" stroke="#17150c" stroke-width="2.4" stroke-linejoin="round"/><path d="M26 2v11h11" fill="none" stroke="#17150c" stroke-width="2.4"/><path d="M14 27v-5a6 6 0 0 1 12 0v5" fill="none" stroke="#17150c" stroke-width="2.6"/><path d="M11 27h18v12H11z" fill="#ffd23f" stroke="#17150c" stroke-width="2.4" stroke-linejoin="round"/></symbol>
+  <symbol id="s-mail" viewBox="0 0 64 46"><path d="M3 3h58v40H3z" fill="#fff" stroke="#17150c" stroke-width="3" stroke-linejoin="round"/><path d="M3 4l29 23L61 4" fill="none" stroke="#17150c" stroke-width="3" stroke-linejoin="round"/></symbol>
 </svg>
 <a class="skip" href="#main">Skip to content</a>
-<header class="site-head" id="head">
-  <div class="wrap head-in">
-    <a class="brand" href="#top" aria-label="Pippa, back to the top"><canvas data-mark="26" width="26" height="26" aria-hidden="true"></canvas>Pippa</a>
-    <nav class="head-nav" aria-label="Page">
-      <a class="opt" href="#fragen">FAQ</a>
-      <a class="opt" href="https://github.com/tschnorpfeil/pippa">GitHub</a>
-      <a class="langsw" href="../" hreflang="de" lang="de" data-lang="de">Deutsch</a>
-      <a class="btn dl quiet" href="https://github.com/tschnorpfeil/pippa/releases/latest/download/Pippa.dmg">Download<svg class="ic" aria-hidden="true"><use href="#s-dl"/></svg></a>
-    </nav>
-  </div>
+
+<header class="site-head">
+  <a class="brand" href="#top" aria-label="Pippa, back to the top">Pippa</a>
+  <nav aria-label="Page">
+    <a class="opt" href="https://github.com/tschnorpfeil/pippa">GitHub</a>
+    <a class="langsw" href="../" hreflang="de" lang="de" data-lang="de">Deutsch</a>
+  </nav>
 </header>
 
 <main id="main" tabindex="-1">
-<section class="hero wrap" id="top" aria-labelledby="h1">
-  <div class="hero-top">
-    <h1 id="h1">Tell your Mac what needs doing.</h1>
-    <div class="hero-say">
-      <p class="lede">Pippa is a free assistant for your Mac. She sorts files, finds unanswered emails and drafts replies. You see what she changed, and you can undo it.</p>
-      <div class="act">
-        <a class="btn dl" id="heroDl" href="https://github.com/tschnorpfeil/pippa/releases/latest/download/Pippa.dmg">Download for Mac<svg class="ic" aria-hidden="true"><use href="#s-dl"/></svg></a>
-        <a class="link2" href="#passt">Will it run on my Mac?</a>
-      </div>
-      <p class="badge">Open source. With 16 GB of memory or more, her AI runs on your Mac.</p>
-      <p class="mob-note">Pippa is a Mac app. Send yourself the link and download it there.</p>
-    </div>
+<div class="desk" id="top">
+
+  <div class="isl top-isl" id="isl" role="group" aria-label="Try it: Pippa tidies this page">
+    <canvas id="islMark" width="34" height="34" aria-hidden="true"></canvas>
+    <p id="say" aria-live="polite" data-ask="Tidy up my desktop." data-work="Moving # files" data-done="Your # files are in four folders now." data-undone="Everything is back where it was.">Tidy up my desktop.</p>
+    <button type="button" id="go" data-ask="Tidy up" data-done="Undo">Tidy up</button>
   </div>
+  <p class="hand" id="hand" aria-hidden="true"><svg viewBox="0 0 60 40"><path d="M56 34C40 38 18 32 8 10M8 10l-4 12M8 10l12 5"/></svg>go on, press it</p>
 
-  <div class="demo" id="demo">
-    <div class="tries" role="group" aria-label="Choose a task for the demo">
-      <button type="button" class="try" data-s="0" aria-pressed="true" aria-controls="stage">Tidy Downloads</button>
-      <button type="button" class="try" data-s="1" aria-pressed="false" aria-controls="stage">Find open emails</button>
-      <button type="button" class="try" data-s="2" aria-pressed="false" aria-controls="stage">Explain a letter</button>
-      <button type="button" class="try" data-s="3" aria-pressed="false" aria-controls="stage">Send a reply</button>
+  <section class="hero" aria-labelledby="h1">
+    <h1 id="h1"><span class="a"><i>Does</i> <i>your</i> <i>Mac</i><br><i>look</i> <i>like</i> <i>this?</i></span> <span class="b"><i>Pippa</i> <i>has</i><br><i>tidied</i> <i>up.</i></span></h1>
+    <div class="swap">
+      <p class="lede a">Pippa is a free Mac app that cleans up messes like this. She also finds the emails you haven’t answered yet and drafts a reply for you.</p>
+      <p class="lede b">Don’t like it? Press Undo at the top and every file goes back to where it was. In the app, the empty folders stay.</p>
     </div>
-    <div class="stage moved" id="stage" data-s="0" data-st="done">
-      <svg class="wall" viewBox="0 0 1200 660" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><g fill="none" stroke-width="64"><ellipse cx="600" cy="560" rx="430" ry="408"/><ellipse cx="636" cy="524" rx="408" ry="430" opacity=".55"/><ellipse cx="562" cy="596" rx="424" ry="398" opacity=".32"/></g></svg>
-      <div class="mbar" aria-hidden="true"><b data-app>Finder</b><span>File</span><span>Edit</span><span>View</span><i></i><span>Wed 9:41</span></div>
-
-      <div class="app finder" data-s="0" role="img" aria-label="Made-up example: a Downloads folder. Fourteen loose files have been sorted into the folders Invoices, Photos, Screenshots and Installers.">
-        <div class="app-h"><i></i><i></i><i></i><b>Downloads</b></div>
-        <div class="files">
-          <span class="f" data-t="0" style="--i:0"><svg><use href="#s-pdf"/></svg><small>scan_0043.pdf</small></span>
-          <span class="f" data-t="1" style="--i:1"><svg><use href="#s-img"/></svg><small>IMG_2041.jpg</small></span>
-          <span class="f" data-t="2" style="--i:2"><svg><use href="#s-scr"/></svg><small>Screenshot 3</small></span>
-          <span class="f" data-t="0" style="--i:3"><svg><use href="#s-pdf"/></svg><small>invoice (2).pdf</small></span>
-          <span class="f" data-t="3" style="--i:4"><svg><use href="#s-dmg"/></svg><small>Printer.dmg</small></span>
-          <span class="f" data-t="1" style="--i:5"><svg><use href="#s-img"/></svg><small>IMG_2042.jpg</small></span>
-          <span class="f" data-t="1" style="--i:6"><svg><use href="#s-img"/></svg><small>beach.jpg</small></span>
-          <span class="f" data-t="2" style="--i:7"><svg><use href="#s-scr"/></svg><small>Screenshot 7</small></span>
-          <span class="f" data-t="0" style="--i:8"><svg><use href="#s-pdf"/></svg><small>bike-helmet.pdf</small></span>
-          <span class="f" data-t="1" style="--i:9"><svg><use href="#s-img"/></svg><small>IMG_2050.jpg</small></span>
-          <span class="f" data-t="3" style="--i:10"><svg><use href="#s-dmg"/></svg><small>Fonts.dmg</small></span>
-          <span class="f" data-t="0" style="--i:11"><svg><use href="#s-pdf"/></svg><small>RE-88210.pdf</small></span>
-          <span class="f" data-t="2" style="--i:12"><svg><use href="#s-scr"/></svg><small>Screenshot 9</small></span>
-          <span class="f" data-t="1" style="--i:13"><svg><use href="#s-img"/></svg><small>IMG_2051.jpg</small></span>
-          <div class="dirs"><span class="d"><svg><use href="#s-dir"/></svg><small>Invoices</small><em>4</em><em>0</em></span><span class="d"><svg><use href="#s-dir"/></svg><small>Photos</small><em>5</em><em>0</em></span><span class="d"><svg><use href="#s-dir"/></svg><small>Screenshots</small><em>3</em><em>0</em></span><span class="d"><svg><use href="#s-dir"/></svg><small>Installers</small><em>2</em><em>0</em></span></div>
-        </div>
-      </div>
-
-      <div class="app mail" data-s="1" role="img" aria-label="Made-up example: an inbox with eight emails. Three are highlighted because they still need an answer: from Clara Berger, Jonas Weber and Lind Carpentry.">
-        <div class="app-h"><i></i><i></i><i></i><b>Inbox</b></div>
-        <ul class="mails">
-          <li><b>Railway newsletter</b><span>Winter fares are here</span></li>
-          <li class="w"><b>Lind Carpentry</b><span>The oak is in stock until Friday. Shall I put it aside?</span><em>2 days</em></li>
-          <li><b>Parcel service</b><span>Your parcel was delivered</span></li>
-          <li class="w"><b>Jonas Weber</b><span>Can you send me the summer party photos?</span><em>4 days</em></li>
-          <li><b>Anna, answered</b><span>See you on Saturday then!</span></li>
-          <li class="w"><b>Clara Berger</b><span>Would Tuesday at 10 work for the heating service?</span><em>6 days</em></li>
-          <li><b>Library</b><span>Two books are due back soon</span></li>
-          <li><b>Sports club</b><span>Minutes of the annual meeting</span></li>
-        </ul>
-      </div>
-
-      <div class="app letter" data-s="2" role="img" aria-label="Made-up example: a letter from Berger Property Management. It asks for 186.40 euros by January 29, 2027. Beside it, a new reminder for January 27.">
-        <div class="page">
-          <p class="from">Berger Property Management</p>
-          <p class="subj">Heating costs 2026</p>
-          <s style="width:94%"></s><s style="width:88%"></s><s style="width:97%"></s>
-          <p class="key">Please transfer the balance of €186.40 by January&nbsp;29,&nbsp;2027.</p>
-          <s style="width:91%"></s><s style="width:58%"></s>
-        </div>
-        <div class="rem"><small>Reminders</small><p><i></i><span>Pay Berger €186.40<em>Wed, January 27</em></span></p></div>
-      </div>
-
-      <div class="app draft" data-s="3" role="img" aria-label="Made-up example: a finished reply to Clara Berger in Mail: Hello Ms. Berger, Tuesday at 10 works. I’ll be home.">
-        <div class="app-h"><i></i><i></i><i></i><b>Draft</b></div>
-        <p class="ln"><span>To:</span> Clara Berger</p>
-        <p class="ln"><span>Subject:</span> Re: Heating service on Tuesday?</p>
-        <div class="txt"><p>Hello Ms. Berger,</p><p>Tuesday at 10 works. I’ll be home.</p><p>Best regards<br>Alex</p></div>
-      </div>
-
-      <div class="isl" id="isl"><div class="isl-in">
-        <p class="isl-h"><canvas id="islMark" width="22" height="22" aria-hidden="true"></canvas>Pippa</p>
-        <div class="sc" data-s="0" data-app="Finder">
-          <p class="q">Tidy up my Downloads.</p>
-          <ul class="st"><li>Looking through Downloads</li><li>Moving 14 files</li></ul>
-          <div class="a"><p>All 14 files are in four folders now. Nothing was overwritten.</p>
-            <p class="rc"><svg class="ic" aria-hidden="true"><use href="#s-ok"/></svg><b>14 changes saved</b><button type="button" data-do="undo">Undo</button></p></div>
-          <div class="z"><p>All 14 files are back where they were. The four folders are empty.</p><p class="rc"><button type="button" data-do="again">Run it again</button></p></div>
-        </div>
-        <div class="sc" data-s="1" data-app="Mail">
-          <p class="q">Which emails still need an answer from me?</p>
-          <ul class="st"><li>Reading the last 14 days</li><li>Leaving out what you answered</li></ul>
-          <div class="a"><p>Three. Clara Berger has waited longest: she wants to know if Tuesday at 10 works for the heating service.</p>
-            <p class="rc"><button type="button" data-do="next">Answer Clara</button></p></div>
-        </div>
-        <div class="sc" data-s="2" data-app="Preview">
-          <p class="q">How much do I owe, and by when? Remind me.</p>
-          <ul class="st"><li>Reading Letter-Berger.pdf</li><li>Adding a reminder</li></ul>
-          <div class="a"><p>€186.40 for heating, due Friday, January 29. The letter says:</p><p class="cite">Please transfer the balance of €186.40 by January 29, 2027.</p>
-            <p class="rc"><svg class="ic" aria-hidden="true"><use href="#s-ok"/></svg><b>Reminder added</b><button type="button" data-do="undo">Undo</button></p></div>
-          <div class="z"><p>The reminder is gone. Your letter was never changed.</p><p class="rc"><button type="button" data-do="again">Run it again</button></p></div>
-        </div>
-        <div class="sc" data-s="3" data-app="Mail">
-          <p class="q">Tell Clara that Tuesday works, and send it.</p>
-          <ul class="st"><li>Reading Clara’s email</li><li>Saving the draft in Mail</li></ul>
-          <div class="a"><p class="need">Needs your OK</p><p>Send this mail to Clara Berger?</p>
-            <p class="rc end-r"><button type="button" data-do="undo">Don’t Send</button><button type="button" class="go" data-do="send">Send</button></p></div>
-          <div class="z"><p>Not sent. The draft is still in Mail.</p><p class="rc"><button type="button" data-do="again">Run it again</button></p></div>
-          <div class="y"><p>Mail sent to Clara Berger.</p><p class="rc"><button type="button" data-do="again">Run it again</button></p></div>
-        </div>
-      </div></div>
+    <div class="act">
+      <a class="btn dl" id="heroDl" href="https://github.com/tschnorpfeil/pippa/releases/latest/download/Pippa.dmg">Download Pippa</a>
+      <a class="link2" href="#passt">Will it run on my Mac?</a>
     </div>
-    <p class="caption">A simplified demo with made-up files and people. Click the buttons, nothing on your Mac is touched.</p>
-    <p class="vh" id="say" aria-live="polite"></p>
+    <p class="mob-note">Pippa only runs on a Mac. Send yourself the link and open it there.</p>
+  </section>
+  <div class="files" id="files" aria-hidden="true">
+    <span class="f" data-t="0"><svg><use href="#s-pdf"/></svg>scan_0043</span>
+    <span class="f" data-t="1"><svg><use href="#s-img"/></svg>IMG_2041</span>
+    <span class="f" data-t="2"><svg><use href="#s-scr"/></svg>Screenshot 3</span>
+    <span class="f" data-t="3"><svg><use href="#s-dmg"/></svg>Printer</span>
+    <span class="f" data-t="1"><svg><use href="#s-img"/></svg>Cat (1)</span>
+    <span class="f" data-t="0"><svg><use href="#s-pdf"/></svg>final_final2</span>
+    <span class="f" data-t="1"><svg><use href="#s-img"/></svg>IMG_2042</span>
+    <span class="f" data-t="2"><svg><use href="#s-scr"/></svg>Screenshot 7</span>
+    <span class="f" data-t="0"><svg><use href="#s-pdf"/></svg>invoice (2)</span>
+    <span class="f" data-t="1"><svg><use href="#s-img"/></svg>Beach</span>
+    <span class="f" data-t="3"><svg><use href="#s-dmg"/></svg>Zoom (1)</span>
+    <span class="f" data-t="0"><svg><use href="#s-pdf"/></svg>Untitled 4</span>
+    <span class="f" data-t="1"><svg><use href="#s-img"/></svg>Cat (2)</span>
+    <span class="f" data-t="0"><svg><use href="#s-pdf"/></svg>RE-88210</span>
+    <span class="f" data-t="0"><svg><use href="#s-pdf"/></svg>final_final</span>
+    <span class="f" data-t="3"><svg><use href="#s-dmg"/></svg>Zoom</span>
+    <span class="f" data-t="1"><svg><use href="#s-img"/></svg>Cat</span>
+    <span class="f" data-t="2"><svg><use href="#s-scr"/></svg>Screenshot 9</span>
+    <span class="f" data-t="1"><svg><use href="#s-img"/></svg>IMG_2050</span>
+    <span class="f" data-t="0"><svg><use href="#s-pdf"/></svg>Contract_new</span>
+    <span class="f" data-t="1"><svg><use href="#s-img"/></svg>Grandma</span>
+    <span class="f" data-t="0"><svg><use href="#s-pdf"/></svg>Contract_new2</span>
+    <span class="f" data-t="3"><svg><use href="#s-dmg"/></svg>Fonts</span>
+    <span class="f" data-t="1"><svg><use href="#s-img"/></svg>IMG_2051</span>
+    <span class="f" data-t="0"><svg><use href="#s-pdf"/></svg>Bike helmet</span>
+    <span class="f" data-t="2"><svg><use href="#s-scr"/></svg>Screenshot 12</span>
+    <span class="f" data-t="1"><svg><use href="#s-img"/></svg>Garden</span>
+    <span class="f" data-t="0"><svg><use href="#s-pdf"/></svg>Recipe</span>
   </div>
-</section>
-
-<section class="sec wrap" id="beispiele" aria-labelledby="h-asks">
-  <h2 id="h-asks">Things you can ask her</h2>
-  <ul class="asks">
-    <li><p class="ask">Where is the invoice for my bike helmet?</p><p>She also searches inside your files. The name can be as useless as RE-88210.</p><div class="r"><svg class="pic"><use href="#s-pdf"/></svg><span><b>RE-88210.pdf</b><small>Downloads, bought March 14 for €79.90</small></span></div></li>
-    <li><p class="ask">Make one PDF from these photos, under 10 MB.</p><p>The pages stay in your order. Without a size limit, the One PDF button does this with no AI at all.</p><div class="r"><svg class="pic"><use href="#s-img"/></svg><svg class="pic over"><use href="#s-img"/></svg><svg class="pic over"><use href="#s-img"/></svg><i class="to"></i><svg class="pic"><use href="#s-pdf"/></svg><span><b>Lease.pdf</b><small>3 pages, 2.1 MB</small></span></div></li>
-    <li><p class="ask">What is on this week?</p><p>Appointments and open reminders in one answer. She can also reschedule them.</p><div class="r"><span class="lines"><span><b>Tue</b>10:00 Heating service</span><span><b>Thu</b>19:30 Parents’ evening</span><span><b>Fri</b>Due: pay Berger €186.40</span></span></div></li>
-    <li><p class="ask">Does the total in this spreadsheet add up?</p><p>She adds it up again and tells you what is missing. The file stays as it is.</p><div class="r wide"><span class="lines"><span><b>In the sheet</b>105,580</span><span><b>Recalculated</b>144,000</span><span><b>Left out</b>October to December</span></span></div></li>
-    <li><p class="ask">Open my bank statement and list the fees.</p><p>If the PDF is locked, she asks for the password in a field the AI cannot see.</p><div class="r"><span class="pw"><b>Password for “Statement-November.pdf”</b><small>Stays on this Mac. The AI never sees it.</small><i>••••••••</i></span></div></li>
-    <li><p class="ask">Tell me what this web page says.</p><p>She reads what you have open in front of you, so you do not need to copy anything.</p><div class="r"><span><b>Library, winter hours</b><small>Closed December 24 to January 2. Books due during that time are now due January 9.</small></span></div></li>
-  </ul>
-  <p class="caption">The results are made-up examples.</p>
-</section>
-
-<section class="dark" id="regel" aria-labelledby="h-rule">
-  <div class="wrap rule">
-    <div>
-      <h2 id="h-rule">She can tidy up on her own. Sending needs your OK.</h2>
-      <div class="cols">
-        <div><h3>Right away, with Undo</h3><ul>
-          <li>Move and rename files</li><li>Add appointments and reminders</li><li>Save a reply as a draft</li><li>Sort emails into your folders</li></ul></div>
-        <div><h3>Only with your OK</h3><ul>
-          <li>Send an email</li><li>Search the web, one OK per conversation</li><li>Fill in a form on a website</li><li>Run a command that changes your files</li></ul></div>
-      </div>
-      <p class="note">Files she removes go to the Trash. One exception: she can move files to another drive, but Undo cannot bring them back from there.</p>
-    </div>
-    <figure class="shot" role="img" aria-label="Pippa Island in the app: Needs your OK. Send this mail? Below it the recipient, subject and full text, with the buttons Open Pippa, Don’t Send and Send."><img src="../img/island-send-en.webp" width="880" height="680" alt="" loading="lazy"></figure>
+  <div class="dirs" id="dirs" aria-hidden="true">
+    <span class="d"><svg><use href="#s-dir"/></svg>Documents</span>
+    <span class="d"><svg><use href="#s-dir"/></svg>Photos</span>
+    <span class="d"><svg><use href="#s-dir"/></svg>Screenshots</span>
+    <span class="d"><svg><use href="#s-dir"/></svg>Installers</span>
   </div>
-</section>
+</div>
 
-<section class="sec wrap" id="app" aria-labelledby="h-app">
-  <div class="sh">
-    <h2 id="h-app">Press ⌥ Space and ask.</h2>
-    <p>Pippa opens at the top of your screen, whichever app you are in. Type, talk or drop a file on her. Every conversation is kept in her window, where you can search for it later.</p>
-  </div>
-  <figure class="win only-phone" role="img" aria-label="Pippa Island with an answer: 186.40 euros for heating, due January 29, 2027, and the sentence from the letter that says so."><img src="../img/island-answer-en.webp" width="880" height="480" alt="" loading="lazy"></figure>
-  <figure class="win not-phone" role="img" aria-label="Pippa’s window. Asked which emails still need an answer, she lists three with sender, subject and days waiting. Then she saves a reply as a draft and adds an appointment. Below: 2 changes saved, with an Undo button."><img src="../img/window-light-en.webp" width="1180" height="940" alt="" loading="lazy"></figure>
-  <p class="caption">Pippa 1.3 with made-up data</p>
-</section>
-
-<section class="band" id="daten" aria-labelledby="h-data">
+<section class="sec mails" id="mails" aria-labelledby="h-mails">
   <div class="wrap two">
-    <div>
-      <h2 id="h-data">Her AI reads your files on your Mac.</h2>
-      <p>Pippa has her own AI for Macs with 16 GB of memory or more. You download it once, and after that it works without internet. There is no Pippa account and no Pippa server, and the app does not track you.</p>
-      <h3>When she does go online</h3>
+    <div class="txt">
+      <h2 id="h-mails">Who is still waiting to hear from you?</h2>
+      <p>Ask Pippa. She goes through the last 14 days of your mail, skips what you have already answered, and tells you who has been waiting and for how long.</p>
+    </div>
+    <ul class="slips" id="slips">
+      <li class="w"><b>Clara Berger</b><span>Would Tuesday at 10 work for the heating service?</span><em>waiting for 6 days</em></li>
+      <li><b>Anna</b><span>See you on Saturday then!</span><em>answered</em></li>
+      <li class="w"><b>Jonas Weber</b><span>Can you send me the one with the kids on the slide?</span><em>waiting for 4 days</em></li>
+      <li><b>Parcel service</b><span>Your parcel is with your neighbor</span><em>no reply needed</em></li>
+      <li class="w"><b>Lind Carpentry</b><span>The oak is in stock until Friday. Shall I put it aside?</span><em>waiting for 2 days</em></li>
+    </ul>
+  </div>
+</section>
+
+<section class="sec send" id="senden" aria-labelledby="h-send">
+  <div class="wrap two flip">
+    <div class="txt">
+      <h2 id="h-send">She asks before she sends an email.</h2>
+      <p>Tell her what you want to say and she writes the reply. You read the whole email and decide whether it goes out.</p>
+      <p class="small">Try the buttons. Nothing gets sent from here.</p>
+    </div>
+    <div class="isl card" id="card" data-st="ask">
+      <p class="q">Tell Clara that Tuesday works.</p>
+      <div class="ask-st">
+        <p class="need">Needs your OK</p>
+        <p class="hd">Send this mail?</p>
+        <div class="letter"><p><span>To:</span> Clara Berger</p><p>Hello Ms. Berger,</p><p>Tuesday at 10 works for me. I’ll be home.</p><p>Best regards<br>Alex</p></div>
+        <p class="bt"><button type="button" class="no" data-do="no">Don’t Send</button><button type="button" data-do="send">Send</button></p>
+      </div>
+      <div class="end-st" aria-live="polite">
+        <p class="hd sent">Sent. Clara is made up, by the way, so nobody will turn up on Tuesday.</p>
+        <p class="hd kept">Okay, I won’t send it. The draft is still in Mail.</p>
+        <p class="bt"><button type="button" class="no" data-do="again">Start over</button></p>
+      </div>
+      <svg class="fly" aria-hidden="true"><use href="#s-mail"/></svg>
+    </div>
+  </div>
+</section>
+
+<section class="sec asks" id="beispiele" aria-labelledby="h-asks">
+  <div class="wrap">
+    <h2 id="h-asks">What else you can ask her</h2>
+    <ul class="rows">
+      <li><svg aria-hidden="true"><use href="#s-pdf"/></svg><h3>Where is the invoice for my bike helmet?</h3><p>In Downloads. The file is called RE&#8209;88210, but she reads what’s inside, so she finds it anyway.</p></li>
+      <li><svg aria-hidden="true"><use href="#s-mail"/></svg><h3>How much does the landlord want, and by when?</h3><p>€186.40 by January 29. She shows you the sentence in the letter where it says so. A photo of the letter is enough.</p></li>
+      <li><svg aria-hidden="true"><use href="#s-img"/></svg><h3>Make one PDF from these photos.</h3><p>That works even without the AI. The pages stay in the order you dropped the photos. If the file has to be under 10 MB, tell her.</p></li>
+      <li><svg aria-hidden="true"><use href="#s-cal"/></svg><h3>What’s on this week?</h3><p>The heating service comes on Tuesday at 10, and parents’ evening is Thursday at 7:30 pm. If something moves, tell her and she changes it in your calendar.</p></li>
+      <li><svg aria-hidden="true"><use href="#s-sum"/></svg><h3>Is the total in this spreadsheet right?</h3><p>No, October to December are missing. It should be 144,000, not 105,580. She leaves the file as it is.</p></li>
+      <li><svg aria-hidden="true"><use href="#s-key"/></svg><h3>What did the bank charge me in November?</h3><p>€12.90. If the statement is locked, she asks you for the password first. The AI doesn’t get to see it.</p></li>
+    </ul>
+    <p class="small">The examples are made up.</p>
+  </div>
+</section>
+
+<section class="sec rule" id="regel" aria-labelledby="h-rule">
+  <div class="wrap">
+    <h2 id="h-rule">What she can do without asking, and what she can’t</h2>
+    <div class="cols">
+      <div><h3>Without asking</h3><p>You can click Undo under her answer.</p><ul>
+        <li>Move and rename files</li><li>Add appointments and reminders</li><li>Save a reply as a draft</li><li>Sort emails into your folders</li></ul></div>
+      <div><h3>Only after you say yes</h3><p>She shows you what she is about to do.</p><ul>
+        <li>Send an email</li><li>Search the web (once per conversation)</li><li>Fill in a form on a website</li><li>Run a command that changes files</li></ul></div>
+    </div>
+    <p class="small">Files she removes end up in the Trash. Folders she made stay after an Undo, empty. If she moves something to another drive, Undo can’t bring it back. You would have to move that yourself.</p>
+  </div>
+</section>
+
+<section class="sec real" id="app" aria-labelledby="h-app">
+  <div class="wrap">
+    <div class="two top">
+      <h2 id="h-app">This is the actual app.</h2>
+      <p>Press ⌥ Space and Pippa opens at the top of your screen, no matter which app you are in. You can type, talk, or drop a file on her. Your old conversations are in her window.</p>
+    </div>
+    <figure class="win only-phone" role="img" aria-label="Pippa at the top of the screen with an answer: 186.40 euros for heating, due January 29, 2027, and the sentence from the letter that says so."><img src="../img/island-answer-en.webp" width="880" height="480" alt="" loading="lazy"></figure>
+    <figure class="win not-phone" role="img" aria-label="Pippa’s window. Asked which emails still need an answer, she lists three with sender, subject and days waiting. Then she saves a reply as a draft and adds an appointment. Below: 2 changes saved, with an Undo button."><img src="../img/window-light-en.webp" width="1180" height="940" alt="" loading="lazy"></figure>
+    <p class="small">Pippa 1.3 with made-up content</p>
+  </div>
+</section>
+
+<section class="sec data" id="daten" aria-labelledby="h-data">
+  <div class="wrap two">
+    <div class="txt">
+      <h2 id="h-data">What happens to your data?</h2>
+      <p>If your Mac has at least 16 GB of memory, Pippa’s AI runs right on it, so your files don’t have to be uploaded anywhere for her to read them. You download the AI once, and then it also works without internet. You don’t need an account, and the app doesn’t track you.</p>
+      <h3>When Pippa goes online</h3>
       <ul class="plain">
-        <li>To download her AI and updates</li>
-        <li>For web searches and websites, after you agree</li>
-        <li>When you use an online AI such as ChatGPT. It is off until you turn it on.</li>
+        <li>to download her AI and updates</li>
+        <li>to look something up or open a website, if you agree</li>
+        <li>when you send an email</li>
+        <li>when you switch on an online AI such as ChatGPT. Your questions then go to its provider.</li>
       </ul>
-      <p class="note">Mail and Calendar keep syncing through your own accounts, as always. Details in the <a href="../datenschutz.html" hreflang="de">privacy policy (German)</a>.</p>
+      <p class="small">The details are in the <a href="../datenschutz.html" hreflang="de">privacy policy (German)</a>.</p>
     </div>
     <div class="spec">
       <h3>What you need</h3>
       <dl>
-        <div><dt>Mac</dt><dd>Apple silicon, M1 or later</dd></div>
+        <div><dt>Mac</dt><dd>with M1 or later</dd></div>
         <div><dt>System</dt><dd>macOS 26.2 or later</dd></div>
-        <div><dt>App</dt><dd>under 100 MB</dd></div>
-        <div><dt>Her AI</dt><dd>5.4 GB on Macs with 16 or 24 GB of memory, 13.4 GB from 32 GB</dd></div>
-        <div><dt>Under 16 GB</dt><dd>you choose an online AI</dd></div>
-        <div><dt>Price</dt><dd>nothing, no subscription</dd></div>
+        <div><dt>Memory</dt><dd>at least 16 GB for her own AI. With less, you use an online AI.</dd></div>
+        <div><dt>Download</dt><dd>under 100 MB for the app, then 5.4 GB for her AI, or 13.4 GB if you have 32 GB of memory or more</dd></div>
+        <div><dt>Price</dt><dd>free, and the source code is public</dd></div>
       </dl>
     </div>
   </div>
 </section>
 
-<section class="sec wrap faq" id="fragen" aria-labelledby="h-faq">
-  <h2 id="h-faq">Questions</h2>
-  <div class="faq-list">
-    <details id="passt"><summary>Will it run on my Mac?<svg aria-hidden="true"><use href="#s-plus"/></svg></summary><p>Yes, if it has Apple silicon (M1 or later) and macOS 26.2 or later. Intel Macs do not work. For her own AI your Mac needs at least 16 GB of memory. With less, you choose an online provider and sign in. To let that AI sort files or read your inbox, you also have to allow it access to your Mac. Pippa checks your memory and free space and asks before the big download.</p></details>
-    <details><summary>Why not just use ChatGPT or Siri?<svg aria-hidden="true"><use href="#s-plus"/></svg></summary><p>Use them too. ChatGPT is stronger at long texts and hard questions, and Siri is quicker for a timer. Pippa is for jobs in your own files, mail and calendar, where you want to see what was changed and be able to take it back.</p></details>
-    <details><summary>How good is the AI on my Mac?<svg aria-hidden="true"><use href="#s-plus"/></svg></summary><p>It handles letters, replies, files and appointments. It is slower than the big online AIs and misses more. For very large jobs, such as sorting hundreds of emails, connect an online AI. Check important amounts and dates against the original.</p></details>
-    <details><summary>Can I use my ChatGPT or Claude account?<svg aria-hidden="true"><use href="#s-plus"/></svg></summary><p>Yes. Choose the provider in Settings under AI and sign in, or enter an API key. Your questions then go to that provider. Content from Mail, documents, Calendar, Reminders and Photos goes along only after you check it, unless you give that AI access to your Mac.</p></details>
-    <details><summary>What can she see on my Mac?<svg aria-hidden="true"><use href="#s-plus"/></svg></summary><p>macOS asks you before she can open your folders, mail, calendar or photos, and you can change that at any time. She does not need Full Disk Access. She runs outside Apple’s App Sandbox, because an app inside it could not work with your folders and Mac apps like this.</p></details>
-    <details><summary>What if she gets it wrong?<svg aria-hidden="true"><use href="#s-plus"/></svg></summary><p>Press Undo under the answer. It takes back her changes and leaves alone what you have edited since. Files she moved to another drive are the exception, those you have to move back yourself. Moving never overwrites another file. An email you sent cannot be called back, which is why she asks first.</p></details>
+<section class="sec faq" id="fragen" aria-labelledby="h-faq">
+  <div class="wrap">
+    <h2 id="h-faq">Questions</h2>
+    <div class="faq-list">
+    <details id="passt"><summary>Will Pippa run on my Mac?</summary><p>If it has an M1 chip or later and macOS 26.2 or later, yes. It won’t run on Intel Macs. Pippa’s own AI needs at least 16 GB of memory. If you have less, you sign in to an online AI such as ChatGPT and allow it to work with your Mac. Pippa checks all this before she downloads anything big.</p></details>
+    <details><summary>Why wouldn’t I just use ChatGPT or Siri?</summary><p>For a long text or a hard question, ChatGPT is better. For a timer, Siri is quicker. Pippa is useful when something has to happen in your own files, emails or calendar and you want to see afterwards what she changed.</p></details>
+    <details><summary>Is the AI on my Mac any good?</summary><p>It’s good enough for letters, replies, files and appointments. It is slower than the big online AIs and it misses more. In a test with 240 emails to sort, it didn’t finish. Always check amounts and deadlines yourself.</p></details>
+    <details><summary>Can I use my ChatGPT or Claude account?</summary><p>Yes. Sign in and switch it on in Settings under AI. Your questions then go to that provider. Before anything from your emails, documents, calendar, reminders or photos goes along, you get to check it. If you’d rather not check every time, you can give that AI access to your Mac.</p></details>
+    <details><summary>What can she see?</summary><p>macOS asks you before she can open your Desktop, Documents and Downloads folders, your emails, calendar or photos. You can change your mind later. She doesn’t ask for Full Disk Access.</p></details>
+    <details><summary>What if she messes something up?</summary><p>Press Undo under her answer. That takes back what she changed and leaves alone anything you have worked on since. It doesn’t work for files she moved to another drive, and an email you’ve sent is gone, which is why she asks first.</p></details>
+    </div>
   </div>
 </section>
 
-<section class="dark end" id="loslegen" aria-labelledby="h-end">
+<section class="sec end" id="loslegen" aria-labelledby="h-end">
   <div class="wrap two">
     <div>
-      <h2 id="h-end">Start with your Downloads folder.</h2>
-      <div class="act"><a class="btn dl" href="https://github.com/tschnorpfeil/pippa/releases/latest/download/Pippa.dmg">Download for Mac<svg class="ic" aria-hidden="true"><use href="#s-dl"/></svg></a><a class="link2" href="https://github.com/tschnorpfeil/pippa/releases/latest">What’s new</a></div>
+      <canvas id="endMark" class="big-mark" width="96" height="96" aria-hidden="true"></canvas>
+      <h2 id="h-end">Try her on your Downloads folder.</h2>
+      <div class="act"><a class="btn dl" href="https://github.com/tschnorpfeil/pippa/releases/latest/download/Pippa.dmg">Download Pippa</a><a class="link2" href="https://github.com/tschnorpfeil/pippa/releases/latest">What’s new in this version</a></div>
     </div>
-    <ol class="steps"><li>Open <strong>Pippa.dmg</strong> and drag Pippa to Applications.</li><li>Let her download her AI. She tells you the size first. Meanwhile, drop a few photos on her and press <strong>One PDF</strong>.</li><li>Press <strong>⌥ Space</strong> and type: “Tidy up my Downloads.”</li></ol>
+    <ol class="steps"><li>Open <strong>Pippa.dmg</strong> and drag Pippa into Applications.</li><li>Let her download her AI, which takes a while. Until then you can drop a few photos on her and press <strong>One PDF</strong>. That works without the AI.</li><li>Press <strong>⌥ Space</strong> and type “Tidy up my Downloads”.</li></ol>
   </div>
 </section>
 </main>

@@ -96,5 +96,5 @@ A few more things she can do when you ask:
 
 ## Demo
 
-Try the four tasks on [heypippa.app](https://heypippa.app/en/), including Undo. The demo is scripted and uses made-up
-files; it is not a live AI session.
+On [heypippa.app](https://heypippa.app/en/) you can let Pippa tidy up the page, undo it, and answer a made-up email. The
+demo is scripted; there is no AI behind it.

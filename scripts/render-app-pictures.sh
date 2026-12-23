@@ -29,7 +29,6 @@ for lang in en de; do
   ffmpeg -v error -y -i "$WORK/$lang/island-send.png" -vf "crop=880:680:200:0" "$WORK/$lang/send.png"
   ffmpeg -v error -y -i "$WORK/$lang/island-answer.png" -vf "crop=880:480:200:0" "$WORK/$lang/answer.png"
   cwebp -quiet -q 88 "$WORK/$lang/window-light.png" -o "$ROOT/site/img/window-light-$lang.webp"
-  cwebp -quiet -q 90 "$WORK/$lang/send.png" -o "$ROOT/site/img/island-send-$lang.webp"
   cwebp -quiet -q 90 "$WORK/$lang/answer.png" -o "$ROOT/site/img/island-answer-$lang.webp"
 done
 cp "$WORK/en/window-light.png" "$WORK/en/window-dark.png" "$ROOT/docs/images/"

@@ -2,12 +2,19 @@
 
 For the website, the README, release notes and posts. Checked against version 1.3 and the market in December 2026.
 
-## The promise
+## What we say first
 
-**Tell your Mac what needs doing.** Pippa works in your own files, Mail and Calendar, shows what she changed, and lets
-you undo it. Before an email goes out, she asks.
+**Does your Mac look like this?** The website opens as a desktop covered in loose files. Pippa tidies it, and Undo puts
+the mess back. Visitors have seen the two things that matter before they read a paragraph: she does the job, and you can
+take it back.
 
-German: **Sag deinem Mac, was zu tun ist.**
+German: **Sieht dein Mac auch so aus?**
+
+In a sentence: *Pippa is a free Mac app that tidies up your files, finds the emails you haven't answered yet and drafts
+a reply.* / *Pippa ist eine kostenlose Mac-App. Sie räumt deine Dateien auf, findet Mails, die du noch nicht beantwortet
+hast, und schreibt einen Entwurf für die Antwort.*
+
+For page titles: *Pippa tidies up your Mac* / *Pippa räumt deinen Mac auf*.
 
 ## Why this and not something else
 
@@ -44,8 +51,24 @@ Not yet: mini apps and "Pippa knows your life". They are not in the app.
 | Sorting hundreds of emails needs an online AI. | Handles any workload |
 | Pippa asks before she sends an email. | You stay in control |
 
-Name the file, the person, the button. Use the button names from the app. One idea per sentence. Say what does not work.
+Write the way you would explain it to a friend at the kitchen table, in whole sentences. Name the file, the person, the
+button. Use the button names from the app. Say what does not work.
+
+Read it aloud before you publish it. These are the patterns that made earlier drafts sound machine-written:
+
+- Slogans in clipped pairs: "Said and done. Or undone."
+- Headlines that could belong to any app: "Your data stays yours."
+- A sentence that says what something is not before it says what it is.
+- Three of everything.
+- Noun phrases where a person would use a verb: "Changes saved with Undo" for "You can undo it".
+
 Pictures come from the app or from the website demo, with made-up data, and say so.
+
+## The look
+
+Flat yellow, black outlines, no shadows or gradients. Bagel Fat One for headlines, the system font for the rest, Gochi
+Hand for one handwritten note. The drawings are icons of ordinary files. Pippa is the black shape at the top edge of the
+screen, as in the app.
 
 ## Ready to post
 

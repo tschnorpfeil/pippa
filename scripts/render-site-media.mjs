@@ -1,5 +1,5 @@
-// Renders the pictures that come from the website's own demo, in headless Chrome:
-//   site/og.jpg, site/og-en.jpg   link previews, 1200x630, from the finished first task
+// Renders the pictures that come from the website's own first screen, in headless Chrome:
+//   site/og.jpg, site/og-en.jpg   link previews, 1200x630, the messy desktop
 //   docs/images/demo-undo.gif     the README animation: tidy up, then Undo (English)
 //   node scripts/render-site-media.mjs
 // Needs Google Chrome, python3 and ffmpeg; no packages. After a change to the previews, look at them at about 500 px
@@ -32,35 +32,30 @@ try {
   const style = css => run(`document.head.append(Object.assign(document.createElement('style'),{textContent:${JSON.stringify(css)}}))`);
   await send('Page.enable');
 
-  // Link previews: the headline on paper, the finished demo beside it.
+  // Link previews: the first screen without the navigation.
+  const bare = '.site-head,.sec,.site-foot,.hero .act{display:none!important}body{overflow:hidden}';
+  const layout = () => run('dispatchEvent(new Event("resize"))');
   for (const [page, out] of [['', 'og.jpg'], ['en/', 'og-en.jpg']]) {
     await open(page, 1200, 630, 1, true);
-    await style(`.site-head,.tries,.demo .caption,.hero-say .act,.mob-note,.sec,.dark,.band,.site-foot,.lede{display:none!important}
-      body{overflow:hidden}.hero{width:1200px;height:630px;margin:0;padding:0;position:relative}
-      .hero-top{position:absolute;left:56px;top:96px;width:440px}.hero-top::before{content:'Pippa';display:block;margin-bottom:28px;padding-left:46px;font:700 30px/36px var(--font);letter-spacing:-.02em;background:url(/favicon.svg) 0 0/36px 36px no-repeat}h1{font-size:74px!important;line-height:1}
-      .hero-say{display:block;margin-top:26px}.badge{font-size:24px;line-height:1.35;color:var(--ink-2)}
-      .demo{position:absolute;margin:0;left:540px;top:0;width:660px}.stage{height:630px;border-radius:0}
-      .isl{width:500px}.sc{font-size:21px}.isl-h{font-size:20px;height:32px}.rc button{font-size:19px;min-height:50px}
-      .app{height:330px;width:600px;bottom:26px}.files{height:288px}.dirs{bottom:62px}.mbar{display:none}`);
-    await run(`document.querySelector('.badge').textContent=${JSON.stringify(page ? 'A free assistant for your Mac, with an Undo button' : 'Eine kostenlose Assistentin für den Mac, mit „Rückgängig“-Knopf')};dispatchEvent(new Event('resize'))`); await sleep(300);
+    await style(`${bare}.desk{min-height:630px;padding:70px 24px 60px}.hero h1{font-size:120px}.lede{font-size:25px;max-width:700px}.hand{display:none}`);
+    await layout(); await sleep(300);
     for (const q of [90, 84, 78, 70]) { const file = path.join(root, 'site', out); await shot(file, 'jpeg', q); if (execFileSync('stat', ['-f', '%z', file]) < 150_000) break; }
   }
 
   // The README animation, 12 frames a second in real time.
-  await open('en/', 1000, 760, 1, false);
-  await style(`.site-head,.tries,.demo .caption,.hero-top{display:none!important}.hero{width:1000px;padding:0;margin:0}.demo{margin:0}.stage{border-radius:0;height:610px}body{overflow:hidden}`);
-  await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 610, deviceScaleFactor: 1, mobile: false });
-  await run('dispatchEvent(new Event("resize")),document.querySelector(".try").click()');
-  const start = Date.now(), frames = []; let undone = false;
-  while (Date.now() - start < 10_200) {
+  await open('en/', 1100, 720, 1, false);
+  await style(`${bare}.desk{min-height:720px;padding:80px 24px 170px}.hand{display:none}.nudge #go{animation:none}`);
+  await layout(); await sleep(300);
+  const start = Date.now(), frames = [], clicks = [1500, 6500];
+  while (Date.now() - start < 9500) {
     const at = Date.now() - start;
-    if (at > 6600 && !undone) { undone = true; await run('document.querySelector(\'.sc[data-s="0"] [data-do=undo]\').click()'); }
+    if (at > clicks[0]) { clicks.shift(); await run('document.querySelector("#go").click()'); }
     const file = path.join(work, `f${String(frames.length).padStart(4, '0')}.png`); await shot(file); frames.push([file, at]);
     await sleep(Math.max(0, 80 - (Date.now() - start - at)));
   }
   writeFileSync(path.join(work, 'list.txt'), frames.map(([f, at], i) => `file '${f}'\nduration ${(((frames[i + 1]?.[1] ?? at + 80) - at) / 1000).toFixed(3)}`).join('\n'));
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', path.join(work, 'list.txt'), '-vf',
-    'fps=12,scale=900:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=160:stats_mode=full[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle', path.join(root, 'docs/images/demo-undo.gif')]);
+    'fps=12,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=64:stats_mode=full[p];[b][p]paletteuse=dither=none:diff_mode=rectangle', path.join(root, 'docs/images/demo-undo.gif')]);
   ws.close();
   console.log(`Link previews and docs/images/demo-undo.gif written (${frames.length} frames).`);
 } finally { chrome.kill(); server.kill(); await sleep(300); rmSync(work, { recursive: true, force: true }); }
