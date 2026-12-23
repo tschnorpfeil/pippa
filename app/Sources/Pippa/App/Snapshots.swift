@@ -116,6 +116,9 @@ enum Snapshots {
         // Name, how to set it up, window height, whether "Worked for …" starts open, and whether "About this answer" shows.
         let scenes: [(String, () -> Void, CGFloat, Bool, Bool)] = [
             ("welcome", { chat.showSample([], current: nil, answering: false) }, 760, false, false),
+            // Called from Mail or Safari: the open email or page is the first suggestion.
+            ("welcome-from-mail", { chat.showSample([], current: nil, answering: false); chat.frontApp = "Mail" }, 760, false, false),
+            ("welcome-from-safari", { chat.showSample([], current: nil, answering: false); chat.frontApp = "Safari" }, 760, false, false),
             ("conversation", { chat.showSample(sampleConversations(), current: "c1", answering: false) }, 760, false, false),
             ("context", { chat.showSample(sampleConversations(), current: "c1", answering: false) }, 760, false, true),
             // A document too long to read at once: "About this answer" lists Pippa's notes on it.
@@ -185,6 +188,7 @@ enum Snapshots {
                 await render(view, size: NSSize(width: 1240, height: height), dark: dark, to: file)
             }
             chat.attachments = []
+            chat.frontApp = nil
             Approvals.shared.cancelAll()
         }
         // For You: first visit (calm notices off, starter routines), then a day with prepared items and routines.
