@@ -37,6 +37,8 @@ public struct ChartSpec: Equatable, Sendable {
     public var unit: String
     public var labels: [String]
     public var series: [Series]
+    /// Digits after the decimal point, the same for every number of the chart; money has two or none.
+    public let decimals: Int
 
     public static let maxSeries = 8, maxBars = 40, maxPoints = 1000, maxSlices = 6
 
@@ -53,6 +55,7 @@ public struct ChartSpec: Equatable, Sendable {
         self.unit = (raw.unit ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         self.labels = labels
         series = rows.map { Series(name: $0.name ?? "", values: $0.values) }
+        decimals = Self.decimals(series.flatMap(\.values).compactMap { $0 }, unit: unit)
     }
 
     /// How it is drawn. Slices only for a few shares of one whole; `nil` when a picture would be unreadable and the
@@ -71,9 +74,7 @@ public struct ChartSpec: Equatable, Sendable {
         }
     }
 
-    /// Digits after the decimal point, the same for every number of the chart; money has two or none.
-    public var decimals: Int {
-        let values = series.flatMap(\.values).compactMap { $0 }
+    private static func decimals(_ values: [Double], unit: String) -> Int {
         let largest = values.map(abs).max() ?? 0
         // Two digits are enough from 1 up; smaller numbers get as many as it takes to tell them apart.
         let most = largest >= 1 || largest == 0 ? 2 : min(8, 2 + Int(-log10(largest).rounded(.down)))

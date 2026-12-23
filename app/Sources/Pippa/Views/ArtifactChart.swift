@@ -28,11 +28,13 @@ struct ArtifactChart: View {
         let all = spec.series.flatMap(\.values).compactMap { $0 }
         let largest = all.map(abs).max() ?? 0
         let low = drawing == .line ? all.min() ?? 0 : min(0, all.min() ?? 0)
-        let spread = (all.max() ?? 0) - low
+        let spread = (drawing == .line ? all.max() ?? 0 : max(0, all.max() ?? 0)) - low
+        // One value throughout: its own size decides.
+        let scale = spread > 0 ? spread : largest
         if largest >= 10_000, spread >= largest / 10 {
             return { $0.formatted(.number.notation(.compactName).precision(.fractionLength(0...2)).locale(Self.locale)) }
         }
-        let digits = spread > 0 && spread < 1 ? min(8, 2 + Int(-log10(spread).rounded(.down))) : 2
+        let digits = scale > 0 && scale < 1 ? min(8, 2 + Int(-log10(scale).rounded(.down))) : 2
         return { $0.formatted(.number.precision(.fractionLength(0...digits)).locale(Self.locale)) }
     }
 
@@ -248,8 +250,12 @@ struct ArtifactChart: View {
         }
     }
 
-    /// Away from the pointer.
-    private var readoutSide: Alignment { (hoverState.wrappedValue ?? 0) * 2 < spec.labels.count ? .topTrailing : .topLeading }
+    /// Away from the pointer; beside lying bars above or below it, because their names stand on the left.
+    private var readoutSide: Alignment {
+        let early = (hoverState.wrappedValue ?? 0) * 2 < spec.labels.count
+        if drawing == .bar && lyingBars { return early ? .bottomTrailing : .topTrailing }
+        return early ? .topTrailing : .topLeading
+    }
 
     /// What the pointer is on: the label and each series' number.
     @ViewBuilder private var readout: some View {
@@ -270,7 +276,7 @@ struct ArtifactChart: View {
             .font(Typo.caption)
             .padding(.horizontal, Space.ml).padding(.vertical, Space.m)
             .raised(Radius.control)
-            .frame(maxWidth: 260, alignment: readoutSide == .topTrailing ? .trailing : .leading)
+            .frame(maxWidth: 260, alignment: readoutSide == .topLeading ? .leading : .trailing)
             // Clear of the axis numbers, and of the card's buttons when no title or legend stands above the plot.
             .padding(.leading, readoutSide == .topLeading ? 48 : 0)
             .padding(.top, spec.title.isEmpty && spec.series.count == 1 ? 28 : 0)

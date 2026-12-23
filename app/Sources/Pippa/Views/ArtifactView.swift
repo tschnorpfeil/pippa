@@ -103,12 +103,12 @@ struct ArtifactView: View {
     // MARK: The numbers
 
     private func table(_ chart: ChartSpec) -> some View {
-        let text = Self.cells(chart)
         // Every cell is laid out at once: a long table shows its beginning, Copy and Save have all of it.
-        let shown = max(20, 1000 / text[0].count), more = text.count - 1 - shown
+        let shown = max(20, 1000 / (chart.series.count + 1)), more = chart.labels.count - shown
+        let text = Self.cells(chart, rows: shown)
         return ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: Space.m) {
-                MarkdownTable(header: text[0].map { AttributedString($0) }, rows: text.dropFirst().prefix(shown).map { $0.map { AttributedString($0) } },
+                MarkdownTable(header: text[0].map { AttributedString($0) }, rows: text.dropFirst().map { $0.map { AttributedString($0) } },
                               numeric: text[0].indices.map { $0 > 0 }, font: style.cell)
                 if more > 0 { Text(T("%lld more rows – Copy has them all", table: "App", more)).font(Typo.footnote).foregroundStyle(Theme.ink3) }
             }
@@ -116,11 +116,11 @@ struct ArtifactView: View {
         .frame(maxHeight: 400).fixedSize(horizontal: false, vertical: true)
     }
 
-    private static func cells(_ chart: ChartSpec) -> [[String]] {
+    private static func cells(_ chart: ChartSpec, rows: Int = .max) -> [[String]] {
         let head = [""] + chart.series.enumerated().map { index, row in
             row.name.isEmpty ? (chart.series.count == 1 ? T("Value", table: "App") : T("Series %lld", table: "App", index + 1)) : row.name
         }
-        return [head] + chart.labels.indices.map { index in
+        return [head] + chart.labels.indices.prefix(rows).map { index in
             [chart.labels[index]] + chart.series.map { $0.values[index].map { ArtifactChart.number($0, in: chart) } ?? "–" }
         }
     }
