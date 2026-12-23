@@ -10,7 +10,7 @@
   /* Pippa's face: blue while she waits and works, green when things are tidy, red for a moment when you say no. */
   const mark = $('#islMark') && window.PippaMark ? new PippaMark($('#islMark'), { size: 34, state: 'ruht' }) : { setState() {} };
   let sulk = 0, writing = false;
-  const face = state => { if (performance.now() > sulk) mark.setState(writing ? 'schreibt' : state); };
+  const face = state => { if (performance.now() > sulk) mark.setState(writing && isl.classList.contains('away') ? 'schreibt' : state); };
   const no = after => { mark.setState('fehler'); sulk = performance.now() + 1100; setTimeout(() => { sulk = 0; face(after); }, 1120); };
 
   /* The first screen: the page is a messy desktop. Files lie wherever headline, buttons and Pippa leave room. */
@@ -89,12 +89,14 @@
   });
 
   /* One loop for all of it. It follows the scroll position a little softly, so a mouse wheel does not jerk. */
+  const touch = matchMedia('(pointer: coarse)').matches; /* a finger scrolls smoothly already */
   let y = scrollY, running = 0;
   const frame = () => {
-    const vh = innerHeight, end = root.scrollHeight - vh, run = pin.offsetHeight - H();
-    y += (scrollY - y) * .2; if (Math.abs(scrollY - y) < .5) y = scrollY;
+    /* The first screen's height stays the same when a phone folds its address bar away; innerHeight does not. */
+    const vh = Math.min(innerHeight, H()), end = root.scrollHeight - innerHeight, run = pin.offsetHeight - H();
+    y += (scrollY - y) * (touch ? .5 : .2); if (Math.abs(scrollY - y) < .5) y = scrollY;
     tidy(clamp(y / (run * .8)));
-    const away = y > run + H() * .45; isl.classList.toggle('away', away);
+    const away = y > run + H() * .45; isl.classList.toggle('away', away); if (away) isl.classList.add('moved'); root.classList.toggle('past', away);
     let busy = false;
     crooked.forEach(c => {
       /* Things near the end of the page must be straight by the time you cannot scroll further. */

@@ -248,7 +248,10 @@
       this._theme = new MutationObserver(() => { this._readColors(); this._wake(); });
       this._theme.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-theme'] });
       this._io = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver(entries => {
-        this.visible = entries.some(e => e.isIntersecting);
+        const seen = entries[entries.length - 1].isIntersecting;
+        // A change that happened out of sight is finished when the mark comes back, not replayed.
+        if (seen && !this.visible) this._paint(0, true);
+        this.visible = seen;
         if (!this.visible) this._stop(); else if (this._animates()) this._wake();
       });
       if (this._io) this._io.observe(canvas);

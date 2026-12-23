@@ -53,6 +53,8 @@ h3{font-size:19px;line-height:1.35;font-weight:750}
 .top-isl::after{right:auto;left:calc(100% - 1px);background:radial-gradient(circle at 100% 100%,#0000 calc(var(--sr) - .25px),#000 calc(var(--sr) + .25px))}
 .isl-name{flex:1;font:400 23px/1 Bagel,var(--sys);text-decoration:none}
 .isl-name,.isl-dl,.away #say,.away #go{display:none}
+/* Growing back takes a moment: her words and button wait until they fit. */
+.moved:not(.away) #say,.moved:not(.away) #go{animation:fits .2s .2s backwards}@keyframes fits{from{opacity:0}}
 .away .isl-name{display:block}.away .isl-dl{display:inline-flex;align-items:center;min-height:42px;text-decoration:none}
 .fx .top-isl{transition:width .45s cubic-bezier(.3,1.35,.5,1),height .3s}
 .away.top-isl{--w:266px;height:65px}
@@ -67,8 +69,9 @@ h3{font-size:19px;line-height:1.35;font-weight:750}
 .site-head a{pointer-events:auto;display:inline-flex;align-items:center;min-height:44px;padding:0 6px;font-weight:650;text-decoration:none}
 .site-head nav a+a{margin-left:14px}.site-head nav a:hover{text-decoration:underline}
 .site-head .brand{font:400 27px/1 Bagel,var(--sys)}
-/* The blue goes on below the first screen when Safari folds its bar away and the window grows. */
-.pin{background:var(--blue)}
+/* When Safari folds its bar away, the window grows below the first screen. This fills it with blue, up to the bezel and
+   no further: Safari cuts fixed things off there for a moment, and what lies below them must be black. */
+.fx:not(.past) body::after{content:"";position:fixed;z-index:-1;inset:50% var(--bz) var(--bz);background:#000 linear-gradient(var(--blue),var(--blue));pointer-events:none}
 .fx .pin{height:200vh;height:200svh}
 /* Safari on the iPhone paints its bars in the background color of whatever sticks to the edge, so that color is black
    like the bezel and the blue is an image on top. */
@@ -83,14 +86,14 @@ h3{font-size:19px;line-height:1.35;font-weight:750}
 .a i:nth-of-type(1){--r:-5deg;--y:4px}.a i:nth-of-type(2){--r:3deg;--y:-6px}.a i:nth-of-type(3){--r:-3deg;--y:6px}.a i:nth-of-type(4){--r:4deg;--y:2px}.a i:nth-of-type(5){--r:-4deg;--y:-4px}.a i:nth-of-type(6){--r:5deg;--y:4px}
 /* The old words shrink away one by one, the new ones pop up in their place. It runs on its own clock, so stopping halfway
    down never leaves half a headline. translate and scale leave transform to the crooked words. */
-.fx .hero h1 i{transition:opacity .16s,translate .26s ease-in,scale .26s ease-in}
+.fx .hero h1 i{transition:opacity .1s,translate .16s ease-in,scale .16s ease-in}
 .fx .hero h1 i:nth-of-type(2){--n:1}.fx .hero h1 i:nth-of-type(3){--n:2}.fx .hero h1 i:nth-of-type(4){--n:3}.fx .hero h1 i:nth-of-type(5){--n:4}.fx .hero h1 i:nth-of-type(6){--n:5}
-.fx .hero h1 i{transition-delay:calc(var(--n,0)*28ms)}
+.fx .hero h1 i{transition-delay:calc(var(--n,0)*10ms)}
 .fx .desk:not(.tidy) .b i,.fx .tidy .a i{opacity:0;translate:0 -.3em;scale:.55}
-.fx .desk:not(.tidy) .a i,.fx .tidy .b i{transition:opacity .18s,translate .5s cubic-bezier(.3,1.7,.5,1),scale .5s cubic-bezier(.3,1.7,.5,1);transition-delay:calc(.26s + var(--n,0)*60ms)}
-.fx .hero h1 .a,.fx .hero h1 .b{opacity:1;transition:visibility 0s .42s}.fx .desk:not(.tidy) h1 .a,.fx .tidy h1 .b{transition-delay:0s}
+.fx .desk:not(.tidy) .a i,.fx .tidy .b i{transition:opacity .18s,translate .5s cubic-bezier(.3,1.7,.5,1),scale .5s cubic-bezier(.3,1.7,.5,1);transition-delay:calc(.1s + var(--n,0)*35ms)}
+.fx .hero h1 .a,.fx .hero h1 .b{opacity:1;transition:visibility 0s .22s}.fx .desk:not(.tidy) h1 .a,.fx .tidy h1 .b{transition-delay:0s}
 .fx .lede{transition:opacity .2s,translate .3s ease-in,visibility .2s}
-.fx .desk:not(.tidy) .lede.a,.fx .tidy .lede.b{transition:opacity .3s .34s,translate .45s .34s cubic-bezier(.2,.9,.3,1),visibility 0s .2s}
+.fx .desk:not(.tidy) .lede.a,.fx .tidy .lede.b{transition:opacity .25s .14s,translate .4s .14s cubic-bezier(.2,.9,.3,1),visibility 0s .12s}
 .fx .desk:not(.tidy) .lede.b,.fx .tidy .lede.a{translate:0 -10px}
 .hero .b,.tidy .hero .a{opacity:0;visibility:hidden}
 .tidy .hero .b{opacity:1;visibility:visible}
