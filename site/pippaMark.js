@@ -249,7 +249,7 @@
       this._theme.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-theme'] });
       this._io = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver(entries => {
         const seen = entries[entries.length - 1].isIntersecting;
-        // Wer außer Sicht den Zustand gewechselt hat, kommt fertig wieder und holt den Übergang nicht nach.
+        // A change that happened out of sight is finished when the mark comes back, not replayed.
         if (seen && !this.visible) this._paint(0, true);
         this.visible = seen;
         if (!this.visible) this._stop(); else if (this._animates()) this._wake();
