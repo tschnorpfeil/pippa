@@ -120,26 +120,29 @@ struct MailDraftCardView: View {
     var card: MailDraftCard
     /// Set for a draft that is only text in the answer: shown whole, and nothing claims that Mail has it.
     private var text: DraftText?
+    /// On the island the card itself scrolls with the answer, and a long text starts folded so the buttons stay in reach.
+    private var island = false
     private let expandedState: State<Bool>
     private let copiedState = State(initialValue: false)
 
-    init(card: MailDraftCard) {
+    init(card: MailDraftCard, island: Bool = false) {
         self.card = card
-        expandedState = State(initialValue: card.status == .needsPaste)
+        self.island = island
+        expandedState = State(initialValue: card.status == .needsPaste && !island)
     }
 
-    init(text: DraftText) {
+    init(text: DraftText, island: Bool = false) {
         self.init(card: MailDraftCard(recipient: text.recipient, recipientAddress: text.address, subject: text.subject,
-                                      body: text.body, status: .opened, isReply: false, footer: ""))
+                                      body: text.body, status: .opened, isReply: false, footer: ""), island: island)
         self.text = text
     }
 
-    private var expanded: Bool { text != nil || expandedState.wrappedValue }
+    private var expanded: Bool { (text != nil && !island) || !isCollapsible || expandedState.wrappedValue }
     private var copied: Bool { copiedState.wrappedValue }
     private var needsPaste: Bool { card.status == .needsPaste }
     private var lineCount: Int { card.body.split(separator: "\n", omittingEmptySubsequences: false).count }
-    private var isCollapsible: Bool { text == nil && (lineCount > 3 || card.body.count > 160) }
-    private var needsScroll: Bool { text == nil && (lineCount > 12 || card.body.count > 700) }
+    private var isCollapsible: Bool { (text == nil || island) && (lineCount > 3 || card.body.count > 160) }
+    private var needsScroll: Bool { text == nil && !island && (lineCount > 12 || card.body.count > 700) }
 
     private var title: String {
         if text != nil { return T("Draft", table: "Views") }

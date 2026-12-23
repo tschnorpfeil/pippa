@@ -243,7 +243,7 @@ public enum PippaPiLaunch {
     /// How an answer shows a picture: the chat draws fenced blocks marked chart, svg, html and draft (`Artifact`).
     static let germanPictures = """
     Diagramme, Abläufe und Layouts zeigst du direkt in der Antwort, als Datei nur auf Wunsch. Zahlen: ```chart mit JSON {"type":"bar|line|area|pie","title":"…","unit":"€","labels":["Jan"],"series":[{"name":"…","values":[1.5]}]}. Abläufe und Zeichnungen: ```svg mit viewBox. Anderes: ```html mit CSS, ohne Skripte und Internet. Tabellen: Markdown.
-    Schreibst du eine Mail, einen Brief oder eine Nachricht in die Antwort statt mit mail_draft, dann immer als Block, auch wenn nur Text gewünscht ist:
+    Schreibst du eine Mail, einen Brief oder eine Nachricht in die Antwort, dann immer als Block, auch wenn nur Text gewünscht ist; nicht, was schon als Entwurf in Mail liegt oder dort offen ist:
     ```draft
     An: Name <Adresse>
     Betreff: …
@@ -254,7 +254,7 @@ public enum PippaPiLaunch {
 
     static let englishPictures = """
     Show charts, flows and layouts directly in the answer, as a file only when asked. Numbers: ```chart with JSON {"type":"bar|line|area|pie","title":"…","unit":"€","labels":["Jan"],"series":[{"name":"…","values":[1.5]}]}. Flows and drawings: ```svg with a viewBox. Anything else: ```html with CSS, no scripts, no internet. Tables: Markdown.
-    When you write an email, letter or message into the answer instead of using mail_draft, always use a block, even if only text is wanted:
+    When you write an email, letter or message into the answer, always use a block, even if only text is wanted; not for what is already a draft in Mail or open there:
     ```draft
     To: Name <address>
     Subject: …

@@ -199,7 +199,7 @@ private struct MarkdownBlockView: View, Equatable {
             // Another picture is another view: the web view loads its page once.
             ArtifactView(artifact: artifact, chart: chart, style: style).id(artifact.source)
         case .draft(let draft):
-            MailDraftCardView(text: draft)
+            MailDraftCardView(text: draft, island: style.island)
         case .drawing(let kind):
             ArtifactPlaceholder(kind: kind, style: style)
         case .table(let header, let rows, let numeric):

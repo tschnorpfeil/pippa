@@ -134,7 +134,12 @@ func runMarkdownChecks() {
             && mail.body == "Hallo Anna,\n\npasst 10:00?"
             && mail.mailURL?.absoluteString == "mailto:anna@example.org?subject=%C3%9Cbergabe%20%26%20Schl%C3%BCssel&body=Hallo%20Anna%2C%0D%0A%0D%0Apasst%2010%3A00%3F"
             && letter.recipient == nil && letter.body.hasPrefix("Muster GmbH") && letter.body.hasSuffix("Hiermit")
-            && odd.address == nil && DraftText("").body.isEmpty
+            && odd.address == nil && DraftText("To: x@example.org?attach=a").address == nil
+            && DraftText("To: Anna <anna@example.org>, Bob <bob@example.org>").address == nil
+            && DraftText("To: Anna <anna@example.org> <evil@example.net>").address == nil
+            && DraftText("An: Anna <anna@example.org>\r\nBetreff: B\r\n\r\nAn: Alle\r\nText") == DraftText("An: Anna <anna@example.org>\nBetreff: B\n\nAn: Alle\nText")
+            && DraftText("An: Anna\n\nAn: Alle\nText").body == "An: Alle\nText"
+            && DraftText("").body.isEmpty
             && MarkdownBlock.parse("```draft\nHallo") == [.artifact(Artifact(kind: .draft, source: "Hallo", complete: false))]
     }
 

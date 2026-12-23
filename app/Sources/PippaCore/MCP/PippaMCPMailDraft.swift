@@ -210,7 +210,7 @@ extension PippaMCPWriteTools {
         case .reply: ("draft_saved", "reply",
                       "The reply is saved as an unsent draft in Mail, in the thread. Say that in one sentence. Never say it was sent.")
         case .replyNeedsPaste: ("opened_text_unconfirmed", "opened",
-                                "The reply is open in Mail, but Mail did not confirm the text in it. Say so and show the text so the person can paste it. Nothing was sent.")
+                                "The reply is open in Mail, but Mail did not confirm the text in it. Say so: the card under the answer has the text to copy and paste, do not repeat it. Nothing was sent.")
         case .newMessage: ("new_mail_open", "newMessage",
                            "A new unsent email is open in Mail. Say that in one sentence. Never say it was sent.")
         }
