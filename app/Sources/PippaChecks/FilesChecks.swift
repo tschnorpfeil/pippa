@@ -1,0 +1,155 @@
+import Foundation
+import PDFKit
+import PippaCore
+
+/// Document writers, the diff, the search card, `save_document` and Undo of one file. Made-up data only.
+func runFilesChecks() async {
+    let folder = dir("files")
+    let letter = """
+    Erika Muster
+    Beispielweg 3, 50667 Köln
+
+    # Kündigung zum 31.03.2027
+
+    Sehr geehrte Damen und Herren,
+
+    hiermit **kündige** ich den Vertrag *fristgerecht*.
+
+    - Kundennummer 4711
+    - Bitte bestätigen
+
+    1. erstens
+    2. zweitens
+
+    | Posten | Betrag |
+    |---|---|
+    | Grundgebühr | 1.234,56 € |
+    | Zuschlag | 0,99 € |
+    """
+    let rows = (1...90).map { "| Zeile \($0) | \($0),50 € |" }.joined(separator: "\n")
+    let long = "# Liste\n\n| Posten | Betrag |\n|---|---|\n" + rows
+
+    check("cells: German decimals, grouping, currency and percent are numbers; ambiguous, IBAN, postcode and phone stay text") {
+        CellValue.parse("1.234,56 €") == .number(Decimal(string: "1234.56")!, .currency("€", decimals: 2, grouped: true))
+            && CellValue.parse("-0,5") == .number(Decimal(string: "-0.5")!, .plain(decimals: 1, grouped: false))
+            && CellValue.parse("19 %") == .number(Decimal(string: "0.19")!, .percent(decimals: 0))
+            && CellValue.parse("1.234") == .text("1.234")
+            && CellValue.parse("1.234", decimalComma: true) == .number(1234, .plain(decimals: 0, grouped: true))
+            && ["DE89370400440532013000", "01067", "+49 170 1234567", "1,2,3", "1.23.45", "=1+1", "@x", "3/4/2026", "3.4.26", "31.02.2026", "1-2"]
+                .allSatisfy { if case .text = CellValue.parse($0) { true } else { false } }
+    }
+    check("cells: only unambiguous dates become dates") {
+        CellValue.parse("2026-03-31") == .date(46112) && CellValue.parse("31.3.2026") == .date(46112)
+    }
+    check("csv: semicolon where the comma is decimal, quoting, no formula survives, numbers keep their sign") {
+        let table = DocumentTable(header: ["A", "B"], rows: [["=HYPERLINK(\"x\")", "-12,50"], ["+49 170", "@SUM"], ["a;b", "-"]])
+        let text = String(decoding: CSVWriter.data([table], semicolon: true), as: UTF8.self)
+        return text == "\u{FEFF}A;B\r\n\"'=HYPERLINK(\"\"x\"\")\";-12,50\r\n'+49 170;'@SUM\r\n\"a;b\";-\r\n"
+    }
+    check("xlsx: numbers are numbers, formula-like text is a string, sheet reads back") {
+        let table = DocumentTable(title: "Kosten: 2026/27", header: ["Posten", "Betrag", "Tag"],
+                                  rows: [["=1+1", "1.234,56 €", "2026-03-31"], ["Miete & <Strom>", "7,00 €", "bald"]])
+        let data = XLSXWriter.data([table])
+        guard let zip = ZipReader(data), let sheet = zip.read("xl/worksheets/sheet1.xml").map({ String(decoding: $0, as: UTF8.self) }),
+              let book = XLSXReader.workbook(data) else { return false }
+        return !sheet.contains("<f>") && sheet.contains("<v>1234.56</v>") && sheet.contains("<v>46112</v>") && sheet.contains("Miete &amp; &lt;Strom&gt;")
+            && book.sheets.first?.name == "Kosten 202627" && book.text.contains("=1+1")
+    }
+    check("pdf: A4 and Letter, text readable, a long table breaks across pages with its heading repeated") {
+        let data = try DocumentExport.data(markdown: long, format: .pdf, paper: .a4)
+        guard let document = PDFDocument(data: data), document.pageCount >= 2 else { return false }
+        let pages = (0..<document.pageCount).map { document.page(at: $0)!.string ?? "" }
+        let us = PDFDocument(data: try DocumentExport.data(markdown: letter, format: .pdf, paper: .letter))
+        return pages.allSatisfy { $0.contains("Posten") && $0.contains("Betrag") } && pages.joined().contains("Zeile 90")
+            && document.page(at: 0)!.bounds(for: .mediaBox).width.rounded() == 595 && us?.page(at: 0)?.bounds(for: .mediaBox).width == 612
+    }
+    check("docx: heading, list and table structure survive; the heading row repeats") {
+        let data = try DocumentExport.data(markdown: letter, format: .docx, paper: .a4)
+        guard let xml = ZipReader(data)?.read("word/document.xml").map({ String(decoding: $0, as: UTF8.self) }) else { return false }
+        let read = try NSAttributedStringCheck.text(data)
+        return xml.contains("Heading1") && xml.contains("<w:numPr>") && xml.contains("<w:tblHeader/>") && xml.contains("<w:b/>")
+            && read.contains("Kündigung zum 31.03.2027") && read.contains("1.234,56 €")
+    }
+    check("tables: found in Markdown with their heading; without one csv refuses") {
+        let tables = DocumentTable.tables(in: letter)
+        do { _ = try DocumentExport.data(markdown: "no table", format: .csv); return false }
+        catch DocumentExport.Failure.noTable {} catch { return false }
+        return tables.count == 1 && tables[0].title == "Kündigung zum 31.03.2027" && tables[0].rows.count == 2
+    }
+    check("save: never overwrites, adds a number; a name is one safe component") {
+        let one = try DocumentExport.save(Data("1".utf8), name: "A.csv", in: folder)
+        let two = try DocumentExport.save(Data("2".utf8), name: "A.csv", in: folder)
+        let kept = try String(contentsOf: one, encoding: .utf8)
+        return one.lastPathComponent == "A.csv" && two.lastPathComponent == "A 2.csv" && kept == "1"
+            && DocumentExport.fileName("../../.x/b:c.PDF") == "x-b-c.pdf" && DocumentExport.fileName(".pdf") == nil && DocumentExport.fileName("a.exe") == nil
+    }
+
+    check("diff: numbers, folds, cut count") {
+        let before = (1...30).map { "line \($0)" }.joined(separator: "\n") + "\n"
+        let after = before.replacingOccurrences(of: "line 3\n", with: "three\n").replacingOccurrences(of: "line 25\n", with: "line 25\nnew\n")
+        let diff = LineDiff(before: before, after: after)
+        let big = LineDiff(before: "", after: (1...100).map(String.init).joined(separator: "\n"))
+        return diff.added == 2 && diff.removed == 1 && diff.cut == 0
+            && diff.rows.contains(.init(kind: .removed, before: 3, text: "line 3")) && diff.rows.contains(.init(kind: .added, after: 3, text: "three"))
+            && diff.rows.contains(.init(kind: .added, after: 26, text: "new")) && diff.rows.contains { $0.kind == .folded && $0.count == 18 }
+            && big.rows.count == LineDiff.maxRows && big.cut == 60
+    }
+    check("search card: built from the tool's result, stems marked, named files first, nothing found: no card") {
+        let notes = folder.appendingPathComponent("Zahnarzt Notiz.txt")
+        write("Termin beim Zahnarzt am Montag, Rechnung folgt.", notes)
+        let json: [String: Any] = ["query": "Zahnarzt Rechnungen", "total": 2, "files": [
+            ["path": folder.appendingPathComponent("anderes.txt").path, "modified": "2026-10-01T14:03:22+02:00"], ["path": notes.path]]]
+        let result = String(decoding: try JSONSerialization.data(withJSONObject: json), as: UTF8.self)
+        guard let card = FileSearchCard(result: result)?.withPassages() else { return false }
+        let focused = card.focused(on: "I found Zahnarzt Notiz.txt for you.")
+        return card.words == ["zahnarzt", "rechnung"] && card.items[0].modified != nil && card.items[1].passage?.contains("Zahnarzt am Montag") == true
+            && focused.named == 1 && focused.items[0].url == notes && FileSearchCard(result: #"{"files":[],"query":"x"}"#) == nil
+    }
+
+    // MARK: save_document through the tool, and Undo
+
+    let home = dir("files-home")
+    _ = dir("files-home/Documents")
+    let journalFolder = dir("files-journal")
+    await checkAsync("save_document: saves to Documents, journals, Undo trashes it only while unchanged; protected folders refused") {
+        var host = PippaMCPHost.demo(); host.turns = PippaMCPTurns()
+        host.reminderJournal = try Executor(baseDirectory: journalFolder)
+        let turn = PippaMCPTurn(); host.turns.begin(turn)
+        let protected = ProtectedPaths(roots: [home.appendingPathComponent("Secret")], open: [])
+        _ = dir("files-home/Secret")
+        let tool = PippaMCPSaveDocument(host: host, turn: turn, scope: turn.writes, home: home, protected: protected)
+        let first = await tool.call(["name": "Brief.pdf", "content": letter])
+        let second = await tool.call(["name": "Brief.pdf", "content": letter])
+        let secret = await tool.call(["name": "x.pdf", "content": letter, "folder": "~/Secret"])
+        let hidden = await tool.call(["name": "x.pdf", "content": letter, "folder": "~/.ssh"])
+        let library = await tool.call(["name": "x.pdf", "content": letter, "folder": "~/Library/LaunchAgents"])
+        let noTable = await tool.call(["name": "x.xlsx", "content": "no table"])
+        guard case .savedDocument(let a)? = first.card, case .savedDocument(let b)? = second.card else { return false }
+        write("changed by the person", b.url)
+        let undo: @Sendable (String) -> RunUndoRecipe? = { RunFileRecipes.recipe($0) }
+        let gone = try await host.reminderJournal!.undoFile(run: turn.id, path: a.path, recipe: undo)
+        let kept = try await host.reminderJournal!.undoFile(run: turn.id, path: b.path, recipe: undo)
+        return !first.isError && a.url.lastPathComponent == "Brief.pdf" && b.url.lastPathComponent == "Brief 2.pdf" && (a.pages ?? 0) >= 1
+            && gone == .undone && kept == .changed && !fm.fileExists(atPath: a.path) && fm.fileExists(atPath: b.path)
+            && [secret, hidden, library, noTable].allSatisfy { $0.isError && $0.card == nil }
+            && !fm.fileExists(atPath: home.appendingPathComponent("Secret/x.pdf").path)
+    }
+    await checkAsync("edit: two changes of one file in an answer are one row, one diff card, and Undo restores the version before both") {
+        let journal = try Executor(baseDirectory: dir("files-journal-edit"))
+        let file = folder.appendingPathComponent("Einkauf.txt"), copy1 = folder.appendingPathComponent("copy1"), copy2 = folder.appendingPathComponent("copy2")
+        let run = UUID()
+        func change(_ copy: URL) throws -> String {
+            String(decoding: try JSONSerialization.data(withJSONObject: ["tool": "edit", "changes": [["kind": "restore", "file": file.path, "copy": copy.path]]]), as: UTF8.self)
+        }
+        write("Milch\nBrot\n", copy1); write("Hafermilch\nBrot\n", file)
+        try await journal.recordFileChanges(run: run, entry: change(copy1))
+        write("Hafermilch\nBrot\n", copy2); write("Hafermilch\nBrot\nEier\n", file)
+        try await journal.recordFileChanges(run: run, entry: change(copy2))
+        let rows = try await journal.runActions(run: run)
+        let cards = FileChangeCard.cards(run: run, rows: rows)
+        let outcome = try await journal.undoFile(run: run, path: file.path) { RunFileRecipes.recipe($0) }
+        let restored = try String(contentsOf: file, encoding: .utf8)
+        return rows.count == 1 && cards.count == 1 && cards[0].diff.added == 2 && cards[0].diff.removed == 1
+            && outcome == .undone && restored == "Milch\nBrot\n"
+    }
+}

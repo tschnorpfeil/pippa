@@ -336,6 +336,9 @@ extension Executor {
                     kind = "move.otherVolume"
                 }
             }
+            // Changed again in the same answer (two edits, a new file then edited): the row that is there already says how
+            // to take it all back, to the version before the answer. Only the identity Undo compares against moves on.
+            if current == "restore", matched, let identity, try absorbFileChange(run: run, path: file, identity: identity) { continue }
             let name = "file." + (kind ?? current)
             let object = folder.map { RunObject.folder(kind: name, path: file, entry: $0, extra: extra) }
                 ?? .file(kind: name, path: file, identity: identity, extra: extra)
@@ -347,6 +350,34 @@ extension Executor {
         try unclearRunActions(Array(failed))
         _ = try completeRunActions(zip(rows, results).filter { !failed.contains($0.0.id) }.map { RunActionResult(id: $0.id, verified: $1) })
         return try runActions(run: run).filter { row in rows.contains { $0.id == row.id } }
+    }
+
+    /// `true`: the run already has a done row that restores or removes the file at `path`; it now expects `identity`.
+    private func absorbFileChange(run: UUID, path: String, identity: DurableFileIdentity) throws -> Bool {
+        try runTransaction {
+            guard var row = try rows("WHERE run=? AND object_key=? ORDER BY seq DESC", [.text(run.uuidString), .text(path)]).first,
+                  row.state == .done, ["file.restore", "file.create"].contains(row.object.kind) else { return false }
+            row.object = .file(kind: row.object.kind, path: path, identity: identity, extra: row.object.fields["copy"].map { ["copy": $0] } ?? [:])
+            try save(row)
+            return true
+        }
+    }
+
+    /// Undo for the one file a card shows: its rows of `run`, newest first, each only if the file is unchanged since
+    /// Pippa wrote it. `nil`: nothing to take back (pruned, or already undone).
+    public func undoFile(run: UUID, path: String, recipe: @Sendable (String) -> RunUndoRecipe?) async throws -> RunUndoOutcome? {
+        try beginRunUndo(run)
+        defer { endRunUndo(run) }
+        let found = try runActions(run: run).reversed().filter { $0.object.key == path && $0.state == .done && $0.note != "changed" }
+        var result: RunUndoOutcome?
+        for row in found {
+            guard let undo = recipe(row.object.kind) else { continue }
+            let outcome = await undo(row)
+            try runTransaction { try save(Self.applying(outcome, to: row)) }
+            result = outcome
+            if outcome != .undone { break }
+        }
+        return result
     }
 
     /// The person's Undo on one receipt row of `run`, or a stop that took the object back: its row in that run takes the

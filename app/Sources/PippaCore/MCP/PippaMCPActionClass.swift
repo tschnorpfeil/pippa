@@ -32,6 +32,8 @@ public enum PippaActionClasses {
         // Pippa's MCP server: changes on this Mac with a receipt and Undo (events, reminders), an unsent draft, or new
         // files next to the originals (`prepare_files`).
         "calendar_add": .undoable, "reminder_add": .undoable, "calendar_update": .undoable, "reminder_update": .undoable, "mail_draft": .undoable, "prepare_files": .undoable,
+        // A new file from what Pi wrote; never overwrites, and Undo moves it to the Trash while it is unchanged.
+        PippaMCPSaveDocument.name: .undoable,
         // Moves mails between folders of one account; every move is journaled and Undo moves it back by Message-ID.
         "mail_move": .undoable,
         // `browse` goes online and acts on web pages. It keeps its own question per step (a new host, every click, fill
@@ -46,9 +48,9 @@ public enum PippaActionClasses {
         "read": .read, "search_files": .read, "list_folder": .read,
         // Asks the person a question and changes nothing.
         "ask": .read,
-        // `write` keeps a copy of the old file first; `move_files` records where each file was; `remember` changes only
+        // `write` and `edit` keep a copy of the old file first; `move_files` records where each file was; `remember` changes only
         // Pippa's own notes, which the person can remove.
-        "write": .undoable, "move_files": .undoable, "remember": .undoable,
+        "write": .undoable, "edit": .undoable, "move_files": .undoable, "remember": .undoable,
         // `bash` is classed by the most it can do: a command may go online (asked per command in shell.ts) and, after
         // the person's yes, change files in their folders (asked once per answer, with copies of the files it names:
         // not provably undoable). Everything else runs in the working folder, closed to other apps.

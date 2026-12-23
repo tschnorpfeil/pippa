@@ -15,6 +15,8 @@
  * - `read`: Pi's own read, with documents (PDF, Word, …) returned as text in the same call (document.ts). A document
  *   too long for one result comes back as notes on all of it, taken part by part by the model (digest.ts; notes kept
  *   in PIPPA_DIGEST_DIR, set by the app).
+ * - `write` and `edit`: Pi's own, behind the same guard, with a copy of the old file first; the app shows what changed
+ *   (from the copy and the file, not from the arguments) with Undo.
  * - `ask`: one question to the person with 2-4 choices or their own words, as a card in the chat and on Pippa Island
  *   (ask.ts).
  * - `bash`: Pi's own shell tool, run inside a macOS sandbox (shell.ts): writing outside Pippa's working folder and the

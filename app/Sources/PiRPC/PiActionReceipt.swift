@@ -131,7 +131,7 @@ public struct PiTurnReceipt: Sendable {
     /// Pippa's native MCP tools that create a local result or change something on the Mac, or on a web page in
     /// Pippa's browser panel (`browse`: click, fill and select).
     public static let pippaWriters: Set<String> = ["calendar_add", "reminder_add", "mail_draft", "mail_move",
-                                                   "calendar_update", "reminder_update", "prepare_files", "browse", "mail_send"]
+                                                   "calendar_update", "reminder_update", "prepare_files", "save_document", "browse", "mail_send"]
 
     // Emitted before an effect by PippaMCPWrite.swift; unknown future statuses stay unconfirmed.
     private static let nativeNoEffect: Set<String> = ["invalid_arguments", "cancelled", "needs_access", "denied", "unavailable", "failed",

@@ -65,6 +65,7 @@ struct Composer: View {
             focused = true
             updateOffersRoutine()
         }
+        .onChange(of: chat.composerFocus) { focused = true }
         .onChange(of: focusTrigger) { _, _ in focused = true }
         .onChange(of: chat.isAnswering) { _, _ in updateOffersRoutine() }
         .photosPicker(isPresented: pickingPhoto.projectedValue, selection: pickedPhoto.projectedValue, matching: .images,

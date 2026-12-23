@@ -200,11 +200,13 @@ func runComputeAndBudgetChecks() async {
     // Measured 2026-11-23 (sorted keys): 7,118 bytes at fcec7f55 (15 tools), ~9,550 bytes for all 20 tools in 1.1 after
     // tightening descriptions (adding notes_read, contacts_search, compute, calendar_update, reminder_update, and Safari
     // multi-tab arguments). Raise this ceiling only with a measured reason; shorten descriptions first.
-    let toolListCeiling = 9_800
+    // Measured 2026-12-24 for `save_document` (finished PDF, Word, RTF, CSV, Excel): 465 bytes on its own, 9,790 → 10,255
+    // for the whole list. Its description is already one line; format and table come from `name` and `content`.
+    let toolListCeiling = 10_300
     check("Prompt budget: PippaMCPTools.toolList() stays under \(toolListCeiling) bytes of JSON") {
         let bytes = (try? JSONSerialization.data(withJSONObject: PippaMCPTools.toolList(), options: [.sortedKeys]))?.count ?? .max
         let own = (try? JSONSerialization.data(withJSONObject: PippaMCPComputeTool.toolList(), options: [.sortedKeys]))?.count ?? .max
-        print("  tool list: \(bytes) bytes (ceiling \(toolListCeiling), headroom \(toolListCeiling - bytes)); compute alone: \(own) bytes")
+        print("  tool list: \(bytes) bytes (ceiling \(toolListCeiling), headroom \(toolListCeiling - bytes)); compute alone: \(own) bytes; save_document: \((try? JSONSerialization.data(withJSONObject: PippaMCPSaveDocument.toolList(), options: [.sortedKeys]))?.count ?? 0) bytes")
         return bytes < toolListCeiling
     }
 }

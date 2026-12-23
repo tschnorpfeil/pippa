@@ -24,7 +24,7 @@ public struct PippaMCPTools: Sendable {
                                    PippaMCPNotesTool.name, PippaMCPContactsTool.name, PippaMCPComputeTool.name]
         + PippaMCPTurnTools.names
         + PippaMCPWriteTools.names
-        + [PippaMCPFilePreparation.name, PippaMCPBrowserTool.name, PippaMCPMailSend.name]
+        + [PippaMCPFilePreparation.name, PippaMCPSaveDocument.name, PippaMCPBrowserTool.name, PippaMCPMailSend.name]
 
     let host: PippaMCPHost
     public init(host: PippaMCPHost) { self.host = host }
@@ -210,6 +210,14 @@ public struct PippaMCPTools: Sendable {
                 if !context.writes.snapshot.cancelled, host.turns.active === context.turn {
                     host.onRead?(PippaMCPFilePreparation.readNote(for: outcome, turnID: context.turn?.id))
                 }
+                return Self.toolResult(id: id, outcome.text, isError: outcome.isError)
+            }
+            if name == PippaMCPSaveDocument.name {
+                let outcome = await PippaMCPSaveDocument(host: host, turn: context.turn, scope: context.writes).call(arguments)
+                var note = PippaMCPReadNote(tool: name, read: !outcome.isError, line: "", card: outcome.card,
+                                            permissionRepair: outcome.permissionRepair)
+                note.turnID = context.turn?.id
+                host.turns.whileActive(context.turn, generation: context.turnGeneration) { host.onRead?(note) }
                 return Self.toolResult(id: id, outcome.text, isError: outcome.isError)
             }
             if name == PippaMCPBrowserTool.name {

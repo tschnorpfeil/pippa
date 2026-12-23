@@ -38,7 +38,7 @@ import { homedir } from "node:os";
 type ExtensionAPI = any;
 
 const NATIVE_CHANGES = new Set(["mcp__pippa__calendar_add", "mcp__pippa__reminder_add", "mcp__pippa__mail_draft", "mcp__pippa__mail_move",
-	"mcp__pippa__calendar_update", "mcp__pippa__reminder_update", "mcp__pippa__prepare_files",
+	"mcp__pippa__calendar_update", "mcp__pippa__reminder_update", "mcp__pippa__prepare_files", "mcp__pippa__save_document",
 	// Sends one saved draft after the person's click (PippaMCPMailSend.swift): a change like the others for the loop brake.
 	"mcp__pippa__mail_send"]);
 /** Tools that change something: successful or uncertain changes are not repeated in one answer. */
