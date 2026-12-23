@@ -1,6 +1,8 @@
 import Foundation
 
 extension MailReplyScript {
+    /// Mail is never brought to the front here: the person goes on working where they are, and the card under the answer
+    /// has "Open in Mail".
     static let source = """
     on replyAt(theID, mailID, acctID, acctName, boxPath, theAddress, keepRecipients, theSubject, theBody, quoteHeader)
         if theID is "" then return {"missing"}
@@ -100,11 +102,6 @@ extension MailReplyScript {
                 end timeout
             on error
                 -- The window is open but its fields are unknown: leave it to the person, never close it.
-                try
-                    with timeout of 5 seconds
-                        activate
-                    end timeout
-                end try
                 return {"shown"}
             end try
             -- Saving makes the window show the filled content even if its editor loaded first; the reply
@@ -136,11 +133,6 @@ extension MailReplyScript {
             try
                 with timeout of 5 seconds
                     set outgoingID to (id of r) as integer
-                end timeout
-            end try
-            try
-                with timeout of 5 seconds
-                    activate
                 end timeout
             end try
             return {"reply", readSubject, readBody, addresses, saved, outgoingID}
@@ -298,7 +290,6 @@ extension MailReplyScript {
                         tell nm to make new to recipient at end of to recipients with properties {address:theAddress, name:theName}
                     end if
                 end if
-                activate
                 set recipientAddresses to {}
                 repeat with targetRecipient in to recipients of nm
                     set end of recipientAddresses to (address of targetRecipient) as text
