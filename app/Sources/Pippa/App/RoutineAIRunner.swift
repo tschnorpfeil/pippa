@@ -256,6 +256,8 @@ final class RoutineAIRunner {
         host.onBrowserHandoff = nil
         host.confirmBrowser = nil
         host.confirmAction = nil
+        host.documentPasswords = nil
+        host.askDocumentPassword = nil
         host.egress = nil
         host.requireActiveWriteTurn = true
         host.turns = PippaMCPTurns()

@@ -24,7 +24,7 @@ public struct PippaMCPFilePreparation: Sendable {
     private let host: PippaMCPHost
     private let turn: PippaMCPTurn?
     private let scope: PippaMCPWriteScope
-    private let prepare: Preparation
+    private let prepare: Preparation?
 
     private struct Execution: Sendable {
         var result: PippaMCPToolResult
@@ -35,7 +35,7 @@ public struct PippaMCPFilePreparation: Sendable {
     }
 
     public init(host: PippaMCPHost, turn: PippaMCPTurn?, scope: PippaMCPWriteScope,
-                prepare: @escaping Preparation = { try await FilePreparation.run(sources: $0, plan: $1) }) {
+                prepare: Preparation? = nil) {
         self.host = host; self.turn = turn; self.scope = scope; self.prepare = prepare
     }
 
@@ -174,6 +174,20 @@ public struct PippaMCPFilePreparation: Sendable {
                 items.append(TrayItem(role: .given, url: url, bookmark: input.bookmark))
             }
             capturingInput = nil
+            // Locked PDFs are opened before a job exists, so a closed password card leaves nothing behind.
+            var passwords: [URL: String] = [:]
+            if let vault = host.documentPasswords {
+                for url in urls {
+                    switch await vault.unlock(url, turn: turn.id, ask: host.askDocumentPassword) {
+                    case .notLocked: break
+                    case .unlocked(let password): passwords[url] = password
+                    case .declined:
+                        try lease.check()
+                        return Execution(result: Self.failure("password_needed", PippaMCPTurnTools.passwordNeeded, reason: "passwordNeeded"))
+                    }
+                    try lease.check()
+                }
+            }
             let draft = FilePreparationDraft(items: items, sources: sources, grants: inputs, plan: request.plan)
             let record: DurableJobRecord
             do {
@@ -193,7 +207,8 @@ public struct PippaMCPFilePreparation: Sendable {
             run = attempt
             lease.bindOperationID(record.id, nativeRevision: attempt.revision)
             try lease.beginDispatch()
-            let output = try await prepare(sources, request.plan)
+            let output = if let prepare { try await prepare(sources, request.plan) }
+                else { try await FilePreparation.run(sources: sources, plan: request.plan, passwords: passwords) }
             cacheFiles = output.files
             try lease.check()
             for file in output.files {

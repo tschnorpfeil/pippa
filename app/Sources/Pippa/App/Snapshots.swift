@@ -140,6 +140,11 @@ enum Snapshots {
                 chat.showSample(sampleAnsweredQuestion() + sampleConversations(), current: "ask", answering: true)
                 askSampleSelect()
             }, 760, false, false),
+            // A locked PDF: the secure card; the password never reaches the AI or the conversation.
+            ("password", {
+                chat.showSample(sampleConversations(answering: true), current: "c1", answering: true)
+                askSamplePassword()
+            }, 760, false, false),
             // mail_draft: expandable unsent Mail draft card (saved + needs-paste states).
             ("mail-draft-card", { chat.showSample(sampleMailDraft() + sampleConversations(), current: "draft", answering: false) }, 920, false, false),
             // mail_send: the card with the draft as Mail has it (a long text scrolls inside the card), then its receipt.
@@ -247,6 +252,7 @@ enum Snapshots {
                                                     .contacts: .granted, .notes: .notDetermined,
                                                     .accessibility: .granted, .mail: .unavailable(""),
                                                     .microphone: .notDetermined])
+        SavedPasswords.shared.showForSnapshot([.init(id: UUID(), fileName: "Gehaltsabrechnung-Oktober.pdf"), .init(id: UUID(), fileName: "Kontoauszug-November.pdf")])
         for tab in SettingsTab.allCases {
             let page = SettingsView(tab: tab, settings: .shared, setup: setup, permissions: permissions)
             for dark in [false, true] {
@@ -299,6 +305,16 @@ enum Snapshots {
                                   message: "Pippa möchte bei DuckDuckGo suchen nach:\n\n„aktuelle Kosten MSCI World ETF Sparplan“")
         Task {
             _ = await approvals.ask(request)
+            approvals.dismiss("snapshot")
+        }
+    }
+
+    private static func askSamplePassword() {
+        let approvals = Approvals.shared
+        for _ in 0..<20 where approvals.hasPresenter { approvals.dismiss("chat") }
+        approvals.present("snapshot")
+        Task {
+            _ = await PippaMCPService.askPassword(.init(fileName: "Kontoauszug-November.pdf", isRetry: false))
             approvals.dismiss("snapshot")
         }
     }

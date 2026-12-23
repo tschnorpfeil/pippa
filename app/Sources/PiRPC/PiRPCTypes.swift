@@ -105,6 +105,8 @@ public struct PiUIRequest: Sendable, Equatable {
 public enum PiUIResponse: Sendable, Equatable {
     case confirmed(Bool)
     case value(String)
+    /// From Pippa's own password card only (`method` "password"); never sent to Pi.
+    case secret(String, remember: Bool)
     case cancelled
 }
 

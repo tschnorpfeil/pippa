@@ -157,6 +157,10 @@ accepts the follow-up.
 
 **Pippa's extensions (`runtime/pippa-tools`).**
 
+- Locked PDFs (`DocumentPasswords`): no tool takes a password. `read_document` and `prepare_files` find the lock, the app
+  asks on its own card (`PiUIRequest` method `password`, answered with `PiUIResponse.secret`, which is never written to
+  Pi) and the result only says `password_needed` when the card was closed. Saved entries: Keychain service
+  `de.pippa.document-passwords`. Pi's `read` hands a locked PDF to `read_document`. Background routines never open one.
 - `pippa-tools.ts`: `search_files` (`search.mjs`; content, file name and folder search in the home folder and iCloud
   Drive, newest first; an empty result never proves absence and says to search once more with other words), `ask`
   (`ask.ts`; one question with 2-4 choices shown as direct selectable rows plus an inline free-text field in the chat

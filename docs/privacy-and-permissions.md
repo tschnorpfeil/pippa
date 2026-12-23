@@ -184,6 +184,11 @@ given. Check results, especially for actions you didn't expect.
 - **Copies before changes.** Before she edits or overwrites an existing file (up to 1 GB), a copy goes to
   `~/Library/Application Support/Pippa/Backups`. Copies are kept for 30 days, also when a task failed or you pressed
   Stop. Moves never overwrite another file, and a file she removes goes to the Trash.
+- **PDF passwords stay out of the AI.** When a PDF is locked, Pippa asks for its password in a field of her own. It
+  goes straight to macOS to open the file: never to the AI, the conversation or a log. Pippa keeps it in memory until
+  she quits. If you tick **Remember in Keychain**, it is saved in your macOS Keychain on this Mac and also tried on
+  other locked PDFs; remove it in Settings → Permissions. The text of the opened PDF is handled like any other
+  document's, so with an online AI it can go to that service. A PDF Pippa makes from a locked one has no password.
 - **Your originals stay unchanged** when she makes a PDF from your photos or scans. The result is a new file.
 
 ## What she remembers

@@ -225,6 +225,20 @@ extension ApprovalsChecks {
                   "cancel, timeout and stop all record cancelled and never allowed")
         }
 
+        // The conversation is saved to disk: its record of a password card must not hold the password.
+        let secretTask = Task { await PippaMCPService.askPassword(.init(fileName: "Statement.pdf", isRetry: false)) }
+        await settle()
+        if let open = approvals.questions.first { approvals.answer(open.id, .secret(" never-in-the-chat ", remember: true)) }
+        let secretAnswer = await secretTask.value
+        let savedChat = (try? JSONEncoder().encode(chat.conversations)).map { String(decoding: $0, as: UTF8.self) } ?? "never-in-the-chat"
+        check(secretAnswer == .password(" never-in-the-chat ", remember: true) && !savedChat.contains("never-in-the-chat")
+              && savedChat.contains(T("Entered", table: "Views")),
+              "a password reaches its caller exactly as typed; the conversation keeps only that one was entered")
+        let stopped = Task { await PippaMCPService.askPassword(.init(fileName: "Statement.pdf", isRetry: false)) }
+        await settle()
+        stopped.cancel()
+        check(await stopped.value == .cancelled && approvals.questions.isEmpty, "stopping the file job closes its password card")
+
         // A5: JSON round-trip and backwards compatibility with legacy ChatMessage JSON lacking `answeredQuestions`.
         if let message,
            let encoded = try? JSONEncoder().encode(message),

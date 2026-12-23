@@ -17,19 +17,20 @@ public struct ShareExtraction: Sendable {
 
     /// One part per file or folder, by its kind (`SharingSource.of`). Reading is local: PDFs, Office files and scans
     /// through `TextReader`, emails through `MailParser`.
-    public static func files(_ urls: [URL], rules: SourceSharing = SourceSharing()) -> [SharePiece] {
+    public static func files(_ urls: [URL], rules: SourceSharing = SourceSharing(),
+                             passwords: [URL: String] = [:]) -> [SharePiece] {
         urls.map { url in
             let sources = SharingSource.sources(forFile: url)
             guard rules.mayOffer(sources) else {
                 return SharePiece(sources: sources, title: url.lastPathComponent, text: "")
             }
-            var piece = file(url.resolvingSymlinksInPath(), rules: rules)
+            var piece = file(url.resolvingSymlinksInPath(), rules: rules, password: passwords[url])
             piece.sources.formUnion(sources)
             return piece
         }
     }
 
-    private static func file(_ url: URL, rules: SourceSharing) -> SharePiece {
+    private static func file(_ url: URL, rules: SourceSharing, password: String?) -> SharePiece {
         let name = url.lastPathComponent
         var isFolder: ObjCBool = false
         if FileManager.default.fileExists(atPath: url.path, isDirectory: &isFolder), isFolder.boolValue {
@@ -65,7 +66,9 @@ public struct ShareExtraction: Sendable {
                               text: text.isEmpty ? L("(No text was found in this picture. The picture itself is never sent.)", table: "Core")
                                   : L("Text recognized in the picture on this Mac:", table: "Core") + "\n" + SharePiece.bounded(text))
         default:
-            let read = TextReader.read(url)
+            var options = TextReader.Options()
+            options.password = password
+            let read = TextReader.read(url, options: options)
             let text = read.fullText.trimmingCharacters(in: .whitespacesAndNewlines)
             guard read.problem == .none, !text.isEmpty else {
                 return SharePiece(sources: [.documents], title: name, text: L("(Pippa couldn’t read text from this file.)", table: "Core"))

@@ -6,7 +6,7 @@
  *   `[Page n]` line before each page.
  * - Word, RTF, OpenDocument text, HTML archives: `textutil -convert txt` (macOS).
  * - Everything macOS cannot turn into text without the app (Excel, Numbers, Pages, Keynote, PowerPoint, Outlook mail,
- *   PDFs without a text layer, and images when the model cannot see images): Pippa's MCP reader
+ *   PDFs without a text layer or with a password, and images when the model cannot see images): Pippa's MCP reader
  *   `mcp__pippa__read_document` (text recognition included), run as a nested call when the app serves it. Without the
  *   app the call fails with what could not be read.
  *
@@ -58,12 +58,14 @@ const run: Run = (file, args) => new Promise((done, fail) => {
 	});
 });
 
+const LOCKED = "the PDF is protected by a password";
+
 /** PDFKit through JavaScript for Automation; the path is an argument, never script text. */
 const PDF_SCRIPT = `ObjC.import("PDFKit");
 function run(argv) {
 	const doc = $.PDFDocument.alloc.initWithURL($.NSURL.fileURLWithPath(argv[0]));
 	if (!doc || doc.isNil()) throw new Error("not a readable PDF");
-	if (doc.isLocked) throw new Error("the PDF is protected by a password");
+	if (doc.isLocked) throw new Error("${LOCKED}");
 	const pages = [];
 	for (let i = 0; i < doc.pageCount; i++) {
 		const text = ObjC.unwrap(doc.pageAtIndex(i).string) || "";
@@ -117,8 +119,13 @@ export function readTool(create: (cwd: string, options?: any) => any, exec: Run 
 					const sees = Array.isArray(ctx?.model?.input) ? ctx.model.input.includes("image") : false;
 					if (!kind || (kind === "image" && sees)) return base.execute(id, params, signal, onUpdate, ctx);
 					const name = path.split("/").pop();
+					const canAskApp = ctx?.tools?.some?.((tool: any) => tool?.name === DOCUMENT_READER) === true && typeof ctx?.executeTool === "function";
 					if (kind === "pdf" || kind === "textutil") {
-						const text = await localText(path, kind, exec);
+						// A locked PDF goes to Pippa's reader below: the app asks for the password on its own card.
+						const text = await localText(path, kind, exec).catch((error) => {
+							if (kind === "pdf" && canAskApp && String(error?.message).includes(LOCKED)) return "";
+							throw error;
+						});
 						if (hasText(text)) {
 							const details = { pippaDocument: { path, via: kind === "pdf" ? "pdfkit" : "textutil" } };
 							const complete = options.complete ?? piComplete(ctx);
@@ -141,8 +148,7 @@ export function readTool(create: (cwd: string, options?: any) => any, exec: Run 
 							return { content: [{ type: "text", text: lines(text, params?.offset, params?.limit) }], details };
 						}
 					}
-					const reader = ctx?.tools?.some?.((tool: any) => tool?.name === DOCUMENT_READER);
-					if (!reader || typeof ctx?.executeTool !== "function") {
+					if (!canAskApp) {
 						if (kind === "image") return base.execute(id, params, signal, onUpdate, ctx);
 						throw new Error(kind === "app"
 							? `${name}: this file type can only be read to text inside the Pippa app.`

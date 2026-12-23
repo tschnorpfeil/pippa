@@ -57,6 +57,7 @@ await focused("PIPPA_RELIABILITY_CHECKS", "Reliability") {
 await focused("PIPPA_DURABLE_JOB_CHECKS", "Durable job") { await runDurableJobChecks() }
 await focused("PIPPA_FILE_PREPARATION_CHECKS", "File preparation") { await runFilePreparationChecks() }
 await focused("PIPPA_MCP_FILE_PREPARATION_CHECKS", "MCP file preparation") { await runMCPFilePreparationChecks() }
+await focused("PIPPA_DOCUMENT_PASSWORD_CHECKS", "Document password") { await runDocumentPasswordChecks() }
 await focused("PIPPA_DOWNLOAD_CHECKS", "Download") { await runDownloadChecks() }
 // The real AI runtime archive from GitHub releases (about 350 MB), with its speed: only on request, it needs the network.
 await focused("PIPPA_LIVE_DOWNLOAD_CHECKS", "Live download") { await runLiveDownloadChecks() }
@@ -457,6 +458,7 @@ await runJournalChecks()
 await runDurableJobChecks()
 await runFilePreparationChecks()
 await runMCPFilePreparationChecks()
+await runDocumentPasswordChecks()
 await runLetterChecks()
 await runSheetChecks()
 await runProviderChecks()
