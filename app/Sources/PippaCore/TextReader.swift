@@ -42,6 +42,8 @@ public enum TextReader {
         public var ocr: Bool
         /// Called right before text recognition starts on a page (`page` counts from 1, `pages` = pages to read).
         public var onRecognize: (@Sendable (_ page: Int, _ pages: Int) -> Void)?
+        /// Opens a locked PDF (`DocumentPasswords`); without it a locked PDF reads as `.protected`.
+        public var password: String?
         public init(maxPages: Int = 50, ocr: Bool = true) { self.maxPages = maxPages; self.ocr = ocr }
         public static let quick = Options(maxPages: 1, ocr: false)
     }
@@ -117,7 +119,8 @@ public enum TextReader {
         guard let doc = PDFDocument(url: url) else {
             return DocumentText(url: url, pages: [], isPaged: true, usedOCR: false, problem: .damaged)
         }
-        if doc.isLocked || doc.isEncrypted && !doc.unlock(withPassword: "") {
+        // Only a PDF that needs a password to open; one that merely restricts printing or copying opens without.
+        if doc.isLocked, options.password.map({ doc.unlock(withPassword: $0) }) != true {
             return DocumentText(url: url, pages: [], isPaged: true, usedOCR: false, problem: .protected)
         }
         var pages: [String] = []

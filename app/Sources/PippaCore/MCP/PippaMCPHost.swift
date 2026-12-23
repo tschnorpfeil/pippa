@@ -62,6 +62,10 @@ public struct PippaMCPHost: Sendable {
     /// The person's yes on a card before an `irreversible` or `external` tool runs (`PippaMCPTools.gate`). The app answers
     /// from a button on its question card; `Pippa --ask` answers no. `nil`: nothing of those classes runs.
     public var confirmAction: (@Sendable (PippaMCPConfirmation) async -> Bool)?
+    /// Opens locked PDFs for `read_document` and `prepare_files`. `nil` (checks, background routines): they stay locked.
+    public var documentPasswords: DocumentPasswords?
+    /// The app's secure password card. `nil`: only passwords that are already known are used.
+    public var askDocumentPassword: DocumentPasswords.Ask?
     /// Checks only: extra tools that pass the same class gate. The app never sets any.
     public var extraTools: [PippaMCPHostTool] = []
     /// A login, 2FA or CAPTCHA page is the person's to finish: the app reveals its browser panel.

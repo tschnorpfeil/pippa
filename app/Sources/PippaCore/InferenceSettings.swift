@@ -294,13 +294,29 @@ public enum ModelCredentialStore {
         }
         return value
     }
-    public static func save(_ value: String, for id: UUID, service: String = defaultService) throws {
+    /// The ids and labels of every entry of `service`; no secret is read.
+    public static func entries(service: String) throws -> [(id: UUID, label: String)] {
+        let request: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+                                      kSecAttrSynchronizable as String: false, kSecReturnAttributes as String: true,
+                                      kSecMatchLimit as String: kSecMatchLimitAll]
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(request as CFDictionary, &result)
+        if status == errSecItemNotFound { return [] }
+        guard status == errSecSuccess, let items = result as? [[String: Any]] else { throw InferenceError.credentialStorage(status) }
+        return items.compactMap { item in
+            (item[kSecAttrAccount as String] as? String).flatMap(UUID.init(uuidString:))
+                .map { ($0, item[kSecAttrLabel as String] as? String ?? "") }
+        }
+    }
+    /// `label`: the name Keychain Access and `entries` show for a new entry.
+    public static func save(_ value: String, for id: UUID, label: String? = nil, service: String = defaultService) throws {
         guard !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw InferenceError.missingCredential }
         let attributes = [kSecValueData as String: Data(value.utf8)]
         let status = SecItemUpdate(query(id, service: service) as CFDictionary, attributes as CFDictionary)
         if status == errSecItemNotFound {
             var item = query(id, service: service)
             item[kSecValueData as String] = Data(value.utf8)
+            if let label { item[kSecAttrLabel as String] = label }
             item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
             let added = SecItemAdd(item as CFDictionary, nil)
             guard added == errSecSuccess else { throw InferenceError.credentialStorage(added) }

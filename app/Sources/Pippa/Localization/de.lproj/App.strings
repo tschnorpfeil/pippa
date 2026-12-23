@@ -396,3 +396,8 @@
 "Mac access on" = "Mac-Zugriff an";
 "Use + to review what you share from your Mac." = "Mit + prüfst du, was du von deinem Mac teilst.";
 "What’s on my calendar and reminders this week?" = "Was steht diese Woche im Kalender und in meinen Erinnerungen?";
+"Password for “%@”" = "Passwort für „%@“";
+"That password didn’t open it. Please try again." = "Mit diesem Passwort ging es nicht auf. Versuch es bitte noch einmal.";
+"Stays on this Mac. The AI never sees it." = "Bleibt auf diesem Mac. Die KI bekommt es nie zu sehen.";
+"Password" = "Passwort";
+"Remember in Keychain" = "Im Schlüsselbund merken";

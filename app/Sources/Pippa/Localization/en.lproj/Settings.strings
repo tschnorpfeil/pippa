@@ -253,3 +253,7 @@
 "macOS permissions still apply. Sending an email always requires your confirmation." = "macOS permissions still apply. Sending an email always requires your confirmation.";
 "These permissions apply to Pippa. %@ can’t read your apps directly." = "These permissions apply to Pippa. %@ can’t read your apps directly.";
 "Check Mac access in AI settings…" = "Check Mac access in AI settings…";
+"Saved PDF passwords" = "Saved PDF passwords";
+"In your macOS Keychain. Pippa tries them on locked PDFs; the AI never sees them." = "In your macOS Keychain. Pippa tries them on locked PDFs; the AI never sees them.";
+"Remove the password for %@" = "Remove the password for %@";
+"The password couldn’t be removed. Please try again." = "The password couldn’t be removed. Please try again.";

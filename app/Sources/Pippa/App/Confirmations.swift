@@ -141,6 +141,19 @@ enum Confirmations {
             alert.addButton(withTitle: T("OK", table: "App")); alert.addButton(withTitle: T("Cancel", table: "App"))
             guard alert.runModal() == .alertFirstButtonReturn, let title = popup.titleOfSelectedItem else { return .cancelled }
             return .value(title)
+        case "password":
+            let field = NSSecureTextField(frame: NSRect(x: 0, y: 28, width: 320, height: 24))
+            field.placeholderString = request.placeholder
+            field.setAccessibilityLabel(parsed.title)
+            let remember = NSButton(checkboxWithTitle: T("Remember in Keychain", table: "App"), target: nil, action: nil)
+            remember.frame = NSRect(x: 0, y: 0, width: 320, height: 20)
+            let form = NSView(frame: NSRect(x: 0, y: 0, width: 320, height: 52))
+            form.addSubview(field); form.addSubview(remember)
+            alert.accessoryView = form
+            alert.addButton(withTitle: T("Open", table: "App")); alert.addButton(withTitle: T("Cancel", table: "App"))
+            alert.window.initialFirstResponder = field
+            guard alert.runModal() == .alertFirstButtonReturn, !field.stringValue.isEmpty else { return .cancelled }
+            return .secret(field.stringValue, remember: remember.state == .on)
         default:
             let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
             field.stringValue = request.prefill ?? ""

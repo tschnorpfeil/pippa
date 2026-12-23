@@ -56,7 +56,7 @@ explicit Mac access.
 
 A few more things she can do when you ask:
 
-- **Documents.** Questions about PDFs, Word files, spreadsheets and photos of documents, with text recognition for
+- **Documents.** Questions about PDFs (also locked ones: she asks for the password in a secure field the AI never sees), Word files, spreadsheets and photos of documents, with text recognition for
   scans.
 - **Photos.** Find matching photos in your Photos library.
 - **The web.** Look something up online, after showing you the exact search text and getting your OK. When a page needs

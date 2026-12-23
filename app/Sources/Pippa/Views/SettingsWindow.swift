@@ -154,7 +154,7 @@ final class SettingsWindow {
         // A closed window keeps its pages, and SwiftUI does not show them again (no onAppear): the page may have grown or
         // shrunk meanwhile, and the permissions may have changed in System Settings.
         tabs?.fitWindow(animated: false)
-        if tabs?.selectedTab == .permissions { PermissionStatus.shared.refresh() }
+        if tabs?.selectedTab == .permissions { PermissionStatus.shared.refresh(); SavedPasswords.shared.refresh() }
     }
 }
 

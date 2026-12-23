@@ -43,6 +43,8 @@ enum PippaMCPService {
         host.turns = PippaMCPTurns()
         host.onWrite = nil
         host.onRead = nil
+        // An alert: the chat's card belongs to the running answer and would close with it.
+        host.askDocumentPassword = { await askPassword($0, asksForAccess: asksForAccess, inChat: false) }
         host.turns.begin(turn)
         defer {
             host.turns.end(turn)
@@ -179,6 +181,8 @@ enum PippaMCPService {
             }
         }
         fresh.confirmBrowser = { _, title, message in await confirmBrowser(title: title, message: message, asksForAccess: asksForAccess) }
+        fresh.documentPasswords = .shared
+        fresh.askDocumentPassword = { request in await askPassword(request, asksForAccess: asksForAccess) }
         // Irreversible and external tools: the same question card, answered only by its button (PippaMCPTools.gate).
         fresh.confirmAction = { card in
             // Buttons in plain words when the card names them ("Don’t Send", "Send"): `confirm` reads them from options.
@@ -199,6 +203,26 @@ enum PippaMCPService {
             return false
         }
         return await Confirmations.ask(request) == .confirmed(true)
+    }
+
+    /// The secure card for a locked PDF. `Pippa --ask` never shows it: the question counts as declined.
+    /// `inChat` false: an alert, where a sheet covers the chat (the sharing review) or no answer is asking (`makePDF`).
+    static func askPassword(_ request: DocumentPasswords.Request, asksForAccess: Bool = true, inChat: Bool = true) async -> DocumentPasswords.Answer {
+        let question = PiUIRequest(id: UUID().uuidString, method: "password",
+                                   title: T("Password for “%@”", table: "App", request.fileName),
+                                   message: request.isRetry ? T("That password didn’t open it. Please try again.", table: "App")
+                                       : T("Stays on this Mac. The AI never sees it.", table: "App"),
+                                   placeholder: T("Password", table: "App"))
+        guard asksForAccess else {
+            if case .headless(let declined) = PiSession.shared.interaction { declined(question) }
+            return .cancelled
+        }
+        guard !Task.isCancelled else { return .cancelled }
+        let response = !inChat ? Confirmations.alert(question) : await withTaskCancellationHandler {
+            await Confirmations.ask(question)
+        } onCancel: { Task { @MainActor in Approvals.shared.answer(question.id, .cancelled) } }
+        guard case .secret(let password, let remember) = response else { return .cancelled }
+        return .password(password, remember: remember)
     }
 
     /// Undo from the receipt row: removes the event or reminder only if it is unchanged since Pippa added it. Its row

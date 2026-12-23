@@ -377,7 +377,7 @@ public actor PiRPCClient {
         switch answer {
         case .confirmed(let yes): write(["type": "extension_ui_response", "id": id, "confirmed": yes])
         case .value(let value): write(["type": "extension_ui_response", "id": id, "value": value])
-        case .cancelled: write(["type": "extension_ui_response", "id": id, "cancelled": true])
+        case .cancelled, .secret: write(["type": "extension_ui_response", "id": id, "cancelled": true])
         }
     }
 

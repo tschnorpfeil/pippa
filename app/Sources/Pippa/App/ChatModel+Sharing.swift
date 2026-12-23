@@ -94,7 +94,14 @@ extension ChatModel {
         ChatWindow.shared.show()
         guard !unread.isEmpty, let reviewID = review?.id else { return }
         Task {
-            let pieces = await Task.detached(priority: .userInitiated) { ShareExtraction.files(unread, rules: rules) }.value
+            var passwords: [URL: String] = [:]
+            for file in unread where rules.mayOffer(SharingSource.sources(forFile: file)) {
+                let outcome = await DocumentPasswords.shared.unlock(file) { await PippaMCPService.askPassword($0, inChat: false) }
+                if case .unlocked(let password) = outcome { passwords[file] = password }
+            }
+            let pieces = await Task.detached(priority: .userInitiated) { [passwords] in
+                ShareExtraction.files(unread, rules: rules, passwords: passwords)
+            }.value
             desk.add(pieces, files: unread, to: reviewID, rules: SettingsModel.shared.inferenceSettings.sharing)
         }
     }

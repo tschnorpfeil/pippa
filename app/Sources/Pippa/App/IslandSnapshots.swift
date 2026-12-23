@@ -90,6 +90,13 @@ enum IslandSnapshots {
                 for _ in 0..<5 { await Task.yield() }
                 island.showForSnapshot(status(questions: approvals.questions.count))
             }),
+            ("needs-you-password", true, {
+                approvals.cancelAll()
+                _ = await question?.value
+                question = Task { await approvals.ask(passwordQuestion) }
+                for _ in 0..<5 { await Task.yield() }
+                island.showForSnapshot(status(questions: approvals.questions.count))
+            }),
             ("failed", false, {
                 approvals.cancelAll()
                 _ = await question?.value
@@ -399,6 +406,10 @@ enum IslandSnapshots {
     private static let textQuestion = PiUIRequest(
         id: "island-snapshot-text", method: "input", title: "Wie soll der Ordner heißen?",
         message: "Pippa legt einen neuen Ordner in Dokumente an.", placeholder: "Name des Ordners", prefill: "Steuer 2026")
+
+    private static let passwordQuestion = PiUIRequest(
+        id: "island-snapshot-password", method: "password", title: "Passwort für „Kontoauszug-November.pdf“",
+        message: "Bleibt auf diesem Mac. Die KI bekommt es nie zu sehen.", placeholder: "Passwort")
 
     /// As shell.ts asks before a write (`grantAskText`), with a command near its 300-character limit.
     private static let commandQuestion = PiUIRequest(

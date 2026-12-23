@@ -96,12 +96,14 @@ public actor PippaMCPTurn {
 
     /// Text of a file, read once per path and page count per answer (Vision pages are additionally in the
     /// session cache of DocumentOCR, which the answer check also uses).
-    func text(of url: URL, maxPages: Int) async throws -> DocumentText {
-        let key = url.standardizedFileURL.path + "|\(maxPages)"
+    func text(of url: URL, maxPages: Int, password: String? = nil) async throws -> DocumentText {
+        let key = url.standardizedFileURL.path + "|\(maxPages)" + (password == nil ? "" : "|unlocked")
         if let running = documents[key] { return try await running.value }
         let task = Task.detached(priority: .userInitiated) { () -> DocumentText in
             let target = try ProtectedPaths.app().authorizedURL(url)
-            return TextReader.read(target, options: TextReader.Options(maxPages: maxPages, ocr: true))
+            var options = TextReader.Options(maxPages: maxPages, ocr: true)
+            options.password = password
+            return TextReader.read(target, options: options)
         }
         documents[key] = task
         return try await task.value
@@ -119,7 +121,11 @@ public struct PippaMCPTurnTools: Sendable {
     static let emailExtensions: Set<String> = ["eml", "emlx", "msg"]
 
     let turns: PippaMCPTurns
-    public init(turns: PippaMCPTurns) { self.turns = turns }
+    let passwords: DocumentPasswords?
+    let askPassword: DocumentPasswords.Ask?
+    public init(turns: PippaMCPTurns, passwords: DocumentPasswords? = nil, askPassword: DocumentPasswords.Ask? = nil) {
+        self.turns = turns; self.passwords = passwords; self.askPassword = askPassword
+    }
 
     /// Tool descriptions, short (every word costs prompt time with the local model).
     public static func toolList() -> [[String: Any]] {
@@ -184,6 +190,9 @@ public struct PippaMCPTurnTools: Sendable {
         DiagnosticsLog.shared.event("mcp-werkzeug", fields)
         return outcome
     }
+
+    /// For the model after a closed password card.
+    static let passwordNeeded = "This PDF is locked and its password was not entered. Never ask for the password in the chat and don't try another way. Say in one sentence that the file stays locked and that Pippa shows a secure password field when the person asks again."
 
     // MARK: read_document
 
@@ -253,10 +262,23 @@ public struct PippaMCPTurnTools: Sendable {
         if size > 100_000_000 { return Self.failure("too_large", "This file is larger than 100 MB; Pippa does not read it.") }
 
         let window = min(from - 1 + Self.pagesPerCall, input.toPage ?? .max)
+        // A locked PDF: the app asks the person on its own card. The password goes to PDFKit only, never into a result.
+        var password: String?
+        if let passwords, turn?.writes.snapshot.cancelled != true {
+            switch await passwords.unlock(source, turn: turn?.id, ask: askPassword) {
+            case .notLocked: break
+            case .unlocked(let known): password = known
+            case .declined: return Self.failure("password_needed", Self.passwordNeeded)
+            }
+        }
         let document: DocumentText
         do {
-            if let turn { document = try await turn.text(of: source, maxPages: window) }
-            else { document = TextReader.read(try ProtectedPaths.app().authorizedURL(source), options: .init(maxPages: window, ocr: true)) }
+            if let turn { document = try await turn.text(of: source, maxPages: window, password: password) }
+            else {
+                var options = TextReader.Options(maxPages: window, ocr: true)
+                options.password = password
+                document = TextReader.read(try ProtectedPaths.app().authorizedURL(source), options: options)
+            }
         } catch { return Self.failure("protected", ProtectedPaths.reason) }
         switch document.problem {
         case .protected: return Self.failure("protected", "This file is password-protected. Pippa cannot read it.")

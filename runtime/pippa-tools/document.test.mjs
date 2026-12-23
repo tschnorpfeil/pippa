@@ -91,6 +91,21 @@ test("no text layer or no local reader: Pippa's MCP reader in a nested call, or 
 	await assert.rejects(scan.execute("s5", { path: "/d/Scan.pdf" }, undefined, undefined, { cwd: "/d" }), /no text layer/);
 });
 
+test("a locked PDF goes to Pippa's reader, which asks for the password; without the app it fails plainly", async () => {
+	const locked = readTool(() => builtin, async () => { throw new Error("execution error: Error: Error: the PDF is protected by a password (-2700)"); }).definition("/");
+	const calls = [];
+	const app = { cwd: "/d", tools: [{ name: DOCUMENT_READER }], executeTool: async (name, args) => {
+		calls.push([name, args]);
+		return { isError: false, result: { content: [{ type: "text", text: "[S. 1] Saldo" }] } };
+	} };
+	const result = await locked.execute("p1", { path: "Konto.pdf" }, undefined, undefined, app);
+	assert.equal(result.content[0].text, "[S. 1] Saldo");
+	assert.deepEqual(calls, [[DOCUMENT_READER, { path: "/d/Konto.pdf" }]]);
+	await assert.rejects(locked.execute("p2", { path: "Konto.pdf" }, undefined, undefined, { cwd: "/d" }), /protected by a password/);
+	const broken = readTool(() => builtin, async () => { throw new Error("not a readable PDF"); }).definition("/");
+	await assert.rejects(broken.execute("p3", { path: "Konto.pdf" }, undefined, undefined, app), /not a readable PDF/);
+});
+
 test("Windows-1252 CSV files with German umlauts and Euro sign are decoded cleanly; UTF-8 CSVs stay with Pi", async () => {
 	const dir = await mkdtemp(join(tmpdir(), "pippa-csv-"));
 	try {

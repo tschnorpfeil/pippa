@@ -169,7 +169,27 @@ final class PermissionStatus: ObservableObject {
 }
 
 /// Permissions: top health banner, two grouped cards with plain explanations and 1-click Allow / Fix buttons.
+/// Saved PDF passwords by file name, as the Keychain lists them; the passwords themselves are never read here.
+@MainActor
+final class SavedPasswords: ObservableObject {
+    static let shared = SavedPasswords()
+    @Published private(set) var entries: [DocumentPasswords.Saved] = []
+    @Published private(set) var problem: String?
+
+    func refresh() { Task { entries = await DocumentPasswords.shared.saved(); problem = nil } }
+
+    func remove(_ id: UUID) {
+        Task {
+            do { try await DocumentPasswords.shared.remove(id); refresh() }
+            catch { problem = T("The password couldn’t be removed. Please try again.", table: "Settings") }
+        }
+    }
+
+    func showForSnapshot(_ entries: [DocumentPasswords.Saved]) { self.entries = entries }
+}
+
 struct PermissionSettings: View {
+    @ObservedObject private var passwords = SavedPasswords.shared
     @ObservedObject var status: PermissionStatus
     @ObservedObject private var settings = SettingsModel.shared
     @ObservedObject private var proactivity = ProactivityCoordinator.shared
@@ -224,9 +244,27 @@ struct PermissionSettings: View {
                     }
                 }
             }
+
+            if !passwords.entries.isEmpty {
+                SettingsSection(title: T("Saved PDF passwords", table: "Settings"),
+                                footer: passwords.problem ?? T("In your macOS Keychain. Pippa tries them on locked PDFs; the AI never sees them.", table: "Settings")) {
+                    ForEach(Array(passwords.entries.enumerated()), id: \.element.id) { index, entry in
+                        if index > 0 { SettingsDivider() }
+                        HStack(spacing: Space.l) {
+                            Image(systemName: "lock.doc").foregroundStyle(Theme.ink2).accessibilityHidden(true)
+                            Text(entry.fileName).lineLimit(1).truncationMode(.middle)
+                            Spacer(minLength: Space.m)
+                            Button(T("Remove", table: "Settings")) { passwords.remove(entry.id) }
+                                .accessibilityLabel(T("Remove the password for %@", table: "Settings", entry.fileName))
+                        }
+                        .padding(.vertical, Space.ml)
+                    }
+                }
+            }
         }
         .onAppear {
             status.refresh()
+            if status.isLive { passwords.refresh() }
             if status.isLive { proactivity.refreshFocusAuthorization() }
         }
         // Back from System Settings: read again, but only while the window is open (a closed one keeps its pages).

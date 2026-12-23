@@ -396,3 +396,8 @@
 "Mac access on" = "Mac access on";
 "Use + to review what you share from your Mac." = "Use + to review what you share from your Mac.";
 "What’s on my calendar and reminders this week?" = "What’s on my calendar and reminders this week?";
+"Password for “%@”" = "Password for “%@”";
+"That password didn’t open it. Please try again." = "That password didn’t open it. Please try again.";
+"Stays on this Mac. The AI never sees it." = "Stays on this Mac. The AI never sees it.";
+"Password" = "Password";
+"Remember in Keychain" = "Remember in Keychain";

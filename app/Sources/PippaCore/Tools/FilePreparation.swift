@@ -120,6 +120,7 @@ public enum FilePreparation {
                     ? L("Within your %@ size limit.", table: "FilePreparation", goal)
                     : L("The %@ limit wasn’t reached at this quality. This is the verified result; try a smaller batch or a lower quality.", table: "FilePreparation", goal))
             }
+            if !passwords.isEmpty { notes.append(L("The new PDF opens without a password.", table: "FilePreparation")) }
             if let note = output.note { notes.append(note) }
             output.note = notes.joined(separator: " ")
             return output

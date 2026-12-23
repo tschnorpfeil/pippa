@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import PDFKit
 import PiRPC
 import PippaCore
 import WebKit
@@ -224,6 +225,46 @@ extension ApprovalsChecks {
                   && recorded[4].outcome == .cancelled && recorded[4].answer == nil,
                   "cancel, timeout and stop all record cancelled and never allowed")
         }
+
+        // The conversation is saved to disk: its record of a password card must not hold the password.
+        let secretTask = Task { await PippaMCPService.askPassword(.init(fileName: "Statement.pdf", isRetry: false)) }
+        await settle()
+        if let open = approvals.questions.first { approvals.answer(open.id, .secret(" never-in-the-chat ", remember: true)) }
+        let secretAnswer = await secretTask.value
+        let savedChat = (try? JSONEncoder().encode(chat.conversations)).map { String(decoding: $0, as: UTF8.self) } ?? "never-in-the-chat"
+        check(secretAnswer == .password(" never-in-the-chat ", remember: true) && !savedChat.contains("never-in-the-chat")
+              && savedChat.contains(T("Entered", table: "Views")),
+              "a password reaches its caller exactly as typed; the conversation keeps only that one was entered")
+        let stopped = Task { await PippaMCPService.askPassword(.init(fileName: "Statement.pdf", isRetry: false)) }
+        await settle()
+        stopped.cancel()
+        check(await stopped.value == .cancelled && approvals.questions.isEmpty, "stopping the file job closes its password card")
+        let late = Task { () -> DocumentPasswords.Answer in
+            withUnsafeCurrentTask { $0?.cancel() }
+            return await PippaMCPService.askPassword(.init(fileName: "Statement.pdf", isRetry: false), inChat: false)
+        }
+        check(await late.value == .cancelled, "a stopped job shows no password dialog")
+
+        // The app's own wiring from the tool call to the text: MCP request, card, PDFKit.
+        let locked = FileManager.default.temporaryDirectory.appendingPathComponent("pippa-locked-\(UUID().uuidString).pdf")
+        defer { try? FileManager.default.removeItem(at: locked) }
+        let page = NSTextView(frame: NSRect(x: 0, y: 0, width: 400, height: 200))
+        page.string = "Synthetic balance 4711"
+        let made = PDFDocument(data: page.dataWithPDF(inside: page.bounds))?
+            .write(to: locked, withOptions: [.userPasswordOption: "pass word", .ownerPasswordOption: "pass word"]) == true
+        var host = PippaMCPService.configured(.demo(), asksForAccess: true)
+        host.turns = PippaMCPTurns()
+        let turn = PippaMCPTurn()
+        host.turns.begin(turn)
+        let body = (try? JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": ["name": "read_document", "arguments": ["path": locked.path]]])) ?? Data()
+        let tools = PippaMCPTools(host: host)
+        let reading = Task { await tools.handle(body).map { String(decoding: $0, as: UTF8.self) } ?? "" }
+        for _ in 0..<100 where approvals.questions.isEmpty { try? await Task.sleep(for: .milliseconds(20)) }
+        if let open = approvals.questions.first { approvals.answer(open.id, .secret("pass word", remember: false)) }
+        let reply = await reading.value
+        check(made && reply.contains("4711") && !reply.contains("pass word"),
+              "read_document on a locked PDF shows the app's card and returns the text without the password")
 
         // A5: JSON round-trip and backwards compatibility with legacy ChatMessage JSON lacking `answeredQuestions`.
         if let message,

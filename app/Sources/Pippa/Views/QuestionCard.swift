@@ -9,6 +9,7 @@ struct QuestionCard: View {
     /// Only the oldest open question takes Escape and Return.
     var handlesKeys: Bool
     private let textState: State<String>
+    private let rememberState = State(initialValue: false)
     @FocusState private var fieldFocused: Bool
 
     init(question: Approvals.Question, handlesKeys: Bool) {
@@ -31,7 +32,7 @@ struct QuestionCard: View {
         let text = self.text
         VStack(alignment: .leading, spacing: Space.l) {
             HStack(alignment: .firstTextBaseline, spacing: Space.m) {
-                Image(systemName: isPermissionGate ? "hand.raised.fill" : "questionmark.circle")
+                Image(systemName: isPermissionGate ? "hand.raised.fill" : request.method == "password" ? "lock.fill" : "questionmark.circle")
                     .font(Typo.caption.weight(.semibold))
                     .foregroundStyle(isPermissionGate ? Theme.need : Theme.accent)
                     .frame(width: 24, height: 24)
@@ -130,6 +131,33 @@ struct QuestionCard: View {
                     ActionPill(title: T("Cancel", table: "App"), shortcut: escape) { answer(.cancelled) }
                 }
             }
+        case "password":
+            VStack(alignment: .leading, spacing: Space.l) {
+                SecureField(text: textState.projectedValue, prompt: request.placeholder.map { Text($0).foregroundStyle(Theme.ink3) }) { EmptyView() }
+                    .textFieldStyle(.plain).font(Typo.body)
+                    .focused($fieldFocused)
+                    .onSubmit { submitPassword() }
+                    .accessibilityLabel(text.title)
+                    .padding(.horizontal, Space.ml).padding(.vertical, Space.m)
+                    .background(Theme.chatInset, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
+                            .strokeBorder(fieldFocused ? Theme.accent.opacity(0.55) : Theme.hairline, lineWidth: 1)
+                    }
+                    // After the composer's own focus on appear, so a password is never typed into the chat.
+                    .task {
+                        try? await Task.sleep(for: .milliseconds(150))
+                        if handlesKeys { fieldFocused = true }
+                    }
+                HStack(spacing: Space.m) {
+                    Toggle(T("Remember in Keychain", table: "App"), isOn: rememberState.projectedValue)
+                        .toggleStyle(.checkbox).font(Typo.callout)
+                    Spacer(minLength: 0)
+                    ActionPill(title: T("Cancel", table: "App"), shortcut: escape) { answer(.cancelled) }
+                    ActionPill(title: T("Open", table: "App"), primary: true) { submitPassword() }
+                        .disabled(textState.wrappedValue.isEmpty)
+                }
+            }
         default:
             VStack(alignment: .trailing, spacing: Space.m) {
                 TextField(text: textState.projectedValue, prompt: request.placeholder.map { Text($0) },
@@ -149,6 +177,12 @@ struct QuestionCard: View {
                 }
             }
         }
+    }
+
+    /// As typed: spaces can be part of a password.
+    private func submitPassword() {
+        guard !textState.wrappedValue.isEmpty else { return }
+        answer(.secret(textState.wrappedValue, remember: rememberState.wrappedValue))
     }
 
     private func submitInput() {

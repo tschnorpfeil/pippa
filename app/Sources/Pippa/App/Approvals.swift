@@ -88,6 +88,10 @@ struct AnsweredQuestion: Codable, Identifiable, Equatable {
                 outcome = .cancelled
                 answerText = nil
             }
+        case .secret:
+            // The record is saved with the conversation: only that a password was entered.
+            outcome = .answered
+            answerText = T("Entered", table: "Views")
         case .cancelled:
             outcome = .cancelled
             answerText = nil

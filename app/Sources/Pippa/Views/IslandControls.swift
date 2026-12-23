@@ -77,7 +77,7 @@ struct IslandQuestionText: View {
         let isConfirm = request.method == "confirm"
         VStack(alignment: .leading, spacing: IslandStyle.buttonGap) {
             HStack(spacing: 5) {
-                Image(systemName: isConfirm ? "exclamationmark.shield" : "questionmark.circle")
+                Image(systemName: isConfirm ? "exclamationmark.shield" : request.method == "password" ? "lock.fill" : "questionmark.circle")
                     .font(.system(size: 11, weight: .semibold))
                 Text(isConfirm ? T("Needs your OK", table: "Island") : T("Quick question", table: "Island"))
                     .font(IslandStyle.caption.weight(.semibold))
@@ -143,6 +143,7 @@ struct IslandQuestionAnswers: View {
     let question: Approvals.Question
     var onOpen: () -> Void
     private let textState: State<String>
+    private let rememberState = State(initialValue: false)
 
     init(question: Approvals.Question, onOpen: @escaping () -> Void) {
         self.question = question
@@ -204,6 +205,27 @@ struct IslandQuestionAnswers: View {
 
     @ViewBuilder private var answers: some View {
         switch request.method {
+        case "password":
+            let canOpen = !textState.wrappedValue.isEmpty
+            VStack(alignment: .leading, spacing: IslandStyle.buttonGap) {
+                SecureField(request.placeholder ?? "", text: textState.projectedValue,
+                            prompt: Text(request.placeholder ?? "").foregroundStyle(IslandStyle.white(IslandStyle.secondary)))
+                    .textFieldStyle(.plain).font(IslandStyle.body)
+                    .foregroundStyle(IslandStyle.white(IslandStyle.primary))
+                    .onSubmit { submitPassword() }
+                    .islandWell()
+                    .accessibilityLabel(request.title)
+                Toggle(T("Remember in Keychain", table: "App"), isOn: rememberState.projectedValue)
+                    .toggleStyle(.checkbox).font(IslandStyle.small)
+                    .foregroundStyle(IslandStyle.white(IslandStyle.primary))
+                IslandButtonRow {
+                    button(T("Cancel", table: "App"), .cancelled)
+                    Button(T("Open", table: "App")) { submitPassword() }
+                        .buttonStyle(IslandButtonStyle(prominent: true))
+                        .disabled(!canOpen)
+                        .opacity(canOpen ? 1 : 0.45)
+                }
+            }
         default:
             let canSubmit = ApprovalChoices.validatedText(textState.wrappedValue) != nil
             VStack(alignment: .leading, spacing: IslandStyle.buttonGap) {
@@ -222,6 +244,12 @@ struct IslandQuestionAnswers: View {
                 }
             }
         }
+    }
+
+    /// As typed: spaces can be part of a password.
+    private func submitPassword() {
+        guard !textState.wrappedValue.isEmpty else { return }
+        Approvals.shared.answer(question.id, .secret(textState.wrappedValue, remember: rememberState.wrappedValue))
     }
 
     private func submitText() {
