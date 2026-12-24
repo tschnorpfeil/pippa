@@ -22,11 +22,12 @@ private struct MoveToApplicationsCard: View {
     }
 }
 
-/// General: Applications nudge (if needed), shortcut, login item, Pippa Island, and Calm notices.
+/// General: Applications nudge (if needed), shortcut, login item, Pippa Island, the start page, and For You.
 struct GeneralSettings: View {
     @ObservedObject var island = Island.shared
     @ObservedObject private var activities = IslandActivities.shared
     @ObservedObject private var hotkeys = HotkeyCenter.shared
+    @ObservedObject private var today = TodayModel.shared
     private let hotkeyState = State(initialValue: Hotkey.current)
     private let loginStatusState = State(initialValue: SMAppService.mainApp.status)
 
@@ -98,6 +99,8 @@ struct GeneralSettings: View {
                         Toggle(T("Next event in Pippa Island", table: "Settings"), isOn: $activities.showsEvents)
                             .labelsHidden()
                             .toggleStyle(.switch)
+                            // Without the day there is no event to show.
+                            .disabled(today.settings.showsDay != true)
                     }
                     SettingsDivider()
                     SettingsRow(title: T("Names in the closed island", table: "Settings"),
@@ -110,7 +113,7 @@ struct GeneralSettings: View {
                 }
             }
             StartPageSettings()
-            CalmNoticeSettings()
+            ForYouSettings()
         }
         .onAppear { loginStatus = SMAppService.mainApp.status }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
@@ -119,8 +122,8 @@ struct GeneralSettings: View {
     }
 }
 
-/// Calm notices (opt-in proactivity): off by default; when on, 3 calm rows plus one collapsed disclosure.
-struct CalmNoticeSettings: View {
+/// For You (opt-in proactivity): off by default; when on, 3 calm rows plus one collapsed disclosure.
+struct ForYouSettings: View {
     @ObservedObject private var coordinator = ProactivityCoordinator.shared
     private let editingQuietHoursState = State(initialValue: false)
     private let detailsExpandedState = State(initialValue: false)
@@ -135,10 +138,10 @@ struct CalmNoticeSettings: View {
         let footer = settings.enabled
             ? T("Notices pause during quiet hours, Focus, and while your Mac is locked.", table: "Settings")
             : T("Off by default. Everything stays on this Mac.", table: "Settings")
-        SettingsSection(title: T("Calm notices", table: "Settings"), footer: footer) {
-            SettingsRow(title: T("Show calm notices", table: "Settings"),
+        SettingsSection(title: T("For You", table: "Views"), footer: footer) {
+            SettingsRow(title: T("Turn on For You", table: "Settings"),
                         detail: T("Pippa prepares helpful updates quietly in the background.", table: "Settings")) {
-                Toggle(T("Show calm notices", table: "Settings"), isOn: Binding(
+                Toggle(T("Turn on For You", table: "Settings"), isOn: Binding(
                     get: { settings.enabled },
                     set: { coordinator.setEnabled($0) }))
                     .labelsHidden()
@@ -146,7 +149,7 @@ struct CalmNoticeSettings: View {
             }
             if settings.enabled {
                 SettingsDivider()
-                SettingsRow(title: T("For You & routines", table: "Settings"), detail: routinesSummary) {
+                SettingsRow(title: T("Routines", table: "Views"), detail: routinesSummary) {
                     Button(T("Open For You…", table: "Settings")) { coordinator.openDesk() }.pippa(.secondary)
                 }
                 SettingsDivider()
@@ -413,9 +416,9 @@ struct AISettings: View {
 
     var body: some View {
         SettingsScroll {
-            if usesOnlineAI || setup.lead != .online {
+            if usesOnlineAI || setup.isReady {
                 PrivacyModeBanner(mode: bannerMode)
-            } else {
+            } else if setup.lead == .online {
                 connectOnlineBanner
             }
 
@@ -439,7 +442,7 @@ struct AISettings: View {
 
             OptionalCapabilitySettings(
                 settings: settings,
-                showsOnlineWeb: !isLocalOnlyDefault,
+                onlineService: isLocalOnlyDefault ? nil : handoff.map(OnlineServiceNames.displayName(for:)) ?? activeServiceName,
                 memoryCount: memoryCountState.wrappedValue,
                 onViewMemory: { showsMemorySheet = true }
             )
@@ -655,7 +658,7 @@ struct SharingSettings: View {
 
     private var sharingDetail: String {
         if settings.hasMacAccess {
-            return T("These rules apply to reviewed excerpts. They don’t limit direct Mac access.", table: "Settings")
+            return T("Applies only to what you share with +.", table: "Settings")
         }
         switch commonRule {
         case .ask: return T("Review the exact text before sharing it.", table: "Settings")
@@ -829,16 +832,18 @@ private struct MacAccessConfirmationSheet: View {
 /// Web search and personal memory, simplified for local-only vs online mode.
 struct OptionalCapabilitySettings: View {
     @ObservedObject var settings: SettingsModel
-    var showsOnlineWeb = false
+    /// The online AI beside the one on this Mac, by name.
+    var onlineService: String?
     var memoryCount = 0
     var onViewMemory: () -> Void = {}
     private let failureState = State<String?>(initialValue: nil)
 
     private var memoryDetail: String {
-        if memoryCount == 1 {
-            return T("1 saved fact", table: "Settings")
+        switch memoryCount {
+        case 0: T("Nothing saved yet", table: "Settings")
+        case 1: T("1 saved fact", table: "Settings")
+        default: T("%lld saved facts", table: "Settings", memoryCount)
         }
-        return T("%lld saved facts", table: "Settings", memoryCount)
     }
 
     var body: some View {
@@ -846,10 +851,10 @@ struct OptionalCapabilitySettings: View {
                         footer: failureState.wrappedValue ?? T("Changes apply from your next question.", table: "Settings")) {
             SettingsRow(title: T("Web search", table: "Settings"),
                         detail: T("Looks things up online and asks you before the first search in each conversation.", table: "Settings")) {
-                if showsOnlineWeb {
+                if let onlineService {
                     VStack(alignment: .trailing, spacing: Space.xs) {
-                        labeledToggle(T("On this Mac", table: "App"), title: T("Web search", table: "Settings"), online: false, \.web)
-                        labeledToggle(T("Online", table: "Settings"), title: T("Web search", table: "Settings"), online: true, \.web)
+                        labeledToggle(T("With the AI on this Mac", table: "Settings"), title: T("Web search", table: "Settings"), online: false, \.web)
+                        labeledToggle(T("With %@", table: "Settings", onlineService), title: T("Web search", table: "Settings"), online: true, \.web)
                     }
                 } else {
                     Toggle(T("Web search", table: "Settings"), isOn: binding(online: false, \.web))

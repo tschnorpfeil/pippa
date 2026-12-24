@@ -132,7 +132,7 @@ enum Snapshots {
         chat.review = nil
         SetupModel.shared.showForSnapshot(.ready(adoptedFrom: nil))
         SettingsModel.shared.showForSnapshot(InferenceSettings())
-        // Calm notices off in every scene but the ones made for them: nothing from this Mac's routines shows.
+        // For You off in every scene but the ones made for them: nothing from this Mac's routines shows.
         ProactivityCoordinator.shared.configureForSnapshot(enabled: false)
         TodayModel.shared.day.show(.off)
         TodayModel.shared.showForSnapshot()

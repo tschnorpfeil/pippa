@@ -252,19 +252,17 @@ struct PermissionSettings: View {
     }
 
     private var healthBanner: some View {
-        let hasAttention = deniedCount > 0
+        // A no is the person's choice, not a problem.
         let allConnected = connectedAppCount == MacPermission.checkableMacApps.count
-        let tint: Color = hasAttention ? Theme.needTint : (allConnected ? Theme.okTint : Theme.chatCard)
-        let border: Color = hasAttention ? Theme.need.opacity(0.28) : (allConnected ? Theme.ok.opacity(0.22) : Theme.hairline)
-        let iconColor: Color = hasAttention ? Theme.need : Theme.ok
-        let iconSymbol = hasAttention ? "exclamationmark.shield.fill" : (allConnected ? "checkmark.shield.fill" : "lock.shield.fill")
+        let tint: Color = allConnected ? Theme.okTint : Theme.chatCard
+        let border: Color = allConnected ? Theme.ok.opacity(0.22) : Theme.hairline
 
         return HStack(spacing: Space.l) {
-            Image(systemName: iconSymbol)
+            Image(systemName: allConnected ? "checkmark.shield.fill" : "lock.shield.fill")
                 .font(Typo.body.weight(.semibold))
-                .foregroundStyle(iconColor)
+                .foregroundStyle(Theme.ok)
                 .frame(width: 30, height: 30)
-                .background(iconColor.opacity(0.14), in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+                .background(Theme.ok.opacity(0.14), in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
                 .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: Space.xxs) {
@@ -274,15 +272,13 @@ struct PermissionSettings: View {
                         .font(Typo.callout.weight(.semibold))
                         .foregroundStyle(Theme.ink)
                         .monospacedDigit()
-                    if hasAttention {
-                        Text(deniedCount == 1
-                             ? T("1 needs attention", table: "Settings")
-                             : T("%lld need attention", table: "Settings", deniedCount))
+                    if deniedCount > 0 {
+                        Text(T("%lld not allowed", table: "Settings", deniedCount))
                             .font(Typo.caption.weight(.medium))
-                            .foregroundStyle(Theme.need)
+                            .foregroundStyle(Theme.ink2)
                             .padding(.horizontal, Space.m)
                             .padding(.vertical, Space.xxs)
-                            .background(Theme.need.opacity(0.16), in: Capsule())
+                            .background(Theme.fill2, in: Capsule())
                             .fixedSize()
                     }
                 }
@@ -357,7 +353,7 @@ private struct PermissionRow: View {
         if isRequesting {
             ProgressView().controlSize(.small)
         } else if permission == .files {
-            Button(T("Open Settings…", table: "Settings")) {
+            Button(T("Open System Settings…", table: "App")) {
                 NSWorkspace.shared.open(permission.settingsURL)
             }
             .pippa(.secondary)
@@ -402,7 +398,7 @@ private struct PermissionRow: View {
             case .granted?:
                 sign("checkmark.circle.fill", Theme.ok, T("Allowed", table: "Settings"))
             case .notDetermined?:
-                sign("circle.dashed", Theme.ink3, T("Not connected yet", table: "Settings"))
+                sign("circle.dashed", Theme.ink3, T("Not allowed yet", table: "Settings"))
             case .denied?:
                 sign("xmark.circle.fill", Theme.bad, T("Not allowed", table: "Settings"))
             case .unavailable?:
@@ -437,7 +433,7 @@ private struct FocusPermissionRow: View {
                     Text(T("Focus status", table: "Settings"))
                         .font(Typo.callout)
                         .foregroundStyle(Theme.ink)
-                    Text(T("Pauses calm notices while a macOS Focus is active.", table: "Settings"))
+                    Text(T("Pippa’s notices wait while a macOS Focus is active.", table: "Settings"))
                         .font(Typo.footnote)
                         .foregroundStyle(Theme.ink2)
                         .fixedSize(horizontal: false, vertical: true)
@@ -460,7 +456,7 @@ private struct FocusPermissionRow: View {
         case .authorized:
             sign("checkmark.circle.fill", Theme.ok, T("Allowed", table: "Settings"))
         case .notDetermined:
-            sign("circle.dashed", Theme.ink3, T("Not connected yet", table: "Settings"))
+            sign("circle.dashed", Theme.ink3, T("Not allowed yet", table: "Settings"))
         case .denied, .restricted:
             sign("xmark.circle.fill", Theme.bad, T("Not allowed", table: "Settings"))
         case .unavailable:
