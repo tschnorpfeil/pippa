@@ -2,16 +2,26 @@ import Foundation
 import PiRPC
 import PippaCore
 
-/// Editing an earlier question. It says what will be replaced, and replaces it only when the new one is sent.
+/// Editing an earlier question. It says what will be replaced. Sent, the old question and all below it leave the window,
+/// but on disk they stay, in the conversation and in Pi's sessions, until the new answer has begun.
 extension ChatModel {
-    /// What an edited question took the place of, until its answer begins.
+    /// What an edited question took the place of, until its answer begins (`replaced`).
     struct Replaced {
+        var conversation: String
+        /// The new question.
+        var question: UUID
         var messages: [ChatMessage]
         var index: Int
         var retriedSources: [SharingSource]?
-        var cuts: [PiSessionFiles.Cut] = []
         /// What had stood in the message field before the edit, and is there again.
         var before: ShareComposer?
+        /// The conversation with the old turn in its place again.
+        func undone(_ conversation: Conversation) -> Conversation {
+            var conversation = conversation
+            conversation.messages = conversation.messages.prefix(index) + messages
+            conversation.retriedSources = retriedSources
+            return conversation
+        }
     }
 
     /// What sending the message field would replace in the conversation shown.
@@ -49,39 +59,67 @@ extension ChatModel {
         focusComposerAtEnd()
     }
 
-    /// Takes the edited question and all below it out of the conversation. `nil`: it is no longer there.
-    func takeOut(_ question: UUID?, in id: String) -> Replaced? {
-        guard let question, let at = conversations.firstIndex(where: { $0.id == id }),
-              let index = conversations[at].messages.firstIndex(where: { $0.id == question }) else { return nil }
-        let replaced = Replaced(messages: Array(conversations[at].messages[index...]), index: index, retriedSources: conversations[at].retriedSources)
+    /// Takes the edited question and all below it out of the window; `question` comes in its place.
+    func takeOut(_ old: UUID, in id: String, for question: UUID) {
+        guard let at = conversations.firstIndex(where: { $0.id == id }), let index = conversations[at].messages.firstIndex(where: { $0.id == old }) else { return }
+        // A PDF made below it would have nowhere to go.
+        if pdfConversationID == id { stopPDF() }
+        var taken = Replaced(conversation: id, question: question, messages: Array(conversations[at].messages[index...]), index: index, retriedSources: conversations[at].retriedSources)
         conversations[at].remove(from: index)
-        return replaced
+        if currentID == id, composer.isEmpty, let before = beforeEdit.removeValue(forKey: id) { composer = before; taken.before = before }
+        replaced = taken
     }
 
-    /// The conversation as Pi remembers it goes back to before that question, too. Questions asked with older versions
-    /// have no time: there Pi keeps remembering what is no longer shown.
-    func forget(_ replaced: Replaced, in id: String) async -> [PiSessionFiles.Cut] {
-        guard let question = replaced.messages.first, let asked = question.asked else { return [] }
-        return await PiSession.shared.rewind(id, to: asked, text: question.text)
+    /// Pi's sessions go back to before the old question, too; the old ones are kept (`ConversationStore.holdSessions`).
+    /// Questions asked with older versions have no time: there Pi keeps remembering what is no longer shown.
+    func putAsideSessions(for question: UUID) async throws {
+        guard !showsSample, let replaced, replaced.question == question, let old = replaced.messages.first, let asked = old.asked else { return }
+        var isHeld = false
+        file { [self] in
+            await releasePi(replaced.conversation)
+            isHeld = await store.holdSessions(of: replaced.conversation, before: asked, text: old.text, as: question)
+        }
+        await filing?.value
+        if !isHeld { throw CannotReplace() }
     }
 
-    /// Nothing came of the edited question: the old one and its answers are back, the new words in the message field.
-    func putBack(_ replaced: Replaced, question: ChatMessage, reply: UUID, in id: String, returnsWords: Bool) async {
-        await PiSession.shared.restore(replaced.cuts, in: id)
+    struct CannotReplace: LocalizedError {
+        var errorDescription: String? { T("The question couldn’t be replaced. Check that this Mac has free space, then try again.", table: "Answers") }
+    }
+
+    /// Once anything of the new turn is there it stays, with all that follows, and the old one goes.
+    func keepEdit(in id: String) {
+        guard let replaced, replaced.conversation == id, let conversation = conversations.first(where: { $0.id == id }),
+              conversation.messages.dropFirst(replaced.index).contains(where: Self.hasBegun) else { return }
+        self.replaced = nil
+        if !showsSample { store.save(conversation, lettingGo: replaced.question) }
+    }
+
+    /// Nothing came of the edited question: the old one and its answers are back, and the new words, with those of
+    /// follow-ups, in the message field.
+    func putBack(_ replaced: Replaced, returnsWords: Bool) async {
+        let id = replaced.conversation
+        if !showsSample {
+            file { [self] in
+                await releasePi(id)
+                await store.bringBackEdited(replaced.question)
+            }
+            await filing?.value
+        }
+        self.replaced = nil
         guard let at = conversations.firstIndex(where: { $0.id == id }) else { return }
-        let failure = conversations[at].messages.first(where: { $0.id == reply })?.error
-        conversations[at].messages.removeAll { $0.id == question.id || $0.id == reply }
-        conversations[at].messages.insert(contentsOf: replaced.messages, at: min(replaced.index, conversations[at].messages.count))
-        conversations[at].retriedSources = replaced.retriedSources
+        let new = conversations[at].messages.dropFirst(replaced.index), failure = new.last { $0.role == .assistant }?.error
+        conversations[at] = replaced.undone(conversations[at])
         if let before = replaced.before, currentID == id, composer == before { beforeEdit[id] = before; composer = ShareComposer() }
-        if returnsWords { restoreDraft(question.text, files: question.files.map { URL(fileURLWithPath: $0) }, along: question.along ?? QuestionContext(), to: id, replaces: replaced.messages.first?.id) }
-        guard currentID == id else { return }
-        if let failure { problem = failure }
+        if returnsWords, let question = new.first {
+            restoreDraft(new.filter { $0.role == .user }.map(\.text).joined(separator: "\n\n"), files: question.files.map { URL(fileURLWithPath: $0) },
+                         along: question.along ?? QuestionContext(), to: id, replaces: replaced.messages.first?.id)
+        }
+        if currentID == id, let failure { problem = failure }
     }
 
-    /// Whether anything of the answer is there: words, thoughts, a step.
-    func hasBegun(_ reply: UUID, in id: String) -> Bool {
-        guard let answer = conversations.first(where: { $0.id == id })?.messages.first(where: { $0.id == reply }) else { return false }
-        return !answer.text.isEmpty || !answer.steps.isEmpty || !(answer.thinking ?? "").isEmpty || !(answer.answeredQuestions ?? []).isEmpty
+    /// Whether anything of an answer is there: words, a step, an answered question. Thoughts alone are none.
+    private static func hasBegun(_ message: ChatMessage) -> Bool {
+        message.role == .assistant && (!message.text.allSatisfy(\.isWhitespace) || !message.steps.isEmpty || !(message.answeredQuestions ?? []).isEmpty)
     }
 }

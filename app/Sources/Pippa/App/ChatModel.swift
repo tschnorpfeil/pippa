@@ -62,7 +62,7 @@ struct ChatMessage: Codable, Identifiable, Equatable {
     var provenance: [SharingSource]?
     /// Answer: the online AI that wrote it. Question: the online AI it went to. `nil`: the AI on this Mac.
     var destination: String?
-    /// Question: when it was asked, to find it again in Pi's session (`PiSessionFiles.rewind`).
+    /// Question: when it was asked, to find it again in Pi's session (`PiSessionFiles.beginning`).
     var asked: Date?
     /// Question: the parts the person checked and shared with `destination` ("Lease.pdf", "Calendar, next 7 days").
     var shared: [String]?
@@ -165,6 +165,9 @@ final class ChatModel: ObservableObject {
     @Published var draft = ""
     /// The question of this conversation the message field holds an edit of (`ChatModel+Edit`).
     @Published var editing: UUID?
+    /// An edited question whose answer has not begun: what it took the place of. As long as it is here, that is what is
+    /// on disk (`save`).
+    var replaced: Replaced?
     /// Conversation id → what stood in its message field when an edit began.
     var beforeEdit: [String: ShareComposer] = [:]
     @Published var attachments: [URL] = []
@@ -661,13 +664,13 @@ final class ChatModel: ObservableObject {
         ensureConversation(id, text: text, files: files, fallback: shared?.first ?? Self.name(along))
         if let startForCheck { startForCheck(id, text, outgoing); return }
         let here = conversations.first { $0.id == id }?.messages ?? []
-        // An edited question takes the place of the old one and of all below it.
-        var replaced = takeOut(replacing, in: id)
-        if replaced != nil, currentID == id, composer.isEmpty, let before = beforeEdit.removeValue(forKey: id) { composer = before; replaced?.before = before }
         var question = ChatMessage(role: .user, text: text, files: files, along: along.isEmpty ? nil : along, destination: destination, shared: shared)
         question.asked = Date()
+        // An edited question takes the place of the old one and of all below it.
+        if let replacing { takeOut(replacing, in: id, for: question.id) }
         append(question, to: id)
-        // The question is on disk before the answer starts: a crash or quit mid-answer never loses it.
+        // The question is on disk before the answer starts: a crash or quit mid-answer never loses it. An edited one is
+        // once its answer begins; until then the old one is.
         save(id)
         let reply = ChatMessage(role: .assistant, text: "", provenance: [], destination: destination)
         append(reply, to: id)
@@ -688,11 +691,13 @@ final class ChatModel: ObservableObject {
         let turn = generation
         PiSession.shared.onSteeringChange = { [weak self] in self?.objectWillChange.send() }
         answer = Task { [question] in
-            if let old = replaced { replaced?.cuts = await forget(old, in: id) }
             var refused = false
             var mcpTurnID: UUID?
             await filing?.value
             do {
+                try await putAsideSessions(for: question.id)
+                // Stopped before it went out: nothing is asked any more.
+                if stopRequested || Task.isCancelled { throw CancellationError() }
                 try await PippaMCPService.$onBeginTurn.withValue({ turnID in
                     mcpTurnID = turnID
                     // On disk with its run before any tool runs (RunJournal.swift).
@@ -706,7 +711,7 @@ final class ChatModel: ObservableObject {
             } catch let failure as PiSession.Failure where failure == .needsReview || failure == .destinationChanged || failure == .settingsChanged {
                 refused = true
                 let canRestore = currentID == id && composer.isEmpty
-                if review != nil || canRestore && replaced == nil {
+                if review != nil || canRestore && replaced?.question != question.id {
                     if let index = conversations.firstIndex(where: { $0.id == id }) {
                         conversations[index].messages.removeAll { $0.id == question.id || $0.id == reply.id }
                     }
@@ -727,9 +732,9 @@ final class ChatModel: ObservableObject {
                let failure = conversations.first(where: { $0.id == id })?.messages.first(where: { $0.id == last })?.error {
                 parkFailed(review, in: id, problem: failure)
             }
-            if let replaced, !hasBegun(last, in: id) {
+            if let replaced, replaced.question == question.id {
                 // Stopped or failed before a word of the new answer: nothing is lost.
-                await putBack(replaced, question: question, reply: last, in: id, returnsWords: review == nil || stopRequested && !refused)
+                await putBack(replaced, returnsWords: review == nil || stopRequested && !refused)
                 refused = true
             }
             var cards = PippaMCPService.takeReadCards(turnID: mcpTurnID)
@@ -1042,6 +1047,7 @@ final class ChatModel: ObservableObject {
     }
 
     func apply(_ event: PiRPCEvent, in id: String) {
+        defer { if replaced != nil { keepEdit(in: id) } }
         evidence.observe(event)
         // The model is at work again: Pi's next try has started (it reports the try's end only after its whole answer).
         switch event {
@@ -1289,12 +1295,13 @@ final class ChatModel: ObservableObject {
         var list = conversations[index].messages[target].answeredQuestions ?? []
         list.append(answered)
         conversations[index].messages[target].answeredQuestions = list
+        keepEdit(in: id)
         save(id)
     }
 
     /// Hands a copy to the background writer; files are written in the order they were saved.
     func save(_ id: String) {
         guard !showsSample, !draftRows.contains(id), let conversation = conversations.first(where: { $0.id == id }) else { return }
-        store.save(conversation)
+        store.save(replaced.map { $0.conversation == id ? $0.undone(conversation) : conversation } ?? conversation)
     }
 }

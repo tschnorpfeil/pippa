@@ -41,21 +41,36 @@ func runNextStepChecks() async {
         var expects: [NextStep.Kind]
     }
     let examples: [Example] = [
-        // A deadline she read.
+        // A deadline of the person's own that she read: the day stands right behind the words for it.
         .init(name: "a payment deadline", text: "Die Nachzahlung von 184,37 € ist bis zum 15. November 2026 zu überweisen.", dates: ["15. November 2026"], expects: [.reminder]),
+        .init(name: "what the person has to do", text: "Du musst den Betrag bis spätestens 15. November 2026 überweisen.", dates: ["15. November 2026"], expects: [.reminder]),
         .init(name: "a deadline by its word", text: "**Frist:** 30.11.2026 für den Einspruch.", dates: ["30.11.2026"], expects: [.reminder]),
-        .init(name: "a deadline in a table", text: "| Was | Wann |\n|---|---|\n| Fällig am | 20.11.2026 |", dates: ["20.11.2026"], expects: [.reminder]),
+        .init(name: "a deadline in a table", text: "| Was | Wann |\n|---|---|\n| Zahlungsfrist | 20.11.2026 |", dates: ["20.11.2026"], expects: [.reminder]),
+        .init(name: "payable by", text: "Der Betrag ist zahlbar bis zum 20. November 2026.", dates: ["20. November 2026"], expects: [.reminder]),
         .init(name: "a deadline in English", question: "What does the letter say?", text: "You have to submit the form by November 20, 2026. The office is on the second floor.", dates: ["November 20, 2026"], expects: [.reminder]),
-        .init(name: "the nearer of two deadlines", text: "Widerspruch ist bis zum 30. November 2026 möglich, die Rechnung ist am 12. November 2026 fällig.", dates: ["30. November 2026", "12. November 2026"], expects: [.reminder]),
+        .init(name: "due by", question: "What does the bill say?", text: "The bill of €184.37 is due by November 20, 2026.", dates: ["November 20, 2026"], expects: [.reminder]),
+        .init(name: "the word deadline", question: "What does the call say?", text: "Deadline: November 20, 2026, for all applications.", dates: ["November 20, 2026"], expects: [.reminder]),
+        .init(name: "the nearer of two deadlines", text: "Du musst den Widerspruch bis zum 30. November 2026 abschicken, und die Rechnung ist zahlbar bis zum 12. November 2026.", dates: ["30. November 2026", "12. November 2026"], expects: [.reminder]),
         .init(name: "a deadline she worked out herself", text: "Vier Wochen nach Zugang heißt: Du musst bis zum 29. November 2026 zahlen.", expects: []),
         .init(name: "one read, one worked out", text: "Der Brief nennt keine Zahl. Du musst bis zum 29. November 2026 zahlen. Der Termin zur Ablesung ist am 5. November 2026.", dates: ["5. November 2026"], expects: []),
         .init(name: "a date that is no deadline", text: "Der Brief ist vom 1. Oktober 2026, die Ablesung ist am 12. November 2026.", dates: ["1. Oktober 2026", "12. November 2026"], expects: []),
-        .init(name: "a deadline that has passed", text: "Die Rechnung war bis zum 15. Oktober 2026 zu zahlen.", dates: ["15. Oktober 2026"], expects: []),
+        .init(name: "a deadline that has passed", text: "Du musst die Rechnung bis zum 15. Oktober 2026 zahlen.", dates: ["15. Oktober 2026"], expects: []),
+        .init(name: "a deadline today", text: "Du musst die Rechnung bis zum 2. November 2026 zahlen.", dates: ["2. November 2026"], expects: []),
         .init(name: "a span of days", text: "Du musst vom 3. bis 9. November 2026 bei der Ablesung zu Hause sein.", dates: ["9. November 2026"], expects: []),
         .init(name: "open until", text: "Die Ausstellung läuft noch bis zum 15. November 2026.", dates: ["15. November 2026"], expects: []),
         .init(name: "no deadline", text: "Eine Frist bis zum 15. November 2026 gilt für dich nicht.", dates: ["15. November 2026"], expects: []),
         .init(name: "a contract that ends", text: "Der Mietvertrag ist befristet bis zum 31. Dezember 2026.", dates: ["31. Dezember 2026"], expects: []),
-        .init(name: "a deadline she has already put into Reminders", text: "Die Rechnung ist am 15. November 2026 fällig. Ich erinnere dich daran.", receipts: [receipt("reminderAdd")], dates: ["15. November 2026"], expects: []),
+        // Near it, but not the person's, or no deadline at all.
+        .init(name: "closed due to the holidays", question: "When is the office closed?", text: "The office is closed on December 24, 2026 due to the holidays, as the notice says.", dates: ["December 24, 2026"], expects: []),
+        .init(name: "a train that is due", question: "When does the train come?", text: "Your train to Hamburg is due to arrive on November 20, 2026 at noon, according to the ticket.", dates: ["November 20, 2026"], expects: []),
+        .init(name: "a notice without notice", text: "Die fristlose Kündigung des Nachbarn gilt ab dem 15. November 2026, so steht es im Schreiben.", dates: ["15. November 2026"], expects: []),
+        .init(name: "someone else's deadline", question: "Bis wann bekomme ich mein Geld?", text: "Die Versicherung will dir bis zum 15. November 2026 antworten und die Rechnung prüfen.", dates: ["15. November 2026"], expects: []),
+        .init(name: "someone else's at the latest", text: "Die Versicherung zahlt dir den Betrag bis spätestens 15. November 2026.", dates: ["15. November 2026"], expects: []),
+        .init(name: "someone else has to", text: "Die Versicherung hat die Rechnung bis zum 15. November 2026 zu prüfen.", dates: ["15. November 2026"], expects: []),
+        .init(name: "nothing to do", text: "Du musst nichts tun, die Versicherung meldet sich bis zum 15. November 2026.", dates: ["15. November 2026"], expects: []),
+        .init(name: "a deadline word elsewhere in the sentence", text: "Die Rechnung mit der kurzen Frist kam am 15. November 2026 noch einmal per Post.", dates: ["15. November 2026"], expects: []),
+        .init(name: "a day named before its deadline word", text: "Am 15. November 2026 ist die Rechnung fällig, vielleicht auch später.", dates: ["15. November 2026"], expects: []),
+        .init(name: "a deadline she has already put into Reminders", text: "Du musst die Rechnung bis zum 15. November 2026 zahlen. Ich erinnere dich daran.", receipts: [receipt("reminderAdd")], dates: ["15. November 2026"], expects: []),
         // Mails, files, tables.
         .init(name: "mails without an answer", question: "Wer wartet auf eine Antwort?", text: "Zwei Mails warten auf dich: Anna Beispiel und die Stadtwerke.",
               cards: [mails([("Anna Beispiel <anna@example.org>", "Übergabe"), ("Stadtwerke", "Zählerstand")], unanswered: true)], expects: [.reply]),
@@ -70,16 +85,16 @@ func runNextStepChecks() async {
         .init(name: "a table of words", question: "Wer bringt was mit?", text: "Hier ist die Liste für das Fest:\n\n| Wer | Was |\n|---|---|\n| Anna | Salat |\n| Ben | Brot |\n| Cem | Saft |", expects: []),
         .init(name: "a table that is a chart already", question: "Zeig mir die Kosten.", text: table + "\n\n```chart\n{\"type\":\"bar\",\"labels\":[\"2023\"],\"values\":[744]}\n```", expects: []),
         .init(name: "a table of two rows", question: "Was kostet mehr?", text: "Der Vergleich der beiden Tarife:\n\n| Tarif | Preis |\n|---|---|\n| A | 10 € |\n| B | 12 € |", expects: []),
-        .init(name: "everything at once: at most three", question: "Was liegt an?", text: "Die Rechnung ist am 15. November 2026 fällig.\n\n" + table,
+        .init(name: "everything at once: at most three", question: "Was liegt an?", text: "Du musst die Rechnung bis zum 15. November 2026 zahlen.\n\n" + table,
               cards: [mails([("Anna", "Übergabe")], unanswered: true), saved("Übersicht.pdf")], dates: ["15. November 2026"], expects: [.reminder, .reply, .openFile]),
         // Nothing to add.
         .init(name: "a plain answer", question: "Wie heißt die Hauptstadt von Portugal?", text: "Lissabon.", expects: []),
         .init(name: "a thank you", question: "Danke!", text: "Gern geschehen.", expects: []),
-        .init(name: "an answer that failed", text: "Die Rechnung ist am 15. November 2026 fällig.", dates: ["15. November 2026"], whole: false, expects: []),
+        .init(name: "an answer that failed", text: "Du musst die Rechnung bis zum 15. November 2026 zahlen.", dates: ["15. November 2026"], whole: false, expects: []),
         .init(name: "an empty answer", text: " \n", expects: []),
         .init(name: "a file in an answer in French", question: "Où est mon bail ?", text: "Votre bail se trouve dans vos documents, et la facture doit être payée avant le 15.11.2026.", cards: [saved("Bail.pdf")], dates: ["15.11.2026"], expects: [.openFile]),
         // An online AI without access to the Mac.
-        .init(name: "online: a deadline and mails", text: "Die Rechnung ist am 15. November 2026 fällig, und Anna wartet auf eine Antwort.", cards: [mails([("Anna", "Übergabe")], unanswered: true)], dates: ["15. November 2026"], mac: false, expects: []),
+        .init(name: "online: a deadline and mails", text: "Du musst die Rechnung bis zum 15. November 2026 zahlen, und Anna wartet auf eine Antwort.", cards: [mails([("Anna", "Übergabe")], unanswered: true)], dates: ["15. November 2026"], mac: false, expects: []),
         .init(name: "online: a table", question: "Wie haben sich die Kosten entwickelt?", text: table, mac: false, expects: [.chart]),
     ]
     func steps(_ e: Example) -> [NextStep] {
@@ -96,10 +111,11 @@ func runNextStepChecks() async {
     }
 
     check("Next steps: the reminder has the nearest deadline and its sentence, in the conversation's language, and is not sent") {
-        let german = steps(examples[4]).first, english = steps(examples[3]).first
+        func named(_ name: String) -> NextStep? { examples.first { $0.name == name }.flatMap { steps($0).first } }
+        let german = named("the nearer of two deadlines"), english = named("a deadline in English")
         guard case .fill(let de)? = german?.action, case .fill(let en)? = english?.action else { return false }
         if !de.contains("12. November 2026") || !en.contains("November 20, 2026") { print("  \(de) | \(en)") }
-        return de.hasPrefix("Erinnere mich am 12. November 2026: ") && de.contains("die Rechnung ist am") && en.hasPrefix("Remind me on November 20, 2026: ") && !en.contains("second floor")
+        return de.hasPrefix("Erinnere mich am 12. November 2026: ") && de.contains("die Rechnung ist zahlbar bis") && en.hasPrefix("Remind me on November 20, 2026: ") && !en.contains("second floor")
     }
 
     check("Next steps: only a step that reads is sent at once") {

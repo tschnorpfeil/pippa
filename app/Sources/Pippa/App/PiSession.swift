@@ -382,19 +382,6 @@ final class PiSession {
         }
     }
 
-    /// An edited question: Pi forgets the old one and all that followed (`PiSessionFiles.rewind`).
-    func rewind(_ conversation: String, to asked: Date, text: String) async -> [PiSessionFiles.Cut] {
-        await release(conversation)
-        let id = PippaPiLaunch.piSessionID(conversation), folder = Self.sessionDirectory
-        return await Task.detached { PiSessionFiles.rewind(conversation: id, in: folder, to: asked, text: text) }.value
-    }
-
-    func restore(_ cuts: [PiSessionFiles.Cut], in conversation: String) async {
-        guard !cuts.isEmpty else { return }
-        await release(conversation)
-        await Task.detached { PiSessionFiles.restore(cuts) }.value
-    }
-
     func shutdown() async {
         pendingPrompt?.cancel()
         let starting = startupTask

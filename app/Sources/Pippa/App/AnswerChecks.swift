@@ -7,13 +7,16 @@ import SwiftUI
 /// end only, the reader's place is theirs, and nothing is missing when the answer ends or nobody was looking.
 @MainActor
 enum AnswerChecks {
-    static func run() async -> Int32 {
+    /// `part`: `turns` (what must not get lost around an answer) or `window` (everything else), to run them side by side.
+    static func run(only part: String? = nil) async -> Int32 {
         var failures: Int32 = 0
         func check(_ ok: Bool, _ name: String) {
             print("\(ok ? "PASS" : "FAIL") answer: \(name)")
             if !ok { failures += 1 }
         }
         defer { AnswerFlow.showsEverywhere = false; Snapshots.reset() }
+        if part != "window" { await turns(check) }
+        if part == "turns" { return failures == 0 ? 0 : 1 }
         await arriving(check)
         await hidden(check)
         await ending(check)
@@ -407,18 +410,6 @@ enum AnswerChecks {
         let stage = Stage(old, answering: false)
         let chat = stage.chat
         defer { chat.composer = ShareComposer(); chat.problem = nil; stage.close() }
-        // The session Pi would have for it, in the checks' own home.
-        let folder = PiSession.sessionDirectory, stamp = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let file = folder.appendingPathComponent("2026_check.jsonl")
-        let lines = ["{\"type\":\"session\",\"id\":\"check\"}"] + old.map { message in
-            let date = (message.asked ?? Date().addingTimeInterval(-100)).addingTimeInterval(0.1).formatted(stamp)
-            return "{\"type\":\"message\",\"timestamp\":\"\(date)\",\"message\":{\"role\":\"\(message.role.rawValue)\",\"content\":\"\(message.role == .user ? message.text : "Antwort")\"}}"
-        }
-        let whole = lines.joined(separator: "\n") + "\n"
-        try? whole.write(to: file, atomically: true, encoding: .utf8)
-        defer { try? FileManager.default.removeItem(at: file) }
-        func session() -> String { (try? String(contentsOf: file, encoding: .utf8)) ?? "" }
         await stage.wait(0.6)
 
         chat.draft = "Etwas Angefangenes"
@@ -437,13 +428,13 @@ enum AnswerChecks {
         // Stopped before a word came: everything is back, and the new words are in the message field.
         chat.edit(second)
         chat.draft = "Und was heißt das für mich?"
-        var during: (messages: Int, session: String)?
-        chat.piSender = { _, _, _ in during = (chat.current?.messages.count ?? 0, session()); throw PiSession.Failure.model("Kaputt") }
+        var during: Int?
+        chat.piSender = { _, _, _ in during = chat.current?.messages.count; throw PiSession.Failure.model("Kaputt") }
         chat.send()
         _ = await stage.holds { !chat.isAnswering }
-        check(during?.messages == 4 && during?.session.contains("Und was heißt das") == false && during?.session.contains("Was steht") == true, "sent, the old question and its answer are gone here and in Pi's session")
-        check(chat.current?.messages == old && session() == whole && chat.draft == "Und was heißt das für mich?" && chat.editScope?.index == 2 && chat.problem == "Kaputt",
-              "when no answer begins, the old one is back, also for Pi, and the new words wait in the message field")
+        check(during == 4, "sent, the old question and its answer are gone from the window")
+        check(chat.current?.messages == old && chat.draft == "Und was heißt das für mich?" && chat.editScope?.index == 2 && chat.problem == "Kaputt",
+              "when no answer begins, the old one is back, and the new words wait in the message field")
         chat.cancelEdit()
         check(chat.draft == "Etwas Angefangenes", "what was typed before the edit is not lost on the way")
 
@@ -455,7 +446,7 @@ enum AnswerChecks {
         chat.send()
         _ = await stage.holds { !chat.isAnswering }
         let now = chat.current?.messages ?? []
-        check(now.count == 4 && now.prefix(2).elementsEqual(old.prefix(2)) && now[2].text == "Kürzer bitte" && now[3].text == "Du zahlst 184,37 €." && now[3].error != nil && !session().contains("Und was heißt das"),
+        check(now.count == 4 && now.prefix(2).elementsEqual(old.prefix(2)) && now[2].text == "Kürzer bitte" && now[3].text == "Du zahlst 184,37 €." && now[3].error != nil,
               "once the answer has begun, it stands in the place of the old one")
         check(chat.draft == "Etwas Angefangenes" && chat.editScope == nil, "and what was typed before is back")
 

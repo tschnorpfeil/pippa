@@ -272,43 +272,24 @@ func runAnswerStreamChecks() {
     }
 }
 
-/// An edited question: Pi's session goes back to before it, and forward again when nothing came of the new one.
+/// An edited question: Pi's session as it was before it. (That the files are kept and come back: `Pippa --check-answers turns`.)
 func runSessionRewindChecks() {
-    let folder = root.appendingPathComponent("rewind-" + UUID().uuidString)
-    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     let start = Date(timeIntervalSince1970: 1_790_000_000)
     let stamp = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
     func entry(_ role: String, _ text: String, _ seconds: Double) -> String {
         let content = role == "user" ? "\"\(text)\"" : "[{\"type\":\"text\",\"text\":\"\(text)\"}]"
         return #"{"type":"message","id":"\#(Int(seconds * 10))","parentId":null,"timestamp":"\#(start.addingTimeInterval(seconds).formatted(stamp))","message":{"role":"\#(role)","content":\#(content)}}"#
     }
-    func file(_ id: String, _ lines: [String]) -> (URL, Data) {
-        let url = folder.appendingPathComponent("2026-09-21T00-00-00-000Z_\(id).jsonl")
-        let data = Data((["{\"type\":\"session\",\"version\":3,\"id\":\"\(id)\",\"cwd\":\"/\"}"] + lines).map { $0 + "\n" }.joined().utf8)
-        try? data.write(to: url)
-        return (url, data)
+    func file(_ lines: [String]) -> Data { Data((["{\"type\":\"session\",\"version\":3,\"id\":\"c1\",\"cwd\":\"/\"}"] + lines).map { $0 + "\n" }.joined().utf8) }
+    func before(_ lines: [String], _ seconds: Double, _ text: String) -> String? {
+        PiSessionFiles.beginning(of: file(lines), before: start.addingTimeInterval(seconds), text: text).map { String(decoding: $0, as: UTF8.self) }
     }
-    let turns = [entry("user", "Erste Frage", 0), entry("assistant", "Erste Antwort", 5), #"{"type":"model_change","id":"m","parentId":"50","timestamp":"2026-09-21T00:00:00.000Z"}"#,
-                 entry("user", "Zweite Frage", 60), entry("assistant", "Zweite Antwort", 65), entry("user", "Dritte Frage", 120), entry("assistant", "Dritte Antwort", 125)]
-    let (own, whole) = file("c1", turns), (scoped, other) = file("c1_online", [entry("user", "Dritte Frage", 121), entry("assistant", "Online", 126)])
-    let (early, untouched) = file("c1_early", [entry("user", "Ganz früh", -100), entry("assistant", "Ja", -90)]), (foreign, theirs) = file("c10", turns)
-    func text(_ url: URL) -> String { (try? String(contentsOf: url, encoding: .utf8)) ?? "" }
-    func data(_ url: URL) -> Data? { try? Data(contentsOf: url) }
-
-    let cuts = PiSessionFiles.rewind(conversation: "c1", in: folder, to: start.addingTimeInterval(59.9), text: "Zweite Frage")
-    check("Edited question: Pi's sessions of this conversation end before it, whole lines, and no other session changes") {
-        cuts.count == 2 && text(own).hasSuffix("}\n") && text(own).contains("Erste Antwort") && text(own).contains("model_change") && !text(own).contains("Zweite") && !text(own).contains("Dritte")
-            && data(scoped) == nil && data(early) == untouched && data(foreign) == theirs
-    }
-    if let handle = try? FileHandle(forWritingTo: own) { _ = try? handle.seekToEnd(); try? handle.write(contentsOf: Data("{\"type\":\"message\"}\n".utf8)); try? handle.close() }
-    PiSessionFiles.restore(cuts)
-    check("Edited question: when nothing came of it, each session is byte for byte what it was") { data(own) == whole && data(scoped) == other }
-
+    let first = [entry("user", "Erste Frage", 0), entry("assistant", "Erste Antwort", 5), #"{"type":"model_change","id":"m","parentId":"50","timestamp":"2026-09-21T00:00:00.000Z"}"#]
+    let turns = first + [entry("user", "Zweite Frage", 60), entry("assistant", "Zweite Antwort", 65), entry("user", "Dritte Frage", 120), entry("assistant", "Dritte Antwort", 125)]
+    check("Edited question: Pi's session ends before it, byte for byte what it was then") { before(turns, 59.9, "Zweite Frage").map { Data($0.utf8) } == file(first) }
+    check("Edited question: with no answer before it nothing is left to go on from") { before(turns, -0.1, "Erste Frage") == "" }
+    check("Edited question: a session that never saw it says so") { before(turns, 500, "Frage") == nil && before([], 0, "Frage") == nil }
     // A follow-up is dated a moment after Pi wrote it down; the question right before it stays.
-    let (steered, _) = file("c2", [entry("user", "Frage", 0), entry("assistant", "Moment", 0.5), entry("user", "Und kürzer bitte", 1), entry("assistant", "Gern", 3)])
-    _ = PiSessionFiles.rewind(conversation: "c2", in: folder, to: start.addingTimeInterval(1.2), text: "Und kürzer bitte")
-    check("Edited follow-up: found by its words when Pi was a moment earlier") { text(steered).contains("Moment") && !text(steered).contains("kürzer") && !text(steered).contains("Gern") }
-    let (later, kept) = file("c3", [entry("user", "Frage", 0), entry("assistant", "Antwort", 5)])
-    let none = PiSessionFiles.rewind(conversation: "c3", in: folder, to: start.addingTimeInterval(500), text: "Frage")
-    check("Edited question: one Pi never saw leaves its session alone") { none.isEmpty && data(later) == kept }
+    let steered = before([entry("user", "Frage", 0), entry("assistant", "Moment", 0.5), entry("user", "Und kürzer bitte", 1), entry("assistant", "Gern", 3)], 1.2, "Und kürzer bitte")
+    check("Edited follow-up: found by its words when Pi was a moment earlier") { steered?.contains("Moment") == true && steered?.contains("kürzer") == false && steered?.contains("Gern") == false }
 }

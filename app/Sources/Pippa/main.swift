@@ -94,9 +94,10 @@ if CommandLine.arguments.dropFirst().contains("--check-approvals") {
     }
     app.run()
 }
-// `Pippa --check-answers`: only the checks of the running answer, its next steps and its actions.
-if CommandLine.arguments.dropFirst().contains("--check-answers") {
-    Task { @MainActor in exit(await AnswerChecks.run()) }
+// `Pippa --check-answers [turns|window]`: only the checks of the running answer, its next steps and its actions, or a part.
+if let index = CommandLine.arguments.firstIndex(of: "--check-answers") {
+    let part = CommandLine.arguments.dropFirst(index + 1).first
+    Task { @MainActor in exit(await AnswerChecks.run(only: part)) }
     app.run()
 }
 // `Pippa --bench-answer`: how evenly and how cheaply an answer streams in, measured in the chat window off screen.

@@ -53,58 +53,23 @@ public enum PiSessionFiles {
     /// sessions each online AI and each single question had for it.
     @discardableResult
     public static func trash(conversation id: String, in directory: URL, trash: (URL) throws -> Void) -> [URL] {
-        let urls = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
-        var moved: [URL] = []
-        for url in urls where url.pathExtension == "jsonl" {
-            guard let found = header(url)?["id"] as? String, found == id || found.hasPrefix(id + "_"),
-                  url.lastPathComponent.hasSuffix("_\(found).jsonl") else { continue }
-            do { try trash(url); moved.append(url) } catch { continue }
-        }
-        return moved
+        sessions(of: id, in: directory).map(\.url).filter { url in (try? trash(url)) != nil }
     }
 
-    /// What `rewind` took off one session file, to put it back.
-    public struct Cut: Sendable {
-        var url: URL
-        /// The file ended here; 0: the whole file was taken away.
-        var length: UInt64
-        var rest: Data
-    }
-
-    /// Takes the question asked at `asked`, and all that followed, out of every session of a conversation. Pi only ever
-    /// appends to such a file, so its beginning is exactly what it was before that question. No Pi may hold the session.
-    /// A session without that question is left alone, and so is one that cannot be read.
-    public static func rewind(conversation id: String, in directory: URL, to asked: Date, text: String) -> [Cut] {
-        let urls = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
-        return urls.compactMap { url in
-            guard url.pathExtension == "jsonl", let found = header(url)?["id"] as? String, found == id || found.hasPrefix(id + "_"),
-                  url.lastPathComponent.hasSuffix("_\(found).jsonl"), let data = try? Data(contentsOf: url),
-                  let (start, answered) = question(in: data, asked: asked, text: text) else { return nil }
-            // With no answer left there is nothing to go on from: Pi starts a new session with the same id.
-            let cut = Cut(url: url, length: answered ? UInt64(start) : 0, rest: answered ? data[start...] : data)
-            do {
-                if answered {
-                    let file = try FileHandle(forWritingTo: url)
-                    defer { try? file.close() }
-                    try file.truncate(atOffset: cut.length)
-                    try file.synchronize()
-                } else { try FileManager.default.removeItem(at: url) }
-                return cut
-            } catch { return nil }
+    /// The files of a conversation's sessions with their ids: its own and every scoped one.
+    public static func sessions(of conversation: String, in directory: URL) -> [(url: URL, id: String)] {
+        ((try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []).compactMap { url in
+            guard url.pathExtension == "jsonl", let id = header(url)?["id"] as? String, id == conversation || id.hasPrefix(conversation + "_"),
+                  url.lastPathComponent.hasSuffix("_\(id).jsonl") else { return nil }
+            return (url, id)
         }
     }
 
-    /// Puts back what `rewind` took, and drops what Pi has written since.
-    public static func restore(_ cuts: [Cut]) {
-        for cut in cuts {
-            guard cut.length > 0 else { try? cut.rest.write(to: cut.url, options: .atomic); continue }
-            guard let file = try? FileHandle(forWritingTo: cut.url) else { continue }
-            defer { try? file.close() }
-            guard let end = try? file.seekToEnd(), end >= cut.length, (try? file.truncate(atOffset: cut.length)) != nil else { continue }
-            _ = try? file.seekToEnd()
-            try? file.write(contentsOf: cut.rest)
-            try? file.synchronize()
-        }
+    /// The session as it was before the question asked at `asked`: Pi only ever appends to such a file, so that is its
+    /// beginning. Empty: no answer stands before the question, so there is nothing to go on from and Pi starts a new
+    /// session with the same id. `nil`: the question is not in it.
+    public static func beginning(of session: Data, before asked: Date, text: String) -> Data? {
+        question(in: session, asked: asked, text: text).map { $0.answered ? session[..<$0.start] : Data() }
     }
 
     /// Where the line of that question starts, and whether an answer stands before it. The clock decides; a follow-up
@@ -126,6 +91,9 @@ public enum PiSessionFiles {
         }
         return nil
     }
+
+    /// The session this file is of.
+    public static func id(_ url: URL) -> String? { header(url)?["id"] as? String }
 
     /// Whether this file is the session of one of these conversations, or one scoped to it (`trash(conversation:)`).
     public static func belongs(_ url: URL, to conversations: Set<String>) -> Bool {
