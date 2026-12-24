@@ -205,6 +205,8 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
     var onPersonsFile: (@MainActor (_ file: URL, _ tabKey: String) -> Void)?
     /// Stop, on the line under the page.
     var onStop: @MainActor () -> Void = { ChatModel.shared.stopActiveWork() }
+    /// How long a script of Pippa's may take, and how long a page may take to answer at all. Checks set their own.
+    var scriptLimit = Duration.seconds(10), answerLimit = Duration.seconds(4)
     /// Where files go; checks use a folder of their own.
     var filesFolder = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads")
     var protectedPaths: () -> ProtectedPaths = { .app() }
@@ -474,7 +476,8 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
         do { try await installRules() }
         catch { if !quietly { setProblem(T("The website couldn’t be loaded. Try again.", table: "Views"), in: tab) }; return }
         // A page that hangs would keep the next one waiting.
-        if let view = tab.shownView, !(await answers(view)), tab.shownView === view { evict(tab) }
+        await makeWay(tab)
+        if tab.trouble == .stopped { setProblem(nil, in: tab) }
         guard tabs[tab.key] === tab, tab.wishes == wish else { return }
         guard isFree(tab) else {
             if !quietly { setProblem(T("Wait for Pippa to finish before opening a website.", table: "Views"), in: tab) }

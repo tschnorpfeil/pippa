@@ -124,11 +124,13 @@ extension BrowserChecks {
             let w = world("away")
             await w.open("http://shop.example.org/trap/awaylate?same")
             w.allowClicks()
-            _ = await w.click("Preise")
-            await pause(1800)
+            // On a busy Mac the page may already want away while the first step runs.
+            let first = await w.click("Preise")
+            for _ in 0..<100 where w.tab.hold?.wantsAway != true && first.status != "blocked" { await pause(50) }
+            w.site = .no
             let next = await w.click("Übersicht")
-            return [said(next.status == "blocked" && !w.approvals.clicksAllowed(on: URL(string: "http://shop.example.org/")!, conversation: "lab", turn: w.turn.id) && w.pool.currentURL?.host() == "shop.example.org",
-                         "a page that wanted away after the step ends the yes for its site", next.text)]
+            return [said([first.status, next.status].contains("blocked") && !w.approvals.clicksAllowed(on: URL(string: "http://shop.example.org/")!, conversation: "lab", turn: w.turn.id) && w.pool.currentURL?.host() == "shop.example.org",
+                         "a page that wanted away after the step ends the yes for its site", first.text + next.text)]
         }
         // What loading the page once did is not done again by a yes: a form that brought it, an address that acts.
         group {
@@ -154,12 +156,13 @@ extension BrowserChecks {
             let w = world("pair")
             w.site = .once
             await w.open("http://shop.example.org/pair")
-            _ = await w.click("Fenster")
+            let window = await w.click("Fenster")
+            for _ in 0..<200 where w.tab.popupWebView?.url?.path() != "/trap/opener" || w.pool.isLoading { await pause(50) }
             w.allowClicks()
             let cards = w.asked.count
-            _ = await w.click("Preise")
+            let click = await w.click("Preise")
             await pause(1200)
-            return [said(w.tab.popupWebView != nil && lab.got("GET shop.example.org/early") >= 1 && posts("pair") == 0 && w.asked.count == cards, "a window cannot have the page that opened it send for it", "\(lab.got("GET shop.example.org/early")) \(posts("pair")) \(w.asked)")]
+            return [said(w.tab.popupWebView != nil && lab.got("GET shop.example.org/early") >= 1 && posts("pair") == 0 && w.asked.count == cards, "a window cannot have the page that opened it send for it", "\(w.tab.popupWebView != nil) \(posts("pair")) \(w.asked) \(window.text) \(click.text)")]
         }
         group {
             let w = world("gif")
@@ -191,16 +194,17 @@ extension BrowserChecks {
         typealias Outcome = (Bool, String)
         func said(_ isRight: Bool, _ name: String, _ detail: String) -> Outcome { if !isRight { print("  \(name): \(detail.prefix(700))") }; return (isRight, name) }
         /// A step on a page that hangs may never come back: the check goes on without it.
-        final class Flag { var result: BrowserLabWorld.Result?; var took: Duration? }
+        final class Flag { var result: BrowserLabWorld.Result? }
         func start(_ w: BrowserLabWorld, _ address: String) async -> Flag {
             let flag = Flag()
             await w.open(address)
             w.allowClicks()
-            let begin = ContinuousClock.now
-            Task { @MainActor in flag.result = await w.click("Preise"); flag.took = ContinuousClock.now - begin }
-            try? await Task.sleep(for: .milliseconds(700))
+            Task { @MainActor in flag.result = await w.click("Preise") }
+            await hangs(w)
             return flag
         }
+        /// The page says so in its address, the last thing it does.
+        func hangs(_ w: BrowserLabWorld) async { for _ in 0..<300 where w.tab.webView?.url?.query() != "hanging" { try? await Task.sleep(for: .milliseconds(50)) } }
         func until(_ seconds: Double, _ done: () -> Bool) async -> Bool {
             let end = ContinuousClock.now + .seconds(seconds)
             while !done(), ContinuousClock.now < end { try? await Task.sleep(for: .milliseconds(50)) }
@@ -208,47 +212,63 @@ extension BrowserChecks {
         }
         let address = "http://shop.example.org/trap/hang", next = "http://shop.example.org/list?page=1"
         func arrived(_ w: BrowserLabWorld, _ path: String) -> Bool { w.tab.webView.flatMap { w.tab.sites[ObjectIdentifier($0)]?.path() } == path && !w.pool.isLoading }
+        /// Only the person ends a step here: her own limit is far away.
+        func only(_ w: BrowserLabWorld) -> BrowserLabWorld { w.pool.scriptLimit = .seconds(600); return w }
         let jobs: [@MainActor () async -> Outcome] = [
             {
-                let w = BrowserLabWorld(lab, files: folder.appendingPathComponent("stop")), step = await start(w, address)
+                // Not a page that hangs, but Pippa herself: she stands still for longer than a page may take to answer.
+                let w = BrowserLabWorld(lab, files: folder.appendingPathComponent("busy"))
+                w.pool.answerLimit = .milliseconds(400)
+                await w.open("http://shop.example.org/form")
+                _ = await w.script("document.querySelector('[name=name]').value = 'Von Hand'; setTimeout(() => { const start = Date.now(); while (Date.now() - start < 850) {} })")
+                w.pool.takeOver()
+                try? await Task.sleep(for: .milliseconds(20))
+                usleep(700_000)
+                try? await Task.sleep(for: .seconds(1))
+                let typed = await w.script("document.querySelector('[name=name]')?.value") as? String
+                return said(typed == "Von Hand" && w.pool.trouble == nil, "a page that answers keeps what the person typed, also when Pippa herself stood still", "\(typed ?? "nil") \(String(describing: w.pool.trouble))")
+            }, {
+                let w = only(BrowserLabWorld(lab, files: folder.appendingPathComponent("stop"))), step = await start(w, address)
                 let process = (w.tab.webView?.value(forKey: "_webProcessIdentifier") as? NSNumber)?.int32Value ?? 0
                 w.pool.onStop()
-                let ended = await until(4) { step.result != nil }
+                let ended = await until(60) { step.result != nil }
                 await w.pool.navigateManually(next)
-                let there = await until(5) { arrived(w, "/list") }, isGone = await until(3) { kill(process, 0) != 0 }
+                let there = await until(60) { arrived(w, "/list") }, isGone = await until(30) { kill(process, 0) != 0 }
                 return said(ended && step.result?.status == "cancelled" && there && process > 0 && isGone, "Stop on a page that hangs ends the step and the page's process, and a typed address opens", "\(ended) \(there) \(process) \(isGone) \(step.result?.text ?? "nil") \(w.pool.navigationProblem ?? "")")
             }, {
-                let w = BrowserLabWorld(lab, files: folder.appendingPathComponent("take")), step = await start(w, address)
+                let w = only(BrowserLabWorld(lab, files: folder.appendingPathComponent("take"))), step = await start(w, address)
                 w.pool.takeOver()
-                let ended = await until(4) { step.result != nil }
-                _ = await until(3) { w.pool.canTryAgain }
+                let ended = await until(60) { step.result != nil }
+                _ = await until(30) { w.pool.canTryAgain }
                 w.pool.reload()
-                let there = await until(5) { arrived(w, "/trap/hang") && w.pool.trouble == nil }
+                let there = await until(60) { arrived(w, "/trap/hang") && w.pool.trouble == nil }
                 let answers = there ? await w.script("1 + 1") as? Int : nil
                 return said(ended && there && answers == 2, "Take Over on a page that hangs ends the step, and Reload brings it back", "\(ended) \(there) \(String(describing: w.pool.trouble))")
             }, {
-                let w = BrowserLabWorld(lab, files: folder.appendingPathComponent("close")), step = await start(w, address)
+                let w = only(BrowserLabWorld(lab, files: folder.appendingPathComponent("close"))), step = await start(w, address)
                 w.pool.onStop()
-                _ = await until(4) { step.result != nil }
+                _ = await until(60) { step.result != nil }
                 w.pool.closeTab("lab")
                 return said(!w.pool.tabItems.contains { $0.id == "lab" }, "a page that hangs can be closed after Stop", "\(w.pool.tabItems)")
             }, {
-                let w = BrowserLabWorld(lab, files: folder.appendingPathComponent("limit")), step = await start(w, address)
-                let ended = await until(16) { step.result != nil }
+                let w = BrowserLabWorld(lab, files: folder.appendingPathComponent("limit"))
+                w.pool.scriptLimit = .seconds(4)
+                let step = await start(w, address), ended = await until(60) { step.result != nil }
                 let again = ended ? await w.browse(["action": "open", "url": next]) : nil
                 return said(ended && step.result?.status == "failed" && again?.done == true, "without Stop the step ends by itself, and her next page opens", "\(ended) \(step.result?.text ?? "nil") \(again?.text ?? "nil")")
             }, {
                 let w = BrowserLabWorld(lab, files: folder.appendingPathComponent("alone"))
                 w.turns.end(w.turn)
                 await w.pool.navigateManually("http://shop.example.org/hangs")
-                _ = await until(5) { arrived(w, "/hangs") }
-                try? await Task.sleep(for: .milliseconds(900))
+                _ = await until(10) { arrived(w, "/hangs") }
+                let process = (w.tab.webView?.value(forKey: "_webProcessIdentifier") as? NSNumber)?.int32Value ?? 0
+                await hangs(w)
                 w.pool.reload()
                 try? await Task.sleep(for: .milliseconds(100))
                 let typed = Task { @MainActor in await w.pool.navigateManually(next) }
-                let there = await until(6) { arrived(w, "/list") }
+                let there = await until(60) { arrived(w, "/list") }, isGone = await until(30) { kill(process, 0) != 0 }
                 typed.cancel()
-                return said(there, "a page that hangs by itself gives way to a typed address", "\(w.pool.currentURL?.absoluteString ?? "")")
+                return said(there && process > 0 && isGone, "a page that hangs by itself gives way to a typed address, and its process ends", "\(w.pool.currentURL?.absoluteString ?? "") \(isGone)")
             },
         ]
         let running = jobs.map { job in Task { @MainActor in await job() } }

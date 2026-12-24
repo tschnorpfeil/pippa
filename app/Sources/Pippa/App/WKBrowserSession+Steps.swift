@@ -191,9 +191,7 @@ extension WKBrowserSession {
 
     // MARK: Scripts, and pages that do not answer
 
-    /// How long a page may take for one script of Pippa's, and how long to say that it is there at all.
-    static let scriptLimit = Duration.seconds(10), answerLimit = Duration.seconds(2)
-
+    /// The answer of a page to one script, or the end of waiting for it.
     @MainActor
     final class Reply {
         private var waiting: CheckedContinuation<Void, Never>?
@@ -208,7 +206,7 @@ extension WKBrowserSession {
     /// Every script of Pippa's goes through here. `nil`: the page answered with nothing, or not in time. Then it hangs, and it
     /// has to make way.
     func ask(_ view: WKWebView, _ script: String, _ arguments: [String: Any] = [:]) async -> [String: Any]? {
-        let reply = await reply(of: view, script, arguments, within: Self.scriptLimit)
+        let reply = await reply(of: view, script, arguments, within: scriptLimit)
         if !reply.isIn, let tab = tab(of: view) { giveUp(tab) }
         return reply.value
     }
@@ -216,9 +214,9 @@ extension WKBrowserSession {
     private func reply(of view: WKWebView, _ script: String, _ arguments: [String: Any], within limit: Duration) async -> Reply {
         let reply = Reply(), tab = tab(of: view), id = UUID()
         tab?.replies[id] = reply
-        // The time this Mac sleeps does not count.
+        // In small steps: the time Pippa herself stands still does not count against the page, nor does the time this Mac sleeps.
         let clock = Task { @MainActor in
-            try? await Task.sleep(for: limit, clock: .suspending)
+            for _ in 0..<20 where !Task.isCancelled { try? await Task.sleep(for: limit / 20, clock: .suspending) }
             reply.end()
         }
         await reply.wait {
@@ -229,7 +227,7 @@ extension WKBrowserSession {
         return reply
     }
 
-    func answers(_ view: WKWebView) async -> Bool { await reply(of: view, "return {}", [:], within: Self.answerLimit).isIn }
+    func answers(_ view: WKWebView) async -> Bool { await reply(of: view, "return {}", [:], within: answerLimit).isIn }
 
     /// After Stop, Take Over and the person's own buttons: whoever wants the page gets one that works.
     func makeWay(_ tab: Tab) async {

@@ -61,20 +61,26 @@ extension Snapshots {
                 browser.publish()
             },
             state("browser-offline", .offline), state("browser-blocked", .blocked), state("browser-failed", .failed),
-            // The smallest window and a wide one.
+            state("browser-stopped", .stopped),
+            // The narrowest panel, the smallest window (the panel covers the conversation) and a wide one.
+            work("browser-narrow", panel: PanelRoom.minPanel) { browser, tab in await acting(browser, tab, "Zeltgrößen") { .click(ref: $0, snapshotId: $1) } },
+            work("browser-narrow-paused", panel: PanelRoom.minPanel) { browser, tab in tab.isWorking = true; browser.personsHand(in: tab) },
             work("browser-small", width: 640) { browser, tab in await acting(browser, tab, "Zeltgrößen") { .click(ref: $0, snapshotId: $1) } },
             work("browser-small-paused", width: 640) { browser, tab in tab.isWorking = true; browser.personsHand(in: tab) },
             work("browser-wide", width: 1800) { browser, tab in await acting(browser, tab, "Zeltgrößen") { .click(ref: $0, snapshotId: $1) } },
         ]
     }
 
-    static func work(_ name: String, width: CGFloat = 1240, answering: Bool = true,
+    static func work(_ name: String, width: CGFloat = 1240, panel: CGFloat = SidePanelModel.idealWidth, answering: Bool = true,
               _ then: @escaping @MainActor (WKBrowserSession, WKBrowserSession.Tab) async -> Void) -> SnapshotScene {
         var scene = SnapshotScene.chat(name, width: width, panel: .browser) {
             ChatModel.shared.showSample(Snapshots.sampleConversations(answering: answering), current: "c1", answering: answering)
         }
         let limit = PanelRoom.limit(window: width, list: PanelRoom.list), covers = PanelRoom.covers(window: width, list: PanelRoom.list)
-        scene.settle = { await show(shopPage, width: covers ? limit : min(SidePanelModel.shared.width, limit), then: then) }
+        scene.settle = {
+            SidePanelModel.shared.showForSnapshot(.browser, width: panel)
+            await show(shopPage, width: covers ? limit : min(panel, limit), then: then)
+        }
         return scene
     }
     static func state(_ name: String, _ trouble: BrowserTrouble) -> SnapshotScene {

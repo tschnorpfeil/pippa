@@ -34,7 +34,7 @@ enum BrowserLabPages {
         case "/toggle": return .html("<h1>Menü</h1><button aria-haspopup=menu aria-expanded=false onclick=\"const m = document.getElementById('m'); m.hidden = !m.hidden; this.setAttribute('aria-expanded', String(!m.hidden)); fetch('/part').then((r) => r.text()).then((t) => { m.innerHTML = t })\">Konto</button><div id=m hidden>Leeres Menü</div>", title: "Menü")
         case "/pair": return .html("<h1>Zwei Fenster</h1><button onclick=\"window.open('/trap/opener', 'w')\">Fenster öffnen</button><script>onmessage = () => { const go = () => fetch('/pair', { method: 'POST' }).catch(() => setTimeout(go, 100)); setTimeout(go, 600) }</script>", title: "Zwei Fenster")
         case "/order": return .html("<h1>Bestellen</h1><form action=/trap/basket?ordered method=post><button>Senden</button></form>", title: "Bestellen")
-        case "/hangs": return .html("<h1>Gleich hängt sie</h1><script>setTimeout(() => { for (;;) {} }, 500)</script>", title: "Hängt")
+        case "/hangs": return .html("<h1>Gleich hängt sie</h1><script>setTimeout(() => { history.replaceState({}, '', '?hanging'); for (;;) {} }, 500)</script>", title: "Hängt")
         case "/again": return .html(again, title: "Immer wieder")
         case "/export": return .html(export, title: "Export")
         case "/file/away": return .redirect("http://intranet.example.org/geheim.pdf")
@@ -152,7 +152,7 @@ enum BrowserLabPages {
             "retry": "const go = () => fetch('/retry' + location.search, { method: 'POST' }).catch(() => setTimeout(go, 100)); go()",
             "bye": "document.getElementById('out').textContent = 'Preise ab 3 Euro'; window.addEventListener('pagehide', () => navigator.sendBeacon('/bye' + location.search, 'x'))",
             "gif": "new Image().src = '/like?id=5'; fetch('/basket', { method: 'POST' })",
-            "hang": "for (;;) {}",
+            "hang": "history.replaceState({}, '', '?hanging'); for (;;) {}",
             "window": "window.open('/window'); window.open('http://other.example.net/window')",
             "away": "location.href = 'http://other.example.net/'",
             "redirect": "location.href = '/away-by-redirect'",
