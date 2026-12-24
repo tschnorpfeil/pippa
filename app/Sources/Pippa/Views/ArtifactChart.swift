@@ -11,6 +11,8 @@ struct ArtifactChart: View {
     /// The room it has, in the panel; in an answer it is as wide as the text and of one height.
     var room: CGSize?
     private let hoverState = State<Int?>(initialValue: nil)
+    /// The width it was given: in a narrow window an answer's chart has less than the usual column.
+    private let widthState = State<CGFloat?>(initialValue: nil)
 
     /// Fixed order, checked for colour blindness between neighbours on Pippa's card surfaces, light and dark.
     static let colors: [Color] = [
@@ -47,6 +49,8 @@ struct ArtifactChart: View {
                 if drawing == .bar && lyingBars { bars(lying: true) } else if drawing == .bar { bars(lying: false) } else { lines }
             }
         }
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { widthState.wrappedValue = $0 }
         .accessibilityElement(children: .contain)
     }
 
@@ -69,12 +73,12 @@ struct ArtifactChart: View {
 
     /// Long or many names need a line each: the bars lie down.
     private var lyingBars: Bool {
-        let letters = room.map { Int($0.width / 8.6) } ?? (island ? 32 : 72)
+        let letters = Int(width / 8.6)
         return spec.labels.reduce(0) { $0 + max($1.count, 3) } > letters || spec.labels.count > 16
             || spec.labels.count * spec.series.count > (island ? 24 : letters * 2 / 3)
     }
 
-    private var width: CGFloat { room?.width ?? (island ? 300 : 620) }
+    private var width: CGFloat { room?.width ?? widthState.wrappedValue ?? (island ? 280 : 620) }
     private var height: CGFloat { room.map { max(200, $0.height - (spec.series.count > 1 ? 32 : 0)) } ?? (island ? 160 : 240) }
 
     private func bars(lying: Bool) -> some View {
@@ -87,7 +91,7 @@ struct ArtifactChart: View {
         let thickness = min(max(least, given), least * 2)
         let row = count * (thickness + 2) + 10
         // At most 32 points (56 in the panel), less when many stand side by side.
-        let upright = min(room == nil ? 32 : 56, width / CGFloat(spec.labels.count * spec.series.count) * 0.7)
+        let upright = min(room == nil ? 32 : 56, (width - (labelled ? 0 : 40)) / CGFloat(spec.labels.count * spec.series.count) * 0.7)
         // Bars of one label touch but for a small gap, whatever room the label has.
         let group = CGFloat(spec.series.count) * (upright + 2)
         let all = spec.series.flatMap(\.values).compactMap { $0 }
@@ -205,7 +209,7 @@ struct ArtifactChart: View {
     /// As many labels as fit side by side, evenly spaced from the first.
     private var ticks: [Int] {
         let longest = CGFloat(min(spec.labels.map(\.count).max() ?? 1, 18)) * 6.5 + 14
-        let room = max(2, Int((island ? 300 : width - 20) / longest))
+        let room = max(2, Int((island ? width : width - 20) / longest))
         return Array(stride(from: 0, to: spec.labels.count, by: max(1, Int((Double(spec.labels.count) / Double(room)).rounded(.up)))))
     }
 
@@ -216,7 +220,7 @@ struct ArtifactChart: View {
         let values = spec.series[0].values.map { $0 ?? 0 }
         let sum = values.reduce(0, +)
         // Beside the ring where there is room, else below it.
-        let stacked = room.map { $0.width < 440 } ?? false
+        let stacked = !island && width < (room == nil ? 340 : 440)
         let ring = room.map { min(stacked ? $0.width * 0.7 : $0.width * 0.45, max(170, $0.height), 340) } ?? (island ? 110 : 170)
         let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.x3)) : AnyLayout(HStackLayout(spacing: Space.x3))
         return layout {

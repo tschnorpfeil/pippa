@@ -200,6 +200,10 @@ struct TableView: View {
             head(widths, numeric)
                 .background(Theme.chatInset)
                 .overlay(alignment: .bottom) { Rectangle().fill(Theme.hairline).frame(height: 1) }
+                // Rows that have passed under the heading do not come out again above it. At rest the table's edge cuts this off.
+                .background(alignment: .top) {
+                    Rectangle().fill(Color(nsColor: Theme.chatTint)).frame(height: Self.fade * 2).offset(y: -Self.fade * 2)
+                }
                 .zIndex(1)
                 // Follows the window's edge while its rows scroll by. Moved while drawing, so nothing is laid out again.
                 .visualEffect { [island, large] content, proxy in content.offset(y: island ? 0 : Self.stick(proxy, below: large ? 0 : Self.fade)) }
