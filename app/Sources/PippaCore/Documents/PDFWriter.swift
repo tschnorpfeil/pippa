@@ -94,6 +94,12 @@ enum PDFWriter {
     }
 
     static func data(markdown: String, paper: PaperSize, title: String?) throws -> Data {
+        try data(blocks: MarkdownBlock.parse(markdown), pictures: [:], paper: paper, title: title)
+    }
+
+    /// `pictures`: what stands for an artifact, by the place of its block. `onePage`: a sheet as long as the text.
+    static func data(blocks: [MarkdownBlock], pictures: [Int: [DocumentPicture]], paper: PaperSize, title: String?, onePage: Bool = false) throws -> Data {
+        var paper = paper
         let left = paper.margins.left, width = paper.textWidth
         let body = 10.5
         var pieces: [Piece] = []
@@ -110,7 +116,7 @@ enum PDFWriter {
         }
 
         var numbers = ListNumbers()
-        for block in MarkdownBlock.parse(markdown) {
+        for (place, block) in blocks.enumerated() {
             if case .list = block {} else { numbers.reset() }
             switch block {
             case .paragraph(let value): text(attributed(value, size: body, printed: true), before: 8)
@@ -120,7 +126,7 @@ enum PDFWriter {
             case .list(let items, let ordered):
                 for (index, item) in items.enumerated() {
                     let level = min(item.indent, 3)
-                    let marker = ordered ? "\(numbers.next(item))." : level == 0 ? "•" : "–"
+                    let marker = ordered ? "\(numbers.next(item))." : item.check.map { $0.done ? "☑" : "☐" } ?? (level == 0 ? "•" : "–")
                     let step = 18.0
                     text(attributed(item.text, size: body, printed: true), indent: step * Double(level + 1), before: index == 0 ? 8 : 3,
                          marker: NSAttributedString(string: marker, attributes: [.font: font(body), .foregroundColor: ink]),
@@ -129,8 +135,19 @@ enum PDFWriter {
             case .quote(let value): text(attributed(value, size: body, color: quiet, printed: true), indent: 14, before: 8, bar: true)
             case .code(let value):
                 text(NSAttributedString(string: value, attributes: [.font: font(body, mono: true), .foregroundColor: ink]), indent: 8, before: 8, spacing: 1.2)
+            case .artifact where pictures[place]?.isEmpty == false:
+                for (index, picture) in pictures[place]!.enumerated() {
+                    guard let image = picture.image else { continue }
+                    let size = picture.size(textWidth: width, pageHeight: paper.height - paper.margins.top - paper.margins.bottom)
+                    pieces.append(Piece(height: size.height, spaceBefore: index == 0 ? 10 : 0, draw: { context, top in
+                        context.interpolationQuality = .high
+                        context.draw(image, in: CGRect(x: left + (width - size.width) / 2, y: top - size.height, width: size.width, height: size.height))
+                    }))
+                }
+            case .artifact(let artifact) where artifact.kind == .draft:
+                text(NSAttributedString(string: artifact.source, attributes: [.font: font(body), .foregroundColor: ink, .ligature: 0]), indent: 14, before: 10, bar: true)
             case .artifact(let artifact):
-                // A drawing or draft has no picture here: its own text, so nothing is silently missing.
+                // A drawing has no picture here: its own text, so nothing is silently missing.
                 text(NSAttributedString(string: artifact.source, attributes: [.font: font(body, mono: true), .foregroundColor: ink]), indent: 8, before: 8, spacing: 1.2)
             case .table(let header, let rows): pieces += table(header, rows, left: left, width: width)
             case .rule:
@@ -139,6 +156,8 @@ enum PDFWriter {
                 }))
             }
         }
+
+        if onePage { paper.height = pieces.reduce(paper.margins.top + paper.margins.bottom + 1) { $0 + $1.spaceBefore + $1.height } }
 
         // Pagination.
         let top = paper.height - paper.margins.top, bottom = paper.margins.bottom

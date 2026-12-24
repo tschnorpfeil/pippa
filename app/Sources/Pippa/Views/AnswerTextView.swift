@@ -54,6 +54,13 @@ final class AnswerTextModel {
         if born == nil { settle() }
     }
 
+    /// The text is set again from its beginning; what stays the same is not touched.
+    func restart() {
+        open = NSAttributedString(attributedString: storage)
+        fixed = 0
+        settle()
+    }
+
     /// Dates she worked out herself, marked in the text. Marks are not part of the text: copying leaves them out.
     func mark(_ words: [String]) {
         guard words != marks else { return }
@@ -145,7 +152,7 @@ final class AnswerTextView: NSTextView {
         setContentHuggingPriority(.required, for: .vertical)
     }
 
-    func detach() { SelectionBar.shared.hide(for: self); model.detach(self) }
+    func detach() { AnswerSelectionBar.shared.hide(for: self); model.detach(self) }
 
     /// The size in a column of `width`. Laid out again only for another width; new words extend what is there.
     func fittingSize(width: CGFloat?) -> CGSize {
@@ -208,23 +215,23 @@ final class AnswerTextView: NSTextView {
 
     override func mouseDown(with event: NSEvent) {
         selecting = true
-        SelectionBar.shared.hide()
+        AnswerSelectionBar.shared.hide()
         super.mouseDown(with: event)
         selecting = false
-        if selectedRange().length > 0 { SelectionBar.shared.offer(for: self) }
+        if selectedRange().length > 0 { AnswerSelectionBar.shared.offer(for: self) }
     }
 
     override func setSelectedRanges(_ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting: Bool) {
         let before = selectedRange()
         super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelecting)
         guard !selecting, !stillSelecting, selectedRange() != before else { return }
-        if selectedRange().length == 0 { SelectionBar.shared.hide(for: self) } else { SelectionBar.shared.offer(for: self) }
+        if selectedRange().length == 0 { AnswerSelectionBar.shared.hide(for: self) } else { AnswerSelectionBar.shared.offer(for: self) }
     }
 
     /// The system's menu keeps all it has; ours come first and the bar makes way for it.
     override func menu(for event: NSEvent) -> NSMenu? {
         let menu = super.menu(for: event)
-        SelectionBar.shared.hide()
+        AnswerSelectionBar.shared.hide()
         if let menu, selectedRange().length > 0 { addSteps(to: menu) }
         return menu
     }
@@ -239,7 +246,7 @@ final class AnswerTextView: NSTextView {
 
     /// Esc puts the bar away and leaves the selection.
     override func cancelOperation(_ sender: Any?) {
-        if SelectionBar.shared.isShown { SelectionBar.shared.hide() } else { nextResponder?.tryToPerform(#selector(cancelOperation(_:)), with: sender) }
+        if AnswerSelectionBar.shared.isShown { AnswerSelectionBar.shared.hide() } else { nextResponder?.tryToPerform(#selector(cancelOperation(_:)), with: sender) }
     }
 
     override func accessibilityCustomActions() -> [NSAccessibilityCustomAction]? {

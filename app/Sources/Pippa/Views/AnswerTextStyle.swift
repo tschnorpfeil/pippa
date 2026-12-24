@@ -20,7 +20,9 @@ enum AnswerTextStyle {
 
     static func isText(_ block: MarkdownBlock) -> Bool {
         switch block {
-        case .paragraph, .heading, .list, .quote: true
+        case .paragraph, .heading, .quote: true
+        // Boxes to tick are buttons (`MarkdownList`).
+        case .list(let items, _): !items.contains { $0.check != nil }
         case .table, .code, .artifact, .rule: false
         }
     }

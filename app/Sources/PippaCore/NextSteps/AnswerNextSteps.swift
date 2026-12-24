@@ -170,7 +170,7 @@ public enum AnswerNextSteps {
         for case .table(let header, let rows) in blocks where (3...30).contains(rows.count) && header.count >= 2 {
             // Something to name the bars by, and a column that is all numbers.
             let columns = header.indices.map { column in rows.map { column < $0.count ? InlineText.plain($0[column]).trimmingCharacters(in: .whitespaces) : "" } }
-            let numbers = columns.dropFirst().filter { cells in cells.allSatisfy { InlineText.isNumeric($0) } && Set(cells).count > 1 }
+            let numbers = columns.dropFirst().filter { cells in cells.allSatisfy { ColumnReader.isNumber($0) } && Set(cells).count > 1 }
             guard !numbers.isEmpty, columns[0].allSatisfy({ !$0.isEmpty }), Set(columns[0]).count == rows.count else { continue }
             return NextStep(kind: .chart, title: L("Show as a chart", table: "Core"),
                             action: .send(L("Show me this table as a chart.", table: "Core", language: language)))

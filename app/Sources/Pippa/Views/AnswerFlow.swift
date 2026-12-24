@@ -43,6 +43,8 @@ final class AnswerFlow {
     private var taken = 0, takenParts = 0
     private var last: MarkdownBlock?
     private var live = false
+    /// More is coming, also where no clock runs (a text without `words`).
+    private var isGrowing = false
     private var words: LiveWords?
     private var grew: AnyCancellable?
     private var timer: Timer?
@@ -57,6 +59,7 @@ final class AnswerFlow {
     /// Brings `parts` up to `text`. While `live`, the words come from `words` and this only starts the clock.
     func show(_ text: String, highlights: [String], style: MarkdownStyle, live: Bool, words: LiveWords?) {
         render.style = style
+        isGrowing = live
         if live, let words {
             let starts = !self.live
             self.live = true
@@ -71,7 +74,7 @@ final class AnswerFlow {
             stop()
             grew = nil
             self.words = nil
-            if reveal.finish(text) || ends || parts.isEmpty { rebuild(born: nil) }
+            if reveal.finish(text, ended: !live) || ends || parts.isEmpty { rebuild(born: nil) }
             for part in parts { if case .text(let model) = part.content { model.mark(highlights) } }
             AnswerStreamBench.shown?(reveal.accounted)
         }
@@ -143,11 +146,13 @@ final class AnswerFlow {
     /// Takes in newly closed blocks for good and puts the open ones after them.
     private func rebuild(born: Double?) {
         if reveal.restarts != restarts {
+            // Another text, usually with one tick or one corrected draft: what is the same in it keeps its view.
             restarts = reveal.restarts
-            parts = []; taken = 0; takenParts = 0; last = nil
-            render = MarkdownRender(style: render.style)
+            taken = 0; takenParts = 0; last = nil
+            for part in parts { if case .text(let model) = part.content { model.restart() } }
         }
         let closed = reveal.closed, open = reveal.open
+        if !isGrowing { render.readNumbers(in: closed + open) }
         var next = Array(parts.prefix(takenParts)), previous = last
         var run: (model: AnswerTextModel, closed: NSMutableAttributedString, open: NSMutableAttributedString)?
         func finishRun() {
@@ -175,13 +180,19 @@ final class AnswerFlow {
                     model.set(closed: NSAttributedString(), open: AnswerTextStyle.code(text), born: born)
                     next.append(Part(id: index, content: .code(model)))
                 } else {
-                    next.append(Part(id: index, content: .block(render.block(block, id: index, live: live))))
+                    next.append(Part(id: index, content: .block(render.block(block, id: index, live: isGrowing && !isClosed))))
                 }
             }
             previous = block
             if isClosed { taken = index + 1; takenParts = next.count; last = block }
         }
         finishRun()
+        // Now it is known how the answer writes its numbers.
+        if !isGrowing {
+            for (place, part) in next.enumerated() where part.id < closed.count {
+                if case .block(let known) = part.content, case .table = known.content { next[place].content = .block(render.block(closed[part.id], id: part.id, live: false)) }
+            }
+        }
         parts = next
     }
 }

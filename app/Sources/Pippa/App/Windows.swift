@@ -6,8 +6,11 @@ import SwiftUI
 final class ChatWindow: NSObject, NSWindowDelegate {
     static let shared = ChatWindow()
     private var window: NSWindow?
+    /// Checks draw the chat in a window of their own: a question from Pippa must not bring this one in front of the person.
+    var staysClosed = false
 
     func show() {
+        guard !staysClosed else { return }
         if window == nil {
             // Leave space around a new window on smaller MacBooks. Saved user frames still take precedence.
             let available = NSScreen.main?.visibleFrame.size ?? NSSize(width: 1280, height: 900)
@@ -39,6 +42,9 @@ final class ChatWindow: NSObject, NSWindowDelegate {
     }
 
     var isKey: Bool { window?.isKeyWindow == true }
+    /// ⌘Z in the window. It is there before the window: what an earlier run deleted is offered again at launch.
+    let undoManager = UndoManager()
+    func windowWillReturnUndoManager(_ window: NSWindow) -> UndoManager? { undoManager }
     func hide() {
         stopDictationIfWindowOwned()
         window?.orderOut(nil)

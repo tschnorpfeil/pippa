@@ -24,6 +24,11 @@ struct SelectedQuote: Codable, Equatable {
     }
 }
 
+extension Collection where Element == ChatMessage {
+    /// The selected text a passage is, when the question about it was picked up again (`ChatModel.edit`).
+    func selection(quoted quote: String) -> SelectedQuote? { lazy.compactMap(\.selection).first { $0.text == quote } }
+}
+
 /// Questions about text the person selected in another app (`IslandSelection`).
 extension ChatModel {
     /// Sends `words` and the selected text, in a new conversation unless one is named. The AI on this Mac, or one with Mac
@@ -47,9 +52,8 @@ extension ChatModel {
         let id = conversation ?? UUID().uuidString.lowercased()
         let message = SelectionPrompt.message(words, task: quote.task, text: quote.text, app: quote.app)
         // The app in front needs no line of its own: the message says where the text is from.
-        let prompt = Self.prompt(message, files: files.map(\.path), frontApp: nil, undone: undoneNotes[id] ?? [])
-        undoneNotes[id] = nil
-        ask(words, files: files.map(\.path), outgoing: .local(prompt), in: id, destination: destination?.label)
+        let prompt = Self.prompt(message, files: files.map(\.path), frontApp: nil, undone: undoneNotes[id] ?? [], changed: changesForPi(in: id))
+        ask(words, files: files.map(\.path), outgoing: .local(prompt), in: id, destination: destination?.label, tells: news(in: id))
         if let index = conversations.firstIndex(where: { $0.id == id }),
            let question = conversations[index].messages.last(where: { $0.role == .user })?.id {
             update(question, in: id) { $0.selection = quote }

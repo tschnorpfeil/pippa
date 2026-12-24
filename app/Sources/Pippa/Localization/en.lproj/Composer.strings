@@ -3,3 +3,149 @@
   Module Pippa, looked up with T("…", table: "Composer"): the question field, the command palette, @ and /.
   Key = the English text itself. Format: "English key" = "Translation";
 */
+
+/* The command palette (⌘K) and the menus. */
+"Go to Anything" = "Go to Anything";
+"Go to Anything…" = "Go to Anything…";
+"Conversations, actions, files, settings…" = "Conversations, actions, files, settings…";
+"Conversations" = "Conversations";
+"Actions" = "Actions";
+"Routines" = "Routines";
+"Settings" = "Settings";
+"Files" = "Files";
+"Recent Conversations" = "Recent Conversations";
+"Recent Files" = "Recent Files";
+"Show all %lld in the list" = "Show all %lld in the list";
+"Nothing here matches “%@”." = "Nothing here matches “%@”.";
+"Choose" = "Choose";
+"Ask about it" = "Ask about it";
+"Run now" = "Run now";
+"Paused" = "Paused";
+"Shortcut %@" = "Shortcut %@";
+"View" = "View";
+"Add Files…" = "Add Files…";
+"Export as PDF…" = "Export as PDF…";
+"Export as Markdown…" = "Export as Markdown…";
+"Rename Conversation…" = "Rename Conversation…";
+"Pin Conversation" = "Pin Conversation";
+"Unpin Conversation" = "Unpin Conversation";
+"Delete Conversation" = "Delete Conversation";
+"Bring Back Deleted Conversations" = "Bring Back Deleted Conversations";
+"Search Conversations" = "Search Conversations";
+"Go to the Question Field" = "Go to the Question Field";
+"Previous Conversation" = "Previous Conversation";
+"Next Conversation" = "Next Conversation";
+"Show or Hide the Side Panel" = "Show or Hide the Side Panel";
+"Details of This Conversation" = "Details of This Conversation";
+"Pippa’s Browser" = "Pippa’s Browser";
+
+/* Words an action or a settings page is found by, in every language at once; never shown. */
+"new chat conversation start ask" = "new chat conversation start ask";
+"add files attach document photo open" = "add files attach document photo open";
+"export pdf save share conversation" = "export pdf save share conversation";
+"export markdown save share conversation" = "export markdown save share conversation";
+"rename conversation title name" = "rename conversation title name";
+"pin unpin conversation keep top favorite" = "pin unpin conversation keep top favorite";
+"delete remove conversation trash" = "delete remove conversation trash";
+"undo restore bring back deleted" = "undo restore bring back deleted";
+"search find text conversations" = "search find text conversations";
+"question field write type composer" = "question field write type composer";
+"for you prepared routines desk" = "for you prepared routines desk";
+"previous conversation back" = "previous conversation back";
+"next conversation forward" = "next conversation forward";
+"side panel sidebar show hide" = "side panel sidebar show hide";
+"details sources facts read context info" = "details sources facts read context info";
+"browser web page internet" = "browser web page internet";
+"stop cancel end answer" = "stop cancel end answer";
+"settings preferences options" = "settings preferences options";
+"check updates new version" = "check updates new version";
+"settings island shortcut hotkey dock login start notices remember facts memory" = "settings island shortcut hotkey dock login start notices remember facts memory";
+"settings model online provider key sign in chatgpt claude gemini download web search sharing" = "settings model online provider key sign in chatgpt claude gemini download web search sharing";
+"settings allow access privacy mail calendar reminders photos contacts microphone files" = "settings allow access privacy mail calendar reminders photos contacts microphone files";
+"settings version new release" = "settings version new release";
+
+/* @: things on this Mac. */
+"Something on This Mac…" = "Something on This Mac…";
+"From this Mac" = "From this Mac";
+"Looking on this Mac…" = "Looking on this Mac…";
+"People" = "People";
+"Contacts" = "Contacts";
+"Appointments" = "Appointments";
+"Calendar" = "Calendar";
+"Reminders" = "Reminders";
+"Mails" = "Mails";
+"Mail" = "Mail";
+"Safari" = "Safari";
+"Safari Tabs" = "Safari Tabs";
+"No subject" = "No subject";
+"Not Available Yet" = "Not Available Yet";
+"%@ is not allowed yet" = "%@ is not allowed yet";
+"%@ are not allowed yet" = "%@ are not allowed yet";
+"%@ is not available yet" = "%@ is not available yet";
+"%@ are not available yet" = "%@ are not available yet";
+"%@ and %@" = "%@ and %@";
+"%lld more" = "%lld more";
+"Not allowed yet. Choose it and macOS asks you." = "Not allowed yet. Choose it and macOS asks you.";
+"Switched off. Choose it to open System Settings." = "Switched off. Choose it to open System Settings.";
+"Mail isn’t open. Choose it to open Mail." = "Mail isn’t open. Choose it to open Mail.";
+"Couldn’t be read. Choose it to try again." = "Couldn’t be read. Choose it to try again.";
+"With this online AI only files go along, after your check. Everything else stays on this Mac." = "With this online AI only files go along, after your check. Everything else stays on this Mac.";
+"Quoted passage" = "Quoted passage";
+"Pasted Picture" = "Pasted Picture";
+
+/* /: what Pippa can do. */
+"What Pippa Can Do" = "What Pippa Can Do";
+"What Pippa Can Do…" = "What Pippa Can Do…";
+"Skill" = "Skill";
+"The web search is switched off in Settings." = "The web search is switched off in Settings.";
+
+/* The conversation list. */
+"%lld selected" = "%lld selected";
+"Export" = "Export";
+"Delete %lld Conversations" = "Delete %lld Conversations";
+"Conversation deleted" = "Conversation deleted";
+"%lld conversations deleted" = "%lld conversations deleted";
+"The conversation couldn’t be deleted. Check that this Mac has free space, then try again." = "The conversation couldn’t be deleted. Check that this Mac has free space, then try again.";
+"%lld conversations couldn’t be deleted. Check that this Mac has free space, then try again." = "%lld conversations couldn’t be deleted. Check that this Mac has free space, then try again.";
+"%lld more. Type another word to narrow it down." = "%lld more. Type another word to narrow it down.";
+
+/* A conversation as a document. */
+"Conversation" = "Conversation";
+"Conversation with Pippa, %@" = "Conversation with Pippa, %@";
+"You" = "You";
+"With: %@" = "With: %@";
+"Read: %@" = "Read: %@";
+"Web pages" = "Web pages";
+"Photos" = "Photos";
+"Export Here" = "Export Here";
+"Pippa couldn’t save the export." = "Pippa couldn’t save the export.";
+"Choose another folder and try again." = "Choose another folder and try again.";
+
+/* Details. */
+"Goes along with your next question" = "Goes along with your next question";
+"You check each part before it leaves this Mac." = "You check each part before it leaves this Mac.";
+"In this conversation" = "In this conversation";
+"Read and added earlier" = "Read and added earlier";
+"You added it" = "You added it";
+"Sent to %@ with one question" = "Sent to %@ with one question";
+"Show all %lld" = "Show all %lld";
+"What Pippa has read here stays part of this conversation and can’t be taken back from it. A new conversation starts without it." = "What Pippa has read here stays part of this conversation and can’t be taken back from it. A new conversation starts without it.";
+"What Pippa remembers about you" = "What Pippa remembers about you";
+"Saved facts stay on this Mac: this online AI never gets them." = "Saved facts stay on this Mac: this online AI never gets them.";
+"Switched off in Settings, so no saved fact goes along." = "Switched off in Settings, so no saved fact goes along.";
+"Went along with this answer" = "Went along with this answer";
+"Not with this answer, goes along later" = "Not with this answer, goes along later";
+"Left out here, still saved" = "Left out here, still saved";
+"Leave out of this conversation" = "Leave out of this conversation";
+"Take along again" = "Take along again";
+"Forget for good" = "Forget for good";
+"What you leave out no longer goes along from the next question on. Earlier answers here may have used it." = "What you leave out no longer goes along from the next question on. Earlier answers here may have used it.";
+"Room in this conversation" = "Room in this conversation";
+"%@ full" = "%@ full";
+"%@ answers your next question" = "%@ answers your next question";
+"The AI on this Mac answers your next question" = "The AI on this Mac answers your next question";
+"Nothing leaves this Mac." = "Nothing leaves this Mac.";
+"Nothing leaves this Mac except the words of a web search." = "Nothing leaves this Mac except the words of a web search.";
+"Your words and what Pippa reads for an answer go to %@." = "Your words and what Pippa reads for an answer go to %@.";
+"Only the words you type go to %@. Files, quotes and anything from this Mac go only after you check them." = "Only the words you type go to %@. Files, quotes and anything from this Mac go only after you check them.";
+"Change…" = "Change…";

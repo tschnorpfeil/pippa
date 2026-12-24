@@ -6,6 +6,9 @@ pippa-label: Go Through My Inbox
 pippa-label-de: Posteingang sichten
 pippa-prompt: Please go through my inboxes. What matters, and what should I do?
 pippa-prompt-de: Geh bitte meine Posteingänge durch. Was ist wichtig, und was sollte ich tun?
+pippa-needs: Reads your inboxes in Mail and changes nothing
+pippa-needs-de: Liest deine Posteingänge in Mail und ändert nichts
+pippa-uses: mac
 ---
 Nur wenn die Person ihre Mails sichten, ordnen oder nach Wichtigkeit sortieren lassen will:
 1. Umfang in einem Satz: gelesene Konten, Mails (shown von total), nicht lesbare Konten (accounts, status). Ist complete nicht true, sag, dass du nicht alles gesehen hast. Nie „alles erledigt“ oder „leer“, wenn ein Konto fehlt.

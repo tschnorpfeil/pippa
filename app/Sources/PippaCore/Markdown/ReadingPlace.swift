@@ -32,6 +32,9 @@ public struct ReadingPlace: Equatable, Sendable {
         }
     }
 
+    /// A search opened a place further up.
+    public mutating func leaveEnd() { follows = false }
+
     /// The person went to the end, asked something or opened another conversation.
     public mutating func toEnd() { follows = true }
 }

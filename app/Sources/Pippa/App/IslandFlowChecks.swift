@@ -298,6 +298,9 @@ enum IslandFlowChecks {
         for (name, note) in [("the old text", model.note), ("Undo", .placed(PlacedText(app: editor, element: SelectionHandle("field"), place: NSRange(), text: short, before: sentence)))] {
             let job = IslandSelection.Job(selection: SelectedText(app: editor, element: SelectionHandle("field"), text: sentence, range: nil, placing: .notAllowed), task: .shorten, conversation: "x")
             model.show(.nothing, job: job, note: note)
+            for id in ["another", "x"] where !ChatModel.shared.conversations.contains(where: { $0.id == id }) {
+                ChatModel.shared.conversations.append(Conversation(id: id, title: "", updated: Date(), messages: []))
+            }
             ChatModel.shared.delete("another")
             let kept = model.note != nil && model.job != nil
             ChatModel.shared.delete("x")

@@ -64,6 +64,8 @@ struct MessageView: View, Equatable {
                 }
                 .padding(.leading, 64)
             }
+            // Shared parts are named below the question already.
+            if let along = message.along, message.shared == nil { SentContext(along: along) }
             HStack(alignment: .bottom, spacing: Space.xs) {
                 // Quiet actions beside the bubble, shown on hover: no space taken below it.
                 HStack(spacing: Space.xxs) {
@@ -73,10 +75,8 @@ struct MessageView: View, Equatable {
                             openRoutineEditor(.fromText(message.text))
                         }
                     }
-                    if message.selection == nil {
-                        GhostButton(title: T("Edit", table: "App"), symbol: "pencil", compact: true) { chat.edit(message) }
-                            .disabled(answering)
-                    }
+                    GhostButton(title: T("Edit", table: "App"), symbol: "pencil", compact: true) { chat.edit(message) }
+                        .disabled(answering)
                 }
                 .opacity(hover ? 1 : 0)
                 .allowsHitTesting(hover)
@@ -124,6 +124,7 @@ struct MessageView: View, Equatable {
             if live || !message.text.isEmpty {
                 MarkdownText(text: message.text, highlights: live ? [] : message.unsupportedDates ?? [], live: live,
                              words: live ? chat.liveWords(of: message.id) : nil, message: message.id)
+                    .environment(\.answer, AnswerContext(chat: chat, message: message, live: live, undoing: undoing))
             }
             if !live, let dates = message.unsupportedDates, !dates.isEmpty { DateNote(dates: dates) }
             if !message.cards.isEmpty { ResultCardsView(cards: message.cards, arrivingFrom: seen?.cards).environment(\.fileCardChat, chat) }
@@ -188,6 +189,7 @@ struct MessageView: View, Equatable {
                     GhostButton(title: reading ? T("Stop reading aloud", table: "Answers") : T("Read aloud", table: "Answers"),
                                 symbol: reading ? "stop.fill" : "speaker.wave.2", compact: true) { chat.readAloud(message) }
                     CopyAnswerButton(markdown: message.text, compact: compact)
+                    if message.error == nil { ArtifactExportButton(kind: .answer) { ArtifactExport(answer: message, title: chat.current?.title ?? "Pippa") } }
                 }
                 if isLast && message.error == nil {
                     GhostButton(title: T("Ask Again", table: "App"), symbol: "arrow.clockwise", compact: compact) { chat.retry() }

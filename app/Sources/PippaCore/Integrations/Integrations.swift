@@ -169,6 +169,8 @@ public protocol AppIntegrations: Sendable {
     /// Occurrences overlapping `interval` from every event calendar, read only, sorted by start, at most `limit`
     /// (`total` says how many there were). Never asks for access; throws `accessDenied` without it.
     func events(in interval: DateInterval, limit: Int) async throws -> CalendarFetch
+    /// Whether the calendar still has the event with this id, on whatever day. Read only, never asks for access.
+    func hasEvent(id: String) async throws -> Bool
 }
 
 public extension AppIntegrations {
@@ -177,6 +179,7 @@ public extension AppIntegrations {
     func findMail(messageID: String) async throws -> MailMessage? { throw PippaError.notAvailable }
     func insertReply(_ draft: MailDraft) async throws -> MailInsertResult { throw PippaError.notAvailable }
     func events(in interval: DateInterval, limit: Int) async throws -> CalendarFetch { throw PippaError.notAvailable }
+    func hasEvent(id: String) async throws -> Bool { throw PippaError.notAvailable }
 }
 
 /// Stand-in without real apps: for PIPPA_DEMO=1, StubEngine and tests. Keeps everything in memory.
@@ -332,6 +335,11 @@ public final class DemoIntegrations: AppIntegrations, @unchecked Sendable {
             .filter { ($0.end > interval.start || ($0.end == $0.start && $0.start >= interval.start)) && $0.start < interval.end }
             .sorted { ($0.start, $0.title) < ($1.start, $1.title) }
         return CalendarFetch(events: Array(all.prefix(limit)), total: all.count, calendars: calendarNames)
+    }
+
+    public func hasEvent(id: String) async throws -> Bool {
+        try requireGranted(.calendar)
+        return lock.withLock { addedEvents.values.contains { $0.id == id } } || (calendarEvents ?? Self.sampleCalendar(now: created)).contains { $0.id == id }
     }
 
     /// Tests only: which ranges were read (no reading without access).

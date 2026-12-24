@@ -26,6 +26,12 @@ extension PippaMCPTools {
         }
         let line: String
         switch name {
+        // One thing picked with @: its name.
+        case "calendar_read" where input.id != nil:
+            let events = (data["days"] as? [[String: Any]])?.first?["events"] as? [[String: Any]]
+            line = L("Read %@: “%@”", table: "MCP", app, short(events?.first?["title"] as? String ?? ""))
+        case "reminders_read" where input.id != nil:
+            line = L("Read %@: “%@”", table: "MCP", app, short((data["reminders"] as? [[String: Any]])?.first?["title"] as? String ?? ""))
         case "calendar_read": line = L("Read Calendar: %@", table: "MCP", periodLabel(input, calendar: calendar))
         case "reminders_read":
             line = switch input.days {

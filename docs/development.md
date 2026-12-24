@@ -149,6 +149,42 @@ preview, Copy and **Open in Mail**, never direct send), events, reminders, photo
 in-process MCP server's own read and write notes (`PippaMCPService`). Answered approvals and `ask` choices stay as
 dimmed read-only `AnsweredQuestion` rows on `ChatMessage`.
 
+**Artifacts.** Charts, SVG drawings, HTML pages, drafts and tables are blocks of an answer (`MarkdownBlock`,
+`AnswerArtifact`). `ArtifactLibrary` offers those of finished answers to the panel and groups versions: same kind and name,
+or a table that clearly goes on; when unsure, separate. `ArtifactWorkspace` is the panel's view.
+
+- *Shut.* A page has no scripts, no network and no navigation: the policy and renamed tags in `ArtifactPage`, and a
+  second time the rule list and delegates in `ShutPage`. Pressing a link would already look its address up, so
+  `ArtifactPage.shut` takes every address out. A page can name its parts like what a script asks for
+  (`<img name="querySelectorAll">`): that script asks nothing of the page directly, and nobody takes its word. `ShutPage` accepts
+  a click, a key or VoiceOver only after a second look made another way (`ArtifactPage.look`, judged in Swift) found nothing;
+  otherwise a picture of the page stands there with a sentence. `ShutPageChecks` proves it with a listener on this Mac and
+  without a window, `ArtifactChecks` in the real view, each guard alone. Zoom, the ground for dark windows
+  (`ArtifactPage.dress`) and measuring are Pippa's own scripts in a content world of their own.
+- *Saved as SVG or HTML*, a file has none of these guards. `CleanMarkup` reads it as a tree and writes it anew from lists of
+  allowed elements, attributes and CSS properties; never patch its text. A drawing it cannot read, or whose file would show less
+  than Pippa does (animations, HTML inside it, any element it does not know), is not offered as SVG; words and shapes are
+  counted once more in the source and in the file. A saved page may be plainer than the one shown.
+- *Tables.* `ColumnReader` is the one reader for the screen, `LiveTable` and Excel. Money never has three decimals: "1.200 €"
+  and "€1,200" are thousands in any answer. Otherwise three digits behind one mark count only as the thousands of the answer's
+  language (`NumberConvention`), or where another cell of the column shows how it writes; else the cell is text in both.
+- *A sum has to prove itself* (`LiveTable.meaning`): one currency, a unit from a short list of quantities, or plain numbers
+  under a heading that counts, and no heading that says a rate or an average. Add to these lists, never an exception for what
+  must not be summed. A row is a total only if its label says so and its amount is the exact sum of the rows it closes; if
+  only the label says so, there is no sum and a hint.
+- *A finished table is read once*: `MarkdownRender` and `RenderedTable` keep what they read until the answer changes.
+  `--check-artifacts reading` counts it.
+- *While a table grows*, a word costs the cell it is in: `RenderedTable` keeps its finished rows, and only the columns in
+  sight are laid out. `--check-artifacts speed` holds this under 8 ms.
+- *What the person changes* changes the answer's text, so there is one text for the screen, the island, Copy, exports and a
+  hand-over: a tick (`MarkdownBlock.tick`) and a corrected draft (`MarkdownBlock.replaceDraft`). `DraftEdit` keeps the first
+  wording for Show Original, `ChatMessage.known` the text Pi knows; each question tells Pi the difference
+  (`AnswerChanges`) until it has answered one (`ChatModel.told`). An online AI without Mac access gets only typed words. An
+  answer still being written takes neither. Ask Again asks first when such work would go. **Add to Reminders** runs
+  `reminder_add`'s writer with its journal, receipts and Undo.
+- *Export.* `ArtifactExport` paints drawings with the same shut web view, always on a light ground, and hands them to the
+  document writers as finished pictures (`DocumentPicture`); tables stay tables.
+
 **Concurrency and follow-ups (`ChatModel`).** The composer's **One PDF** action (`PippaMCPService.makePDF`) runs in its
 own `PippaMCPTurns` alongside an active answer. Other conversations can queue one pending message while Pippa answers
 elsewhere; on dequeue, Pippa re-verifies settings, sharing rules and destination before sending. Mid-turn follow-ups
@@ -333,9 +369,11 @@ PIPPA_PI_CLI=<pi>/dist/bundle/cli.js node --experimental-strip-types --test runt
 node --test runtime/pippa-auth/*.test.mjs                               # Provider/login bridge, turn preparation with the bundled Pi (no network)
 node --experimental-strip-types --test runtime/pippa-local-server/test/autostart.test.mjs   # terminal autostart, fake server
 scripts/check-downloads.sh                                              # downloader fixtures; build PippaChecks first
-app/.build/debug/Pippa --check-approvals                                # questions, conversation files, the side panel, answers, the start page and For You, no window on screen
-app/.build/debug/Pippa --check-answers                                  # the part of it about answers: words arriving, selection, next steps, editing
-app/.build/debug/Pippa --bench-answer                                   # main-thread time and lag of an arriving answer, three recorded patterns
+scripts/while-locked.sh app/.build/debug/Pippa --check-approvals        # questions, conversation files, the side panel, the keyboard, answers, the start page and For You, no window on screen
+scripts/while-locked.sh app/.build/debug/Pippa --check-answers          # the part of it about answers: words arriving, selection, next steps, editing
+scripts/while-locked.sh app/.build/debug/Pippa --bench-answer           # main-thread time and lag of an arriving answer, three recorded patterns
+PIPPA_KEYBOARD_CHECKS=1 scripts/while-locked.sh app/.build/debug/Pippa --check-approvals        # only ⌘K, @, /, what may leave the Mac, deleting with Undo
+scripts/while-locked.sh app/.build/debug/Pippa --check-artifacts [files|guards|dark|work|panel|answers|speed|reading|list|reminders]    # its artifact part alone (list: beside a wide conversation list); PIPPA_ARTIFACT_PICTURES=<folder> keeps the pictures
 app/.build/debug/Pippa --snapshot <folder>                              # sample windows as PNGs, no system glass
 PIPPA_TODAY_CHECKS=1 app/.build/debug/Pippa --check-approvals           # only the start page and For You; the same switch works for PippaChecks
 PIPPA_SNAPSHOT_LIVE=1 app/.build/debug/Pippa --snapshot <folder>        # the same, drawn by the window server with Liquid Glass
@@ -572,7 +610,7 @@ defaults domain, so back up that preferences file first.
 
 | What | Where |
 |---|---|
-| Conversations (`conversations/`), Pi sessions (`pi-sessions/`), Pi's working folder (`pi-work/`), `memory.md`, `Backups/`, web settings (`pi-web/`), `journal.sqlite`, oMLX and its model (`omlx/`), the Python runtime (`mlx-runtime/`), `settings.json` | `~/Library/Application Support/Pippa/` |
+| Conversations (`conversations/`), deleted ones while Undo works, then in the Trash (`deleted-conversations/`), Pi sessions (`pi-sessions/`), Pi's working folder (`pi-work/`), `memory.md`, `Backups/`, web settings (`pi-web/`), `journal.sqlite`, oMLX and its model (`omlx/`), the Python runtime (`mlx-runtime/`), `settings.json` | `~/Library/Application Support/Pippa/` |
 | Tool results (`Results/`), read mails and their attachments (`Inbox/`), `pippa.lock` | `~/Library/Caches/Pippa/` |
 | Preferences | `~/Library/Preferences/io.github.tschnorpfeil.pippa.plist` |
 | Log `pippa.log` (version and events, no file contents; `PIPPA_LOG_DIR` overrides) | `~/Library/Logs/Pippa/` |

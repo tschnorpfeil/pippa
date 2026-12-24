@@ -20,6 +20,7 @@ struct AnswerBody: NSViewRepresentable {
     func updateNSView(_ view: AnswerBodyView, context: Context) {
         context.coordinator.show(text, highlights: highlights, style: style, live: live, words: words)
         view.message = message
+        view.answer = context.environment.answer
         view.show(context.coordinator.parts, live: live)
     }
 
@@ -40,6 +41,9 @@ final class AnswerBodyView: NSView {
     }
 
     var message: UUID?
+    /// What the boxes, drafts and tables of this answer work with. Each block has a SwiftUI graph of its own, so it is
+    /// handed on by hand.
+    var answer: AnswerContext? { didSet { if answer != oldValue { for row in rows { (row.view as? AnswerBlockHost)?.answer = answer } } } }
     private let flow: AnswerFlow
     private let style: MarkdownStyle
     private var rows: [Row] = []
@@ -92,7 +96,7 @@ final class AnswerBodyView: NSView {
 
     private func view(for part: AnswerFlow.Part) -> NSView {
         if case .text(let model) = part.content { return AnswerTextView(model: model) }
-        let host = AnswerBlockHost(part: part, style: style, width: width)
+        let host = AnswerBlockHost(part: part, style: style, width: width, answer: answer)
         host.resized = { [weak self] in self?.blockResized() }
         return host
     }
@@ -141,8 +145,13 @@ final class AnswerBlockHost: NSHostingView<AnswerBlockView> {
     var resized: (() -> Void)?
     private var known: CGFloat?
 
-    init(part: AnswerFlow.Part, style: MarkdownStyle, width: CGFloat) {
-        super.init(rootView: AnswerBlockView(part: part, style: style, width: width))
+    private let edge: VisibleEdge
+    private var scrolled: NSObjectProtocol?
+
+    init(part: AnswerFlow.Part, style: MarkdownStyle, width: CGFloat, answer: AnswerContext?) {
+        let edge = VisibleEdge()
+        self.edge = edge
+        super.init(rootView: AnswerBlockView(part: part, style: style, width: width, answer: answer, edge: edge))
         sizingOptions = [.intrinsicContentSize]
         // The window's bar and the composer lie over the conversation: that is the scroll view's business.
         safeAreaRegions = []
@@ -151,10 +160,43 @@ final class AnswerBlockHost: NSHostingView<AnswerBlockView> {
     @available(*, unavailable) required init?(coder: NSCoder) { nil }
     @available(*, unavailable) required init(rootView: AnswerBlockView) { fatalError() }
 
+    var answer: AnswerContext? {
+        get { rootView.answer }
+        set { rootView.answer = newValue; known = nil }
+    }
+
+    // MARK: The edge of the window
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let scrolled { NotificationCenter.default.removeObserver(scrolled) }
+        scrolled = nil
+        guard window != nil, let clip = enclosingScrollView?.contentView else { return }
+        clip.postsBoundsChangedNotifications = true
+        scrolled = NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: clip, queue: nil) { [weak self] _ in
+            MainActor.assumeIsolated { self?.findEdge() }
+        }
+        findEdge()
+    }
+
+    override func setFrameOrigin(_ origin: NSPoint) {
+        super.setFrameOrigin(origin)
+        findEdge()
+    }
+
+    /// Only a table that passes under the window's bar hears of it (`TableView`).
+    private func findEdge() {
+        guard case .block(let block) = rootView.part.content, case .table = block.content, let scroll = enclosingScrollView else { return }
+        let clip = scroll.contentView, top = NSPoint(x: 0, y: clip.bounds.minY + scroll.contentInsets.top)
+        let y = min(max(convert(top, from: clip).y, -VisibleEdge.near), bounds.height)
+        if y != edge.y { edge.y = y }
+    }
+
     func shows(_ part: AnswerFlow.Part) -> Bool { rootView.part.id == part.id && !part.isText }
 
     func show(_ part: AnswerFlow.Part, width: CGFloat) {
-        rootView = AnswerBlockView(part: part, style: rootView.style, width: width)
+        rootView.part = part
+        rootView.width = width
         known = nil
     }
 
@@ -174,10 +216,31 @@ final class AnswerBlockHost: NSHostingView<AnswerBlockView> {
     }
 }
 
+/// Where the conversation's visible part begins, in the block's own coordinates. A block's graph knows nothing of the scroll
+/// view around it.
+@MainActor @Observable
+final class VisibleEdge {
+    /// Further below the edge than this nothing depends on it.
+    static let near: CGFloat = 32
+    var y: CGFloat = -near
+    nonisolated static let space = "pippa.block"
+}
+
+private struct VisibleEdgeKey: EnvironmentKey { static var defaultValue: VisibleEdge? { nil } }
+
+extension EnvironmentValues {
+    var visibleEdge: VisibleEdge? {
+        get { self[VisibleEdgeKey.self] }
+        set { self[VisibleEdgeKey.self] = newValue }
+    }
+}
+
 struct AnswerBlockView: View {
     var part: AnswerFlow.Part
     var style: MarkdownStyle
     var width: CGFloat
+    var answer: AnswerContext?
+    var edge: VisibleEdge?
 
     var body: some View {
         Group {
@@ -192,5 +255,8 @@ struct AnswerBlockView: View {
         .textSelection(.enabled)
         .frame(width: width, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
+        .coordinateSpace(.named(VisibleEdge.space))
+        .environment(\.answer, answer)
+        .environment(\.visibleEdge, edge)
     }
 }

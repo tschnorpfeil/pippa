@@ -20,6 +20,8 @@ struct Transcript: View {
     private final class Place {
         var reading = ReadingPlace()
         let glide = PageGlide()
+        /// The person has the wheel, the trackpad or the scroll bar.
+        var isScrolled = false
         /// Until then a conversation just opened settles at its end.
         var settlesUntil = Date.distantPast
         /// The room a running answer has taken. It keeps it when it ends, until the next question: the words do not
@@ -39,6 +41,30 @@ struct Transcript: View {
         var count: Int
     }
 
+    /// The message a search opened, tinted for a moment.
+    private let shownPassageState = State<UUID?>(initialValue: nil)
+
+    /// Goes to the passage a search opened, once more after the first layout, and marks its message for a moment.
+    private func showPassage(_ proxy: ScrollViewProxy) {
+        guard let target = chat.passage, target.conversation == conversation.id else { return }
+        chat.passage = nil
+        let place = placeState.wrappedValue
+        place.reading.leaveEnd()
+        place.settlesUntil = .distantPast
+        shownPassageState.wrappedValue = target.message
+        let anchor = UnitPoint(x: 0.5, y: target.position)
+        proxy.scrollTo(target.message, anchor: anchor)
+        Task { @MainActor in
+            for wait in [0, 80, 200] {
+                try? await Task.sleep(for: .milliseconds(wait))
+                // Until the person scrolls themselves.
+                if !place.isScrolled { proxy.scrollTo(target.message, anchor: anchor) }
+            }
+            try? await Task.sleep(for: .seconds(1.6))
+            withAnimation(Theme.Curve.fade) { shownPassageState.wrappedValue = nil }
+        }
+    }
+
     private var answeringHere: Bool { chat.isAnswering && chat.answeringID == conversation.id }
 
     private func errorFallback(for message: ChatMessage, isLast: Bool) -> MessageView.ErrorFallback? {
@@ -54,6 +80,10 @@ struct Transcript: View {
 
     var body: some View {
         let edit = answeringHere ? nil : chat.editScope
+        ScrollViewReader { proxy in page(proxy, edit: edit) }
+    }
+
+    private func page(_ proxy: ScrollViewProxy, edit: ChatModel.EditScope?) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 let settled = settledState.wrappedValue
@@ -74,6 +104,7 @@ struct Transcript: View {
                         // What an edited question will replace steps back.
                         .opacity(edit.map { index >= $0.index } ?? false ? 0.45 : 1)
                         .arrives(arrives, delay: message.role == .assistant ? Theme.stagger : 0)
+                        .background { if shownPassageState.wrappedValue == message.id { PassageMark() } }
                         .frame(minHeight: last && placeState.wrappedValue.held?.message == message.id ? placeState.wrappedValue.held?.height : nil, alignment: .top)
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { [placeState] height in
                             if last, answeringHere { placeState.wrappedValue.hold(message.id, height) }
@@ -102,6 +133,9 @@ struct Transcript: View {
         // Open at the end of the conversation, not at its top and then a jump.
         .defaultScrollAnchor(.bottom, for: .initialOffset)
         .scrollPosition(positionState.projectedValue)
+        .onScrollPhaseChange { _, phase in
+            placeState.wrappedValue.isScrolled = phase == .interacting || phase == .tracking || phase == .decelerating
+        }
         // The text above never moves for someone who scrolled up. At the end, a running answer moves on by the room it
         // reserves (`AnswerBodyView.reserve`), and a conversation just opened settles there.
         .onScrollGeometryChange(for: ReadingPlace.Geometry.self) { geometry in
@@ -136,8 +170,11 @@ struct Transcript: View {
             settle()
             positionState.wrappedValue.scrollTo(edge: .bottom)
             // Once more after the first layout: lazy rows only know their real height then.
-            Task { @MainActor in positionState.wrappedValue.scrollTo(edge: .bottom) }
+            Task { @MainActor in if placeState.wrappedValue.reading.follows { positionState.wrappedValue.scrollTo(edge: .bottom) } }
+            showPassage(proxy)
         }
+        // After what opening the conversation itself scrolls (`conversation.id` below).
+        .onChange(of: chat.passage) { _, _ in Task { @MainActor in showPassage(proxy) } }
         .onDisappear { Approvals.shared.dismiss("chat"); readAloud.stop() }
         .onChange(of: conversation.id) { _, id in
             readAloud.stop()
@@ -227,6 +264,14 @@ final class PageGlide {
         var glide: PageGlide
         func makeNSView(context: Context) -> NSView { let view = NSView(); glide.anchor = view; return view }
         func updateNSView(_ view: NSView, context: Context) { glide.anchor = view }
+    }
+}
+
+/// Behind the message a search opened: a quiet tint that goes away by itself.
+private struct PassageMark: View {
+    var body: some View {
+        RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(Theme.accentTint).padding(-Space.m)
+            .transition(.opacity).accessibilityHidden(true)
     }
 }
 

@@ -48,6 +48,8 @@ enum AnswerChecks {
     final class Stage {
         let window: NSWindow
         let chat = ChatModel.shared
+        /// The real Pi, back when the stage closes.
+        private let pi = ChatModel.shared.piSender
 
         init(_ messages: [ChatMessage], answering: Bool, width: CGFloat = 1000, height: CGFloat = 700) {
             Snapshots.reset()
@@ -65,7 +67,7 @@ enum AnswerChecks {
             window.orderFrontRegardless()
         }
 
-        func close() { window.orderOut(nil); window.contentView = nil; Approvals.shared.dismiss("chat") }
+        func close() { window.orderOut(nil); window.contentView = nil; Approvals.shared.dismiss("chat"); chat.piSender = pi }
 
         func views<V: NSView>(_ type: V.Type = V.self, in root: NSView? = nil) -> [V] {
             guard let root = root ?? window.contentView?.superview else { return [] }
@@ -208,11 +210,11 @@ enum AnswerChecks {
         for step in [true, false] {
             let stage = Stage([question, ended()], answering: false)
             let chat = stage.chat
-            defer { chat.piForCheck = nil; chat.composer = ShareComposer(); chat.offeredSteps = nil; stage.close() }
+            defer { chat.composer = ShareComposer(); chat.offeredSteps = nil; stage.close() }
             await stage.wait(0.6)
             func place() -> CGFloat? { stage.texts.last.map { $0.convert($0.bounds, to: nil).maxY.rounded() } }
             var during: CGFloat?
-            chat.piForCheck = { emit in
+            chat.piSender = { _, _, emit in
                 if step { emit(.toolStarted(id: "t1", name: "calendar_read", arguments: "{}", parent: nil)); await stage.wait(0.3) }
                 emit(.textDelta(sentence + "Zahlbar ist das bis zum \(deadline)."))
                 await stage.wait(1.2)
@@ -297,7 +299,7 @@ enum AnswerChecks {
         answer.run = run
         let stage = Stage([question, answer], answering: false)
         let chat = stage.chat
-        defer { SelectionBar.shared.hide(); chat.draft = ""; stage.close() }
+        defer { AnswerSelectionBar.shared.hide(); chat.draft = ""; stage.close() }
         await stage.wait(1.0)
         guard let text = stage.texts.first, let root = stage.window.contentView else { return check(false, "the answer is one text") }
         var bar: SelectionBarHost? { stage.views(SelectionBarHost.self).first }
@@ -327,11 +329,11 @@ enum AnswerChecks {
 
         // Esc puts it away, the selection stays; without a selection there is none.
         text.cancelOperation(nil)
-        check(!SelectionBar.shared.isShown && !text.selectedText.isEmpty, "Esc puts the bar away and keeps the selection")
+        check(!AnswerSelectionBar.shared.isShown && !text.selectedText.isEmpty, "Esc puts the bar away and keeps the selection")
         select("zwölf Monate")
-        let again = await stage.holds { SelectionBar.shared.isShown }
+        let again = await stage.holds { AnswerSelectionBar.shared.isShown }
         text.setSelectedRange(NSRange(location: 0, length: 0))
-        check(again && !SelectionBar.shared.isShown, "it goes with the selection")
+        check(again && !AnswerSelectionBar.shared.isShown, "it goes with the selection")
 
         // The menu of a right click, and the Edit menu.
         select("zwölf Monate")
@@ -339,7 +341,7 @@ enum AnswerChecks {
         let click = NSEvent.mouseEvent(with: .rightMouseDown, location: point, modifierFlags: [], timestamp: 0, windowNumber: stage.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
         let menu = click.flatMap(text.menu(for:))
         let actions = menu?.items.compactMap(\.action) ?? []
-        check(actions.starts(with: [#selector(AnswerTextView.askAboutSelection(_:)), #selector(AnswerTextView.addSelectionToReminders(_:))]) && actions.contains(#selector(NSText.copy(_:))) && !SelectionBar.shared.isShown,
+        check(actions.starts(with: [#selector(AnswerTextView.askAboutSelection(_:)), #selector(AnswerTextView.addSelectionToReminders(_:))]) && actions.contains(#selector(NSText.copy(_:))) && !AnswerSelectionBar.shared.isShown,
               "a right click has the two steps on top of the system's own menu, without the bar")
         let edit = AnswerTextView.menuItems().filter { !$0.isSeparatorItem }
         let on = edit.allSatisfy(text.validateUserInterfaceItem)
@@ -391,9 +393,9 @@ enum AnswerChecks {
 
         // Another conversation: nothing is left over.
         select("zwölf Monate")
-        _ = await stage.holds { SelectionBar.shared.isShown }
+        _ = await stage.holds { AnswerSelectionBar.shared.isShown }
         chat.showSample([Conversation(id: "other", title: "Other", updated: Date(), messages: [question])], current: "other", answering: false)
-        let gone = await stage.holds { !SelectionBar.shared.isShown }
+        let gone = await stage.holds { !AnswerSelectionBar.shared.isShown }
         check(gone, "in another conversation the bar is gone")
     }
 
@@ -404,7 +406,7 @@ enum AnswerChecks {
         let old = [first, answer, second, ended()]
         let stage = Stage(old, answering: false)
         let chat = stage.chat
-        defer { chat.piForCheck = nil; chat.composer = ShareComposer(); chat.problem = nil; stage.close() }
+        defer { chat.composer = ShareComposer(); chat.problem = nil; stage.close() }
         // The session Pi would have for it, in the checks' own home.
         let folder = PiSession.sessionDirectory, stamp = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -436,7 +438,7 @@ enum AnswerChecks {
         chat.edit(second)
         chat.draft = "Und was heißt das für mich?"
         var during: (messages: Int, session: String)?
-        chat.piForCheck = { _ in during = (chat.current?.messages.count ?? 0, session()); throw PiSession.Failure.model("Kaputt") }
+        chat.piSender = { _, _, _ in during = (chat.current?.messages.count ?? 0, session()); throw PiSession.Failure.model("Kaputt") }
         chat.send()
         _ = await stage.holds { !chat.isAnswering }
         check(during?.messages == 4 && during?.session.contains("Und was heißt das") == false && during?.session.contains("Was steht") == true, "sent, the old question and its answer are gone here and in Pi's session")
@@ -449,7 +451,7 @@ enum AnswerChecks {
         chat.problem = nil
         chat.edit(second)
         chat.draft = "Kürzer bitte"
-        chat.piForCheck = { emit in emit(.textDelta("Du zahlst 184,37 €.")); throw PiSession.Failure.model("Verbindung weg") }
+        chat.piSender = { _, _, emit in emit(.textDelta("Du zahlst 184,37 €.")); throw PiSession.Failure.model("Verbindung weg") }
         chat.send()
         _ = await stage.holds { !chat.isAnswering }
         let now = chat.current?.messages ?? []
@@ -458,7 +460,7 @@ enum AnswerChecks {
         check(chat.draft == "Etwas Angefangenes" && chat.editScope == nil, "and what was typed before is back")
 
         // An ordinary question never replaces anything.
-        chat.piForCheck = { emit in emit(.textDelta("Gern.")) }
+        chat.piSender = { _, _, emit in emit(.textDelta("Gern.")) }
         chat.draft = "Danke"
         chat.send()
         _ = await stage.holds { !chat.isAnswering }
@@ -467,13 +469,14 @@ enum AnswerChecks {
         chat.sendFromIsland(following: "check")
         _ = await stage.holds { !chat.isAnswering }
         check(chat.current?.messages.count == 8, "Pippa Island, which shows no notice, replaces nothing")
-        // The message field can't hold the text from the other app; without it "Kürze das" would ask about nothing.
+        // Without the text from the other app "Kürze das" would ask about nothing.
         chat.composer = ShareComposer()
         let field = SelectedText(app: FrontApp(name: "Notizen", bundleID: "com.apple.Notes", pid: 1), element: SelectionHandle("field"), text: "Ein Satz.",
                                  range: nil, placing: .notAllowed)
         chat.update(first.id, in: "check") { $0.selection = SelectedQuote(field, task: .shorten) }
         if let about = chat.current?.messages.first(where: { $0.id == first.id }) { chat.edit(about) }
-        check(chat.current?.messages.first?.selection != nil && chat.editScope == nil && chat.draft.isEmpty, "a question about text from another app is not edited without that text")
+        check(chat.along.quotes == ["Ein Satz."] && chat.editScope?.index == 0 && chat.current?.messages.selection(quoted: "Ein Satz.")?.app == "Notizen",
+              "a question about text from another app is edited with that text beside it, and its app stays known")
     }
 
     private final class SilentVoice: ReadingVoice {

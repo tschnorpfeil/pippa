@@ -10,6 +10,7 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { factDigest } from "./pippa-memory.ts";
 
 const payload = process.env.PIPPA_PI_PAYLOAD;
 const cli = process.env.PIPPA_PI_CLI
@@ -56,8 +57,8 @@ test("real Pi: memory section and remember, the new fact in the next session", {
 	const memoryFile = join(root, "memory.md");
 	writeFileSync(memoryFile, "- Prefers short answers\n");
 
-	const start = (id) => {
-		const env = { HOME: home, PATH: process.env.PATH, PI_OFFLINE: "1", PI_SKIP_VERSION_CHECK: "1", PI_TELEMETRY: "0",
+	const start = (id, extra = {}) => {
+		const env = { ...extra, HOME: home, PATH: process.env.PATH, PI_OFFLINE: "1", PI_SKIP_VERSION_CHECK: "1", PI_TELEMETRY: "0",
 			PIPPA_MEMORY_FILE: memoryFile };
 		const child = spawn(node, [cli, "--mode", "rpc", "--extension", join(here, "pippa-memory.ts"),
 			"--provider", "pippa-local", "--model", "m", "--no-context-files", "--no-approve", "--tools", "read,remember", "--system-prompt", "You are Pippa.",
@@ -74,7 +75,8 @@ test("real Pi: memory section and remember, the new fact in the next session", {
 			}
 		});
 		const until = (test, ms = 20_000) => events.find(test) ? Promise.resolve(events.find(test)) : new Promise((done, fail) => {
-			waiters.push({ test, done }); setTimeout(() => fail(new Error(`timeout; events: ${events.map((e) => e.type).join(" ")}`)), ms);
+			const timer = setTimeout(() => fail(new Error(`timeout; events: ${events.map((e) => e.type).join(" ")}`)), ms);
+			waiters.push({ test, done: (event) => { clearTimeout(timer); done(event); } });
 		});
 		const send = (command) => { const id = `r${++n}`; child.stdin.write(JSON.stringify({ ...command, id }) + "\n"); return until((e) => e.type === "response" && e.id === id); };
 		const settled = (count) => until(() => events.filter((e) => e.type === "agent_settled").length >= count);
@@ -97,6 +99,32 @@ test("real Pi: memory section and remember, the new fact in the next session", {
 		await two.ask("hallo", 1);
 		await two.stop();
 		assert.ok(JSON.stringify(requests.at(-1).messages[0]).includes("Lives in Köln"));
+		// What went along, by digest only.
+		const reported = (run) => run.events.filter((e) => e.type === "entry_appended" && e.entry?.customType === "pippa-memory").map((e) => e.entry.data.facts);
+		const all = ["Prefers short answers", "Lives in Köln"].map(factDigest);
+		assert.deepEqual(reported(two), [all]);
+
+		// The person leaves one fact out of a conversation that already had it: not one request after that holds it.
+		const three = start("topic-two", { PIPPA_MEMORY_WITHOUT: factDigest("Lives in Köln") });
+		await three.ask("noch etwas", 1);
+		await three.ask("und noch etwas", 2);
+		await three.stop();
+		assert.deepEqual(reported(three), [[all[0]], [all[0]]]);
+		for (const request of requests.slice(-2)) {
+			const sent = JSON.stringify(request);
+			assert.ok(sent.includes("hallo"), "the conversation goes on");
+			assert.ok(sent.includes("Prefers short answers"));
+			assert.ok(!sent.includes("Lives in Köln"), "a fact left out is not sent again");
+		}
+		assert.equal(readFileSync(memoryFile, "utf8"), "- Prefers short answers\n- Lives in Köln\n", "it stays saved");
+
+		// Every fact left out: the section goes, too.
+		const four = start("topic-two", { PIPPA_MEMORY_WITHOUT: all.join(",") });
+		await four.ask("weiter", 1);
+		await four.stop();
+		assert.deepEqual(reported(four), [[]]);
+		const last = JSON.stringify(requests.at(-1));
+		assert.ok(!last.includes("Prefers short answers") && !last.includes("Lives in Köln"));
 	} finally {
 		server.close();
 	}

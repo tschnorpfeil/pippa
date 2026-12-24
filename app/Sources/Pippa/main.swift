@@ -76,19 +76,21 @@ if let index = CommandLine.arguments.firstIndex(of: "--snapshot-press"), Command
     Task { @MainActor in exit(await PressSnapshots.run(into: folder)) }
     app.run()
 }
-// `Pippa --check-approvals`: the in-app question flow (Approvals), the conversation store, the side panel, the start
-// page and For You, without a window on screen. `PIPPA_TODAY_CHECKS=1`: only the last two, while working on them.
+// `Pippa --check-approvals`: the in-app question flow (Approvals), the conversation store, the side panel, the keyboard,
+// the start page and For You, without a window on screen. While working on them: `PIPPA_KEYBOARD_CHECKS=1` runs only the
+// keyboard, `PIPPA_TODAY_CHECKS=1` only the last two.
 if CommandLine.arguments.dropFirst().contains("--check-approvals") {
     Task { @MainActor in
+        if ProcessInfo.processInfo.environment["PIPPA_KEYBOARD_CHECKS"] == "1" { exit(await KeyboardChecks.run()) }
         if ProcessInfo.processInfo.environment["PIPPA_TODAY_CHECKS"] != nil { exit(await TodayPageChecks.run()) }
         let approvals = await ApprovalsChecks.run()
         let admission = await SharingRouteChecks.admission()
         let artifacts = await ArtifactChecks.run()
         let store = ConversationStoreChecks.run(), routes = SharingRouteChecks.run(), retry = AnswerRetryChecks.run()
-        let panel = await SidePanelChecks.run(), answers = await AnswerChecks.run(), island = await IslandFlowChecks.run()
+        let panel = await SidePanelChecks.run(), keyboard = await KeyboardChecks.run(), answers = await AnswerChecks.run(), island = await IslandFlowChecks.run()
         // Last: it leaves calm notices in their picture mode.
         let today = await TodayPageChecks.run()
-        exit(max(approvals, store, routes, admission, retry, artifacts, panel, answers, island, today))
+        exit(max(approvals, store, routes, admission, retry, artifacts, panel, keyboard, answers, island, today))
     }
     app.run()
 }
@@ -100,6 +102,13 @@ if CommandLine.arguments.dropFirst().contains("--check-answers") {
 // `Pippa --bench-answer`: how evenly and how cheaply an answer streams in, measured in the chat window off screen.
 if CommandLine.arguments.dropFirst().contains("--bench-answer") {
     Task { @MainActor in exit(await AnswerStreamBench.run()) }
+    app.run()
+}
+// `Pippa --check-artifacts [files|guards|dark|work|panel|answers|speed|reading|list|reminders]`: the artifact part of `--check-approvals`
+// alone, or one piece of it.
+if let index = CommandLine.arguments.firstIndex(of: "--check-artifacts") {
+    let part = CommandLine.arguments.dropFirst(index + 1).first
+    Task { @MainActor in exit(await ArtifactChecks.run(only: part)) }
     app.run()
 }
 // `Pippa --check-island [folder]`: how the island moves and how it closes, on the real island with made-up content; the

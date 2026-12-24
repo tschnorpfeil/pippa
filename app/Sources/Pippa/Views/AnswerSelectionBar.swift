@@ -6,8 +6,8 @@ import SwiftUI
 /// comes when the selection is made, not while it is dragged, moves with the text, and goes with the selection. The
 /// same steps are in the menu of a right click and, for the keyboard, in the Edit menu.
 @MainActor
-final class SelectionBar {
-    static let shared = SelectionBar()
+final class AnswerSelectionBar {
+    static let shared = AnswerSelectionBar()
 
     private weak var source: AnswerTextView?
     private var bar: SelectionBarHost?
@@ -151,7 +151,7 @@ struct SelectionBarView: View {
                 run(.copy)
             }
             if canRemind {
-                SelectionBarItem(title: T("Add to Reminders", table: "Answers"), symbol: "checklist", keys: "⇧⌘R", compact: compact) { run(.remind) }
+                SelectionBarItem(title: T("Add to Reminders", table: "Answers"), symbol: "checklist", keys: "⌥⌘R", compact: compact) { run(.remind) }
             }
         }
         .padding(Space.xs)
@@ -227,14 +227,14 @@ extension AnswerTextView {
 
     @objc func askAboutSelection(_ sender: Any?) {
         let passage = selectedText
-        SelectionBar.shared.hide()
+        AnswerSelectionBar.shared.hide()
         ChatModel.shared.askAbout(quote: passage)
     }
 
     @objc func addSelectionToReminders(_ sender: Any?) {
         guard let answer else { return }
         let passage = selectedText
-        SelectionBar.shared.hide()
+        AnswerSelectionBar.shared.hide()
         ChatModel.shared.addReminder(passage, from: answer)
     }
 
@@ -252,7 +252,8 @@ extension AnswerTextView {
     static func menuItems() -> [NSMenuItem] {
         let ask = NSMenuItem(title: T("Ask About Selection", table: "Answers"), action: #selector(askAboutSelection(_:)), keyEquivalent: "a")
         let remind = NSMenuItem(title: T("Add Selection to Reminders", table: "Answers"), action: #selector(addSelectionToReminders(_:)), keyEquivalent: "r")
-        for item in [ask, remind] { item.keyEquivalentModifierMask = [.command, .shift] }
+        ask.keyEquivalentModifierMask = [.command, .shift]
+        remind.keyEquivalentModifierMask = [.command, .option]
         return [.separator(), ask, remind]
     }
 }

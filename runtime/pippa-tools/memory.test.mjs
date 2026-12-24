@@ -107,3 +107,30 @@ test("extension without PIPPA_MEMORY_FILE (trial runs): facts stay in the proces
 	assert.match(event.systemPromptOptions.sections.memory, /Lives in Köln/);
 });
 
+
+test("facts left out of a conversation stay out of the section, and each question says which ones went along", async () => {
+	assert.equal(memory.factDigest("Wohnt in Köln"), "0479aa0fd6711f40", "the same name as in PersonalMemoryStore.digest");
+	const file = join(root, "left-out.md"), out = "Hausarzt ist Dr. Sommer";
+	await memory.writeFacts(file, ["Wohnt in Köln", out]);
+	const saved = { PIPPA_MEMORY_FILE: process.env.PIPPA_MEMORY_FILE, PIPPA_MEMORY_WITHOUT: process.env.PIPPA_MEMORY_WITHOUT };
+	process.env.PIPPA_MEMORY_FILE = file;
+	process.env.PIPPA_MEMORY_WITHOUT = ` ${memory.factDigest(out)}, ,nonsense`;
+	try {
+		const pi = standIn(), entries = [];
+		pi.appendEntry = (type, data) => entries.push({ type, data });
+		memory.default(pi);
+		await pi.emit("session_start", {});
+		const sections = {};
+		await pi.emit("before_agent_start", { systemPromptOptions: { sections } });
+		assert.match(sections.memory, /Wohnt in Köln/);
+		assert.doesNotMatch(sections.memory, /Sommer/);
+		await pi.emit("before_agent_start", {});
+		assert.deepEqual(entries, [
+			{ type: "pippa-memory", data: { v: 1, facts: [memory.factDigest("Wohnt in Köln")] } },
+			{ type: "pippa-memory", data: { v: 1, facts: [] } },
+		], "by digest only, and none where Pi takes no section");
+		assert.match(await readFile(file, "utf8"), /Sommer/, "it stays saved");
+	} finally {
+		for (const [name, value] of Object.entries(saved)) if (value === undefined) delete process.env[name]; else process.env[name] = value;
+	}
+});

@@ -87,6 +87,8 @@ struct Welcome: View {
                     .transition(.opacity)
             } else {
                 Composer(chat: chat, setup: setup, focusTrigger: focusTriggerState.wrappedValue)
+                    // Its list for "@" and "/" lies over what follows.
+                    .zIndex(1)
             }
             if showsDay {
                 DayCard(today: today)

@@ -30,13 +30,15 @@ extension ChatModel {
         })
     }
 
-    /// The person picks up their question again: its words and files go into the message field. What they had typed
-    /// there comes back afterwards. Not for a question about text from another app: the message field can't hold that text,
-    /// and the question would go out without it.
+    /// The person picks up their question again: its words, files and chips go into the message field. Text selected in
+    /// another app comes back as a passage; what it is stays known (`selection(quoted:)`). What they had typed there comes
+    /// back afterwards.
     func edit(_ message: ChatMessage) {
-        guard !isAnswering, message.role == .user, message.selection == nil, let id = currentID, current?.messages.contains(where: { $0.id == message.id }) == true else { return }
+        guard !isAnswering, message.role == .user, let id = currentID, current?.messages.contains(where: { $0.id == message.id }) == true else { return }
         if editing == nil { beforeEdit[id] = composer.isEmpty ? nil : composer }
-        composer = ShareComposer(text: message.text, files: message.files.map { URL(fileURLWithPath: $0) }, replaces: message.id)
+        var along = message.along ?? QuestionContext()
+        if let text = message.selection?.text, !along.quotes.contains(text) { along.quotes.insert(text, at: 0) }
+        composer = ShareComposer(text: message.text, files: message.files.map { URL(fileURLWithPath: $0) }, context: along, replaces: message.id)
         focusComposerAtEnd()
     }
 
@@ -72,7 +74,7 @@ extension ChatModel {
         conversations[at].messages.insert(contentsOf: replaced.messages, at: min(replaced.index, conversations[at].messages.count))
         conversations[at].retriedSources = replaced.retriedSources
         if let before = replaced.before, currentID == id, composer == before { beforeEdit[id] = before; composer = ShareComposer() }
-        if returnsWords { restoreDraft(question.text, files: question.files.map { URL(fileURLWithPath: $0) }, to: id, replaces: replaced.messages.first?.id) }
+        if returnsWords { restoreDraft(question.text, files: question.files.map { URL(fileURLWithPath: $0) }, along: question.along ?? QuestionContext(), to: id, replaces: replaced.messages.first?.id) }
         guard currentID == id else { return }
         if let failure { problem = failure }
     }

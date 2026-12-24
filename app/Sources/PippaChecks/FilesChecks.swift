@@ -33,7 +33,7 @@ func runFilesChecks() async {
         CellValue.parse("1.234,56 €") == .number(Decimal(string: "1234.56")!, .currency("€", decimals: 2, grouped: true))
             && CellValue.parse("-0,5") == .number(Decimal(string: "-0.5")!, .plain(decimals: 1, grouped: false))
             && CellValue.parse("19 %") == .number(Decimal(string: "0.19")!, .percent(decimals: 0))
-            && CellValue.parse("1.234", decimalComma: false) == .number(Decimal(string: "1.234")!, .plain(decimals: 3, grouped: false))
+            && CellValue.parse("1.234", decimalComma: false) == .text("1.234")
             && CellValue.parse("1.234", decimalComma: true) == .number(1234, .plain(decimals: 0, grouped: true))
             && ["DE89370400440532013000", "01067", "+49 170 1234567", "1,2,3", "1.23.45", "=1+1", "@x", "3/4/2026", "3.4.26", "31.02.2026", "1-2"]
                 .allSatisfy { if case .text = CellValue.parse($0, decimalComma: true) { true } else { false } }
@@ -237,10 +237,10 @@ func runFilesChecks() async {
     let columns: [(Bool, [String], [String])] = [
         (true, ["1.000 €", "99.90 €"], ["t", "t"]), (false, ["1.000 €", "99.90 €"], ["t", "t"]),
         (true, ["1.500", "9.00", "18.45"], ["t", "t", "t"]), (false, ["1.500", "9.00", "18.45"], ["t", "t", "t"]),
-        (true, ["1.500 €", "2.000 €", "12.000 €"], ["1500", "2000", "12000"]), (false, ["1.500 €", "2.000 €", "12.000 €"], ["1.5", "2", "12"]),
-        (true, ["1.500 €"], ["1500"]), (false, ["1.500 €"], ["1.5"]),
+        (true, ["1.500 €", "2.000 €", "12.000 €"], ["1500", "2000", "12000"]), (false, ["1.500 €", "2.000 €", "12.000 €"], ["1500", "2000", "12000"]),
+        (true, ["1.500 €"], ["1500"]), (false, ["1.500 €"], ["1500"]),
         (true, ["$1,500"], ["1500"]), (false, ["$1,500"], ["1500"]), (true, ["£2,000", "£3,500"], ["2000", "3500"]),
-        (true, ["$1.500"], ["1.5"]), (true, ["1,500 $"], ["1.5"]),
+        (true, ["$1.500"], ["1500"]), (true, ["1,500 $"], ["1500"]), (true, ["1,500"], ["t"]), (false, ["1.500", "12"], ["t", "12"]),
         (true, ["1,0856"], ["1.0856"]), (false, ["1.0856"], ["1.0856"]), (true, ["1.0856"], ["t"]), (false, ["1,0856"], ["t"]),
         (false, ["1.0856", "1.25"], ["1.0856", "1.25"]), (true, ["1.0856", "99.90"], ["1.0856", "99.9"]),
         (true, ["DE89 3704 0044 0532 0130 00"], ["t"]), (true, ["DE89370400440532013000"], ["t"]),

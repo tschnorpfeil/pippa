@@ -166,7 +166,8 @@ final class IslandSelection: ObservableObject {
         guard !words.isEmpty else { return }
         // A button's words are Pippa's, so asking them often is no habit to make a routine of.
         if task != .own { chat.onOwnWords?(words) }
-        chat.composer = ShareComposer()
+        // What was picked with @, a quote and a skill are shown in the window only: they wait there with its draft.
+        chat.composer = ShareComposer(context: chat.along)
         guard let id = chat.ask(words, about: SelectedQuote(selection, task: task), files: input.files) else { chat.composer = input; return }
         note = nil
         job = Job(selection: selection, task: task, conversation: id)

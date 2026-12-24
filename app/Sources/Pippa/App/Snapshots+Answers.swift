@@ -69,8 +69,8 @@ extension SnapshotArea {
             // Still at its limit after every try: Continue counts down its minute.
             .chat("rate-limit-continue") { chat.showSample(Snapshots.sampleConversations(limited: true), current: "c1", answering: false) },
             .chat("cards", height: 1480) { chat.showSample(Snapshots.sampleCards() + Snapshots.sampleConversations(), current: "cards", answering: false) },
-            // The same cards beside the panel in the smallest window.
-            .chat("cards-narrow", width: 640, height: 1900, panel: .details) { chat.showSample(Snapshots.sampleCards() + Snapshots.sampleConversations(), current: "cards", answering: false) },
+            // The same cards beside the panel, in the smallest window that holds both.
+            .chat("cards-narrow", width: 740, height: 1900, panel: .details) { chat.showSample(Snapshots.sampleCards() + Snapshots.sampleConversations(), current: "cards", answering: false) },
             .chat("cards-photos") { chat.showSample(Snapshots.samplePhotos() + Snapshots.sampleConversations(), current: "photos", answering: false) },
             // An answer from the web: the pill with the sites stacked, closed and open.
             .chat("web-sources") { chat.showSample(Snapshots.sampleWeb() + Snapshots.sampleConversations(), current: "web", answering: false) },

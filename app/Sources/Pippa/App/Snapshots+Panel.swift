@@ -49,6 +49,7 @@ private extension Snapshots {
         answer.sources = [ChatSource(kind: .file, name: "Thesis.docx", location: "/Users/me/Documents/Thesis.docx", detail: nil,
                                      notes: "/Users/me/Library/Application Support/Pippa/digests/Thesis.docx.3f9a1c2b7d.md")]
         answer.context = ContextUsage(tokens: 9_870, window: 16_384)
+        answer.session = PiSession.macSession
         return [Conversation(id: "thesis", title: "Thesis zusammenfassen", updated: Date(), messages: [
             ChatMessage(role: .user, text: "Fass mir die Thesis zusammen.", files: ["/Users/me/Documents/Thesis.docx"]), answer,
         ])]

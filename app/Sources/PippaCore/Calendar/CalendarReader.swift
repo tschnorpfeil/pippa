@@ -24,8 +24,9 @@ public enum CalendarReader {
     /// Hard cap on occurrences per read; more are reported as „N von M“, never silently dropped.
     public static let limit = 60
 
+    /// `id`: only this event. Of a series only the day that begins in `range`: one that began earlier is another day of it.
     public static func read(_ range: CalendarRange, from integrations: any AppIntegrations, now: Date = Date(),
-                            calendar: Calendar = .autoupdatingCurrent) async -> CalendarReadResult {
+                            calendar: Calendar = .autoupdatingCurrent, id: String? = nil) async -> CalendarReadResult {
         guard range.end > range.start else { return .failed(failureText) }
         switch await integrations.access(.calendar) {
         case .granted: break
@@ -34,7 +35,11 @@ public enum CalendarReader {
         case .unavailable(let why): return .failed(why)
         }
         do {
-            let fetch = try await integrations.events(in: range.interval, limit: limit)
+            var fetch = try await integrations.events(in: range.interval, limit: id == nil ? limit : .max)
+            if let id {
+                fetch.events.removeAll { $0.id != id || $0.recurring && $0.start < range.start }
+                fetch.total = fetch.events.count
+            }
             DiagnosticsLog.shared.event("kalender-gelesen", ["termine": String(fetch.total), "kalender": String(fetch.calendars.count)])
             return .read(CalendarDigest.make(fetch, range: range, now: now, calendar: calendar))
         } catch PippaError.accessDenied {
@@ -49,10 +54,15 @@ public enum CalendarReader {
 
     /// Answer to `read_calendar`: compute the period in code, read, return as checked data.
     public static func toolReply(_ request: CalendarToolRequest, from integrations: any AppIntegrations, now: Date = Date(),
-                                 calendar: Calendar = .autoupdatingCurrent) async -> CalendarToolReply {
+                                 calendar: Calendar = .autoupdatingCurrent, id: String? = nil) async -> CalendarToolReply {
         guard let range = CalendarRange.resolve(request, now: now, calendar: calendar) else { return CalendarToolReply(status: .invalidRange) }
-        switch await read(range, from: integrations, now: now, calendar: calendar) {
+        switch await read(range, from: integrations, now: now, calendar: calendar, id: id) {
         case .read(let digest):
+            // Only the calendar itself can say that the event no longer exists.
+            if let id, digest.total == 0 {
+                guard let exists = try? await integrations.hasEvent(id: id) else { return CalendarToolReply(status: .failed) }
+                return CalendarToolReply(status: exists ? .notInPeriod : .gone)
+            }
             let payload = try? JSONSerialization.data(withJSONObject: digest.toolPayload(), options: [.sortedKeys])
             return payload.map { CalendarToolReply(status: .ok, payload: $0, card: digest.card) } ?? CalendarToolReply(status: .failed)
         case .needsAccess: return CalendarToolReply(status: .needsAccess)
