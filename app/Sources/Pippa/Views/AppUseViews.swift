@@ -204,7 +204,7 @@ enum AppUseWords {
     }
 
     static func permissionsFooter(on: Bool) -> String {
-        on ? T("Pippa only uses your apps when you ask. She can’t undo what she does in other apps.", table: "Computer")
+        on ? T("Pippa only uses your apps when you ask.", table: "Computer")
             : T("Pippa only uses your apps when you ask. Changes can be undone, and sending always asks first.", table: "Settings")
     }
 }

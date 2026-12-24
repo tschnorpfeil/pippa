@@ -34,4 +34,4 @@
 "1 step needs checking" = "1 Schritt bitte prüfen";
 "%lld steps need checking" = "%lld Schritte bitte prüfen";
 "Reads text in the open app when you ask, and works in apps you allow. Never reads or types passwords." = "Liest Text in der offenen App, wenn du fragst, und arbeitet in Apps, die du erlaubst. Liest und tippt nie Passwörter.";
-"Pippa only uses your apps when you ask. She can’t undo what she does in other apps." = "Pippa benutzt deine Apps nur, wenn du fragst. Was sie in anderen Apps tut, kann sie nicht rückgängig machen.";
+"Pippa only uses your apps when you ask." = "Pippa nutzt deine Apps nur, wenn du fragst.";
