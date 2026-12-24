@@ -144,9 +144,15 @@ private struct DayRow: View {
 
     private func stack<Words: View>(@ViewBuilder _ words: () -> Words) -> some View { VStack(alignment: .leading, spacing: 1) { words() } }
 
-    private var title: some View {
+    @ViewBuilder private var title: some View {
         // The end of a file's name tells more than its middle.
-        Text(line.title).font(Typo.callout.weight(.medium)).foregroundStyle(Theme.ink).truncationMode(line.kind == .documents ? .middle : .tail)
+        let name = Text(line.title).font(Typo.callout.weight(.medium)).foregroundStyle(Theme.ink).truncationMode(line.kind == .documents ? .middle : .tail)
+        // The button asks about the file; its name opens it.
+        if case .openDocument(let id)? = line.action {
+            Button { ProactivityCoordinator.shared.openFile(of: id) } label: { name }
+                .buttonStyle(.plain).pointerStyle(.link)
+                .help(T("Opens the file", table: "Today"))
+        } else { name }
     }
 
     @ViewBuilder private func detail(_ host: String? = nil) -> some View {
@@ -169,7 +175,8 @@ private struct DayRow: View {
     private var label: String? {
         switch line.action {
         case .join(let link)?: link.isKnownService ? T("Join", table: "Today") : T("Open Link", table: "Today")
-        case .openReminders?, .openDocument?: T("Open", table: "Views")
+        case .openReminders?: T("Open", table: "Views")
+        case .openDocument?: T("Ask About It", table: "Today")
         case .openForYou?: T("Show", table: "Today")
         case .retry?: T("Try Again", table: "App")
         case nil: nil

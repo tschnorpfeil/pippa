@@ -40,7 +40,7 @@ and belongs to that provider, model and account. See [privacy and permissions](p
 - **Your voice.** Click the microphone and talk. Your Mac turns it into text itself; nothing is sent until you press
   **Send**.
 - **For You** holds what Pippa prepared. Add routines there, such as an evening preview or a watched folder. They only
-  read; nothing is sent or changed by itself. If you ask the same thing on three days, she offers to bring it back.
+  read; nothing is sent or changed by itself. **Pause** keeps everything there until you resume. If you ask the same thing on three days, she offers to bring it back.
 
 ## Everyday jobs
 

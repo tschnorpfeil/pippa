@@ -17,10 +17,12 @@
 "Opens %@" = "Öffnet %@";
 "Open Reminders" = "Erinnerungen öffnen";
 "Show" = "Zeigen";
+"Ask About It" = "Dazu fragen";
+"Opens the file" = "Öffnet die Datei";
 
 /* For You in the morning */
 "Today (%lld)" = "Heute (%lld)";
-"Needs you" = "Braucht dich";
+"Needs you" = "Wartet auf dich";
 "Prepared for you" = "Für dich vorbereitet";
 "Pippa is watching (%lld)" = "Pippa behält im Blick (%lld)";
 "%lld didn’t work last time" = "%lld zuletzt fehlgeschlagen";
@@ -28,8 +30,11 @@
 "Open" = "Offen";
 "Closed" = "Geschlossen";
 "Show details" = "Details zeigen";
-"Nothing needs you right now" = "Gerade braucht dich nichts";
+"Nothing needs you right now" = "Gerade wartet nichts auf dich";
 "What Pippa prepares next will appear here quietly." = "Was Pippa als Nächstes vorbereitet, erscheint hier in Ruhe.";
+"Paused" = "Pausiert";
+"Paused. Your routines wait until you resume." = "Pausiert. Deine Routinen warten, bis du fortsetzt.";
+"Pippa prepares something again once you resume." = "Sobald du fortsetzt, bereitet Pippa wieder etwas vor.";
 "Pippa isn’t preparing anything yet" = "Pippa bereitet noch nichts vor";
 "Pippa couldn’t open what she prepared" = "Pippa konnte Vorbereitetes nicht öffnen";
 "Try again in a moment. If it stays like this, restart Pippa." = "Versuch es gleich noch einmal. Wenn es so bleibt, starte Pippa neu.";

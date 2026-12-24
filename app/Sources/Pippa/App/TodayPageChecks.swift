@@ -24,8 +24,12 @@ enum TodayPageChecks {
         await speed(check, folder)
         await stillness(check, folder)
         await room(check)
+        await document(check)
         await keys(check)
+        await narrow(check)
         await desk(check, folder)
+        await pausing(check, folder)
+        await pausedPage(check)
         await offer(check, folder)
         await onlineAI(check, folder)
         Snapshots.reset()
@@ -68,7 +72,7 @@ enum TodayPageChecks {
     }
 
     /// The real start page in a window off screen, without animations.
-    private static func window<V: View>(_ view: V, _ size: NSSize) -> NSWindow {
+    static func window<V: View>(_ view: V, _ size: NSSize) -> NSWindow {
         let window = NSWindow(contentRect: NSRect(origin: NSPoint(x: -4000, y: -4000), size: size), styleMask: [.titled, .resizable, .fullSizeContentView],
                               backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -79,18 +83,20 @@ enum TodayPageChecks {
         return window
     }
 
-    private static func views<V: NSView>(_ type: V.Type, in root: NSView?) -> [V] {
+    static func views<V: NSView>(_ type: V.Type, in root: NSView?) -> [V] {
         guard let root else { return [] }
         return ((root as? V).map { [$0] } ?? []) + root.subviews.flatMap { views(type, in: $0) }
     }
 
-    private struct Element {
+    struct Element {
         let label: String, frame: NSRect, object: NSObject
         func press() { _ = object.perform(NSSelectorFromString("accessibilityPerformPress")) }
+        var isSwitch: Bool { (object.value(forKey: "accessibilitySubrole") as? String) == NSAccessibility.Subrole.switch.rawValue || (object.value(forKey: "accessibilityRole") as? String) == NSAccessibility.Role.checkBox.rawValue }
+        var isEnabled: Bool { object.value(forKey: "accessibilityEnabled") as? Bool ?? false }
     }
 
     /// What VoiceOver finds in the window, each with its place there (as in `SidePanelChecks`).
-    private static func elements(in window: NSWindow) -> [Element] {
+    static func elements(in window: NSWindow) -> [Element] {
         NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true as NSNumber, with: "AXEnhancedUserInterface")
         func get(_ object: NSObject, _ name: String) -> Any? { object.responds(to: NSSelectorFromString(name)) ? object.value(forKey: name) : nil }
         var seen: Set<ObjectIdentifier> = [], open: [NSObject] = [window.contentView].compactMap(\.self), found: [Element] = []
@@ -104,7 +110,7 @@ enum TodayPageChecks {
         return found
     }
 
-    private static func holds(_ condition: () -> Bool) async -> Bool {
+    static func holds(_ condition: () -> Bool) async -> Bool {
         for _ in 0..<400 {
             if condition() { return true }
             try? await Task.sleep(for: .milliseconds(10))
@@ -242,7 +248,45 @@ enum TodayPageChecks {
               "the end of a stranger's host stands there whole at every width, or without a button (cut at \(wrong), no button at \(without))")
     }
 
+    /// The new document of the day: its button says that it asks, its name opens the file, and only asking is an answer.
+    private static func document(_ check: Check) async {
+        let coordinator = ProactivityCoordinator.shared, file = "/nowhere/Bill.pdf"
+        var bill = matter("New document: Bill.pdf", .watchedFile)
+        bill.preparedFiles = [file]
+        coordinator.configureForSnapshot(enabled: true, openMatters: [bill])
+        let day = Day.make(DayFacts(events: .items([]), reminders: .items([]), readAt: Date()), matters: [bill], now: Date(), calendar: .current, language: "en")
+        TodayModel.shared.day.show(.on, day: day)
+        let open = coordinator.openURL
+        var opened: [String] = []
+        coordinator.openURL = { opened.append($0.path); return true }
+        let window = window(DayCard(today: .shared), NSSize(width: 560, height: 300))
+        defer { coordinator.openURL = open; window.orderOut(nil); window.contentView = nil; Snapshots.reset() }
+        _ = await holds { elements(in: window).contains { $0.label == "Bill.pdf" } }
+        let found = elements(in: window)
+        check(found.contains { $0.label == T("Ask About It", table: "Today") + ", Bill.pdf" } && !found.contains { $0.label.hasPrefix(T("Open", table: "Views") + ",") },
+              "the button beside a new document says that it asks about it")
+        found.filter { $0.label == "Bill.pdf" }.forEach { $0.press() }
+        check(opened == [file] && coordinator.openMatters.count == 1, "a click on its name opens the file and leaves the item where it is: \(opened)")
+    }
+
     // MARK: For You
+
+    /// In a narrow window an amount and the day it is due stand there whole, and the buttons below them.
+    private static func narrow(_ check: Check) async {
+        let words = "An invoice from Stadtwerke for October, 84.20 €, due on 30 November."
+        var bills = ["One", "Two"].map { matter($0, .watchedFile) }
+        for index in bills.indices { bills[index].summary = words }
+        ProactivityCoordinator.shared.configureForSnapshot(enabled: true, openMatters: bills)
+        let window = window(ChatView(chat: .shared, setup: .shared, showingForYou: true), NSSize(width: 640, height: 860))
+        defer { window.orderOut(nil); window.contentView = nil; Snapshots.reset() }
+        _ = await holds { elements(in: window).filter { $0.label == words }.count == 2 }
+        // The second one is a line, the first is in hand.
+        let found = elements(in: window), text = found.filter { $0.label == words }.min { $0.frame.minY < $1.frame.minY }?.frame ?? .zero
+        let whole = NSHostingView(rootView: Text(words).font(Typo.footnote).fixedSize(horizontal: false, vertical: true).frame(width: text.width)).fittingSize.height
+        let done = found.filter { $0.label == T("Done", table: "Island") }.map(\.frame).min { $0.minY < $1.minY } ?? .zero
+        check(text.height >= whole - 1 && whole > 20 && !done.isEmpty && done.maxY <= text.minY,
+              "in a narrow window the line of an item is whole, its buttons below it (\(Int(text.height)) of \(Int(whole)) pt)")
+    }
 
     private static func matter(_ title: String, _ kind: ProactiveMatterKind, _ minutesAgo: Double = 5, state: ProactiveMatterState = .open, until: Date? = nil) -> ProactiveMatter {
         let date = Date().addingTimeInterval(-minutesAgo * 60)
@@ -359,6 +403,62 @@ enum TodayPageChecks {
             unreadable.readAgain()
             check(await holds { unreadable.couldNotRead }, "a store that can't be opened is not an empty day")
         } catch { check(false, "For You with a store: \(error)") }
+    }
+
+    /// Pausing takes nothing away: what is prepared and the routines stay in view, also after a restart, and can be
+    /// answered and changed. Nothing new comes and no notice shows.
+    private static func pausing(_ check: Check, _ folder: URL) async {
+        let base = folder.appendingPathComponent("paused", isDirectory: true), never = folder.appendingPathComponent("never", isDirectory: true)
+        do {
+            for place in [base, never] { try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true) }
+            var settings = PippaSettings.load(from: base)
+            settings.proactivity = settings.effectiveProactivity
+            settings.proactivity?.enabled = true
+            try settings.save(to: base)
+            let matters = try ProactiveMatterStore(baseDirectory: base), routines = try ProactiveRoutineStore(baseDirectory: base)
+            for title in ["Bill", "Letter"] {
+                _ = try await matters.upsertPrepared(ProactiveMatterDraft(kind: .watchedFile, matterKey: title, sourceRef: "check", sourceVersion: "1", title: title, summary: "",
+                                                                          preparedPrompt: "Look."), now: Date().addingTimeInterval(-60))
+            }
+            let routine = ProactiveRoutine(title: "Unread invoices", instruction: "Check my unread mail for invoices.", template: .customCheck,
+                                           trigger: .schedule(.daily(hour: 8, minute: 30)), executionMode: .prepareForChat, deliveryMode: .deskOnly, createdAt: Date())
+            try await routines.upsert(routine)
+            func isThere(_ coordinator: ProactivityCoordinator) -> Bool { coordinator.openMatters.count == 2 && coordinator.routines.map(\.title) == [routine.title] }
+
+            let running = ProactivityCoordinator(directory: base)
+            running.readAgain()
+            guard await holds({ isThere(running) }) else { return check(false, "For You reads what is prepared and the routines") }
+            let named = running.menuNotice != nil
+            running.setEnabled(false)
+            try await Task.sleep(for: .milliseconds(50))
+            check(isThere(running) && running.isPaused, "pausing For You leaves what is prepared and the routines in view")
+            check(named && running.menuNotice == nil && running.activeNudge == nil && running.nextScheduledSummary == nil, "while it is paused nothing is announced")
+
+            let restarted = ProactivityCoordinator(directory: base), desk = MorningDesk(coordinator: restarted)
+            restarted.start()
+            check(await holds { isThere(restarted) } && restarted.isPaused, "after a restart it is still paused, with everything there")
+            guard let first = desk.current else { return check(false, "an item is in hand while For You is paused") }
+            desk.done(first)
+            check(await holdsAsync { try await matters.matter(id: first.id)?.state == .resolved } && restarted.openMatters.count == 1, "an item can be answered while For You is paused")
+            restarted.toggleRoutine(routine.id, enabled: false)
+            check(await holdsAsync { try await routines.routine(id: routine.id)?.enabled == false } && restarted.isPaused, "and a routine switched off, which resumes nothing")
+
+            let new = ProactivityCoordinator(directory: never)
+            new.start()
+            try await Task.sleep(for: .milliseconds(100))
+            check(!new.isPaused && !FileManager.default.fileExists(atPath: never.appendingPathComponent("Proactivity").path), "who never switched For You on has no store on disk")
+        } catch { check(false, "For You while paused: \(error)") }
+    }
+
+    private static func pausedPage(_ check: Check) async {
+        ProactivityCoordinator.shared.configureForSnapshot(enabled: false, openMatters: [matter("Bill", .watchedFile), matter("Moved", .calendarChange)],
+                                                           routines: [ProactiveRoutine(title: "Unread invoices", instruction: "", template: .customCheck, trigger: .schedule(.daily(hour: 8, minute: 30)), createdAt: Date())])
+        let window = window(ChatView(chat: .shared, setup: .shared, showingForYou: true), NSSize(width: 1240, height: 860))
+        defer { window.orderOut(nil); window.contentView = nil; Snapshots.reset() }
+        _ = await holds { elements(in: window).contains { $0.label.contains("Moved") } }
+        let labels = elements(in: window).map(\.label)
+        check(labels.contains(T("Paused. Your routines wait until you resume.", table: "Today")) && ["Bill", "Moved"].allSatisfy { title in labels.contains { $0.hasSuffix(title) } }
+              && labels.contains(T("Resume", table: "Views")), "the page says that it is paused, shows the items and offers to resume")
     }
 
     private static func holdsAsync(_ condition: () async throws -> Bool) async -> Bool {
