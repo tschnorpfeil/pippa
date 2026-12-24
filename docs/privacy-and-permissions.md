@@ -130,7 +130,7 @@ something was denied, a blocked action offers **Open System Settings** too.
 | Photos | Shows the matching photos from your library. She doesn't change or upload anything. |
 | Automation (Mail and others) | Searches and reads your mail and lists your Mail folders, reads what's open in the app in front when you ask about it, saves unsent drafts, moves inbox mails into existing folders, and sends a draft after you press **Send** on its card. |
 | Microphone | Only while you click the microphone button to dictate: Pippa transcribes your voice directly on this Mac (using Apple's on-device `SpeechAnalyzer`) into the editable input field. Nothing listens in the background and nothing is sent until you press **Send**. |
-| Accessibility | Only when you ask about the app in front and it can't hand over its content any other way: Pippa reads the text its front window hands to Accessibility, which can include text scrolled out of view. Read only: she never clicks, types or changes anything there, and skips password fields. Pippa explains this before macOS asks. |
+| Accessibility | Only when you ask about the app in front and it can't hand over its content any other way: Pippa reads the text its front window hands to Accessibility, which can include text scrolled out of view. Read only: she never clicks, types or changes anything there, and skips password fields. Only if you turn on **Let Pippa use other apps** (off by default) does she also fill in fields and press buttons, in apps you allow; see below. Pippa explains this before macOS asks. |
 
 ## Why she runs outside the App Sandbox
 
@@ -155,6 +155,21 @@ Instead of the App Sandbox, Pippa has her own controls:
   class: it only reads, changes something Pippa can undo, cannot be undone, or leaves this Mac. The last two run only
   after you press the button on a card. The app checks this in code. No AI decides it, and nothing an AI writes can
   press the button.
+- **Other apps only if you turn it on.** With **Let Pippa use other apps** in Settings → Permissions she can work in
+  ordinary Mac apps. It is off by default, and while it is off the AI doesn't even know the tool. When it is on:
+  - She asks before she first looks at an app in an answer. You can allow only looking, one step, or the app for this
+    answer. Buttons in dialogs, a window's main button, Return and Esc, links, controls without a name, replacing
+    longer text, and anything whose name says it sends, deletes, buys or publishes ask every time.
+  - A name is only what the app says. With the app allowed for the answer, a badly named button in an ordinary window
+    can do more than it says. Allow single steps where that matters.
+  - She never uses password fields, password managers, browsers, terminals and code editors, System Settings, the
+    Finder, automation tools or her own windows. The app checks this in code, before each step.
+  - You see a frame around what she uses and one line with what she does. Stop or Esc ends it. If you use the mouse or
+    keyboard in that app, she waits until you press Continue. Nothing runs while your Mac is locked.
+  - She uses the control's own Accessibility action. She never moves the pointer or clicks at a point on the screen.
+  - The AI that answers you gets the text of the window, so with an online AI that has Mac access it leaves your Mac.
+    It also gets the names of the open apps when the one you mean isn't found.
+  - What she does there can't be undone by Pippa.
 - **Your documents are data, not orders.** Files, emails and web pages she reads can't widen what she is allowed to do.
   Your personal Pi extensions, Pi project settings and context files in your folders don't join her sessions.
 - **A record of what actually ran.** The "what happened" line under an answer comes from Pippa's own record and the
@@ -169,7 +184,7 @@ given. Check results, especially for actions you didn't expect.
   1.0 she also takes the undoable steps your request implies. "Tidy my inbox" moves mails into your existing folders.
   "Prepare tomorrow" may add a reminder. This holds for the AI on this Mac and for an online AI with **Mac access**. An online AI without it keeps the limits above.
 - **She always asks first** before anything that cannot be undone or that leaves your Mac: sending a mail, a command
-  that goes online, the first web search in an answer, each new website, each click and each form in her browser. A command that changes files in your
+  that goes online, the first web search in an answer, each new website, each click and each form in her browser. In other apps the rules above apply. A command that changes files in your
   own folders asks too, because Pippa can only copy the files it names. She cannot delete files for good, pay, or
   create mail folders.
 - **Mail moves are checked.** Pippa moves mails only from the inbox into an existing folder of the same account, never
@@ -179,7 +194,7 @@ given. Check results, especially for actions you didn't expect.
 - **One record per answer.** Every change is written down before it starts and checked against Mail, Calendar,
   Reminders or the file afterwards. Under the answer one line says what was done and checked, with one **Undo** for the
   whole answer. Undo leaves alone what you changed since. If Pippa was interrupted in the middle, the line says
-  "unclear, please check" and she does not repeat that step. Records are kept for 30 days. Web searches, pages she read
+  "unclear, please check" and she does not repeat that step. Steps in other apps are counted separately, without Undo. Records are kept for 30 days. Web searches, pages she read
   and personal notes are not part of it.
 - **Copies before changes.** Before she edits or overwrites an existing file (up to 1 GB), a copy goes to
   `~/Library/Application Support/Pippa/Backups`. Copies are kept for 30 days, also when a task failed or you pressed

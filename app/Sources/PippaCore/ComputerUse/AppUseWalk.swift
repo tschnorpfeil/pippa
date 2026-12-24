@@ -147,6 +147,8 @@ public enum AppUseWalk {
         case .row, .cell:
             if presses { element.can.insert(.press) }
             else if fact.settable.contains("AXSelected") { element.can.insert(.press); element.selects = true }
+            // A spreadsheet's cell takes its text itself.
+            if role == .cell, fact.settable.contains("AXValue") { element.can.insert(.set) }
         default: if presses { element.can.insert(.press) }
         }
         // Keys go only where something takes them, never to a button: Return there would press it.
@@ -154,7 +156,7 @@ public enum AppUseWalk {
         if role.isText || [.popUp, .slider, .checkBox, .radioButton, .tab, .cell].contains(role), let value = fact.value {
             element.value = AppUseText.line(value, maxValue)
         }
-        if role.isText { element.fingerprint = (fact.value ?? "").hashValue }
+        if element.can.contains(.set) { element.fingerprint = (fact.value ?? "").hashValue }
         if role == .link, let url = fact.url, let scheme = url.scheme?.lowercased(), scheme != "about", scheme != "javascript" {
             element.opens = AppUseText.line(url.host(percentEncoded: false) ?? scheme, AppUseText.nameLimit)
         }

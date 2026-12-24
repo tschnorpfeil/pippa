@@ -69,10 +69,23 @@ handoffs keep the full page. In the local window (`WKBrowserSession`), each conv
 title), supports real child-window OAuth popups under the same URL and private-DNS guards, and lets web source chips
 open directly in Pippa's browser panel.
 
+**Other apps (`app_use`).** Off by default (`InferenceSettings.appUse`). The app sets `PippaMCPHost.appUse` only for a Pi
+whose route may use Mac tools; without it the tool is neither listed nor known. `PippaPiLaunch.Capabilities.apps`,
+`PIPPA_APP_USE` and `requiredTools` in `pippa-mcp.ts` follow the same switch, so readiness fails if they disagree. The
+rules are pure code in `app/Sources/PippaCore/ComputerUse/`: `AppUseWalk` (the bounded element list), `AppUseRules` (apps
+she never uses, steps that ask every time), `AppUseSession` (refs and what was allowed in this answer). Only
+`SystemAppOperator` talks to macOS, behind `AppOperating`; checks use `DemoAppOperator`. The tool
+(`PippaMCPAppUse.swift`) checks app, window and element before the card and again right before the step. Names from an app
+are data: the reasons `dialog`, `defaultButton`, `unnamed` and `link` do not depend on them, and the word list only adds
+questions. `AppUseTextResolving` is the one place where the text of a set-text step is resolved. A value it releases goes
+into `AppUseSecrets` first, which removes it from every later look. `AppUsePresenter` draws the frame and the line and
+watches for the person's own events. The declaration costs 648 bytes and only while the switch is on.
+
 **Run journal.** `app/Sources/PippaCore/RunJournal.swift` writes one row per action into `journal.sqlite` before the
 action starts, as `dispatched`, and after it reads the object back from its source (a mail by Message-ID in the target
 mailbox, an event or reminder by its EventKit identifier, a file by path and identity) to mark it `done` or `unclear`.
-Rows exist for MCP writes, Pi-side file changes, card-confirmed tools, acting browse steps and online shell commands.
+Rows exist for MCP writes, Pi-side file changes, card-confirmed tools, acting browse steps, online shell commands and
+steps in other apps (`app.press` and so on, without Undo and without the typed text).
 Web searches, pages read and `remember` are not journaled. A row still `dispatched` at the next start was interrupted:
 the receipt shows it as "unclear, please check" and nothing repeats it. The receipt under an answer comes from these
 rows, with one Undo for the whole answer that walks the rows backwards and skips objects changed since. Rows are kept

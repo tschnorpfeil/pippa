@@ -13,6 +13,13 @@ enum AppUseMenu {
         return text
     }
 
+    /// Only the whole name. For options that are first seen once the pop-up is open: nothing but the name on the card may run.
+    static func exact(_ title: String, in options: [String]) -> String? {
+        let wanted = key(title)
+        let same = options.filter { key($0) == wanted }
+        return !wanted.isEmpty && same.count == 1 ? same[0] : nil
+    }
+
     /// The exact name first, then the only one that starts with it. Two that fit are none.
     static func match(_ title: String, in options: [String]) -> String? {
         let wanted = key(title)

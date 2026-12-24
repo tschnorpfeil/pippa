@@ -324,7 +324,8 @@ public final class SystemAppOperator: AppOperating, @unchecked Sendable {
     private static func fill(_ target: AXUIElement, _ text: String) throws -> Bool? {
         // Focused first: the app then takes it as typing and tells its own code. This never brings the app forward.
         if target.isSettable("AXFocused") { _ = try? set(target, "AXFocused", kCFBooleanTrue) }
-        if target.value("AXValue") is NSNumber {
+        // A slider has a number; a cell or field shows one but takes what the person would type.
+        if target.value("AXRole") as? String == "AXSlider" {
             guard let number = Double(text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")) else { throw AppUseError.unsupported }
             try set(target, "AXValue", number as CFNumber)
             return nil
@@ -338,7 +339,7 @@ public final class SystemAppOperator: AppOperating, @unchecked Sendable {
             try set(target, "AXSelectedText", text as CFString)
         }
         func plain(_ text: String) -> String { text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n") }
-        return settles { (target.value("AXValue") as? String).map { plain($0) == plain(text) } ?? false }
+        return settles { target.value("AXValue").flatMap(Self.plain).map { plain($0) == plain(text) } ?? false }
     }
 
     private static func choose(_ target: AXUIElement, _ option: String) throws -> Bool? {
@@ -350,7 +351,7 @@ public final class SystemAppOperator: AppOperating, @unchecked Sendable {
             _ = settles(1.5) { !items(target).isEmpty }
         }
         let options = items(target)
-        guard let match = AppUseMenu.match(option, in: options.map(\.title)), let item = options.first(where: { $0.title == match }),
+        guard let match = AppUseMenu.exact(option, in: options.map(\.title)), let item = options.first(where: { $0.title == match }),
               item.element.value("AXEnabled") as? Bool != false else {
             if let open = menu() { _ = try? act(open, "AXCancel") }
             guard !options.isEmpty else { throw AppUseError.failed(dispatched: false) }

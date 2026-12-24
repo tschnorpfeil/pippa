@@ -63,7 +63,8 @@ assistant, and a non-developer cannot judge it. The order of means:
    sends a fixed set of Apple Events from the app process, so macOS asks for "Pippa". Scripts are fixed in the app. The
    model never writes AppleScript, and the person's Automation list stays short and readable.
 3. **Read-only Accessibility third.** For what is only on screen (the app in front, a Safari tab without a scripting
-   path). It reads, never clicks or types, and the shell does not inherit it.
+   path). It reads, never clicks or types, and the shell does not inherit it. Only the switch **Let Pippa use other apps**,
+   off by default, lets her act there, one visible step at a time.
 
 **Boundary.** Pippa does not read `chat.db` (Messages), Mail's or Notes' databases, or any app's files on disk. A feature
 that would need Full Disk Access is not built; it is listed as "not possible" until Apple offers an API. Messages stays
