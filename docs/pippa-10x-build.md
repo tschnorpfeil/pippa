@@ -49,6 +49,8 @@ with your image reader; never judge a layout from code.
 - Stay in your files. In someone else's file, change a few lines and name them in the report. No new dependency.
 - Made-up data only. No mail, no real calendar, no files, accounts or online AI of the person, no `Pippa --ask`.
 - Nothing outside your worktree and temporary folders. No push, no pull request, no subagents.
+- Others build and check on this Mac at the same time. End a process only by its PID and only when it belongs to your
+  worktree, never with `pkill -f`. Trust a result only when its build ended with "Build complete!".
 - Commit on your worktree's branch in sensible steps, each message ending with a `Co-Authored-By` line for your model.
 
 ## Report
