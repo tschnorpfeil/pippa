@@ -266,19 +266,19 @@ extension ArtifactChecks {
             if registry.items.map(\.id) != watched { changes += 1 }
         }
         check(changes == 0, "while an answer is written nothing is registered")
-        // Opened before its first line is finished, it is there at once, and becomes the next version when it is done.
-        chat.update(second.id, in: "work") { $0.text = String(whole.prefix(30)) }
+        // Still being written, it opens nowhere: it would stand still there, and may turn into something else.
         library.open(.init(message: second.id, block: 1), in: chat)
-        let provisional = panel.artifactID
-        let opened = await stage.holds { panel.shown(conversation: "work", showsTranscript: true) == .artifact && stage.columns.panel == PanelRoom.limit(window: 1300, list: PanelRoom.list) }
-        check(opened && provisional?.hasPrefix(second.id.uuidString) == true, "Enlarge opens the panel, large, also on an answer still being written")
+        check(!panel.isOpen && registry.items.map(\.id) == watched, "what is still being written does not open in the panel")
         second.text = whole
         show(answering: false)
         let settled = await stage.holds { library.entries["work"]?.count == 3 }
         let kosten = library.entries["work"]?.first { $0.title == "Kosten" }
+        library.open(.init(message: second.id, block: 1), in: chat)
+        let opened = await stage.holds { panel.shown(conversation: "work", showsTranscript: true) == .artifact && stage.columns.panel == PanelRoom.limit(window: 1300, list: PanelRoom.list) }
+        check(opened, "Enlarge opens the panel, large, once the answer is finished")
         check(settled && kosten?.versions.count == 2 && library.entries["work"]?.contains { $0.title == "Umsatz" && $0.versions.count == 1 } == true && registry.items.count == 3
               && panel.artifactID == kosten?.id && kosten.map { library.shown($0).message } == second.id,
-              "the finished answer's chart is the next version, another chart is not, and the panel stays on what it showed")
+              "the finished answer's chart is the next version, another chart is not")
         if let kosten {
             library.choose(kosten.versions[0], in: kosten)
             check(library.shown(kosten).message == first.id, "the earlier version can be chosen")
@@ -340,6 +340,16 @@ extension ArtifactChecks {
         chat.tick(0, done: true, in: second.id)
         chat.edit(DraftEdit(block: 1, source: "a", to: "", subject: "", body: "b"), in: second.id)
         check(chat.current?.messages[3] == second, "nothing changes an answer that is still being written")
+        // A long table shows its rows where it is.
+        panel.close()
+        let table = { (rows: Int) in "Neu:\n\n| Zeile | Wert |\n|---|---:|\n" + (1...rows).map { "| Nummer \($0) | \($0) |\n" }.joined() }
+        chat.update(second.id, in: "work") { $0.text = table(40) }
+        _ = await stage.holds { stage.element(T("Show all %lld rows", table: "Artifacts", 40)) != nil }
+        let isCut = stage.reads("Nummer 1, 1") && !stage.reads("Nummer 40, 40"), isPressed = stage.press(T("Show all %lld rows", table: "Artifacts", 40))
+        let isWhole = await stage.holds { stage.reads("Nummer 40, 40") }
+        chat.update(second.id, in: "work") { $0.text = table(55) }
+        let follows = await stage.holds { stage.reads("Nummer 55, 55") }
+        check(isCut && isPressed && isWhole && follows && !panel.isOpen, "a table still being written shows all its rows in the answer and goes on there; the panel stays closed (\(isCut) \(isPressed) \(isWhole) \(follows) \(panel.isOpen))")
     }
 
     // MARK: Reminders

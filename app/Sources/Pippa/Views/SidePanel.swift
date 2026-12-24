@@ -82,9 +82,6 @@ final class SidePanelModel: ObservableObject {
         }
     }
 
-    /// The artifact on screen goes on under another id: nothing opens or moves for it.
-    func replace(_ id: String, with other: String) { if artifactID == id { artifactID = other } }
-
     func close() {
         coveredTab = nil
         isOpen = false

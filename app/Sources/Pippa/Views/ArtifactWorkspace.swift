@@ -18,10 +18,9 @@ struct ArtifactWorkspace: View {
         if let entry = library.entry(id, in: conversation),
            let version = Optional(library.shown(entry)),
            let message = chat.conversations.first(where: { $0.id == conversation })?.messages.first(where: { $0.id == version.message }) {
-            let live = chat.isAnswering && chat.answeringID == conversation && message.id == chat.conversations.first { $0.id == conversation }?.messages.last?.id
-            let answer = AnswerContext(chat: chat, message: message, live: live, undoing: chat.undoing)
+            let answer = AnswerContext(chat: chat, message: message, live: false, undoing: chat.undoing)
             VStack(alignment: .leading, spacing: 0) {
-                let block = readerState.wrappedValue.block(version.block, of: message.text, live: live)
+                let block = readerState.wrappedValue.block(version.block, of: message.text)
                 head(entry, version, block, answer)
                 Rectangle().fill(Theme.hairline).frame(height: 1)
                 content(block, version, answer)
@@ -59,7 +58,7 @@ struct ArtifactWorkspace: View {
                 if entry.versions.count > 1 { versions(entry, version) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if !answer.live { tools(block, entry, version, answer) }
+            tools(block, entry, version, answer)
         }
         .padding(.leading, Space.card).padding(.trailing, Space.m).padding(.vertical, Space.m)
         .frame(minHeight: 44)
@@ -145,15 +144,13 @@ struct ArtifactWorkspace: View {
                     .overlay(alignment: .bottom) { ZoomBar(zoom: zoomState.wrappedValue).padding(.bottom, Space.l) }
             }
         case .table(let table):
-            PanelTable(table: table, state: library.table(version), live: answer.live)
+            PanelTable(table: table, state: library.table(version))
         case .draft(let artifact):
             ScrollView(.vertical) {
                 DraftCardView(artifact: artifact, block: version.block, large: true).padding(.top, Space.m)
                     .textSelection(.enabled)
             }
             .scrollBounceBehavior(.basedOnSize)
-        case .drawing(let kind):
-            ArtifactPlaceholder(kind: kind, style: .chat).padding(Space.xl)
         case .code(let text):
             // Numbers that did not add up in the end: as they came.
             ScrollView { Text(text).font(Typo.code).foregroundStyle(Theme.ink).textSelection(.enabled).padding(Space.xl).frame(maxWidth: .infinity, alignment: .leading) }
@@ -162,14 +159,14 @@ struct ArtifactWorkspace: View {
     }
 }
 
-/// Reads one block of an answer: only what is new while it is written, nothing again when it is finished.
+/// Reads one block of an answer, and nothing again while it stays the same.
 @MainActor
 private final class BlockReader {
     private let render = MarkdownRender()
     private var numbers: (source: String, table: RenderedTable)?
 
-    func block(_ index: Int, of text: String, live: Bool) -> RenderedBlock.Content? {
-        let blocks = render.blocks(for: text, style: .chat, live: live)
+    func block(_ index: Int, of text: String) -> RenderedBlock.Content? {
+        let blocks = render.blocks(for: text, style: .chat, live: false)
         return blocks.indices.contains(index) ? blocks[index].content : nil
     }
 
@@ -185,22 +182,21 @@ private final class BlockReader {
 private struct PanelTable: View {
     var table: RenderedTable
     var state: TableState
-    var live = false
 
     var body: some View {
         VStack(spacing: 0) {
             ScrollView(.vertical) {
-                TableView(table: table, state: state, large: true, live: live)
+                TableView(table: table, state: state, large: true)
                     .textSelection(.enabled).padding(Space.l)
             }
             .scrollBounceBehavior(.basedOnSize)
             Rectangle().fill(Theme.hairline).frame(height: 1)
             HStack(spacing: Space.l) {
-                let rows = table.rows.count - (live ? 0 : table.live.totals)
+                let rows = table.rows.count - table.live.totals
                 Text(rows == 1 ? T("1 row", table: "Artifacts") : T("%lld rows", table: "Artifacts", rows))
                     .font(Typo.footnote).foregroundStyle(Theme.ink3).monospacedDigit().lineLimit(1)
                 Spacer(minLength: 0)
-                if !live { TableSummary(table: table, state: state).layoutPriority(1) }
+                TableSummary(table: table, state: state).layoutPriority(1)
             }
             .padding(.horizontal, Space.card).padding(.vertical, Space.s).frame(minHeight: 32)
         }

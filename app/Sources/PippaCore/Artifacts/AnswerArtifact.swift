@@ -77,18 +77,19 @@ public struct AnswerArtifact: Equatable, Sendable {
 
     /// This one is `earlier` made again: the same kind under the same name, or a table that clearly goes on. When that is
     /// not sure, they are two different things.
-    public func continues(_ earlier: AnswerArtifact) -> Bool {
-        let same = !name.isEmpty && Self.key(name) == Self.key(earlier.name)
+    /// `key`: how words are compared, each worked out once where many tables are compared (`versions`).
+    func continues(_ earlier: AnswerArtifact, key: (String) -> String) -> Bool {
+        let same = !name.isEmpty && key(name) == key(earlier.name)
         switch (content, earlier.content) {
         case (.picture(let new), .picture(let old)): return new.kind == old.kind && same
         case (.draft(let new), .draft(let old)):
             guard same else { return false }
             let to = DraftText(new.source), before = DraftText(old.source)
-            let person = [to.address ?? to.recipient, before.address ?? before.recipient].compactMap { $0.map(Self.key) }
+            let person = [to.address ?? to.recipient, before.address ?? before.recipient].compactMap { $0.map(key) }
             // The same subject to somebody else is another email.
             return person.count < 2 || person[0] == person[1]
         case (.table(let header, let rows), .table(let oldHeader, let oldRows)):
-            let columns = header.map(Self.key), old = oldHeader.map(Self.key)
+            let columns = header.map(key), old = oldHeader.map(key)
             // Columns may come or go at the end, or in between, but not change places.
             let common = columns.filter(old.contains)
             guard let first = columns.first, first == old.first, common.count == min(columns.count, old.count),
@@ -97,7 +98,7 @@ public struct AnswerArtifact: Equatable, Sendable {
             // Two names that differ are two tables, whatever they hold.
             guard name.isEmpty || earlier.name.isEmpty, common.count > 1 else { return false }
             func cells(_ row: [String], _ names: [String]) -> [String] {
-                common.map { column in names.firstIndex(of: column).flatMap { $0 < row.count ? Self.key(row[$0]) : nil } ?? "" }
+                common.map { column in names.firstIndex(of: column).flatMap { $0 < row.count ? key(row[$0]) : nil } ?? "" }
             }
             let now = Set(rows.map { cells($0, columns) }), kept = oldRows.filter { now.contains(cells($0, old)) }.count
             return kept >= 2 && kept * 3 >= oldRows.count * 2
@@ -119,12 +120,18 @@ public struct AnswerArtifact: Equatable, Sendable {
     /// The artifacts of a conversation's answers, each with its versions, oldest first. A later answer adds a version only
     /// where exactly one earlier artifact and one of its own belong together; never two things of the same answer.
     public static func versions(_ answers: [[AnswerArtifact]]) -> [[Place]] {
-        var groups: [[Place]] = []
+        var groups: [[Place]] = [], known: [String: String] = [:]
+        func key(_ text: String) -> String {
+            if let key = known[text] { return key }
+            let key = Self.key(text)
+            known[text] = key
+            return key
+        }
         for (answer, items) in answers.enumerated() {
             let candidates = items.map { item in
                 groups.indices.filter { group in
                     let last = groups[group].last!
-                    return last.answer < answer && item.continues(answers[last.answer][last.item])
+                    return last.answer < answer && item.continues(answers[last.answer][last.item], key: key)
                 }
             }
             for item in items.indices {
