@@ -41,7 +41,8 @@ PIPPA_SNAPSHOT_ONLY=<area> app/.build/debug/Pippa --snapshot <folder outside the
 ```
 
 Every `--check…` and `--snapshot…` run and `PippaChecks` starts in an empty home folder of its own (`CheckHome`), so it never
-reads or changes the person's Pippa. The Keychain is not part of that: a check uses a stand-in or a service of its own and
+reads or changes the person's Pippa. Settings are `Pippa.defaults` in the app and `CheckHome.defaults(_:)` in a check, never
+`UserDefaults.standard` or a suite name. The Keychain is not part of that: a check uses a stand-in or a service of its own and
 deletes it afterwards. A program that lacks `CheckHome` is run with `CFFIXED_USER_HOME=<temporary folder>`.
 
 `PIPPA_SNAPSHOT_LIVE=1` draws real glass, one run at a time, and only while the screen is unlocked. Look at the pictures

@@ -91,6 +91,7 @@ struct GeneralSettings: View {
                         .toggleStyle(.switch)
                 }
             }
+            StartPageSettings()
             CalmNoticeSettings()
         }
         .onAppear { loginStatus = SMAppService.mainApp.status }

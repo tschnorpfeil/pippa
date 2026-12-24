@@ -3,3 +3,54 @@
   Module Pippa, looked up with T("…", table: "Today"): the start page and For You.
   Key = the English text itself. Format: "English key" = "Translation";
 */
+
+/* The day on the start page */
+"Today" = "Today";
+"Looking at your day…" = "Looking at your day…";
+"Hide my day from the start page" = "Hide my day from the start page";
+"Start with your day?" = "Start with your day?";
+"Your next event, due reminders and new documents would stand here, with their titles. Everything stays on this Mac." = "Your next event, due reminders and new documents would stand here, with their titles. Everything stays on this Mac.";
+"Show My Day" = "Show My Day";
+"No Thanks" = "No Thanks";
+"Join" = "Join";
+"Open Link" = "Open Link";
+"Opens %@" = "Opens %@";
+"Open Reminders" = "Open Reminders";
+"Show" = "Show";
+
+/* For You in the morning */
+"Today (%lld)" = "Today (%lld)";
+"Needs you" = "Needs you";
+"Prepared for you" = "Prepared for you";
+"Pippa is watching (%lld)" = "Pippa is watching (%lld)";
+"%lld didn’t work last time" = "%lld didn’t work last time";
+"Show %lld more" = "Show %lld more";
+"Open" = "Open";
+"Closed" = "Closed";
+"Show details" = "Show details";
+"Nothing needs you right now" = "Nothing needs you right now";
+"What Pippa prepares next will appear here quietly." = "What Pippa prepares next will appear here quietly.";
+"Pippa isn’t preparing anything yet" = "Pippa isn’t preparing anything yet";
+"Pippa couldn’t open what she prepared" = "Pippa couldn’t open what she prepared";
+"Try again in a moment. If it stays like this, restart Pippa." = "Try again in a moment. If it stays like this, restart Pippa.";
+"Done: %@" = "Done: %@";
+"Back %@: %@" = "Back %@: %@";
+"Dismissed: %@" = "Dismissed: %@";
+"That couldn’t be saved. The item is back in the list." = "That couldn’t be saved. The item is back in the list.";
+"“%@” is no longer where Pippa found it." = "“%@” is no longer where Pippa found it.";
+
+/* A question that comes back */
+"You asked this on three days. Should Pippa bring the question back regularly? One click asks it." = "You asked this on three days. Should Pippa bring the question back regularly? One click asks it.";
+"Make It a Routine…" = "Make It a Routine…";
+"Pippa won’t offer this question again" = "Pippa won’t offer this question again";
+"Pippa brings back" = "Pippa brings back";
+"When it is time, your question waits in For You. One click asks it." = "When it is time, your question waits in For You. One click asks it.";
+"When it is time, the AI on this Mac answers, without the web. Nothing is sent or changed." = "When it is time, the AI on this Mac answers, without the web. Nothing is sent or changed.";
+"The AI on this Mac answers in the background from your mail, calendar, reminders, and files, without sending or changing anything. Pippa can’t look things up on the web then." = "The AI on this Mac answers in the background from your mail, calendar, reminders, and files, without sending or changing anything. Pippa can’t look things up on the web then.";
+
+/* Settings */
+"Start page" = "Start page";
+"Show my day" = "Show my day";
+"Your next events with time and place, due reminders, new documents and what waits in For You, all with their titles. Anyone who sees your screen can read them. Pippa shows only what macOS already lets her read, and it stays on this Mac." = "Your next events with time and place, due reminders, new documents and what waits in For You, all with their titles. Anyone who sees your screen can read them. Pippa shows only what macOS already lets her read, and it stays on this Mac.";
+"Suggest routines" = "Suggest routines";
+"When you ask the same thing on three days, Pippa offers once to bring the question back regularly. To notice, she keeps a scrambled code of each question with day and time on this Mac for four weeks, never the words. Turning this off deletes that record; only which offers you have seen stays, so none comes twice." = "When you ask the same thing on three days, Pippa offers once to bring the question back regularly. To notice, she keeps a scrambled code of each question with day and time on this Mac for four weeks, never the words. Turning this off deletes that record; only which offers you have seen stays, so none comes twice.";

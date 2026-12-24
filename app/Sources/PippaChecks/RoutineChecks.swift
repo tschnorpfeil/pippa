@@ -650,7 +650,7 @@ public func runRoutineChecks() async {
         let nextLead = UpcomingMeetingPrepBuilder.nextLeadDate(events: events, now: now, leadMinutes: 30)
         let noFutureLead = UpcomingMeetingPrepBuilder.nextLeadDate(events: [events[0]], now: now, leadMinutes: 30)
         guard let draft = first.draft else { return false }
-        return draft.kind == .routine && draft.title == "In 20 Min: Steuerberater Termin"
+        return draft.kind == .routine && draft.title == "Steuerberater Termin um 14:00"
             && draft.summary.contains("14:00–14:45 · Kanzlei Mitte")
             && draft.summary.contains("Offene Erinnerung: Belege für Steuerberater einpacken")
             && !draft.preparedPrompt.contains("Steuerberater")

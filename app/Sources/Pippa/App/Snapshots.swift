@@ -126,6 +126,8 @@ enum Snapshots {
         SettingsModel.shared.showForSnapshot(InferenceSettings())
         // Calm notices off in every scene but the ones made for them: nothing from this Mac's routines shows.
         ProactivityCoordinator.shared.configureForSnapshot(enabled: false)
+        TodayModel.shared.day.show(.off)
+        TodayModel.shared.showForSnapshot()
         for item in ArtifactRegistry.shared.items { ArtifactRegistry.shared.remove(item.id) }
         for tab in WKBrowserSession.shared.tabs.keys { WKBrowserSession.shared.forgetConversation(tab) }
         SidePanelModel.shared.showForSnapshot(nil)

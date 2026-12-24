@@ -17,8 +17,8 @@ enum Hotkey: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 
     static var current: Hotkey {
-        get { Hotkey(rawValue: UserDefaults.standard.string(forKey: "hotkey") ?? "") ?? .standard }
-        set { UserDefaults.standard.set(newValue.rawValue, forKey: "hotkey") }
+        get { Hotkey(rawValue: Pippa.defaults.string(forKey: "hotkey") ?? "") ?? .standard }
+        set { Pippa.defaults.set(newValue.rawValue, forKey: "hotkey") }
     }
 
     /// The one default.

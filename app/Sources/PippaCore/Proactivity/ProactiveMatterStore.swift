@@ -139,6 +139,14 @@ public struct PersonAction: Sendable, Equatable {
     }
 }
 
+/// What a person's action changed, so the same person can take it back. Only the store makes one.
+public struct MatterUndo: Sendable, Equatable {
+    fileprivate let before: ProactiveMatter
+    fileprivate let after: ProactiveMatter
+    fileprivate let closureBefore: ProactiveClosure?
+    fileprivate let closureAfter: ProactiveClosure?
+}
+
 public struct ProactiveClosure: Codable, Sendable, Equatable {
     public let matterKey: String
     public let state: ProactiveMatterState
@@ -394,6 +402,48 @@ public actor ProactiveMatterStore {
                 throw ProactiveMatterStoreError.unknownMatter
             }
             try applyActionLocked(action, to: &current)
+            return current
+        }
+    }
+
+    /// Like `apply`, and returns what `undo` needs to put the matter back.
+    public func applyUndoable(_ action: PersonAction, to matterID: UUID) throws -> MatterUndo {
+        try transaction {
+            guard let before = try readMatter(condition: "WHERE id=?", arguments: [.text(matterID.uuidString)]) else {
+                throw ProactiveMatterStoreError.unknownMatter
+            }
+            let closureBefore = try readClosure(matterKey: before.matterKey)
+            var changed = before
+            try applyActionLocked(action, to: &changed)
+            // As the store gives it back, so that `undo` compares like with like.
+            let after = try readMatter(condition: "WHERE id=?", arguments: [.text(matterID.uuidString)]) ?? changed
+            return MatterUndo(before: before, after: after, closureBefore: closureBefore,
+                              closureAfter: try readClosure(matterKey: before.matterKey))
+        }
+    }
+
+    /// Takes the person's own action back: the matter is open (or asleep) again as it was. What happened to it since, a
+    /// new version of the document or another action, stays as it is.
+    @discardableResult
+    public func undo(_ undo: MatterUndo) throws -> ProactiveMatter? {
+        try transaction {
+            guard var current = try readMatter(condition: "WHERE id=?", arguments: [.text(undo.before.id.uuidString)]) else { return nil }
+            if try readClosure(matterKey: current.matterKey) == undo.closureAfter, undo.closureAfter != undo.closureBefore {
+                if let earlier = undo.closureBefore {
+                    try db.run(
+                        "INSERT OR REPLACE INTO closures(matter_key, state, source_version, closed_at) VALUES(?,?,?,?)",
+                        [.text(earlier.matterKey), .text(earlier.state.rawValue), .text(earlier.sourceVersion), .real(earlier.closedAt.timeIntervalSince1970)]
+                    )
+                } else {
+                    try db.run("DELETE FROM closures WHERE matter_key=?", [.text(current.matterKey)])
+                }
+            }
+            guard current.state == undo.after.state, current.snoozedUntil == undo.after.snoozedUntil,
+                  current.sourceVersion == undo.after.sourceVersion else { return current }
+            current.state = undo.before.state
+            current.snoozedUntil = undo.before.snoozedUntil
+            current.updatedAt = undo.before.updatedAt
+            try updateMatterRow(current, filesJSON: try Self.encodeFiles(current.preparedFiles))
             return current
         }
     }

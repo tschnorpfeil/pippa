@@ -272,9 +272,13 @@ enum AnswerChecks {
         if let step = offered.first { chat.take(step) }
         check(sent.isEmpty && chat.draft.contains(deadline), "a step that changes something waits in the message field")
         chat.draft = ""
+        var ownWords: [String] = []
+        chat.onOwnWords = { ownWords.append($0) }
+        defer { chat.onOwnWords = nil }
         chat.take(NextStep(kind: .chart, title: "Als Diagramm", action: .send("Zeig mir diese Tabelle als Diagramm.")))
         await stage.wait(0.3)
         check(sent == ["Zeig mir diese Tabelle als Diagramm."] && chat.draft.isEmpty, "a step that only reads is sent at once")
+        check(ownWords == sent, "the words of a step count as Pippa's, not as a habit of the person's")
     }
 
     private static func selection(_ check: (Bool, String) -> Void) async {

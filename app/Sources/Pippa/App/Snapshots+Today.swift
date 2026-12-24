@@ -6,23 +6,67 @@ import SwiftUI
 extension SnapshotArea {
     static let today = SnapshotArea("today") {
         let chat = ChatModel.shared, setup = SetupModel.shared
+        @MainActor func today(_ day: Day?, matters: [ProactiveMatter] = [], isSettled: Bool = true) {
+            if !matters.isEmpty { ProactivityCoordinator.shared.configureForSnapshot(enabled: true, openMatters: matters) }
+            TodayModel.shared.day.show(.on, day: day, isSettled: isSettled)
+        }
+        @MainActor func forYou(_ matters: [ProactiveMatter], snoozed: [ProactiveMatter] = [], routines: [ProactiveRoutine]? = nil, couldNotRead: Bool = false) {
+            ProactivityCoordinator.shared.configureForSnapshot(
+                enabled: true, openMatters: matters, snoozedMatters: snoozed, routines: routines ?? Snapshots.sampleRoutines(),
+                recentRuns: Snapshots.sampleRoutineRuns(), deliveredTodayCount: 1, nextScheduledSummary: "Evening Preview · 18:00",
+                suggestedTemplates: [.reminderRadar], couldNotRead: couldNotRead)
+        }
+        @MainActor func desk(_ name: String, width: CGFloat = 1240, height: CGFloat = 860, prepare: @escaping @MainActor () -> Void) -> SnapshotScene {
+            SnapshotScene(name, size: NSSize(width: width, height: height), prepare: prepare) { ChatView(chat: chat, setup: setup, showingForYou: true) }
+        }
         return [
+            // Nothing Pippa may show: the start page as it always was.
             .chat("welcome"),
             // Called from Mail or Safari: the open email or page is the first suggestion.
-            .chat("welcome-from-mail") { chat.frontApp = "Mail" },
+            .chat("welcome-from-mail") { chat.frontApp = "Mail"; today(Snapshots.sampleDay()) },
             .chat("welcome-from-safari") { chat.frontApp = "Safari" },
-            .chat("welcome-proactive") {
-                ProactivityCoordinator.shared.configureForSnapshot(enabled: true, openMatters: Snapshots.sampleMatters())
+            .chat("today-full") { today(Snapshots.sampleDay()) },
+            .chat("today-now") { today(Snapshots.sampleDay(minute: 13 * 60 + 52)) },
+            .chat("today-invited") { today(Snapshots.sampleDay(invited: true)) },
+            .chat("today-invited-narrow", width: 640, height: 760) { today(Snapshots.sampleDay(matters: [], events: [], reminders: [], invited: true)) },
+            .chat("today-one") { today(Snapshots.sampleDay(minute: 17 * 60, matters: [], reminders: [])) },
+            .chat("today-quiet") { today(Snapshots.sampleDay(minute: 20 * 60, matters: [], events: [], reminders: [])) },
+            .chat("today-failed") { today(Snapshots.sampleDay(matters: [], failed: true)) },
+            .chat("today-waiting") { today(nil, isSettled: false) },
+            .chat("today-slow") { today(nil) },
+            .chat("today-asks") { TodayModel.shared.day.show(.asks) },
+            .chat("today-long") { today(Snapshots.sampleDay(long: true)) },
+            .chat("today-narrow", width: 640, height: 760) { today(Snapshots.sampleDay(long: true)) },
+            .chat("today-wide", width: 1800, height: 1100) { today(Snapshots.sampleDay()) },
+            .chat("today-short", width: 900, height: 480) { today(Snapshots.sampleDay()) },
+            SnapshotScene("today-offer", size: NSSize(width: 776, height: 220), chrome: false, fits: true, prepare: {
+                chat.showSample([Conversation(id: "weather", title: "Weather in Cologne", updated: Date(), messages: [
+                    ChatMessage(role: .user, text: "Weather in Cologne tomorrow?"), ChatMessage(role: .assistant, text: "Dry, 6 to 11 °C."),
+                ])], current: "weather", answering: false)
+                TodayModel.shared.showForSnapshot(offer: .init(question: "Weather in Cologne tomorrow?", schedule: .weekdays(hour: 8, minute: 15), conversation: "weather"))
+            }) { Composer(chat: chat, setup: setup).background(Color(nsColor: Theme.chatTint)) },
+            SnapshotScene("today-offer-editor", size: NSSize(width: 540, height: 640), chrome: false) {
+                RoutineEditorSheet(seed: .learned("Weather in Cologne tomorrow?", .weekdays(hour: 8, minute: 15)), onDismiss: {})
             },
-            // For You: first visit (calm notices off, starter routines), then a day with prepared items and routines.
-            SnapshotScene("for-you-empty", size: NSSize(width: 1240, height: 1180), prepare: {
+            SnapshotScene("today-offer-editor-local", size: NSSize(width: 540, height: 640), chrome: false) {
+                RoutineEditorSheet(seed: .edit(Snapshots.sampleRoutines().first { $0.executionMode == .localAIReadOnly } ?? Snapshots.sampleRoutines()[0]), onDismiss: {})
+            },
+            SnapshotScene("today-settings", size: NSSize(width: 560, height: 400), chrome: false, fits: true) { StartPageSettings().padding(Space.x3).frame(width: 560) },
+            // For You: first visit (calm notices off, starter routines), then every state of a morning.
+            SnapshotScene("for-you-off", size: NSSize(width: 1240, height: 1180), prepare: {
                 ProactivityCoordinator.shared.configureForSnapshot(enabled: false, suggestedTemplates: [.morningBrief, .meetingPrep, .calendarRadar, .reminderRadar, .folderWatch])
             }) { ChatView(chat: chat, setup: setup, showingForYou: true) },
-            SnapshotScene("for-you-active", size: NSSize(width: 1240, height: 1180), prepare: {
-                ProactivityCoordinator.shared.configureForSnapshot(enabled: true, openMatters: Snapshots.sampleMatters(), snoozedMatters: Snapshots.sampleSnoozed(),
-                                                                   routines: Snapshots.sampleRoutines(), recentRuns: Snapshots.sampleRoutineRuns(), deliveredTodayCount: 1,
-                                                                   nextScheduledSummary: "Evening Preview · Today 18:00", suggestedTemplates: [.reminderRadar])
-            }) { ChatView(chat: chat, setup: setup, showingForYou: true) },
+            desk("for-you-morning") { forYou(Snapshots.sampleMatters(), snoozed: Snapshots.sampleSnoozed()) },
+            desk("for-you-one") { forYou(Array(Snapshots.sampleMatters().suffix(1))) },
+            desk("for-you-empty") { forYou([]) },
+            desk("for-you-many", height: 1180) { forYou(Snapshots.manyMatters()) },
+            desk("for-you-failed") {
+                var routines = Snapshots.sampleRoutines()
+                routines[0].lastOutcome = .failed
+                forYou([], routines: routines, couldNotRead: true)
+            },
+            desk("for-you-narrow", width: 640) { forYou(Snapshots.manyMatters()) },
+            desk("for-you-wide", width: 1800, height: 1000) { forYou(Snapshots.sampleMatters(), snoozed: Snapshots.sampleSnoozed()) },
             SnapshotScene("routine-editor", size: NSSize(width: 540, height: 640), chrome: false) {
                 RoutineEditorSheet(seed: .fromText("Every weekday at 8:30 check my unread invoices"), onDismiss: {})
             },
@@ -32,6 +76,51 @@ extension SnapshotArea {
 
 @MainActor
 private extension Snapshots {
+    /// Thursday, 24 December 2026, made up. `minute`: of the day.
+    static func sampleDay(minute: Int = 9 * 60 + 30, matters: [ProactiveMatter]? = nil, events: [CalendarEvent]? = nil, reminders: [ReminderItem]? = nil,
+                          failed: Bool = false, long: Bool = false, invited: Bool = false) -> Day {
+        let calendar = Calendar.current, german = RoutineUI.language == "de"
+        func at(_ minute: Int, day: Int = 24) -> Date {
+            calendar.date(from: DateComponents(year: 2026, month: 12, day: day, hour: minute / 60, minute: minute % 60)) ?? Date()
+        }
+        func event(_ title: String, _ start: Int, _ minutes: Int, day: Int = 24, location: String? = nil, url: String? = nil) -> CalendarEvent {
+            CalendarEvent(id: title, title: title, start: at(start, day: day), end: at(start + minutes, day: day), calendar: "Work", location: location, url: url)
+        }
+        let team = german ? "Teambesprechung" : "Team meeting", dentist = german ? "Zahnarzt" : "Dentist"
+        let made = events ?? [
+            event(long ? "Quarterly planning with the whole product, design and support organisation, second attempt" : team, 14 * 60, 45, url: "https://us02web.zoom.us/j/123"),
+            event(german ? "Elternabend" : "Parents’ evening", 17 * 60 + 30, 90, location: long ? "Primary School at the Old Market, Assembly Hall, Entrance B" : "Schule am Park"),
+            event(dentist, 9 * 60 + 30, 45, day: 28, location: "Hauptstraße 12"), event(dentist, 9 * 60 + 30, 45, day: 25, location: "Hauptstraße 12"),
+        ]
+        // Alone: under way since yesterday.
+        var stranger = event("Your account needs attention", events == nil ? 9 * 60 + 35 : 20 * 60, events == nil ? 30 : 22 * 60, day: events == nil ? 24 : 23, url: "https://accounts.google.com.secure-login-session-4711.evil.example/x")
+        stranger.selfStatus = .pending
+        let due = reminders ?? [
+            ReminderItem(id: "1", title: german ? "Parkausweis verlängern" : "Renew the parking permit", list: "Home", due: at(0), priority: "high"),
+            ReminderItem(id: "2", title: german ? "Paket abholen" : "Collect the parcel", list: "Home", due: at(0)),
+            ReminderItem(id: "3", title: german ? "Heizung ablesen" : "Read the heating meter", list: "Home", due: at(0, day: 22)),
+        ]
+        let prepared = (matters ?? sampleMatters()).map { matter in
+            var matter = matter
+            matter.preparedFiles = matter.preparedFiles.map { "/Users/sample/Downloads/" + ($0 as NSString).lastPathComponent }
+            matter.updatedAt = at(minute - 40)
+            return matter
+        }
+        let facts = DayFacts(events: failed ? .failed : .items((invited ? [stranger] : []) + made.filter { $0.start < at(0, day: 26) }), reminders: .items(failed ? [] : due), readAt: at(minute))
+        return Day.make(facts, matters: prepared, now: at(minute), calendar: calendar, language: RoutineUI.language)
+    }
+
+    static func manyMatters() -> [ProactiveMatter] {
+        let now = Date()
+        let files = (1...9).map { index in
+            ProactiveMatter(kind: .watchedFile, matterKey: "snapshot-file-\(index)", sourceRef: "snapshot", sourceVersion: "1",
+                            title: index == 3 ? "New document: Letter-from-the-tax-office-about-the-advance-payments-for-2027-second-page.pdf" : "New document: Invoice-\(index).pdf",
+                            summary: "An invoice from Stadtwerke, \(index * 21).20 €, due on \(index) January.", preparedPrompt: "Look at this.",
+                            preparedFiles: [fixture("Rechnung-Oktober.pdf").path], createdAt: now, updatedAt: now.addingTimeInterval(Double(-index) * 900))
+        }
+        return files + sampleMatters()
+    }
+
     /// Prepared items for For You and the welcome: made-up appointments and a sample invoice.
     static func sampleMatters() -> [ProactiveMatter] {
         let now = Date()
@@ -42,7 +131,7 @@ private extension Snapshots {
                             preparedPrompt: "Help me plan my Thursday.",
                             createdAt: now.addingTimeInterval(-2 * 3600), updatedAt: now.addingTimeInterval(-2 * 3600)),
             ProactiveMatter(kind: .watchedFile, matterKey: "snapshot-file", sourceRef: "snapshot", sourceVersion: "1",
-                            title: "New in Downloads: Rechnung-Oktober.pdf",
+                            title: "New document: Rechnung-Oktober.pdf",
                             summary: "An invoice from Stadtwerke for October, 84.20 €, due on 30 November.",
                             preparedPrompt: "Look at this invoice and tell me what I need to do.",
                             preparedFiles: [fixture("Rechnung-Oktober.pdf").path],

@@ -12,6 +12,8 @@ public struct PippaSettings: Codable, Sendable, Equatable {
     public var downloadConsent: String?
     /// Opt-in settings for calm proactivity (`nil` = completely off by default).
     public var proactivity: ProactivitySettings?
+    /// The day on the start page and learned routines (`nil` = nothing chosen yet).
+    public var today: TodaySettings?
 
     /// Resolved proactivity settings; defaults to disabled when unset.
     public var effectiveProactivity: ProactivitySettings {
@@ -19,7 +21,7 @@ public struct PippaSettings: Codable, Sendable, Equatable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case serverPort = "llamaPort", piInlineShortText, downloadConsent, proactivity
+        case serverPort = "llamaPort", piInlineShortText, downloadConsent, proactivity, today
     }
 
     public init(serverPort: Int? = nil, piInlineShortText: Bool? = nil, proactivity: ProactivitySettings? = nil) {

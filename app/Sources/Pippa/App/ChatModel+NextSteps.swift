@@ -56,10 +56,10 @@ extension ChatModel {
         editing = nil
         switch step.action {
         case .send(let text):
-            draft = text
+            suggest(text)
             send()
         case .fill(let text):
-            draft = text
+            suggest(text)
             focusComposerAtEnd()
         case .open(let path):
             NSWorkspace.shared.open(URL(fileURLWithPath: path))
