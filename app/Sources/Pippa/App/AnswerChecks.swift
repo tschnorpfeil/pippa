@@ -17,6 +17,7 @@ enum AnswerChecks {
         await arriving(check)
         await hidden(check)
         await ending(check)
+        await resting(check)
         await nextSteps(check)
         await selection(check)
         await editing(check)
@@ -224,6 +225,30 @@ enum AnswerChecks {
             let first = place()
             await stage.wait(0.8)
             check(during != nil && first == during && place() == during, "when an answer \(step ? "with a step" : "without steps") ends, its words stay where they are (\(during ?? -1) → \(place() ?? -1))")
+        }
+    }
+
+    /// While Pippa waits for the person, the window waits too: nothing is laid out again and again.
+    private static func resting(_ check: (Bool, String) -> Void) async {
+        for (name, message) in [("nothing", nil), ("a question", "Pippa möchte im Web suchen."), ("a long mail", String(repeating: "Punkt: Zählerstände ablesen und Fotos machen.\n", count: 30))] as [(String, String?)] {
+            // Taller than the window: only then is there an end to follow.
+            let stage = Stage([question, ended(), question, ended(), question, ended(), question, ChatMessage(role: .assistant, text: "")],
+                              answering: true)
+            await stage.wait(0.5)
+            let request = PiUIRequest(id: "rest", method: "confirm", title: "Darf Pippa das?", message: message ?? "")
+            if message != nil { Task { _ = await Approvals.shared.ask(request) } }
+            await stage.wait(1.5)
+            var passes = 0
+            let counter = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 0) { _, _ in passes += 1 }
+            CFRunLoopAddObserver(CFRunLoopGetMain(), counter, .commonModes)
+            let before = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+            try? await Task.sleep(for: .seconds(1.5))
+            let busy = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - before) / 1.5e9 * 100
+            CFRunLoopRemoveObserver(CFRunLoopGetMain(), counter, .commonModes)
+            let isReady = Approvals.shared.questions.count == (message == nil ? 0 : 1) && stage.top > 100 && stage.below < 1
+            check(isReady && busy < 10, "with \(name) to answer, the window is at rest at the end (\(Int(busy)) % of the main thread, \(passes) passes)")
+            Approvals.shared.cancelAll()
+            stage.close()
         }
     }
 
