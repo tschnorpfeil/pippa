@@ -10,6 +10,9 @@ public enum CheckHome {
         arguments.dropFirst().contains { $0.hasPrefix("--check") || $0.hasPrefix("--snapshot") }
     }
 
+    /// This process is such a run, whether or not `enter` was reached.
+    public static let isActive = ProcessInfo.processInfo.environment[marker] != nil || isNeeded(CommandLine.arguments)
+
     /// The first statement of a program: starts it once more (same process) with an empty home folder. Foundation reads
     /// the home folder once, so it can't be changed later. The run ends rather than use the person's folder.
     public static func enter() {

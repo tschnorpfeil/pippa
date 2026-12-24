@@ -20,7 +20,7 @@ final class TodayModel: ObservableObject {
     @Published private(set) var offer: RoutineOffer?
 
     private let directory: URL
-    private let learned: LearnedQuestions
+    let learned: LearnedQuestions
     private let coordinator: ProactivityCoordinator
     private let chat: ChatModel
     /// The chat window is where the person looks: an offer nobody sees would be used up.

@@ -18,6 +18,9 @@ enum TodayPageChecks {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("pippa-today-checks-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         Snapshots.reset()
+        // The app's own model, which every other check here sends its questions past.
+        let own = TodayModel.shared.learned
+        check(!own.usesKeychain && own.file.path.hasPrefix(FileManager.default.temporaryDirectory.path), "in check and picture runs the app counts without the Keychain, in a temporary folder")
         await speed(check, folder)
         await stillness(check, folder)
         await room(check)
@@ -57,19 +60,11 @@ enum TodayPageChecks {
         func reminders(dueBefore: Date) async throws -> [ReminderItem] { await wait(); return made.1 }
     }
 
-    private final class NoKeychain: LearnedQuestionKey, @unchecked Sendable {
-        private let lock = NSLock()
-        private var bytes: Data?
-        func read() throws -> Data? { lock.withLock { bytes } }
-        func save(_ key: Data) throws { lock.withLock { bytes = key } }
-        func delete() throws { lock.withLock { bytes = nil } }
-    }
-
     private static func model(_ source: FullCalendar, _ folder: URL) -> TodayModel {
         let day = DayModel(source: source, language: "en")
         day.update(choice: true, calmNotices: false, matters: [])
         day.start(notifications: NotificationCenter(), workspace: NotificationCenter())
-        return TodayModel(day: day, directory: folder, key: NoKeychain())
+        return TodayModel(day: day, directory: folder, key: MemoryQuestionKey())
     }
 
     /// The real start page in a window off screen, without animations.
@@ -332,7 +327,7 @@ enum TodayPageChecks {
     private static func offer(_ check: Check, _ folder: URL) async {
         let base = folder.appendingPathComponent("offer", isDirectory: true)
         try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
-        let chat = ChatModel.shared, question = "Weather in Cologne tomorrow?", key = NoKeychain()
+        let chat = ChatModel.shared, question = "Weather in Cologne tomorrow?", key = MemoryQuestionKey()
         final class Stand { var now = Date(), isInFront = false }
         let stand = Stand()
         let monday = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 7, hour: 8, minute: 10)) ?? Date()
@@ -444,7 +439,7 @@ enum TodayPageChecks {
         let model = PiModelSelection(providerID: "openai", modelID: "gpt-fixture", providerName: "OpenAI"), online = ShareDestination(model, recipient: "account-a")
         var settings = InferenceSettings(piModel: model)
         SettingsModel.shared.showForSnapshot(settings, destination: online)
-        let today = TodayModel(day: DayModel(source: FullCalendar(), language: "en"), directory: base, key: NoKeychain())
+        let today = TodayModel(day: DayModel(source: FullCalendar(), language: "en"), directory: base, key: MemoryQuestionKey())
         today.start()
         let window = window(Welcome(chat: .shared, setup: .shared, today: today), NSSize(width: 1000, height: 760))
         func found(_ words: String) -> Bool { elements(in: window).contains { $0.label.hasPrefix(words) } }

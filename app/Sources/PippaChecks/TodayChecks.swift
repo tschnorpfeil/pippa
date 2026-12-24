@@ -661,6 +661,12 @@ private func runLearnedQuestionChecks() async {
         func reopened(isOn: Bool = true) -> LearnedQuestions { LearnedQuestions(baseDirectory: base, key: key, isOn: isOn) }
     }
 
+    check("Routines: a run of checks never gets the person's Keychain or folder for its counts") {
+        // Only looks at what it would use; making one touches neither.
+        let real = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Pippa", isDirectory: true)
+        let learned = LearnedQuestions(baseDirectory: real, key: KeychainQuestionKey(), isOn: true)
+        return CheckHome.isActive && !learned.usesKeychain && learned.file.path.hasPrefix(fm.temporaryDirectory.path) && !learned.file.path.hasPrefix(real.path)
+    }
     await checkAsync("Routines: the third separate day offers, with the usual time and days") {
         let book = Notebook("third")
         let first = await book.learned.asked("Weather in Cologne tomorrow?", at: at(8, 2, day: 21), calendar: cal)

@@ -30,6 +30,17 @@ public struct KeychainQuestionKey: LearnedQuestionKey {
     public func delete() throws { try ModelCredentialStore.delete(Self.id, service: Self.service) }
 }
 
+/// Lives only as long as this process: for checks and pictures.
+public final class MemoryQuestionKey: LearnedQuestionKey, @unchecked Sendable {
+    private let lock = NSLock()
+    private var bytes: Data?
+
+    public init() {}
+    public func read() throws -> Data? { lock.withLock { bytes } }
+    public func save(_ key: Data) throws { lock.withLock { bytes = key } }
+    public func delete() throws { lock.withLock { bytes = nil } }
+}
+
 /// Notices that the person asks the same thing on three separate days and offers once to make a routine of it. The file
 /// holds keyed digests with days and times, never a word: `Proactivity/questions.json`. Not an actor, so that switching it
 /// off has deleted the counts before it returns, whatever happens to Pippa next.
@@ -60,15 +71,19 @@ public final class LearnedQuestions: @unchecked Sendable {
 
     /// Guards everything below, the file included.
     private let lock = NSLock()
-    private let file: URL
+    public let file: URL
     private let keyStore: any LearnedQuestionKey
+    public var usesKeychain: Bool { keyStore is KeychainQuestionKey }
     private var isOn: Bool
     private var book: Book?
     private var key: SymmetricKey?
 
-    public init(baseDirectory: URL, key: any LearnedQuestionKey = KeychainQuestionKey(), isOn: Bool) {
-        file = baseDirectory.appendingPathComponent("Proactivity", isDirectory: true).appendingPathComponent("questions.json")
-        keyStore = key
+    /// A run of checks or pictures never gets the person's Keychain or folder, whoever makes this and whatever else fails.
+    public init(baseDirectory: URL, key: any LearnedQuestionKey, isOn: Bool) {
+        let isPretend = CheckHome.isActive && key is KeychainQuestionKey
+        let base = isPretend ? FileManager.default.temporaryDirectory.appendingPathComponent("pippa-check-questions-\(getpid())", isDirectory: true) : baseDirectory
+        file = base.appendingPathComponent("Proactivity", isDirectory: true).appendingPathComponent("questions.json")
+        keyStore = isPretend ? MemoryQuestionKey() : key
         self.isOn = isOn
     }
 
