@@ -107,8 +107,8 @@ extension Snapshots {
         """)
         answer.checkedDates = [day.string(from: soon)]
         answer.cards = [.mail(MailCard(query: "", unanswered: true, mails: [
-            MailHeader(subject: "Rückfrage zur Abrechnung", sender: "Hausverwaltung Berger", date: Date().addingTimeInterval(-4 * 86_400), mailbox: "INBOX", preview: "Bitte bestätigen Sie den Zählerstand."),
-            MailHeader(subject: "Zählerstand Wasser", sender: "Stadtwerke Kundenservice", date: Date().addingTimeInterval(-86_400), mailbox: "INBOX", preview: "Wir haben Ihre Meldung erhalten."),
+            MailHeader(subject: "Rückfrage zur Abrechnung", sender: "Hausverwaltung Berger", date: Date().addingTimeInterval(-4 * 86_400), mailbox: "INBOX", preview: "Bitte bestätigen Sie den Zählerstand.", messageID: "<1@example.org>"),
+            MailHeader(subject: "Zählerstand Wasser", sender: "Stadtwerke Kundenservice", date: Date().addingTimeInterval(-86_400), mailbox: "INBOX", preview: "Wir haben Ihre Meldung erhalten.", messageID: "<2@example.org>"),
         ], total: 2, calendar: .current))]
         answer.sources = [ChatSource(kind: .file, name: "Nebenkostenabrechnung 2025.pdf", location: "/Nebenkostenabrechnung 2025.pdf")]
         answer.steps = [step("n1", "read_document", ["path": "/Nebenkostenabrechnung 2025.pdf"]), step("n2", "mail_search")]
