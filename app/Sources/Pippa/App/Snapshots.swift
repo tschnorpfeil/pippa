@@ -69,6 +69,7 @@ enum Snapshots {
         .island,
         .setup,
         .today,
+        .vault,
     ]
 
     static let live = ProcessInfo.processInfo.environment["PIPPA_SNAPSHOT_LIVE"] == "1"

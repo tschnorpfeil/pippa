@@ -3,3 +3,36 @@
   Module Pippa, looked up with T("…", table: "Vault"): the Vault: its settings page and cards.
   Key = the English text itself. Format: "English key" = "Translation";
 */
+"Don’t Fill In" = "Don’t Fill In";
+"Fill In" = "Fill In";
+"Delete “%@”?" = "Delete “%@”?";
+"Delete" = "Delete";
+"Cancel" = "Cancel";
+"Pippa can’t fill it in anymore, and where it’s shown the AI may read it from then on. You can’t undo this." = "Pippa can’t fill it in anymore, and where it’s shown the AI may read it from then on. You can’t undo this.";
+"Fill in forms without typing" = "Fill in forms without typing";
+"Add an Entry…" = "Add an Entry…";
+"Your private details" = "Your private details";
+"Show" = "Show";
+"Hide" = "Hide";
+"Show %@" = "Show %@";
+"Hide %@" = "Hide %@";
+"Edit…" = "Edit…";
+"Delete…" = "Delete…";
+"More for %@" = "More for %@";
+"New entry" = "New entry";
+"Edit entry" = "Edit entry";
+"What is it?" = "What is it?";
+"Your entry" = "Your entry";
+"Name" = "Name";
+"The AI sees this name, so leave private details out of it." = "The AI sees this name, so leave private details out of it.";
+"Save" = "Save";
+"Street and number, postcode, town" = "Street and number, postcode, town";
+"Numbers like this belong in the Vault" = "Numbers like this belong in the Vault";
+"From there Pippa can fill it in without showing it to the AI." = "From there Pippa can fill it in without showing it to the AI.";
+"Open Vault" = "Open Vault";
+"Vault" = "Vault";
+"show “%@” from your Vault" = "show “%@” from your Vault";
+"change “%@” in your Vault" = "change “%@” in your Vault";
+"The Vault needs a password for your Mac. Set one in System Settings, then try again." = "The Vault needs a password for your Mac. Set one in System Settings, then try again.";
+"Keep your address, your IBAN or a customer number here. Then say “Fill in my IBAN on this page”. The AI needs only its name, and the website gets it as if you had typed it. Once a website shows your address, the AI may read that. It also reads numbers in letters, mails and files you give Pippa." = "Keep your address, your IBAN or a customer number here. Then say “Fill in my IBAN on this page”. The AI needs only its name, and the website gets it as if you had typed it. Once a website shows your address, the AI may read that. It also reads numbers in letters, mails and files you give Pippa.";
+"In your macOS Keychain. Before Pippa fills something in, she asks you, and your Mac asks for Touch ID or your password. The website then gets it as if you had typed it. In her browser, Pippa hides the complete long numbers saved here from the AI. It can read names, home and email addresses, birthdays, short numbers and last digits there. The AI reads numbers in letters, mails and files you give Pippa." = "In your macOS Keychain. Before Pippa fills something in, she asks you, and your Mac asks for Touch ID or your password. The website then gets it as if you had typed it. In her browser, Pippa hides the complete long numbers saved here from the AI. It can read names, home and email addresses, birthdays, short numbers and last digits there. The AI reads numbers in letters, mails and files you give Pippa.";

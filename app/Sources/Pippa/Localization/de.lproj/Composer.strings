@@ -62,6 +62,7 @@
 "settings island shortcut hotkey dock login start notices remember facts memory" = "einstellungen insel kurzbefehl tastenkürzel dock anmeldung start hinweise merken angaben gedächtnis";
 "settings model online provider key sign in chatgpt claude gemini download web search sharing" = "einstellungen ki modell online anbieter schlüssel anmelden chatgpt claude gemini laden websuche teilen";
 "settings allow access privacy mail calendar reminders photos contacts microphone files" = "einstellungen erlauben zugriff datenschutz mail kalender erinnerungen fotos kontakte mikrofon dateien berechtigungen";
+"settings vault private details iban card number pdf password" = "einstellungen tresor private angaben iban karte nummer pdf passwort";
 "settings version new release" = "einstellungen version neu aktualisieren";
 
 /* @: things on this Mac. */

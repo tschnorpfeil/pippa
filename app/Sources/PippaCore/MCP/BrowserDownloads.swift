@@ -27,6 +27,28 @@ public enum BrowserDownloads {
         return ext.isEmpty ? base : base + "." + ext
     }
 
+    private static let lock = NSLock()
+    /// Files whose name an AI reads differently, by the path it reads.
+    nonisolated(unsafe) private static var paths: [String: String] = [:]
+
+    /// The file as an AI reads of it: a bank writes the whole number into the name. The file itself keeps its name, and the path
+    /// the AI gets leads to it all the same (`realPath`).
+    static func forAI(_ file: BrowserFile, clean: (String) -> String) -> BrowserFile {
+        let name = clean(file.name)
+        guard name != file.name else { return file }
+        guard let path = file.path else { return BrowserFile(name: name, path: nil, bytes: file.bytes) }
+        let url = URL(fileURLWithPath: path), base = (name as NSString).deletingPathExtension, ext = url.pathExtension
+        return lock.withLock {
+            for n in 1... {
+                let shown = n == 1 ? name : "\(base) (\(n))" + (ext.isEmpty ? "" : ".\(ext)"), alias = url.deletingLastPathComponent().appendingPathComponent(shown).path
+                if paths[alias] ?? path == path, !FileManager.default.fileExists(atPath: alias) { paths[alias] = path; return BrowserFile(name: shown, path: alias, bytes: file.bytes) }
+            }
+            return file
+        }
+    }
+
+    static func realPath(_ path: String) -> String? { lock.withLock { paths[path] } }
+
     /// Something that can run or install: the question says so.
     public static func isProgram(_ name: String) -> Bool {
         let ext = (name as NSString).pathExtension.lowercased()
