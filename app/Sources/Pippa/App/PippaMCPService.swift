@@ -25,7 +25,7 @@ enum PippaMCPService {
     /// Binds the MCP tools to one answer: writes outside an answer are refused (`requireActiveWriteTurn`).
     static func begin(_ turn: PippaMCPTurn) {
         currentHost.turns.begin(turn)
-        WKBrowserSession.shared.endWork()
+        WKBrowserSession.shared.beginWork(conversation: turn.writes.conversation)
         onBeginTurn?(turn.id)
     }
     static func end(_ turn: PippaMCPTurn) {
@@ -172,8 +172,8 @@ enum PippaMCPService {
                     await confirmBrowser(title: title, message: message, asksForAccess: asksForAccess)
                 }
             }
-            wire(session, turns: turns, approvals: approvals) { title, message, options in
-                await confirmBrowser(title: title, message: message, asksForAccess: asksForAccess, options: options)
+            wire(session, turns: turns, approvals: approvals) { title, message, options, advice in
+                await confirmBrowser(title: title, message: message, asksForAccess: asksForAccess, options: options, advice: advice)
             }
             fresh.browser = session
             // The banner goes to the tab of the conversation whose answer asked for it.
@@ -201,9 +201,10 @@ enum PippaMCPService {
     /// The person's OK for `browse` and for irreversible or external tools, in Pippa's own approval. `Pippa --ask` never shows it: the question counts as
     /// declined (`PiSession.Interaction.headless`), so the run reports needs_input.
     /// `options`: for `confirm`, the labels of no and yes, in that order; empty for Don’t Allow and Allow.
-    static func confirmBrowser(title: String, message: String, asksForAccess: Bool, options: [String] = []) async -> Bool {
+    /// `advice`: the button the card advises, when it is the no.
+    static func confirmBrowser(title: String, message: String, asksForAccess: Bool, options: [String] = [], advice: String? = nil) async -> Bool {
         let request = PiUIRequest(id: UUID().uuidString, method: "confirm", title: title, message: message,
-                                  options: options, placeholder: nil, prefill: nil, timeout: nil)
+                                  options: options, placeholder: nil, prefill: advice, timeout: nil)
         guard asksForAccess else {
             if case .headless(let declined) = PiSession.shared.interaction { declined(request) }
             return false
@@ -227,15 +228,15 @@ enum PippaMCPService {
         }
     }
 
-    /// The panel's browser tells the approvals where its pages are and when a step wanted too much, and asks about files.
+    /// The panel's browser tells the approvals where its pages are, and asks about files.
     static func wire(_ session: WKBrowserSession, turns: PippaMCPTurns, approvals: PippaMCPBrowserApprovals,
-                     confirm: @escaping @MainActor (_ title: String, _ message: String, _ options: [String]) async -> Bool) {
+                     confirm: @escaping @MainActor (_ title: String, _ message: String, _ options: [String], _ advice: String?) async -> Bool) {
         session.onArrival = { url, tabKey in approvals.arrived(at: url, conversation: tabKey == WKBrowserSession.defaultKey ? nil : tabKey) }
-        session.onBrokenHold = { _ in approvals.endClicks() }
         session.askToSave = { file, folder in
             guard let turn = turns.active, !turn.writes.snapshot.cancelled else { return false }
             let prompt = BrowserDownloads.prompt(name: file.name, bytes: file.bytes, site: file.site, folder: folder)
-            guard await confirm(prompt.title, prompt.message, [T("Don’t Save", table: "Browser"), T("Save", table: "Browser")]) else { return false }
+            let no = T("Don’t Save", table: "Browser")
+            guard await confirm(prompt.title, prompt.message, [no, T("Save", table: "Browser")], file.isProgram ? no : nil) else { return false }
             return turns.active === turn && !turn.writes.snapshot.cancelled
         }
         session.onPersonsFile = { file, tabKey in
@@ -359,7 +360,6 @@ enum PippaMCPService {
                 if demo { return DemoBrowserOperator() }
                 guard let session = WKBrowserSession.makeOnline() else { return nil }
                 session.onArrival = { url, _ in approvals.arrived(at: url, conversation: turn.writes.conversation) }
-                session.onBrokenHold = { _ in approvals.endClicks() }
                 session.authorizeNavigation = { url, _, _ in
                     await authorizeNavigation(url, turn: turn, approvals: approvals, isCurrent: { turns.active === turn }) { title, message in
                         await confirm?("open", title, message) == true

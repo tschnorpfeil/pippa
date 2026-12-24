@@ -7,14 +7,12 @@ import UniformTypeIdentifiers
 public enum BrowserDownloads {
     public enum Failure: Error, Equatable { case protected, notMarked, notSaved }
 
-    /// One plain file name: no folders, no hidden or control characters, nothing that turns the text around ("exe.pdf"),
-    /// no long gap before the real ending, never hidden in the Finder.
+    /// One plain file name: no folders, no quotation marks, nothing hidden or turned around ("exe.pdf", `BrowserWords`), no
+    /// long gap before the real ending, never hidden in the Finder.
     public static func fileName(_ suggested: String?, fallback: String) -> String {
         func clean(_ raw: String) -> String {
             let last = raw.split(whereSeparator: { "/\\".contains($0) }).last.map(String.init) ?? ""
-            let turning: Set<UInt32> = [0x200B, 0x200C, 0x200D, 0x200E, 0x200F, 0x202A, 0x202B, 0x202C, 0x202D, 0x202E, 0x2060, 0x2066, 0x2067, 0x2068, 0x2069, 0x061C, 0xFEFF]
-            let kept = last.unicodeScalars.filter { $0.value >= 32 && !(0x7F...0x9F).contains($0.value) && !turning.contains($0.value) }
-            var text = String(String.UnicodeScalarView(kept)).replacingOccurrences(of: ":", with: "-")
+            var text = BrowserWords.plain(last).replacingOccurrences(of: ":", with: "-")
             text = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
             text = text.replacingOccurrences(of: " +\\.", with: ".", options: .regularExpression)
             return text.trimmingCharacters(in: CharacterSet(charactersIn: " ."))
@@ -34,7 +32,7 @@ public enum BrowserDownloads {
         let ext = (name as NSString).pathExtension.lowercased()
         let known: Set<String> = ["app", "pkg", "mpkg", "dmg", "iso", "command", "tool", "terminal", "workflow", "action", "scpt", "scptd", "applescript",
                                   "sh", "zsh", "bash", "csh", "py", "rb", "pl", "js", "jse", "jar", "jnlp", "exe", "msi", "bat", "cmd", "com", "scr", "ps1", "vbs",
-                                  "mobileconfig", "configprofile", "prefpane", "kext", "webloc", "inetloc", "fileloc", "url", "dylib", "bundle", "plugin", "xip"]
+                                  "mobileconfig", "configprofile", "prefpane", "kext", "webloc", "inetloc", "fileloc", "mailloc", "ftploc", "afploc", "vncloc", "url", "shortcut", "saver", "dylib", "bundle", "plugin", "xip"]
         if known.contains(ext) { return true }
         guard let type = UTType(filenameExtension: ext) else { return false }
         return [UTType.executable, .application, .script, .diskImage, .bundle].contains { type.conforms(to: $0) }

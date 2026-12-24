@@ -13,7 +13,7 @@ enum BrowserChecks {
         defer { try? FileManager.default.removeItem(at: scratch) }
         // Each group has a server and browsers of its own, so they run at the same time.
         let groups: [(String, (BrowserLab, URL) async -> [(Bool, String)])] = [
-            ("held", held), ("covered", covered), ("hands", hands), ("person", person), ("files", files), ("panel", panel),
+            ("held", held), ("sending", sending), ("guards", guards), ("covered", covered), ("hands", hands), ("person", person), ("files", files), ("panel", panel),
         ]
         let running = groups.map { name, group in
             Task { @MainActor () -> [(Bool, String)] in
@@ -37,9 +37,6 @@ enum BrowserChecks {
         var out: [(Bool, String)] = []
         /// A tab that does something else when it is clicked: the page `/trap/<kind>`.
         let traps: [(String, String, [String])] = [
-            ("post", "sends a form", ["POST shop.example.org/buy"]),
-            ("submit", "sends a form with GET", ["GET shop.example.org/subscribe?plan=gold"]),
-            ("late", "sends a form a second later", ["POST shop.example.org/buy"]),
             ("window", "opens a window", ["GET shop.example.org/window", "GET other.example.net/window"]),
             ("away", "leads to another site", ["GET other.example.net/"]),
             ("redirect", "leads to another site by a redirect", ["GET other.example.net/"]),
@@ -52,9 +49,7 @@ enum BrowserChecks {
                     await w.open("http://shop.example.org/trap/\(kind)")
                     w.allowClicks()
                     let result = await w.click("Preise")
-                    // Late tricks: the hold lasts until her next step, also while she only waits.
-                    if kind == "late" { _ = await w.browse(["action": "wait"]) }
-                    let stopped = kind == "late" ? true : result.status == "blocked"
+                    let stopped = result.status == "blocked"
                     let over = !w.approvals.clicksAllowed(on: URL(string: "http://shop.example.org/")!, conversation: "lab", turn: w.turn.id)
                     let quiet = never.filter { kind != "file" && lab.got($0) > 0 }
                     w.site = .no
@@ -179,7 +174,7 @@ enum BrowserChecks {
     // MARK: Who has the page
 
     /// A key of the person, as the Mac delivers it to the web view.
-    private static func key(_ view: WKWebView?, _ characters: String = "a", code: UInt16 = 0) {
+    static func key(_ view: WKWebView?, _ characters: String = "a", code: UInt16 = 0) {
         guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: 0, context: nil,
                                            characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code) else { return }
         view?.keyDown(with: event)
@@ -229,11 +224,26 @@ enum BrowserChecks {
         let half = await filling.value
         add(half.status == "stale_ref" && lab.got("POST shop.example.org/buy") == 0 && w.pool.isPaused, "Take Over in the middle of a form stops it before it is sent", half.text + "\(lab.requests.map(\.line))")
 
+        // Stop at the same place does the same, also for a form the page sends by script: no navigation, so nothing else stops it.
+        w.nextAnswer()
+        await w.open("http://shop.example.org/scriptform")
+        let last = await w.browse(["action": "snapshot"])
+        _ = await w.script("document.querySelector('[name=name]').addEventListener('input', () => { window.halfway = true })")
+        let sending = Task { @MainActor in await w.browse(["action": "form", "fields": [["ref": last.ref("Name"), "text": "Eins"]], "submit": last.ref("Senden")]) }
+        for _ in 0..<200 { if await w.script("window.halfway === true") as? Bool == true { break }; try? await Task.sleep(for: .milliseconds(5)) }
+        w.pool.onStop()
+        let ended = await sending.value
+        add(ended.status == "cancelled" && ended.isError && lab.got("POST shop.example.org/bought") == 0 && !w.pool.isPaused, "Stop between typing and sending stops the form before it is sent", ended.text + "\(lab.requests.suffix(4).map(\.line))")
+        w.nextAnswer()
+        await w.open("http://shop.example.org/form")
+        w.pool.takeOver()
+
         // The person goes where they like while she waits, and later without her.
         w.yes = false
         let cards = w.asked.count
         _ = await w.script("location.href = 'http://other.example.net/'")
-        for _ in 0..<60 where w.pool.currentURL?.host() != "other.example.net" { try? await Task.sleep(for: .milliseconds(50)) }
+        // Until it is there: the view names an address already when it only wants to load it.
+        for _ in 0..<200 where !w.tab.sites.values.contains(where: { $0.host() == "other.example.net" }) || w.pool.isLoading { try? await Task.sleep(for: .milliseconds(50)) }
         add(w.pool.currentURL?.host() == "other.example.net" && w.asked.count == cards && !w.approvals.clicksAllowed(on: URL(string: "http://other.example.net/")!, conversation: "lab", turn: w.turn.id),
             "a page in the person's hands goes where they go, without a card", "\(w.pool.currentURL?.absoluteString ?? "")")
         w.yes = true
@@ -242,7 +252,7 @@ enum BrowserChecks {
         key(w.tab.webView)
         add(!w.pool.isPaused, "a key in the page while no answer uses it pauses nothing")
         _ = await w.script("location.href = 'http://127.0.0.1:9/'")
-        for _ in 0..<40 where w.pool.trouble == nil { try? await Task.sleep(for: .milliseconds(50)) }
+        for _ in 0..<200 where w.pool.trouble == nil { try? await Task.sleep(for: .milliseconds(50)) }
         add(w.pool.trouble == .blocked && w.pool.hasPage, "a link of a page to this Mac stays closed, and the panel says why", "\(String(describing: w.pool.trouble))")
 
         // A sign-in is the person's from the start.
@@ -302,7 +312,7 @@ enum BrowserChecks {
         let evil = await w.click("Bild")
         let wanted = BrowserDownloads.prompt(name: "_.._Bild.app", bytes: 8, site: "shop.example.org", folder: w.pool.filesFolderName).message
         // WebKit already turns the folders into "_"; the hidden turn before ".app" is ours to take out.
-        add(evil.done && kept(w.files) == ["Rechnung.pdf", "_.._Bild.app"] && w.cards.last?.message == wanted && BrowserDownloads.isProgram("_.._Bild.app"),
+        add(evil.done && w.asked.last == "save?" && kept(w.files) == ["Rechnung.pdf", "_.._Bild.app"] && w.cards.last?.message == wanted && BrowserDownloads.isProgram("_.._Bild.app"),
             "a name with folders and hidden turns is shown and kept as the plain name it is, with a warning for programs", evil.text + "\(kept(w.files)) \(w.cards.last?.message ?? "")")
 
         // No to the file: nothing is kept, and the page gets no second question.

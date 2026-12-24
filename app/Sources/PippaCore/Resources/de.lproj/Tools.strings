@@ -70,6 +70,13 @@
 "Right Arrow" = "Pfeil nach rechts";
 "Allow clicks on this site for this answer" = "Klicks auf dieser Website für diese Antwort erlauben";
 "Allowing clicks on this site covers links, tabs, menus, further pages and refusing cookies. Everything else still asks." = "Klicks auf dieser Website: Das gilt für Links, Tabs, Menüs, weitere Seiten und das Ablehnen von Cookies. Bei allem anderen fragt Pippa weiter.";
+"On %@, Pippa clicked “%@”." = "Pippa hat auf %@ „%@“ angeklickt.";
+"On %@, Pippa pressed %@." = "Pippa hat auf %@ diese Taste gedrückt: %@.";
+"The page then wanted to send something." = "Danach wollte die Seite etwas abschicken.";
+"The page then wanted to load or send something. Pippa can’t tell which." = "Danach wollte die Seite etwas laden oder senden. Was von beidem, kann Pippa nicht erkennen.";
+"May the page send something?" = "Darf die Seite etwas senden?";
+"May the page load or send something?" = "Darf die Seite etwas laden oder senden?";
+"Pippa stopped it. If you allow it, she does this once more and lets the page go on. That counts for this one step only." = "Pippa hat das gestoppt. Wenn du es erlaubst, macht sie denselben Schritt noch einmal und lässt die Seite weitermachen. Das gilt nur für diesen einen Schritt.";
 "You have the page. Tell me when I should go on." = "Du hast die Seite. Sag mir, wenn ich weitermachen soll.";
 "the page you’re using" = "die Seite, die du gerade benutzt";
 "May Pippa press this key?" = "Darf Pippa diese Taste drücken?";

@@ -23,6 +23,8 @@ struct BrowserFileJob {
     let offer: UUID
     /// A step of hers brought it: she asked in the chat, and the answer gets it.
     let isPippas: Bool
+    /// The page that brought it.
+    let page: URL?
     var staged: URL?
     var source: URL?
 }
@@ -45,9 +47,16 @@ extension WKBrowserSession: WKDownloadDelegate {
         return file.phase == .asking || file.phase == .loading && file.started.map { Date().timeIntervalSince($0) < Self.fileTimeout } == true
     }
 
-    /// What her step brought, for its result: saved files, and one that is still on its way.
+    /// What her step brought, for its result: saved files, each once, and one that is still on its way.
     func filesOfStep(_ tab: Tab) -> [BrowserFile] {
-        tab.stepFiles + (tab.file?.phase == .loading ? [BrowserFile(name: tab.file?.name ?? "", path: nil, bytes: 0)] : [])
+        defer { tab.stepFiles = [] }
+        return tab.stepFiles + (tab.file?.phase == .loading ? [BrowserFile(name: tab.file?.name ?? "", path: nil, bytes: 0)] : [])
+    }
+
+    func savedFiles(conversation: String?) async -> [BrowserFile] {
+        guard let tab = tabs[key(for: conversation)] else { return [] }
+        defer { tab.stepFiles = [] }
+        return tab.stepFiles
     }
 
     /// Whether this page may ask about a file now.
@@ -64,14 +73,17 @@ extension WKBrowserSession: WKDownloadDelegate {
         let offer = BrowserFileOffer(id: UUID(), name: "", bytes: nil, site: "", phase: .asking)
         tab.file = offer
         tab.fileDownload = download
-        downloads[ObjectIdentifier(download)] = BrowserFileJob(tab: tab.key, offer: offer.id, isPippas: tab.isWorking && tab.hand != .persons || tab.modelActions > 0)
+        downloads[ObjectIdentifier(download)] = BrowserFileJob(tab: tab.key, offer: offer.id, isPippas: tab.isWorking && tab.hand != .persons || tab.modelActions > 0,
+                                                                    page: tab.sites[viewID])
         download.delegate = self
     }
 
     func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String) async -> URL? {
         let id = ObjectIdentifier(download)
         guard let job = downloads[id], let tab = tabs[job.tab], var offer = tab.file, offer.id == job.offer else { return nil }
-        let source = response.url ?? download.originalRequest?.url
+        // A file the page made itself has no sender but the page.
+        let sender = response.url ?? download.originalRequest?.url
+        let source = sender.flatMap(PippaMCPBrowserTool.normalizedHost) == nil ? job.page : sender
         offer.site = source.map(Self.site) ?? ""
         offer.name = BrowserDownloads.fileName(suggestedFilename, fallback: offer.site)
         offer.bytes = response.expectedContentLength > 0 ? response.expectedContentLength : nil
@@ -111,7 +123,13 @@ extension WKBrowserSession: WKDownloadDelegate {
     /// Another address on the way to the file passes the same checks as a page.
     func download(_ download: WKDownload, decidedPolicyForHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest) async -> WKDownload.RedirectPolicy {
         guard let job = downloads[ObjectIdentifier(download)], let tab = tabs[job.tab], let url = request.url,
-              await allowNavigation(url, in: tab, mainFrame: true, isPopup: false, confirmHost: job.isPippas) else { return .cancel }
+              await allowNavigation(url, in: tab, mainFrame: true, isPopup: false, confirmHost: job.isPippas) else {
+            // First the whole download, then the answer: refusing only the redirect ends WebKit's network process (macOS
+            // 27.2), and with it every page that loads at that moment.
+            finish(ObjectIdentifier(download), in: downloads[ObjectIdentifier(download)].flatMap { tabs[$0.tab] }, .failed)
+            await withCheckedContinuation { done in download.cancel { _ in done.resume() } }
+            return .cancel
+        }
         return .allow
     }
 

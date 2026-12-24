@@ -56,10 +56,17 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
         var moment: BrowserMoment?
         var place: BrowserPlace?
         var watch = 0
-        /// Her last step was one the yes for the whole site covers: until her next step a form, a window, another site and a
-        /// file are stopped.
+        /// She is in the middle of a step the yes for the whole site covers: a form, a window, another site, a file and all
+        /// that scripts load or send are stopped.
         var isHeld = false
+        /// The page wanted a window, another site or a file meanwhile.
         var brokeHold = false
+        /// The page wanted to load or send something meanwhile.
+        var unsent: BrowserUnsent?
+        /// The page she came to by that step began to load under the block, once.
+        var reloadsAfterHold = false
+        /// Stop, or the person's hand: the running step ends where it is.
+        var isHalted = false
         /// The address each view shows, set when its page arrives.
         var sites: [ObjectIdentifier: URL] = [:]
         var progress: NSKeyValueObservation?
@@ -70,9 +77,9 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
         var file: BrowserFileOffer?
         var fileAnswer: CheckedContinuation<Bool, Never>?
         var fileDownload: WKDownload?
-        /// The person said no to a file of this page, or one is being asked about: the page gets no second question.
+        /// The person said no to a file: no page here asks again until they click or type in one, or ask Pippa for something new.
         var refusesFiles = false
-        /// What the running step saved.
+        /// What her steps saved and she has not told yet.
         var stepFiles: [BrowserFile] = []
 
         init(key: String) { self.key = key }
@@ -133,11 +140,12 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
     private var order: [String] = []
     private var lastStamp = Date.distantPast
     private var counter = 0
-    /// All local tabs share it, so the rule list is added once for all of them.
-    private let localContent = WKUserContentController()
+    /// Blocks this Mac and private networks, in every view.
     var ruleList: WKContentRuleList?
     /// The rule list being compiled: concurrent callers wait for it, so it is added only once.
     private var installingRules: Task<Void, Error>?
+    /// Blocks what scripts load and send, in one tab and only while a held step runs there (`hold`).
+    var holdRules: WKContentRuleList?
     let world = WKContentWorld.world(name: "PippaBrowser")
     private let onlineConfiguration: WKWebViewConfiguration?
     var isOnline: Bool { onlineConfiguration != nil }
@@ -151,8 +159,6 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
         self.onlineConfiguration = onlineConfiguration
         self.localStore = localStore
         super.init()
-        let content = onlineConfiguration?.userContentController ?? localContent
-        content.add(BrowserPlaceMessages(session: self), contentWorld: world, name: "pippaPlace")
     }
 
     /// A separate local pool with the same rules as `shared`, for checks.
@@ -180,8 +186,6 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
     var authorizeNavigation: (@MainActor (_ url: URL, _ tabKey: String, _ personsStep: Bool) async -> Bool)?
     /// Hears of the address a tab's page or its popup shows from now on (`arrived`).
     var onArrival: (@MainActor (_ url: URL, _ tabKey: String) -> Void)?
-    /// A step under the yes for a site wanted more than that; also when it happens after the step.
-    var onBrokenHold: (@MainActor (_ tabKey: String) -> Void)?
     /// Her question before a file is saved. Without one nothing is saved.
     var askToSave: (@MainActor (_ file: BrowserFileOffer, _ folder: String) async -> Bool)?
     /// The person saved a file from the page.
@@ -310,8 +314,10 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
         } else {
             configuration = WKWebViewConfiguration()
             configuration.websiteDataStore = localStore
-            configuration.userContentController = localContent
         }
+        // Every tab has a controller of its own, shared with its popups: what a held step blocks concerns no other tab.
+        configuration.userContentController.add(BrowserPlaceMessages(session: self), contentWorld: world, name: "pippaPlace")
+        if let ruleList { configuration.userContentController.add(ruleList) }
         configuration.defaultWebpagePreferences.allowsContentJavaScript = true
         // A page nobody looks at still needs a width: at none, half of it counts as invisible. The panel gives it its own.
         let view = BrowserPageView(frame: CGRect(x: 0, y: 0, width: 1024, height: 768), configuration: configuration)
@@ -574,7 +580,16 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
         touch(tab)
         tab.manualNavigation = false
         setProblem(nil, in: tab)
-        let action = begin(action, in: tab)
+        // Without the block no step goes without its card.
+        if case .held = action { do { try await installHoldRules() } catch { throw BrowserError.leftSite } }
+        do { return try await run(begin(action, in: tab), in: tab) } catch {
+            // Whatever ended the step: a file she asked about is still hers, so she waits for the answer and for the file.
+            while waitsForFile(tab) { try? await Task.sleep(for: .milliseconds(50)) }
+            throw error
+        }
+    }
+
+    private func run(_ action: BrowserAction, in tab: Tab) async throws -> BrowserSnapshot? {
         switch action {
         case .open(let url):
             guard PippaMCPBrowserTool.isAllowedURL(url), let host = PippaMCPBrowserTool.normalizedHost(url) else {
@@ -636,7 +651,7 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
             discard(tab)
             return nil
         }
-        if tab.hand == .persons { throw BrowserError.takenOver }
+        if tab.isHalted { throw BrowserError.takenOver }
         let files = filesOfStep(tab)
         // An address that is a file leaves no page behind.
         if !files.isEmpty, tab.shownView.flatMap(Self.pageURL) == nil, case .open(let url) = action {
@@ -646,6 +661,7 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
         }
         var snapshot = try await capture(tab)
         snapshot.files = files
+        snapshot.unsent = tab.unsent
         return snapshot
     }
 
@@ -695,6 +711,7 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
         let steps: [[String: String]] = fields.map { ["ref": $0.ref, "kind": $0.choose ? "select" : "fill", "text": $0.text] }
         let start = await pulse(view)
         await frame(tab, fields.first?.ref ?? ref, snapshotId: snapshotId)
+        if tab.isHalted { throw BrowserError.takenOver }
         let arguments: [String: Any] = ["kind": kind, "ref": ref, "snapshotId": snapshotId, "text": text, "fields": steps, "shown": isSeen(tab)]
         let reply = try? await view.callAsyncJavaScript(Self.actionScript, arguments: arguments, in: nil, contentWorld: world) as? [String: Any]
         switch reply?["error"] as? String {
@@ -711,7 +728,7 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
         tab.latestSnapshot = nil
         await settle(tab, since: start, expects: ["click", "form", "press"].contains(kind))
         if tab.brokeHold { throw BrowserError.leftSite }
-        if tab.hand == .persons { throw BrowserError.takenOver }
+        if tab.isHalted { throw BrowserError.takenOver }
         if tab.blockedNavigation { throw BrowserError.blockedAddress }
         if tab.declinedNavigation { throw BrowserError.declinedNavigation }
     }
@@ -789,7 +806,6 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
     }()
 
     /// Subresources (images, scripts, fetch) are not navigations: block this Mac and private networks for them too.
-    /// Local tabs share one content controller; the online view has its own.
     private func installRules() async throws {
         guard ruleList == nil else { return }
         if let installingRules { return try await installingRules.value }
@@ -798,7 +814,7 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
                 forIdentifier: "PippaBrowserLocalBlock", encodedContentRuleList: Self.localContentRuleJSON) else {
                 throw BrowserError.failed
             }
-            if isOnline { webView.configuration.userContentController.add(list) } else { localContent.add(list) }
+            for tab in tabs.values { for content in contents(of: tab) { content.add(list) } }
             ruleList = list
         }
         installingRules = task
@@ -884,6 +900,11 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
             if !hasActiveForView { tab.awaitingViews.remove(viewID) }
             return .cancel
         }
+        // A file the page made itself (`blob:`, `data:`): it comes from no address, and it never takes the page's place.
+        if ["blob", "data"].contains(url.scheme?.lowercased()), mainFrame || navigationAction.shouldPerformDownload {
+            if !hasActiveForView { tab.awaitingViews.remove(viewID) }
+            return takesFile(tab) ? .download : .cancel
+        }
         let skipConfirm = !isPopup && mainFrame && tab.preapprovedPopupURL == url
         if skipConfirm { tab.preapprovedPopupURL = nil }
         guard await allowNavigation(url, in: tab, mainFrame: mainFrame, isPopup: isPopup, confirmHost: !skipConfirm),
@@ -920,7 +941,7 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
         guard let url = navigationResponse.response.url else { return .cancel }
         guard await allowNavigation(url, in: tab, mainFrame: navigationResponse.isForMainFrame, isPopup: false) else { return .cancel }
         if Self.isFile(navigationResponse) {
-            if tab.isHeld { breakHold(in: tab); return .cancel }
+            if tab.isHeld { tab.brokeHold = true; return .cancel }
             return takesFile(tab) ? .download : .cancel
         }
         return .allow
@@ -936,7 +957,7 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction,
                  windowFeatures: WKWindowFeatures) -> WKWebView? {
         guard let tab = tab(of: webView) else { return nil }
-        if tab.isHeld { breakHold(in: tab); return nil }
+        if tab.isHeld { tab.brokeHold = true; return nil }
         let url = navigationAction.request.url
         if isOnline || webView === tab.popupWebView {
             // Online browsing never opens a second view: the page loads in the same one, after the same checks.
@@ -965,7 +986,7 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
         popup.navigationDelegate = self
         popup.uiDelegate = self
         popup.allowsBackForwardNavigationGestures = true
-        if let ruleList, popup.configuration.userContentController !== localContent {
+        if let ruleList, popup.configuration.userContentController !== tab.webView?.configuration.userContentController {
             popup.configuration.userContentController.add(ruleList)
         }
         tab.popupWebView = popup
@@ -997,7 +1018,7 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
         // A new document: refs of the old one are gone, and so is the element the frame stood on.
         tab.latestSnapshot = nil
         tab.place = nil
-        tab.refusesFiles = false
+        if tab.isHeld { endHold(in: tab); tab.reloadsAfterHold = true }
         arrived(webView, in: tab)
         sync(tab, from: webView)
     }

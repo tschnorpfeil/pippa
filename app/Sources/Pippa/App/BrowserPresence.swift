@@ -2,8 +2,8 @@ import AppKit
 import PippaCore
 import WebKit
 
-/// What Pippa does in the page right now. Names come from the page and are shown in quotes on one short line; what she
-/// types is never part of it.
+/// What Pippa does in the page right now. Names come from the page and are shown in quotes on one short line
+/// (`BrowserWords.label`); what she types is never part of it.
 struct BrowserMoment: Equatable {
     enum Step: Equatable {
         case open(String), look, click(String), fill(String), choose(String), form, press(BrowserKey), scroll, wait, back
@@ -41,10 +41,7 @@ struct BrowserMoment: Equatable {
         }
     }
 
-    static func name(_ raw: String) -> String {
-        let line = raw.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        return line.count > 40 ? String(line.prefix(39)) + "…" : line
-    }
+    static func name(_ raw: String) -> String { BrowserWords.label(raw, 40) }
 }
 
 /// An element's place in the page, in the page's own points.
@@ -153,6 +150,28 @@ final class BrowserPageView: WKWebView {
            let focus = window?.firstResponder as? NSView, focus === self || focus.isDescendant(of: self) { onPersonsHand?() }
         return super.performKeyEquivalent(with: event)
     }
+
+    // Text without a key: dictation, the emoji window, input methods, services and the Edit menu. AppKit calls these on the
+    // view; WKWebView has them without declaring them, so they are handed on to it by name.
+    private func handsOn<T>(_ name: Selector, as type: T.Type) -> T? {
+        onPersonsHand?()
+        guard WKWebView.instancesRespond(to: name), let method = class_getMethodImplementation(WKWebView.self, name) else { return nil }
+        return unsafeBitCast(method, to: type)
+    }
+    private typealias Menu = @convention(c) (AnyObject, Selector, Any?) -> Void
+
+    @objc(insertText:replacementRange:) func personInserts(_ text: Any, replacementRange: NSRange) {
+        let name = Selector(("insertText:replacementRange:"))
+        handsOn(name, as: (@convention(c) (AnyObject, Selector, Any, NSRange) -> Void).self)?(self, name, text, replacementRange)
+    }
+    @objc(setMarkedText:selectedRange:replacementRange:) func personMarks(_ text: Any, selectedRange: NSRange, replacementRange: NSRange) {
+        let name = Selector(("setMarkedText:selectedRange:replacementRange:"))
+        handsOn(name, as: (@convention(c) (AnyObject, Selector, Any, NSRange, NSRange) -> Void).self)?(self, name, text, selectedRange, replacementRange)
+    }
+    @objc(paste:) func personPastes(_ sender: Any?) { let name = Selector(("paste:")); handsOn(name, as: Menu.self)?(self, name, sender) }
+    @objc(pasteAsPlainText:) func personPastesPlain(_ sender: Any?) { let name = Selector(("pasteAsPlainText:")); handsOn(name, as: Menu.self)?(self, name, sender) }
+    @objc(cut:) func personCuts(_ sender: Any?) { let name = Selector(("cut:")); handsOn(name, as: Menu.self)?(self, name, sender) }
+    @objc(delete:) func personDeletes(_ sender: Any?) { let name = Selector(("delete:")); handsOn(name, as: Menu.self)?(self, name, sender) }
 }
 
 /// Places from the page's isolated world. WebKit keeps message handlers alive, so this holds the session loosely.

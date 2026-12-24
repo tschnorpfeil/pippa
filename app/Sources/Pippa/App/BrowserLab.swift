@@ -99,6 +99,8 @@ final class BrowserLabWorld {
     let turns = PippaMCPTurns()
     let approvals: PippaMCPBrowserApprovals
     let files: URL
+    let journal: Executor?
+    let notes = PippaMCPService.Notes<PippaMCPReadNote>()
     private(set) var turn = PippaMCPTurn(conversation: "lab")
     var cards: [(kind: String, title: String, message: String)] = []
     var saved: [URL] = []
@@ -117,14 +119,16 @@ final class BrowserLabWorld {
         host.browser = pool
         host.resolveHostIsPrivate = { $0 == "intranet.example.org" }
         host.browserPatience = patience
-        host.reminderJournal = try? Executor(baseDirectory: files.appendingPathComponent("journal-" + UUID().uuidString))
+        journal = try? Executor(baseDirectory: files.appendingPathComponent("journal-" + UUID().uuidString))
+        host.reminderJournal = journal
+        host.onRead = { [notes] note in notes.append(note) }
         approvals = host.browserApprovals
         let box = Box()
         host.confirmBrowser = { action, title, message in await box.world?.ask(action, title, message) ?? false }
         host.confirmBrowserClicks = { title, message, _ in await box.world?.askSite(title, message) ?? .no }
         tools = PippaMCPTools(host: host)
         box.world = self
-        PippaMCPService.wire(pool, turns: turns, approvals: approvals) { title, message, _ in await box.world?.ask("save", title, message) ?? false }
+        PippaMCPService.wire(pool, turns: turns, approvals: approvals) { title, message, _, advice in await box.world?.ask(advice == nil ? "save" : "save?", title, message) ?? false }
         pool.authorizeNavigation = { [turns, approvals] url, key, personsStep in
             await PippaMCPService.authorizeLocalNavigation(url: url, tabKey: key, personsStep: personsStep, turns: turns, approvals: approvals) { title, message in
                 await box.world?.ask("goto", title, message) ?? false

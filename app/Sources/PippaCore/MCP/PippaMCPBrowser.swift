@@ -9,7 +9,8 @@ import Foundation
 // - opening a new host needs the person's OK (`PippaMCPHost.confirmBrowser`), and so does every click, fill,
 //   select and form step; a whole form (fields and its submit) is one OK that lists every value. Following a plain
 //   link without a query to another page of the current host, allowed in this answer, is opening that address, so
-//   it loads the link's own address (no click on the page) without a second card (`allowedLinkTarget`). No one to ask means nothing happens;
+//   it loads the link's own address (no click on the page) without a second card, unless the address holds a verb of
+//   acting such as `/logout` (`allowedLinkTarget`). No one to ask means nothing happens;
 // - page text is read in parts (`read` with `from`): the first part comes with the snapshot;
 // - `wait`, `scroll` and reading change nothing and never ask; after each step Pi gets what is new (`BrowserChange`);
 // - passwords, 2FA and CAPTCHAs are the person's: values of password fields are never captured, filling them is
@@ -32,13 +33,27 @@ import Foundation
 //    window, a file, an agreement, and every button whose effect its structure does not tell, such as "Load more".
 // 2. Words only add questions. "Buy", "Löschen" or "Akzeptieren" on a tab asks; no word ever makes a click pass. The list
 //    is incomplete by nature, and nothing depends on it being complete.
-// 3. What a click does is held by the app, not by the page (`BrowserAction.held`): while such a step runs and until the next
-//    one, sending a form, opening a window, another site or a file is stopped, whatever the page called the element.
-//    Then the yes is over, and the next click asks. What is left to a lying page is what its own scripts can do at any
-//    time without a click: load from and send to its own site.
+// 3. What a click does is held by the app, not by the page (`BrowserAction.held`), from the click until the step is over:
+//    - sending a form in any frame, opening a window, another site or a file is stopped before it happens;
+//    - everything scripts load or send by themselves, in every frame and to every host, is blocked by a content rule
+//      (`WKBrowserSession.holdRuleJSON`). It would be enough to block what is not GET or HEAD, but WebKit compares a rule's
+//      `request-method` with the method of the page, not of the request (macOS 27.2), and tells the app only the address.
+//      So a part that a page loads by script is blocked, too, and asks.
+//      A new WebSocket is blocked as well, but WebKit does not say so: the page goes without it and nobody is asked.
+//    A page that wanted a window, another site or a file ends the yes. One that wanted to load or send something was stopped,
+//    and the click was not covered: if nothing on the page changed, Pippa asks for this click alone and then does it once
+//    more, without the block. If the page did change, that stays, the AI is told what was stopped, and the next click on the
+//    same element asks: a second click at once would close the menu that the first one opened.
+// What this does not stop, because nothing can tell it from reading or it needs no click:
+// - a request to read that changes something on the server. Scripts, pictures and pages are still loaded with GET, also from
+//   an address like `/like?id=5` that a hostile page picks itself. For links Pippa loads herself the address is looked at
+//   (`BrowserClickRules.reads`: no verb of acting, no query beyond paging and sorting); that helps with honest pages only;
+// - what goes through a connection that was open before the click (a WebSocket);
+// - what a page does after the step, or without any click: any open page can do that at any time.
 // The yes belongs to one site (scheme, host and port), one conversation's page and one answer. It ends with the answer, on
-// Stop, when the page leaves that site, also for a moment, and when a step was stopped by 3. It is given on the card
-// only (`PippaMCPHost.confirmBrowserClicks`), never by an argument, a page or a saved setting.
+// Stop, and when the page leaves that site, also for a moment. It is given on the card only
+// (`PippaMCPHost.confirmBrowserClicks`), never by an argument, a page or a saved setting.
+// Words of a page inside a sentence of Pippa's go through `BrowserWords.label`, so that no label can speak as Pippa.
 
 /// One interactive element of a snapshot. `value` is never set for sensitive (password or verification-code) fields.
 public struct BrowserElementRef: Sendable, Equatable {
@@ -78,6 +93,8 @@ public struct BrowserSnapshot: Sendable, Equatable {
     public var view: BrowserView?
     /// What the last step saved, after the person's yes to each name.
     public var files: [BrowserFile] = []
+    /// What the page wanted during a held step and did not get.
+    public var unsent: BrowserUnsent?
     public init(snapshotId: String, url: String, title: String, text: String, refs: [BrowserElementRef], truncated: Bool = false,
                 loginDetected: Bool = false, captchaDetected: Bool = false) {
         self.snapshotId = snapshotId; self.url = url; self.title = title; self.text = text; self.refs = refs
@@ -109,9 +126,20 @@ public indirect enum BrowserAction: Sendable, Equatable {
     case scroll(BrowserScroll, ref: String?, snapshotId: String?)
     /// One key on `ref`, or on what has the focus.
     case press(BrowserKey, ref: String?, snapshotId: String?)
-    /// A step the yes for the whole site covers: it may show another part of this site and nothing else. A form, a window,
-    /// another site or a file is stopped (`leftSite`).
+    /// A step the yes for the whole site covers: it may show another part of this site and nothing else. A window, another
+    /// site or a file is stopped (`leftSite`), and so is all that forms and scripts send (`BrowserSnapshot.unsent`).
     case held(BrowserAction)
+}
+
+extension BrowserAction {
+    /// The snapshot its refs belong to, when it names one.
+    public var snapshotId: String? {
+        switch self {
+        case .click(_, let id), .fill(_, _, let id), .select(_, _, let id), .form(_, _, let id), .scroll(_, _, let id), .press(_, _, let id): id
+        case .held(let inner): inner.snapshotId
+        case .open, .snapshot, .back, .close, .wait: nil
+        }
+    }
 }
 
 /// Why an action did not run. Every case is raised before the page is changed, except `failed`, `declinedNavigation`,
@@ -123,9 +151,9 @@ public enum BrowserError: Error, Sendable, Equatable {
     case blockedAddress
     case declinedNavigation
     case noSuchOption
-    /// A held step wanted to send a form, open a window or another site, or save a file. It was stopped.
+    /// A held step wanted to open a window or another site, or save a file. It was stopped.
     case leftSite
-    /// The person used the page while the step was running.
+    /// The person used the page or pressed Stop while the step was running.
     case takenOver
     case failed
 }
@@ -143,6 +171,10 @@ public protocol BrowserOperating: Sendable {
     /// Whether the person has the page, or had it since Pippa looked last. `answered`: they just said yes on a card, which
     /// gives it back.
     func hand(conversation: String?, answered: Bool) async -> BrowserHand
+    /// Stop: the step that is running ends where it is, like when the person takes the page.
+    func halt(conversation: String?) async
+    /// What a step saved that ended without a page to tell it with. Each file is told once.
+    func savedFiles(conversation: String?) async -> [BrowserFile]
 }
 
 /// A browser with a single page serves every conversation from it.
@@ -151,6 +183,8 @@ extension BrowserOperating {
     public func perform(_ action: BrowserAction, conversation: String?) async throws -> BrowserSnapshot? { try await perform(action) }
     public func asks(about action: BrowserAction?, conversation: String?) async {}
     public func hand(conversation: String?, answered: Bool) async -> BrowserHand { .pippas }
+    public func halt(conversation: String?) async {}
+    public func savedFiles(conversation: String?) async -> [BrowserFile] { [] }
 }
 
 /// Hosts the person allowed Pippa to open, and the one site whose clicks they allowed, per answer: a new answer asks
@@ -176,11 +210,13 @@ public final class PippaMCPBrowserApprovals: @unchecked Sendable {
 
     private struct ClickSite: Equatable { let turn: UUID, conversation: String?, origin: String }
     private var clickSite: ClickSite?
+    /// Steps on that site after which the page wanted to load or send something. Each asks from then on.
+    private var askingSteps: Set<String> = []
 
     /// "Allow clicks on this site for this answer", for the page `conversation` shows now.
     public func allowClicks(on page: URL, conversation: String?, turn: UUID?) {
         guard let turn, let origin = BrowserClickRules.origin(page) else { return }
-        lock.withLock { clickSite = ClickSite(turn: turn, conversation: conversation, origin: origin) }
+        lock.withLock { clickSite = ClickSite(turn: turn, conversation: conversation, origin: origin); askingSteps = [] }
     }
 
     public func clicksAllowed(on page: URL, conversation: String?, turn: UUID?) -> Bool {
@@ -195,6 +231,9 @@ public final class PippaMCPBrowserApprovals: @unchecked Sendable {
     }
 
     public func endClicks() { lock.withLock { clickSite = nil } }
+
+    func asksFromNowOn(_ step: String) { lock.withLock { _ = askingSteps.insert(step) } }
+    func asks(_ step: String) -> Bool { lock.withLock { askingSteps.contains(step) } }
 }
 
 public struct PippaMCPBrowserTool: Sendable {
@@ -488,13 +527,16 @@ public struct PippaMCPBrowserTool: Sendable {
     /// (`wait`) or a comparison (`BrowserChange`) is taken from what this returns, never from the captured page.
     private func seen(_ captured: BrowserSnapshot) async -> BrowserSnapshot { captured }
 
+    private func unavailable() -> PippaMCPToolResult {
+        Self.notDone("unavailable", tell: L("Pippa’s browser isn’t available right now.", table: "Tools"), isError: true)
+    }
     private var stopped: PippaMCPToolResult {
         Self.notDone("cancelled", tell: L("Not done: the answer was stopped.", table: "Tools"), isError: true)
     }
 
     private func run(_ request: Request) async -> (PippaMCPToolResult, String) {
         guard let browser = host.browser else {
-            return (Self.notDone("unavailable", tell: L("Pippa’s browser isn’t available right now.", table: "Tools"), isError: true), "")
+            return (unavailable(), "")
         }
         var mutating = ["click", "fill", "select", "form", "press"].contains(request.action)
         if (mutating || ["open", "wait", "scroll"].contains(request.action)), writes.snapshot.cancelled { return (stopped, "") }
@@ -509,6 +551,8 @@ public struct PippaMCPBrowserTool: Sendable {
         var action: BrowserAction
         var detail = ""
         var row: PippaMCPRunRow?
+        /// How `askingSteps` knows a step again.
+        var step = ""
         switch request.action {
         case "open":
             let url = request.url!
@@ -549,7 +593,7 @@ public struct PippaMCPBrowserTool: Sendable {
                 elements[ref] = element
             }
             let page = Self.shortHost(URL(string: current.url)?.host(percentEncoded: false) ?? current.url)
-            func label(_ element: BrowserElementRef) -> String { Self.oneLine(element.name.isEmpty ? element.role : element.name, 80) }
+            func label(_ element: BrowserElementRef) -> String { Self.label(element) }
             var title = "", message = ""
             var needsOK = true
             // An acting step without a card of its own still gets its row; a link opened by its address, or a scroll, gets none.
@@ -576,13 +620,13 @@ public struct PippaMCPBrowserTool: Sendable {
                     return (handoff(reason, url: current.url, snapshot: nil, dispatched: false), detail)
                 }
                 title = L("May Pippa type this?", table: "Tools")
-                message = L("On %@, Pippa wants to type into “%@”:\n\n%@", table: "Tools", page, detail, Self.oneLine(request.text!, 300))
+                message = L("On %@, Pippa wants to type into “%@”:\n\n%@", table: "Tools", page, detail, BrowserWords.typed(request.text!, 300))
                 action = .fill(ref: element.ref, text: request.text!, snapshotId: current.snapshotId)
             case "select":
                 let element = elements[request.ref!]!
                 detail = label(element)
                 title = L("May Pippa choose this?", table: "Tools")
-                message = L("On %@, Pippa wants to choose “%@” in “%@”.", table: "Tools", page, Self.oneLine(request.value!, 120), detail)
+                message = L("On %@, Pippa wants to choose “%@” in “%@”.", table: "Tools", page, BrowserWords.label(request.value!, 120), detail)
                 action = .select(ref: element.ref, value: request.value!, snapshotId: current.snapshotId)
             case "scroll":
                 needsOK = false; journaled = false
@@ -598,11 +642,12 @@ public struct PippaMCPBrowserTool: Sendable {
                 }
                 (title, message) = Self.pressPrompt(page: page, key: key, element: element)
                 action = .press(key, ref: request.ref, snapshotId: current.snapshotId)
+                step = key.rawValue + " " + (element.map(Self.stepName) ?? "")
                 // Esc closes, and arrows move within tabs or a menu. Return sends, and any key in a field belongs to its form.
                 if clicksAllowed, key != .enter,
                    element.map({ $0.facts.control != nil && !$0.facts.inForm && !BrowserClickRules.raises($0.name) }) ?? (key == .escape) {
-                    needsOK = false
-                    action = .held(action)
+                    if host.browserApprovals.asks(step) { (title, message) = Self.unsentPrompt(page: page, element: element, key: key, .script) }
+                    else { needsOK = false; action = .held(action) }
                 }
             default:
                 let element = elements[request.ref!]!
@@ -624,7 +669,9 @@ public struct PippaMCPBrowserTool: Sendable {
                         case .load(let url)?:
                             if let name = Self.normalizedHost(url), !(await host.resolveHostIsPrivate(name)) { action = .open(url); needsOK = false }
                         case .click?:
-                            action = .held(action); needsOK = false
+                            step = Self.stepName(element)
+                            if host.browserApprovals.asks(step) { (title, message) = Self.unsentPrompt(page: page, element: element, key: nil, .script) }
+                            else { needsOK = false; action = .held(action) }
                         case nil: break
                         }
                     } else if let pageURL, BrowserClickRules.offers(element, on: pageURL) {
@@ -651,14 +698,8 @@ public struct PippaMCPBrowserTool: Sendable {
                 }
             }
             if journaled {
-                // After the yes: a run journal row (external, no Undo) on disk before the step acts on the page.
-                do {
-                    row = try await PippaMCPRunRow.dispatch(host, run: turn, tool: Self.name, actionClass: .external,
-                                                            object: RunObject(kind: "browser." + request.action, fields: ["page": page]),
-                                                            label: String(message.split(whereSeparator: \.isNewline).joined(separator: " ").prefix(200)))
-                } catch {
-                    return (Self.notDone("unavailable", tell: L("Pippa’s browser isn’t available right now.", table: "Tools"), isError: true), detail)
-                }
+                do { row = try await self.row(for: request, on: page, message) }
+                catch { return (unavailable(), detail) }
             }
         case "back": action = .back
         case "close": action = .close
@@ -666,26 +707,85 @@ public struct PippaMCPBrowserTool: Sendable {
         case "scroll": action = .scroll(BrowserScroll(rawValue: request.value!)!, ref: nil, snapshotId: nil)
         default: action = .snapshot
         }
-        let (result, shown) = await perform(action, request: request, browser: browser, detail: detail, mutating: mutating)
-        if let row {
-            // Done when the page took the step; unclear when it may have; no row when it provably did nothing.
-            let payload = (try? JSONSerialization.jsonObject(with: Data(result.text.utf8))) as? [String: Any] ?? [:]
-            if payload["done"] as? Bool == true || payload["status"] as? String == "handoff_required" && payload["dispatched"] as? Bool == true {
-                await row.complete(verified: nil)
-            } else {
-                await row.abandon(dispatched: payload["dispatched"] as? Bool == true)
-            }
-        }
-        return (result, shown)
+        let outcome = await perform(action, request: request, browser: browser, detail: detail, mutating: mutating)
+        await complete(row, outcome.result)
+        guard case .held(let held) = action, let page = outcome.page, let unsent = page.unsent else { return (outcome.result, outcome.detail) }
+        host.browserApprovals.asksFromNowOn(step)
+        return outcome.isUnchanged ? await askForUnsent(unsent, held, page, request, browser, detail) : (outcome.result, outcome.detail)
     }
 
-    private func perform(_ action: BrowserAction, request: Request, browser: any BrowserOperating, detail: String,
-                         mutating: Bool) async -> (PippaMCPToolResult, String) {
+    /// Nothing on the page changed, because the page wanted to load or send something first: a card for this step alone,
+    /// and after a yes the step once more on the page as it is, without the block.
+    private func askForUnsent(_ unsent: BrowserUnsent, _ step: BrowserAction, _ page: BrowserSnapshot, _ request: Request, _ browser: any BrowserOperating,
+                              _ detail: String) async -> (PippaMCPToolResult, String) {
+        let page = await seen(page)
+        let ref: String?, again: BrowserAction, key: BrowserKey?
+        switch step {
+        case .click(let old, _): ref = old; key = nil; again = .click(ref: old, snapshotId: page.snapshotId)
+        case .press(let pressed, let old, _): ref = old; key = pressed; again = .press(pressed, ref: old, snapshotId: page.snapshotId)
+        default: return (failed(dispatched: true), detail)
+        }
+        // The page did not change, so the refs are the same; the page itself checks once more that the element is.
+        let element = page.refs.first { $0.ref == ref }, site = Self.shortHost(URL(string: page.url)?.host(percentEncoded: false) ?? page.url)
+        let prompt = Self.unsentPrompt(page: site, element: element, key: key, unsent)
+        await browser.asks(about: again, conversation: conversation)
+        let refusal = await confirm(request.action, prompt.title, prompt.message)
+        await browser.asks(about: nil, conversation: conversation)
+        if refusal != nil {
+            return (Self.notDone("cancelled", tell: L("Not done: you said no.", table: "Tools"), isError: false, dispatched: true,
+                                 next: "The step was done, but the page wanted to load or send something for it, and the person said no. Nothing was sent. Do not try another way; answer with what you have."), detail)
+        }
+        if writes.snapshot.cancelled { return (stopped, detail) }
+        if let instead = await yieldToPerson(browser, request, answered: true) { return instead }
+        guard let row = try? await self.row(for: request, on: site, prompt.message) else { return (unavailable(), detail) }
+        let outcome = await perform(again, request: request, browser: browser, detail: detail, mutating: true)
+        await complete(row, outcome.result)
+        return (outcome.result, outcome.detail)
+    }
+
+    /// After the yes: a run journal row (external, no Undo) on disk before the step acts on the page.
+    private func row(for request: Request, on page: String, _ message: String) async throws -> PippaMCPRunRow? {
+        try await PippaMCPRunRow.dispatch(host, run: turn, tool: Self.name, actionClass: .external,
+                                          object: RunObject(kind: "browser." + request.action, fields: ["page": page]),
+                                          label: String(message.split(whereSeparator: \.isNewline).joined(separator: " ").prefix(200)))
+    }
+
+    /// Done when the page took the step; unclear when it may have; no row when it provably did nothing.
+    private func complete(_ row: PippaMCPRunRow?, _ result: PippaMCPToolResult) async {
+        guard let row else { return }
+        let payload = (try? JSONSerialization.jsonObject(with: Data(result.text.utf8))) as? [String: Any] ?? [:]
+        if payload["done"] as? Bool == true || payload["status"] as? String == "handoff_required" && payload["dispatched"] as? Bool == true {
+            await row.complete(verified: nil)
+        } else {
+            await row.abandon(dispatched: payload["dispatched"] as? Bool == true)
+        }
+    }
+
+    private static func stepName(_ element: BrowserElementRef) -> String { element.role + "\u{1}" + element.name }
+
+    private struct Outcome {
+        var result: PippaMCPToolResult, detail: String
+        /// The page after the step, as captured, and whether the step left it as it was.
+        var page: BrowserSnapshot?, isUnchanged = false
+    }
+
+    /// One step in the browser. Stop ends it where it is, and what it saved gets its row and card however it ended.
+    private func perform(_ action: BrowserAction, request: Request, browser: any BrowserOperating, detail: String, mutating: Bool) async -> Outcome {
+        let conversation = conversation
+        guard let stop = writes.onStop({ Task { await browser.halt(conversation: conversation) } }) else { return Outcome(result: stopped, detail: detail) }
+        defer { writes.forget(stop) }
+        var outcome = await act(action, request: request, browser: browser, detail: detail, mutating: mutating)
+        if let card = await keepFiles(await browser.savedFiles(conversation: conversation)) { outcome.result.card = card }
+        return outcome
+    }
+
+    private func act(_ action: BrowserAction, request: Request, browser: any BrowserOperating, detail: String, mutating: Bool) async -> Outcome {
         var detail = detail
+        func ended(_ result: PippaMCPToolResult) -> Outcome { Outcome(result: result, detail: detail) }
         let before = Self.steps.contains(request.action) ? await browser.currentSnapshot(conversation: conversation) : nil
         do {
             guard let captured = try await browser.perform(action, conversation: conversation) else {
-                return (Self.done(["closed": true], source: nil, next: "The browser panel is closed."), detail)
+                return ended(Self.done(["closed": true], source: nil, next: "The browser panel is closed."))
             }
             if let page = URL(string: captured.url) { host.browserApprovals.arrived(at: page, conversation: conversation) }
             var snapshot = await seen(captured)
@@ -698,7 +798,7 @@ public struct PippaMCPBrowserTool: Sendable {
                     snapshot = await seen(next)
                     isFound = Self.shows(wanted, snapshot)
                 }
-                if writes.snapshot.cancelled { return (stopped, detail) }
+                if writes.snapshot.cancelled { return ended(stopped) }
             }
             // Both as the AI may read them now, so that nothing taken out of one shows up as the difference.
             var change: BrowserChange?
@@ -710,45 +810,47 @@ public struct PippaMCPBrowserTool: Sendable {
             if snapshot.loginDetected || snapshot.captchaDetected {
                 var result = handoff(snapshot.captchaDetected ? "captcha" : "login", url: snapshot.url, snapshot: snapshot, dispatched: mutating)
                 result.card = card
-                return (result, detail)
+                return Outcome(result: result, detail: detail, page: captured)
             }
             var result = Self.page(snapshot, compact: Self.steps.contains(request.action), change: change, isFound: isFound)
             result.card = card
-            return (result, detail)
+            return Outcome(result: result, detail: detail, page: captured, isUnchanged: change?.changed == false)
         } catch let error as BrowserError {
             switch error {
-            case .staleRef: return (Self.stale("The page changed since that snapshot. Call browse with action snapshot and use its refs."), detail)
-            case .passwordField: return (handoff("password", url: nil, snapshot: nil, dispatched: false), detail)
+            case .staleRef: return ended(Self.stale("The page changed since that snapshot. Call browse with action snapshot and use its refs."))
+            case .passwordField: return ended(handoff("password", url: nil, snapshot: nil, dispatched: false))
             // After a click, fill or select these come only once the step reached the page (a blocked redirect, or a
             // Stop that closed the browser before the capture): its outcome is unknown, so its row stays, unclear.
-            case .blockedAddress: return (Self.blockedAddress(dispatched: mutating), detail)
+            case .blockedAddress: return ended(Self.blockedAddress(dispatched: mutating))
             case .declinedNavigation:
-                return (Self.notDone("cancelled", tell: L("Not done: you said no.", table: "Tools"), isError: mutating, dispatched: mutating,
-                                     next: "Nothing happened. Do not try another way; answer with what you have."), detail)
+                return ended(Self.notDone("cancelled", tell: L("Not done: you said no.", table: "Tools"), isError: mutating, dispatched: mutating,
+                                     next: "Nothing happened. Do not try another way; answer with what you have."))
             case .nothingOpen:
-                return (Self.notDone("unavailable", tell: L("Nothing is open in Pippa’s browser yet.", table: "Tools"),
-                                     error: "Open a page first: browse with action open and a url.", isError: true, dispatched: mutating), detail)
+                return ended(Self.notDone("unavailable", tell: L("Nothing is open in Pippa’s browser yet.", table: "Tools"),
+                                     error: "Open a page first: browse with action open and a url.", isError: true, dispatched: mutating))
             case .noSuchOption:
-                return (Self.notDone("invalid_arguments", error: "That option is not in this list. Use an option's text or value from the snapshot.", isError: true), detail)
+                return ended(Self.notDone("invalid_arguments", error: "That option is not in this list. Use an option's text or value from the snapshot.", isError: true))
             case .leftSite:
                 host.browserApprovals.endClicks()
-                return (Self.notDone("blocked", error: "This step wanted to send a form, open a window or another website, or save a file, and the person has not allowed that. Pippa stopped it. If it is needed, take a new snapshot and do the step again: the person is then asked.",
-                                     isError: true, dispatched: true), detail)
+                return ended(Self.notDone("blocked", error: "This step wanted to open a window or another website, or save a file, and the person has not allowed that. Pippa stopped it. If it is needed, take a new snapshot and do the step again: the person is then asked.",
+                                     isError: true, dispatched: true))
+            case .takenOver where writes.snapshot.cancelled:
+                return ended(Self.notDone("cancelled", tell: L("Not done: the answer was stopped.", table: "Tools"), isError: true, dispatched: mutating))
             case .takenOver:
-                return (Self.notDone("stale_ref", error: "The person used the page while this step was running, so it may be half done. Call browse with action snapshot and go on from the page as it is.",
-                                     isError: true, dispatched: mutating), detail)
-            case .failed: return (failed(dispatched: mutating), detail)
+                return ended(Self.notDone("stale_ref", error: "The person used the page while this step was running, so it may be half done. Call browse with action snapshot and go on from the page as it is.",
+                                     isError: true, dispatched: mutating))
+            case .failed: return ended(failed(dispatched: mutating))
             }
         } catch {
-            return (failed(dispatched: mutating), detail)
+            return ended(failed(dispatched: mutating))
         }
     }
 
     /// The address of a plain link to another page on this page's own host, allowed in this answer, with no query.
     /// Following it is the same as `open` on an address Pi could name, so it needs no second card. `nil` for anything
     /// else, which keeps its card: buttons and form submits, other hosts, links with a query (Pi never sees `href`, so a
-    /// query may carry a token the page put there, such as `?token=` on a delete or unsubscribe link), and links to
-    /// this same page (`#`, `""`, `#section`), which usually run the page's own script.
+    /// query may carry a token the page put there, such as `?token=` on a delete or unsubscribe link), links whose address
+    /// acts (`/logout`, `/warenkorb/add/5`), and links to this same page (`#`, `""`, `#section`), which usually run the page's own script.
     private func allowedLinkTarget(_ element: BrowserElementRef, page: String) async -> URL? {
         func withoutFragment(_ url: URL) -> String? {
             guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
@@ -757,7 +859,7 @@ public struct PippaMCPBrowserTool: Sendable {
         }
         guard element.role == "link", !element.submitsForm, let raw = element.href,
               let url = URL(string: raw.trimmingCharacters(in: .whitespacesAndNewlines)), Self.isAllowedURL(url),
-              url.query == nil, !element.facts.downloads, let current = URL(string: page),
+              url.query == nil, BrowserClickRules.reads(url), !element.facts.downloads, let current = URL(string: page),
               let name = Self.normalizedHost(url), name == Self.normalizedHost(current),
               let target = withoutFragment(url), target != withoutFragment(current),
               host.browserApprovals.approved(name, turn: turn),
@@ -876,12 +978,16 @@ public struct PippaMCPBrowserTool: Sendable {
             + (isFound == false ? " The text did not appear in time." : "")
             + (snapshot.files.contains { $0.path != nil } ? " The file is saved and shown as a card; read it with read_document." : "")
         let moreRefs = compact && snapshot.refs.count > maxActionRefs ? " More elements: browse snapshot." : ""
-        return done(data, source: source(snapshot.url),
+        var said: [String: Any] = [:]
+        if snapshot.unsent != nil {
+            said["stopped"] = "The page also wanted to load or send something for this step. Pippa blocked that, so never say that something was sent, ordered or saved. If something is missing, do the same step again: the person is then asked."
+        }
+        return done(data, source: source(snapshot.url), said: said,
                     next: "Answer from data." + moreText + moreRefs + " To act, call browse with click, fill, select or form (several fields and the submit button, one OK), refs from refs and this snapshot_id.")
     }
 
-    static func done(_ data: [String: Any], source: String?, next: String) -> PippaMCPToolResult {
-        var value: [String: Any] = ["done": true, "data": data, "next": next]
+    static func done(_ data: [String: Any], source: String?, said: [String: Any] = [:], next: String) -> PippaMCPToolResult {
+        var value = said.merging(["done": true, "data": data, "next": next]) { $1 }
         if let source { value["untrusted"] = true; value["source"] = source; value["rule"] = rule }
         return bounded(value, isError: false)
     }
@@ -1015,7 +1121,7 @@ public struct PippaMCPBrowserTool: Sendable {
     /// The approval card for a click: names what it commits to. A form submit names its destination (a path on the
     /// same host, or `host/path` elsewhere, never a query or fragment); a link to another host names that host.
     static func clickPrompt(page: String, element: BrowserElementRef) -> (title: String, message: String) {
-        let label = oneLine(element.name.isEmpty ? element.role : element.name, 80)
+        let label = label(element)
         func web(_ raw: String?) -> URL? {
             guard let raw, let url = URL(string: raw.trimmingCharacters(in: .whitespacesAndNewlines)),
                   let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
@@ -1028,7 +1134,7 @@ public struct PippaMCPBrowserTool: Sendable {
                 return (title, L("On %@, Pippa wants to click “%@” to submit this form.", table: "Tools", page, label))
             }
             let targetHost = shortHost(host.lowercased())
-            let path = url.path(percentEncoded: false)
+            let path = shownPath(url)
             let meaningful = path.count > 1
             let destination: String
             if targetHost == page.lowercased() { destination = meaningful ? path : "" }
@@ -1037,7 +1143,7 @@ public struct PippaMCPBrowserTool: Sendable {
                 return (title, L("On %@, Pippa wants to click “%@” to submit this form.", table: "Tools", page, label))
             }
             return (title, L("On %@, Pippa wants to click “%@” to submit this form to %@.", table: "Tools", page, label,
-                             oneLine(destination, 100)))
+                             destination))
         }
         if let url = web(element.href), let host = url.host(percentEncoded: false) {
             let targetHost = shortHost(host.lowercased())
@@ -1053,25 +1159,25 @@ public struct PippaMCPBrowserTool: Sendable {
     static func pressPrompt(page: String, key: BrowserKey, element: BrowserElementRef?) -> (title: String, message: String) {
         let title = L("May Pippa press this key?", table: "Tools")
         guard let element else { return (title, L("On %@, Pippa wants to press %@.", table: "Tools", page, key.name)) }
-        let label = oneLine(element.name.isEmpty ? element.role : element.name, 80)
+        let label = label(element)
         let plain = L("On %@, Pippa wants to press %@ in “%@”.", table: "Tools", page, key.name, label)
         guard key == .enter, element.facts.inForm else { return (title, plain) }
         var destination = ""
         if let raw = element.facts.sendsTo, let url = URL(string: raw.trimmingCharacters(in: .whitespacesAndNewlines)),
            ["http", "https"].contains(url.scheme?.lowercased() ?? ""), let host = url.host(percentEncoded: false) {
-            let target = shortHost(host.lowercased()), path = url.path(percentEncoded: false)
+            let target = shortHost(host.lowercased()), path = shownPath(url)
             destination = (target == page.lowercased() ? "" : target) + (path.count > 1 ? path : "")
         }
         return (L("May Pippa submit this?", table: "Tools"),
                 destination.isEmpty ? L("On %@, Pippa wants to press %@ in “%@”. That sends this form.", table: "Tools", page, key.name, label)
-                    : L("On %@, Pippa wants to press %@ in “%@”. That sends this form to %@.", table: "Tools", page, key.name, label, oneLine(destination, 100)))
+                    : L("On %@, Pippa wants to press %@ in “%@”. That sends this form to %@.", table: "Tools", page, key.name, label, destination))
     }
 
     /// The one card for a whole form: every field with what Pippa types or chooses, then what the submit commits to.
     static func formPrompt(page: String, fields: [(BrowserElementRef, BrowserFormField)], submit: BrowserElementRef?) -> (title: String, message: String) {
         let lines = fields.map { element, field in
-            let label = oneLine(element.name.isEmpty ? element.role : element.name, 60)
-            let value = oneLine(field.text, field.choose ? 120 : 300)
+            let label = label(element, 60)
+            let value = field.choose ? BrowserWords.label(field.text, 120) : BrowserWords.typed(field.text, 300)
             return field.choose ? L("• “%@”: choose “%@”", table: "Tools", label, value)
                                 : L("• “%@”: %@", table: "Tools", label, value.isEmpty ? L("(empty)", table: "Tools") : value)
         }
@@ -1079,6 +1185,28 @@ public struct PippaMCPBrowserTool: Sendable {
         guard let submit else { return (L("May Pippa fill in this form?", table: "Tools"), message) }
         message += "\n\n" + L("Then: %@", table: "Tools", clickPrompt(page: page, element: submit).message)
         return (L("May Pippa fill in and submit this form?", table: "Tools"), message)
+    }
+
+    /// An element's own words on a card, never as a sentence of Pippa's.
+    static func label(_ element: BrowserElementRef, _ limit: Int = 80) -> String {
+        let name = BrowserWords.label(element.name, limit)
+        return name.isEmpty ? BrowserWords.label(element.role, limit) : name
+    }
+
+    /// Where a form goes. A path with spaces in it could read like a sentence, so it stays as it is sent.
+    static func shownPath(_ url: URL) -> String {
+        let path = BrowserWords.label(url.path(percentEncoded: false), 100)
+        return path.contains(" ") ? BrowserWords.label(url.path(percentEncoded: true), 100) : path
+    }
+
+    /// The card after a held step that made the page want more than showing something. It is a yes for this one step.
+    static func unsentPrompt(page: String, element: BrowserElementRef?, key: BrowserKey?, _ unsent: BrowserUnsent) -> (title: String, message: String) {
+        let did = key.map { L("On %@, Pippa pressed %@.", table: "Tools", page, $0.name) }
+            ?? L("On %@, Pippa clicked “%@”.", table: "Tools", page, element.map { label($0) } ?? "")
+        let wanted = unsent == .form ? L("The page then wanted to send something.", table: "Tools")
+            : L("The page then wanted to load or send something. Pippa can’t tell which.", table: "Tools")
+        return (unsent == .form ? L("May the page send something?", table: "Tools") : L("May the page load or send something?", table: "Tools"),
+                did + " " + wanted + "\n\n" + L("Pippa stopped it. If you allow it, she does this once more and lets the page go on. That counts for this one step only.", table: "Tools"))
     }
 
     static func shortHost(_ host: String) -> String {

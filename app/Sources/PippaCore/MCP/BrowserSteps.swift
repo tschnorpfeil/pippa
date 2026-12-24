@@ -70,6 +70,14 @@ public struct BrowserFile: Sendable, Equatable {
     public init(name: String, path: String?, bytes: Int64) { self.name = name; self.path = path; self.bytes = bytes }
 }
 
+/// What a page wanted while a step under the yes for its site ran. It was stopped.
+public enum BrowserUnsent: Sendable, Equatable {
+    /// To send a form.
+    case form
+    /// To load or send something by script. WebKit does not say which of the two.
+    case script
+}
+
 /// Who has the page.
 public enum BrowserHand: Sendable, Equatable {
     case pippas
@@ -83,11 +91,11 @@ public enum BrowserHand: Sendable, Equatable {
 public enum BrowserClickAnswer: Sendable, Equatable { case no, once, forThisAnswer }
 
 extension PippaMCPBrowserTool {
-    /// Whether a page may load `url` by itself after a covered click on `page`: the same site, and no address that buys,
-    /// deletes or signs out, as for a link.
+    /// Whether a page may load `url` by itself after a covered click on `page`: the same site and an address that only shows
+    /// something, as for a link.
     public static func staysCovered(_ url: URL, from page: URL) -> Bool {
         guard let origin = BrowserClickRules.origin(page), isAllowedURL(url), BrowserClickRules.origin(url) == origin else { return false }
-        return BrowserClickRules.sameDocument(url, page) || !BrowserClickRules.raises(address: url)
+        return BrowserClickRules.sameDocument(url, page) || BrowserClickRules.reads(url)
     }
 }
 
@@ -105,7 +113,7 @@ enum BrowserClickRules {
         guard staysHere(element, on: page), !raises(element) else { return nil }
         if let raw = element.href, let url = web(raw, on: page), !sameDocument(url, page) {
             // A button inside a link may do anything of its own; a link says where it leads.
-            guard element.role == "link", origin(url) == origin(page), PippaMCPBrowserTool.isAllowedURL(url), !raises(address: url) else { return nil }
+            guard element.role == "link", origin(url) == origin(page), PippaMCPBrowserTool.isAllowedURL(url), reads(url) else { return nil }
             return .load(url)
         }
         guard element.facts.control != nil else { return nil }
@@ -117,7 +125,7 @@ enum BrowserClickRules {
     static func offers(_ element: BrowserElementRef, on page: URL) -> Bool {
         guard staysHere(element, on: page), !raises(element) else { return false }
         guard let raw = element.href, let url = web(raw, on: page) else { return true }
-        return origin(url) == origin(page) && !raises(address: url)
+        return origin(url) == origin(page) && !acts(url)
     }
 
     /// No form, no field, no window, no file, no code or password.
@@ -155,9 +163,13 @@ enum BrowserClickRules {
     /// Words of buying, sending, deleting, agreeing, signing in and saving. They only ever add a question: a page that
     /// leaves them out gains nothing, because without them the structure still has to allow the click.
     static func raises(_ words: String) -> Bool {
-        let folded = words.folding(options: [.diacriticInsensitive, .caseInsensitive, .widthInsensitive], locale: Locale(identifier: "de"))
-            .replacingOccurrences(of: "ß", with: "ss")
-        return folded.range(of: stems, options: .regularExpression) != nil || folded.range(of: wholeWords, options: .regularExpression) != nil
+        spellings(words).contains { $0.range(of: stems, options: .regularExpression) != nil || $0.range(of: wholeWords, options: .regularExpression) != nil }
+    }
+
+    /// Lower case without umlauts, as "kündigen" and as "kuendigen" would both come out: "kundigen".
+    private static func spellings(_ words: String) -> [String] {
+        let folded = words.folding(options: [.diacriticInsensitive, .caseInsensitive, .widthInsensitive], locale: Locale(identifier: "de")).replacingOccurrences(of: "ß", with: "ss")
+        return [folded, folded.replacingOccurrences(of: "([aou])e", with: "$1", options: .regularExpression)]
     }
 
     /// The refusal of a consent tool says "Do not consent" or "Ohne Zustimmung fortfahren": the refused word raises nothing
@@ -170,13 +182,35 @@ enum BrowserClickRules {
         + "|disagree|(nur|only|just) (das |die |the )?(technisch )?(notwendige|erforderliche|essenzielle|essentielle|necessary|essential|required)( cookies)? (akzeptieren|erlauben|zulassen|annehmen|speichern)"
         + "|(accept|allow) (only )?(strictly )?(necessary|essential|required)( cookies)?( only)?)"
 
-    /// The path and query of a link: `/warenkorb/add`, `?action=delete`.
-    static func raises(address url: URL) -> Bool {
-        let parts = [url.path(percentEncoded: false), url.query(percentEncoded: false) ?? ""].joined(separator: " ")
-        return raises(parts.replacingOccurrences(of: "[^\\p{L}\\p{N}]+", with: " ", options: .regularExpression))
+    // MARK: What a link's address says
+
+    /// An address that only shows something: no verb of acting in it, and no query beyond paging and sorting. A request to
+    /// read can still change something on the site, and nobody can tell from outside; the address is all there is to go by.
+    static func reads(_ url: URL) -> Bool {
+        guard !acts(url) else { return false }
+        return (url.query(percentEncoded: false) ?? "").split(separator: "&").allSatisfy { part in
+            let pair = part.split(separator: "=", maxSplits: 1).map(String.init), name = (pair.first ?? "").lowercased(), value = pair.count > 1 ? pair[1] : ""
+            if ["page", "p", "seite", "offset", "start", "limit", "per_page", "pagesize"].contains(name) { return value.range(of: "^[0-9]{0,9}$", options: .regularExpression) != nil }
+            return ["sort", "sortby", "sort_by", "sortierung", "dir", "direction", "richtung"].contains(name) && value.range(of: "^[A-Za-z0-9_.-]{0,40}$", options: .regularExpression) != nil
+        }
     }
 
-    private static let stems = "(?i)(kauf|bestell|bezahl|warenkorb|einkaufswagen|abonn|kundig|loesch|losch|entfern|verwerf|absend|abschick|abgeb|"
+    /// A verb of acting in the path or the query: `/logout`, `/warenkorb/add/5`, `/vertrag/kuendigen`, `?vote=up`. Verbs only:
+    /// `/warenkorb` and `/bestellungen` show something.
+    static func acts(_ url: URL) -> Bool {
+        let address = url.path(percentEncoded: false) + " " + (url.query(percentEncoded: false) ?? "")
+        let words = address.replacingOccurrences(of: "(\\p{Ll})(\\p{Lu})", with: "$1 $2", options: .regularExpression)
+        return spellings(words).contains { $0.range(of: actingStems, options: .regularExpression) != nil || $0.range(of: actingWords, options: .regularExpression) != nil }
+    }
+
+    private static let actingStems = "(kaufen|bestellen|bezahlen|abonnier|kundig|losch|entfern|verwerf|absend|abschick|abgeben|abschliess|ausfuhr|durchfuhr|"
+        + "veroffentlich|akzeptier|zustimm|einwillig|erlauben|zulassen|annehm|bestatig|anmelden|abmeld|einlogg|auslogg|registrier|herunterlad|installier|"
+        + "uberweisen|spenden|widerruf|storn|reservier|hinzufug|aktivier|freischalt|verlanger|abstimm|einlosen|"
+        + "purchas|checkout|subscri|donat|delet|remov|submit|publish|accept|agree|consent|confirm|activat|approv|revok|logout|logoff|signout|unlink)"
+    private static let actingWords = "(?<![\\p{L}\\p{N}])(buy|pay|order|add|send|share|vote|like|follow|set|save|update|erase|destroy|cancel|allow|reset|clear|apply|redeem|transfer|execute|exec|do|"
+        + "register|install|senden|buchen|teilen|speichern|andern|melden|hinzu|zahlen|kaufe|jetzt)(?![\\p{L}\\p{N}])"
+
+    private static let stems = "(?i)(kauf|bestell|bezahl|warenkorb|einkaufswagen|abonn|kundig|losch|entfern|verwerf|absend|abschick|abgeb|"
         + "veroffentlich|akzept|zustimm|einwillig|einverstand|erlaub|zulass|gestatt|annehm|verstanden|bestatig|anmeld|abmeld|einlogg|auslogg|registrier|herunterlad|download|"
         + "installier|uberweis|spend|widerruf|storn|reservier|purchas|checkout|subscri|unsubscri|donat|delet|remov|submit|publish|"
         + "accept|agree|consent|confirm|logout|logoff|signin|signup|signout|passwor|kennwort)"

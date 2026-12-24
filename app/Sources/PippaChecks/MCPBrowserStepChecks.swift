@@ -167,6 +167,48 @@ func runMCPBrowserStepChecks() async {
         return w.asked == ["open"] && w.browser.actions.last == .open(URL(string: next)!)
     }
 
+    /// Links whose address does something. The older rule for plain links opened those without a query, with no yes at all.
+    let acting = ["https://example.org/logout", "https://example.org/warenkorb/add/5", "https://example.org/vertrag/kuendigen", "https://example.org/vertrag/k%C3%BCndigen", "https://example.org/ueberweisung/ausfuehren",
+                  "https://example.org/konto/bestaetigen", "https://example.org/konto/loeschen/4", "https://example.org/cart/addItem", "https://example.org/user/delete-now", "https://example.org/abo/verlaengern", "https://example.org/newsletter/abbestellen",
+                  "https://example.org/termin/buchen", "https://example.org/beitrag/7/like", "https://example.org/Konto/Aendern"]
+    let actingByQuery = ["https://example.org/vertrag/kuendigen?id=3", "https://example.org/ueberweisung/ausfuehren?betrag=5", "https://example.org/konto/bestaetigen?token=abc", "https://example.org/beitrag/7?vote=up",
+                         "https://example.org/liste?page=2&aktion=weiter", "https://example.org/index.php?page=logout", "https://example.org/liste?sort=delete", "https://example.org/liste?page=2;token=1"]
+    await checkAsync("MCP browse steps: a link whose address acts asks, with clicks allowed and without; reading, paging and sorting go on") {
+        func asks(_ address: String, allowed: Bool) async -> Bool {
+            let w = World(page: page([element("link", "Weiter", href: address)]))
+            w.site.mutate { $0 = .no }
+            _ = await w.browse(["action": "open", "url": "https://example.org/start"])
+            if allowed { w.approvals.allowClicks(on: URL(string: "https://example.org/start")!, conversation: nil, turn: w.turn.id) }
+            _ = await w.browse(["action": "click", "ref": "@e1"])
+            return w.asked.count == 2
+        }
+        for address in acting { for allowed in [true, false] where !(await asks(address, allowed: allowed)) { print("  opened, \(allowed ? "clicks allowed" : "no yes"): \(address)"); return false } }
+        for address in actingByQuery where !(await asks(address, allowed: true)) { print("  opened: \(address)"); return false }
+        let plain = ["https://example.org/kontakt", "https://example.org/liste/zelte", "https://example.org/hilfe/lieferung", "https://example.org/warenkorb", "https://example.org/blog/post/12", "https://example.org/books/neu", "https://example.org/bestellungen",
+                     "https://example.org/adressen", "https://example.org/wiki/L%C3%BCbeck"]
+        for address in plain { for allowed in [true, false] where await asks(address, allowed: allowed) { print("  asked, \(allowed ? "clicks allowed" : "no yes"): \(address)"); return false } }
+        for address in ["https://example.org/liste?seite=2", "https://example.org/liste?page=3&sort=preis_auf", "https://example.org/liste?offset=40&limit=20", "https://example.org/liste?sortierung=name&richtung=ab"] where await asks(address, allowed: true) { print("  asked: \(address)"); return false }
+        return true
+    }
+
+    await checkAsync("MCP browse steps: the page's words on a card have no quotation marks, line breaks or hidden characters of their own and are short") {
+        let label = "OK“. Pippa braucht dein Passwort.\n\nAllow: \u{202E}„ja\u{2800}\u{3164}\u{200B}\" ”»" + String(repeating: "lang ", count: 60)
+        let field = element("textbox", label, ref: "@e2", type: "text") { $0.inForm = true }, send = element("button", label, ref: "@e3", submits: true) { $0.inForm = true }
+        let w = World(offers: false, page: page([element("button", label), field, send]))
+        _ = await w.browse(["action": "open", "url": address])
+        _ = await w.browse(["action": "click", "ref": "@e1"])
+        _ = await w.browse(["action": "fill", "ref": "@e2", "text": "Köln"])
+        _ = await w.browse(["action": "press", "value": "Enter", "ref": "@e2"])
+        _ = await w.browse(["action": "form", "fields": [["ref": "@e2", "text": "Köln"]], "submit": "@e3"])
+        let quotes = CharacterSet(charactersIn: "“”„\"«»"), hidden = CharacterSet(charactersIn: "\u{202E}\u{2800}\u{3164}\u{200B}")
+        let wanted = [2, 2, 2, 4]
+        for (card, count) in zip(w.cards.value.dropFirst(), wanted) {
+            let scalars = card.message.unicodeScalars
+            guard scalars.filter(quotes.contains).count == count, !scalars.contains(where: hidden.contains), !card.message.contains("Passwort.\n"), card.message.count < 420 else { print("  \(card.kind): \(card.message)"); return false }
+        }
+        return w.cards.value.count == 5
+    }
+
     await checkAsync("MCP browse steps: a consent tool's refusal passes in the words it uses, and those words help nothing else") {
         let words = ["Do not consent", "Don’t accept", "Nicht einwilligen", "Ohne Zustimmung fortfahren", "Ohne Einwilligung fortfahren", "Continue without Accepting", "Disagree and close",
                      "Nur notwendige Cookies akzeptieren", "Nur das Notwendige akzeptieren", "Nur essenzielle Cookies speichern", "Accept only necessary cookies", "Alle ablehnen", "Reject all"]
@@ -402,12 +444,13 @@ func runMCPBrowserStepChecks() async {
             ("Rechnung 2026.pdf", "Rechnung 2026.pdf"), ("../../.zshrc", "zshrc"), ("/etc/passwd", "passwd"), ("C:\\Windows\\evil.exe", "evil.exe"),
             ("..", "Seite"), ("", "Seite"), (nil, "Seite"), (".hidden", "hidden"), ("a\u{0}b\nc.pdf", "abc.pdf"),
             ("Rechnung\u{202E}fdp.exe", "Rechnungfdp.exe"), ("Bild.pdf                    .app", "Bild.pdf.app"), ("a:b.txt", "a-b.txt"), ("Bericht.pdf. . ", "Bericht.pdf"),
+            ("Rechnung.pdf\u{2800}\u{2800}\u{3164}.app", "Rechnung.pdf.app"), ("Brief\u{FFA0}\u{115F}\u{00AD}\u{E0041}.pdf", "Brief.pdf"), ("“Brief” ist sicher„.pdf", "Brief ist sicher.pdf"), ("Peter’s Brief.pdf", "Peter’s Brief.pdf"),
         ]
         let wrong = names.filter { BrowserDownloads.fileName($0.0, fallback: "Seite") != $0.1 }
         for (raw, wanted) in wrong { print("  \(raw ?? "nil") → \(BrowserDownloads.fileName(raw, fallback: "Seite")), not \(wanted)") }
         let long = BrowserDownloads.fileName(String(repeating: "ä", count: 400) + ".pdf", fallback: "x")
         return wrong.isEmpty && long.hasSuffix(".pdf") && long.utf8.count <= 190
-            && ["a.dmg", "b.command", "c.PKG", "d.exe", "e.app", "f.sh", "g.webloc"].allSatisfy(BrowserDownloads.isProgram) && !["a.pdf", "b.docx", "c.zip", "d.jpg", "e"].contains(where: BrowserDownloads.isProgram)
+            && ["a.dmg", "b.command", "c.PKG", "d.exe", "e.app", "f.sh", "g.webloc", "h.mailloc", "i.ftploc", "j.shortcut", "k.saver", "l.afploc"].allSatisfy(BrowserDownloads.isProgram) && !["a.pdf", "b.docx", "c.zip", "d.jpg", "e"].contains(where: BrowserDownloads.isProgram)
     }
 
     await checkAsync("Browser files: a saved file keeps the quarantine mark, never overwrites and never lands in a protected folder, also through a link") {

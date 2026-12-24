@@ -15,11 +15,10 @@ extension WKBrowserSession {
         var step = action, isHeld = false
         if case .held(let inner) = action { step = inner; isHeld = true }
         switch step {
-        // Looking changes nothing, so what the last step may do stays as it was.
         case .snapshot, .wait, .scroll: break
-        default: tab.isHeld = isHeld; tab.brokeHold = false; tab.refusesFiles = false
+        default: if isHeld { hold(tab) }
         }
-        tab.stepFiles = []
+        tab.brokeHold = false; tab.unsent = nil; tab.reloadsAfterHold = false
         guard !isOnline else { return step }
         tab.isWorking = true
         tab.moment = BrowserMoment(step: Self.words(step, in: tab.latestSnapshot), phase: .acting)
@@ -30,8 +29,10 @@ extension WKBrowserSession {
     }
 
     func stepEnded(in tab: Tab) {
-        guard !isOnline, tab.modelActions == 0 else { return }
-        if tab.hand == .persons { tab.manualNavigation = true; tab.isHeld = false }
+        guard tab.modelActions == 0 else { return }
+        endHold(in: tab)
+        guard !isOnline else { return }
+        if tab.hand == .persons { tab.manualNavigation = true }
         tab.moment?.phase = .thinking
         clearFrame(of: tab)
         publish()
@@ -76,7 +77,7 @@ extension WKBrowserSession {
         case .press(_, let ref, _): ref
         default: nil
         }
-        if let ref, let id = tab.latestSnapshot?.snapshotId { await frame(tab, ref, snapshotId: id, waits: false) }
+        if let ref, let id = action.snapshotId ?? tab.latestSnapshot?.snapshotId { await frame(tab, ref, snapshotId: id, waits: false) }
     }
 
     // MARK: The frame
@@ -134,19 +135,28 @@ extension WKBrowserSession {
         // What she knew about the page is old from now on, and a no to a file counted for what the page did, not for this.
         tab.latestSnapshot = nil
         tab.refusesFiles = false
+        endHold(in: tab)
         if tab.isWorking, tab.hand != .persons {
             tab.hand = .persons
             clearFrame(of: tab)
-            tab.shownView?.evaluateJavaScript("window.__pippaHalt = true", in: nil, in: world) { _ in }
+            halt(tab)
             Self.announce(T("Pippa waits while you use the page", table: "Browser"))
         }
         if tab.modelActions == 0 {
-            // Their own browsing needs no card, as with a typed address, and nothing of her last step is left to hold back.
+            // Their own browsing needs no card, as with a typed address.
             tab.manualNavigation = true
-            tab.isHeld = false
         }
         publish()
     }
+
+    /// The one way a running step ends where it is, for Stop and for the person's hand: nothing more is typed, clicked or
+    /// sent. It lasts until they give the page back or ask for something new.
+    func halt(_ tab: Tab) {
+        tab.isHalted = true
+        for view in [tab.webView, tab.popupWebView] { view?.evaluateJavaScript("window.__pippaHalt = true", in: nil, in: world) { _ in } }
+    }
+
+    func halt(conversation: String?) async { if let tab = tabs[key(for: conversation)] { halt(tab) } }
 
     func takeOver() {
         guard let tab = tabs[displayedKey] else { return }
@@ -162,6 +172,7 @@ extension WKBrowserSession {
 
     private func giveBack(_ tab: Tab) {
         tab.hand = .returned
+        tab.isHalted = false
         tab.manualNavigation = false
         tab.latestSnapshot = nil
         publish()
@@ -178,6 +189,8 @@ extension WKBrowserSession {
 
     /// The answer is over, or the page is the person's for a sign-in: nobody is working here any more.
     func endWork(in tab: Tab) {
+        endHold(in: tab)
+        tab.isHalted = false
         guard tab.isWorking || tab.hand != .pippas else { return }
         tab.isWorking = false
         tab.hand = .pippas
@@ -187,6 +200,12 @@ extension WKBrowserSession {
     }
 
     func endWork() { for tab in tabs.values { endWork(in: tab) } }
+
+    /// The person asked for something new in this conversation: that may be the very file they said no to before.
+    func beginWork(conversation: String?) {
+        endWork()
+        tabs[key(for: conversation)]?.refusesFiles = false
+    }
 
     /// The line, for whoever hears the panel instead of seeing it: what she does, never that she looks or waits.
     private func say(_ tab: Tab) {
