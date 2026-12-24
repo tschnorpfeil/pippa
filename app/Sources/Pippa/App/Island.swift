@@ -519,7 +519,7 @@ final class Island: ObservableObject {
         guard !trimmed.isEmpty, SetupModel.shared.canAnswer else { return }
         let chat = ChatModel.shared
         guard !chat.isAnswering else { return }
-        chat.draft = trimmed
+        chat.suggest(trimmed)
         send()
     }
 

@@ -1,4 +1,3 @@
-import EventKit
 import Foundation
 
 // Small readers that exist only for Pippa's MCP server, separate from
@@ -134,20 +133,7 @@ extension SystemIntegrations: HostDataReading {
 
     /// Own `EKEventStore` per read: after a fresh permission an old store sees nothing.
     public func openReminders(dueBefore: Date?, limit: Int) async throws -> HostFetch<ReminderItem> {
-        guard EKEventStore.authorizationStatus(for: .reminder) == .fullAccess else { throw PippaError.accessDenied(Integration.reminders.appName) }
-        let store = EKEventStore()
-        let predicate = store.predicateForIncompleteReminders(withDueDateStarting: nil, ending: dueBefore, calendars: nil)
-        let all: [ReminderItem] = await withCheckedContinuation { done in
-            store.fetchReminders(matching: predicate) { found in
-                done.resume(returning: (found ?? []).map { r in
-                    let parts = r.dueDateComponents
-                    let due = parts.flatMap { Calendar.autoupdatingCurrent.date(from: $0) }
-                    return ReminderItem(id: r.calendarItemIdentifier, title: r.title ?? "", list: r.calendar?.title ?? "", due: due, dueHasTime: parts?.hour != nil,
-                                        notes: r.notes.map { String($0.prefix(400)) }, priority: ReminderItem.priority(r.priority))
-                })
-            }
-        }
-        return HostFetch(items: Array(HostOrder.reminders(all).prefix(limit)), total: all.count)
+        try await EventKitBridge().openReminders(dueBefore: dueBefore, limit: limit)
     }
 }
 

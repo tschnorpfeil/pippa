@@ -7,13 +7,12 @@ public enum WelcomeTask: Sendable {
     case politeReply, selectedEmail
 
     public static let limit = 4
-    public static let limitWithPreparedItems = 2
 
     /// - Parameters:
     ///   - sharing: the sharing rules of an online AI without Mac access; nil when Pippa may read on this Mac.
     ///   - frontApp: the app shown as a chip in the question field.
-    ///   - hasPreparedItems: "Ready for you" is on screen and comes first.
-    public static func suggestions(sharing: SourceSharing?, frontApp: String?, hasPreparedItems: Bool) -> [WelcomeTask] {
+    ///   - limit: fewer when the person's day stands on the page and makes a suggestion of its own.
+    public static func suggestions(sharing: SourceSharing?, frontApp: String?, limit: Int = limit) -> [WelcomeTask] {
         let tasks: [WelcomeTask]
         if let sharing {
             let letter = sharing.documents == .ask || sharing.photos == .ask
@@ -26,6 +25,6 @@ public enum WelcomeTask: Sendable {
             default: tasks = [.unansweredEmails, .explainLetter, .week, .onePDF]
             }
         }
-        return Array(tasks.prefix(hasPreparedItems ? limitWithPreparedItems : limit))
+        return Array(tasks.prefix(limit))
     }
 }

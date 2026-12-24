@@ -125,8 +125,8 @@ something was denied, a blocked action offers **Open System Settings** too.
 |---|---|
 | Desktop, Documents, Downloads | Reads, renames and moves files there when you ask. Removed files go to the Trash. |
 | Cloud folders and external drives | The same for iCloud Drive, OneDrive, Dropbox, Google Drive, USB sticks and external disks. |
-| Calendar | Reads appointments for the period you ask about, and adds events and deadlines when you ask. |
-| Reminders | Reads open and due reminders when you ask; adds reminders and deadlines from your letters when you ask. |
+| Calendar | Reads appointments for the period you ask about, and today's and tomorrow's for the start page if you show your day there. Adds events and deadlines when you ask. |
+| Reminders | Reads open and due reminders when you ask, and those due for the start page if you show your day there; adds reminders and deadlines from your letters when you ask. |
 | Photos | Shows the matching photos from your library. She doesn't change or upload anything. |
 | Automation (Mail and others) | Searches and reads your mail and lists your Mail folders, reads what's open in the app in front when you ask about it, saves unsent drafts, moves inbox mails into existing folders, and sends a draft after you press **Send** on its card. |
 | Microphone | Only while you click the microphone button to dictate: Pippa transcribes your voice directly on this Mac (using Apple's on-device `SpeechAnalyzer`) into the editable input field. Nothing listens in the background and nothing is sent until you press **Send**. |
@@ -191,6 +191,28 @@ given. Check results, especially for actions you didn't expect.
   document's, so with an online AI it can go to that service. A PDF Pippa makes from a locked one has no password.
 - **Your originals stay unchanged** when she makes a PDF from your photos or scans. The result is a new file.
 
+## The start page
+
+- **Your day, once you say yes.** The start page can show your next events with time, place and join link, reminders that
+  are due, new documents in folders Pippa watches, and what waits in **For You**. Before you answer her question on that
+  page, no title shows and nothing is read. Anyone who sees your screen can read these lines, so one click on the crossed-out
+  eye, or **Settings → General → Start page**, hides them again. Pippa asks everybody once, also if you
+  already use calm notices or routines.
+- **Only what macOS already allows.** Pippa never asks macOS for access because of the start page. She reads today and
+  tomorrow on this Mac, without an AI and without the internet, keeps the lines in memory only, and forgets them when you
+  hide the day.
+- **Links in invitations.** Anyone can write into an invitation. **Join** therefore opens only links of known meeting
+  services. A link the event itself carries as its web address is called **Open Link**. The line always shows the end of the
+  host, which says where the link leads, or offers no button. A link Pippa doesn't know, and an invitation you haven't answered, never get the
+  blue button or a better place.
+- **Suggested questions.** “Prepare for ‘Team meeting’ at 14:00” names the event for you. The question that is sent holds
+  only the date and time, never words from the event. An online AI without Mac access gets no such suggestions.
+- **Routines she suggests.** If you ask the same thing on three separate days, Pippa offers once to bring the
+  question back at the usual time; one click then asks it. To notice, she keeps a keyed code (HMAC-SHA256) of each question
+  that opens a conversation, with day and time, for four weeks. Questions with a file, or that point at something open
+  (“Summarize this”), and Pippa's own suggestions are not counted. The key is random and stays in this Mac's Keychain; the words are never stored.
+  **Suggest routines** in the same place turns this off and deletes the counts at once. Only the codes of questions she already offered stay, without a date, so a no stays a no.
+
 ## What she remembers
 
 - **Facts you can check.** She keeps the facts you tell her about yourself in `memory.md` in her folder; ask her to
@@ -207,6 +229,7 @@ given. Check results, especially for actions you didn't expect.
 | Results, dropped mails and images, table copies | `~/Library/Caches/Pippa` |
 | Preferences | `~/Library/Preferences/io.github.tschnorpfeil.pippa.plist` |
 | Log | `~/Library/Logs/Pippa` |
+| Codes of repeated questions, and their key | `~/Library/Application Support/Pippa/Proactivity/questions.json`; the key in your Keychain as `de.pippa.learned-questions` |
 | Pi, her assistant core, shared with Pi in Terminal | `~/.pi/agent` and `~/.local/share/pi-node` |
 
 To open a hidden folder in Finder, choose **Go → Go to Folder…** (Shift-Command-G) and paste the path.
@@ -221,4 +244,5 @@ To open a hidden folder in Finder, choose **Go → Go to Folder…** (Shift-Comm
 4. Pippa set up Pi in `~/.pi/agent` and `~/.local/share/pi-node`. If you don't use Pi in Terminal yourself, you can
    remove both. If you do, remove only `~/.pi/agent/extensions/pippa-local-server` and the `pippa-local` entry (and
    `pippa-online`, if present) in `~/.pi/agent/models.json`.
-5. Optionally, remove Pippa's entries in **System Settings → Privacy & Security**.
+5. If Pippa ever counted repeated questions, delete `de.pippa.learned-questions` in Keychain Access.
+6. Optionally, remove Pippa's entries in **System Settings → Privacy & Security**.

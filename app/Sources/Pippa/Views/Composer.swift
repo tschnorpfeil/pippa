@@ -48,6 +48,8 @@ struct Composer: View {
                 routineBar
                     .padding(.bottom, Space.s)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
+            } else {
+                LearnedRoutineBar(chat: chat)
             }
             if !chat.attachments.isEmpty {
                 drawer
