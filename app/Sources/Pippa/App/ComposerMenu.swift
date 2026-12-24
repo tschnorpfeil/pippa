@@ -132,20 +132,20 @@ final class ComposerMenu: ObservableObject {
         }
         let known = files ?? RecentFile.all(in: chat.conversations)
         files = known
-        let recent = known.compactMap { file -> (Double, URL, String)? in
+        let recent = known.compactMap { file -> (score: Double, url: URL)? in
             let url = URL(fileURLWithPath: file.path)
-            guard typed else { return (0, url, file.folder) }
-            return SearchEntry(id: file.path, title: file.name, recent: file.used).score(query).map { ($0, url, file.folder) }
+            guard typed else { return (0, url) }
+            return SearchEntry(id: file.path, title: file.name, recent: file.used).score(query).map { ($0, url) }
         }
         async let found = typed ? sources.files(text) : []
         async let people = typed && !limited ? sources.people(text.trimmingCharacters(in: .whitespaces)) : []
         var files = recent
-        for file in await found where !files.contains(where: { $0.1.path == file.url.path }) {
-            files.append((SearchEntry(id: "", title: file.url.lastPathComponent, recent: file.used).score(query) ?? 0, file.url,
-                          file.url.deletingLastPathComponent().lastPathComponent))
+        for file in await found where !files.contains(where: { $0.url.path == file.url.path }) {
+            files.append((SearchEntry(id: "", title: file.url.lastPathComponent, recent: file.used).score(query) ?? 0, file.url))
         }
-        add(T("Files", table: "Composer"), files.map { score, url, folder in
-            (score, PickRow(id: "file|" + url.path, icon: .file(url.lastPathComponent), title: url.lastPathComponent, detail: folder) { [self] in
+        // Finder's name of a folder is a look at the disk: only for the rows that show.
+        add(T("Files", table: "Composer"), (typed ? files.sorted { $0.score > $1.score } : files).prefix(4).map { score, url in
+            (score, PickRow(id: "file|" + url.path, icon: .file(url.lastPathComponent), title: url.lastPathComponent, detail: RecentFile.folder(of: url.path)) { [self] in
                 accept(); chat.attach([url])
             })
         }, order: 0, limit: 4)

@@ -92,9 +92,10 @@ final class PaletteModel: ObservableObject {
         add(T("Settings", table: "Composer"), SettingsTab.allCases.compactMap { tab in
             SearchEntry(id: tab.rawValue, title: tab.title, more: tab.searchWords).score(query).map { ($0, row(tab)) }
         }, limit: 4)
+        // Finder's name of a folder is a look at the disk: only for the rows that show.
         add(T("Files", table: "Composer"), recentFiles().compactMap { file in
-            SearchEntry(id: file.path, title: file.name, recent: file.used).score(query).map { ($0, row(file)) }
-        }, limit: 5)
+            SearchEntry(id: file.path, title: file.name, recent: file.used).score(query).map { (score: $0, file: file) }
+        }.sorted { $0.score > $1.score }.prefix(5).map { ($0.score, row($0.file)) }, limit: 5)
         let found = await ConversationIndex.shared.matches(words, in: chat.conversations, limit: 6)
         var rows = found.matches.compactMap { match in
             chat.conversations.first { $0.id == match.id }.map { (match.score, row($0, match, words)) }
@@ -153,7 +154,7 @@ final class PaletteModel: ObservableObject {
 
     private func row(_ file: RecentFile) -> PickRow {
         let url = URL(fileURLWithPath: file.path), chat = chat
-        return PickRow(id: "file|" + file.path, icon: .file(file.name), title: file.name, detail: file.folder,
+        return PickRow(id: "file|" + file.path, icon: .file(file.name), title: file.name, detail: RecentFile.folder(of: file.path),
                        other: (T("Ask about it", table: "Composer"), { chat.attach([url]); chat.composerFocus += 1 })) { NSWorkspace.shared.open(url) }
     }
 
@@ -196,7 +197,8 @@ struct RecentFile: Equatable {
     var path: String
     var used: Date
     var name: String { (path as NSString).lastPathComponent }
-    var folder: String { ((path as NSString).deletingLastPathComponent as NSString).lastPathComponent }
+    /// As Finder shows it: "Dokumente" on a German Mac.
+    static func folder(of path: String) -> String { FileManager.default.displayName(atPath: (path as NSString).deletingLastPathComponent) }
 
     static func all(in conversations: [Conversation], limit: Int = 150) -> [RecentFile] {
         var seen = Set<String>(), files: [RecentFile] = []
