@@ -2,6 +2,7 @@ import CoreGraphics
 import Foundation
 import PDFKit
 import PippaCore
+import Vision
 
 /// Text recognition (PippaCore/DocumentOCR.swift): tables as Markdown without invented cells, fallback to the classic
 /// request, scanned PDF pages recognized once per session. Speed only with PIPPA_PERF=1.
@@ -41,6 +42,21 @@ func runOCRChecks() async {
 
             Gesamtbetrag 1.739,42 €
             """
+    }
+
+    check("OCR: a failed recognition is tried again, then with the fast model; a cancelled one is not") {
+        func run(_ level: VNRequestTextRecognitionLevel, failing: Int, cancelled: Bool = false) -> [VNRequestTextRecognitionLevel] {
+            var tried: [VNRequestTextRecognitionLevel] = []
+            DocumentOCR.attempts(level) { next in
+                tried.append(next)
+                if cancelled { throw NSError(domain: VNErrorDomain, code: VNErrorCode.requestCancelled.rawValue) }
+                if tried.count <= failing { throw NSError(domain: "TextRecognition.CRImageReaderError", code: 13) }
+            }
+            return tried
+        }
+        return run(.accurate, failing: 0) == [.accurate] && run(.accurate, failing: 1) == [.accurate, .accurate]
+            && run(.accurate, failing: 9) == [.accurate, .accurate, .fast] && run(.fast, failing: 9) == [.fast, .fast]
+            && run(.accurate, failing: 9, cancelled: true) == [.accurate]
     }
 
     let image = ToolFixtures.textImage(["Summe 23,45 EUR", "Fällig 06.11.2026"], width: 1200, height: 900)

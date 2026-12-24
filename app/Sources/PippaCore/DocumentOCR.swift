@@ -59,11 +59,27 @@ public enum DocumentOCR {
         return request
     }
 
+    /// Runs Vision again when it fails: its accurate model sometimes cannot be set up for a moment (`e5rtError`, seen
+    /// with several recognitions at once and with the display off), and a page that failed must not read like an empty
+    /// one. Once more as asked, then with the fast model, which needs none. A cancelled request stays cancelled.
+    public static func attempts(_ level: VNRequestTextRecognitionLevel, perform: (VNRequestTextRecognitionLevel) throws -> Void) {
+        for next in level == .fast ? [.fast, .fast] : [level, level, .fast] {
+            do { return try perform(next) } catch {
+                let failure = error as NSError
+                DiagnosticsLog.shared.event("texterkennung-fehler", ["domain": failure.domain, "code": String(failure.code), "stufe": next == .fast ? "fast" : "accurate"])
+                if failure.domain == VNErrorDomain, failure.code == VNErrorCode.requestCancelled.rawValue { return }
+            }
+        }
+    }
+
     /// Supplying the configured request lets optional file conversion cancel Vision when its budget expires.
     static func recognizeClassic(_ image: CGImage, request: VNRecognizeTextRequest) -> Page {
+        let wanted = request.recognitionLevel
+        attempts(wanted) { level in
+            request.recognitionLevel = level
+            try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+        }
         let level = request.recognitionLevel
-        let handler = VNImageRequestHandler(cgImage: image, options: [:])
-        do { try handler.perform([request]) } catch { return Page(text: "", lines: [], tables: 0, engine: level == .fast ? .fast : .accurate) }
         let lines: [OCRLine] = (request.results ?? []).compactMap { obs in
             guard let s = obs.topCandidates(1).first?.string, !s.isEmpty else { return nil }
             return OCRLine(text: s, box: obs.boundingBox)
