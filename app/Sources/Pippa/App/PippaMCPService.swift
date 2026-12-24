@@ -62,6 +62,14 @@ enum PippaMCPService {
         return (note.card, note.line, result.isError)
     }
 
+    /// One reminder without the model, from a checklist's button: the writer behind Pi's own `reminder_add`, with its
+    /// journal and receipt, in a scope of its own beside whatever answer is running. `run`: the answer it is kept with.
+    static func addReminder(_ title: String, run: UUID, conversation: String) async -> PippaMCPWriteReceipt? {
+        var input = ["title": title]
+        if title.count > 200 { input["notes"] = title }
+        return await PippaMCPWriteTools(host: currentHost, scope: .init(turnID: run, conversation: conversation)).call("reminder_add", input).receipt
+    }
+
     final class Notes<Note: Sendable>: @unchecked Sendable {
         private let lock = NSLock()
         private var notes: [Note] = []

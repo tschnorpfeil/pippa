@@ -63,8 +63,10 @@ enum Snapshots {
         .browser,
         .composer,
         .files,
+        .keyboard,
         .panel,
         .settings,
+        .island,
         .setup,
         .today,
     ]
@@ -128,10 +130,21 @@ enum Snapshots {
         SettingsModel.shared.showForSnapshot(InferenceSettings())
         // Calm notices off in every scene but the ones made for them: nothing from this Mac's routines shows.
         ProactivityCoordinator.shared.configureForSnapshot(enabled: false)
+        TodayModel.shared.day.show(.off)
+        TodayModel.shared.showForSnapshot()
         for item in ArtifactRegistry.shared.items { ArtifactRegistry.shared.remove(item.id) }
         for tab in WKBrowserSession.shared.tabs.keys { WKBrowserSession.shared.forgetConversation(tab) }
         WKBrowserSession.shared.still = nil
         SidePanelModel.shared.showForSnapshot(nil)
+        PaletteModel.shared.close(focus: false)
+        ComposerMenu.shared.closeForSnapshot()
+        ComposerMenu.shared.sources.showForSnapshot([:])
+        SidebarModel.shared.search = ""
+        SidebarModel.shared.selection = []
+        SidebarModel.shared.renaming = nil
+        SavedFacts.shared.showForSnapshot([])
+        chat.deletions = []
+        chat.deletionProblem = nil
     }
 
     /// A made-up file for a scene: `IMG-2041.png` or `Rechnung-Oktober.pdf`.
@@ -400,11 +413,13 @@ enum Snapshots {
         undone.undo = "removed"
         letter.receipts = [PippaMCPWriteReceipt(action: "reminderAdd", outcome: "done", name: "Nachzahlung überweisen · Fr., 14. Nov.", created: sample), undone]
         letter.context = ContextUsage(tokens: 12_431, window: 32_768)
+        letter.session = PiSession.macSession
         letter.duration = 6
         if !answering && !failed && !limited {
             answer.sources = [ChatSource(kind: .file, name: "ETF-Portfolio.md", location: "/Users/me/Documents/ETF-Portfolio.md", detail: nil),
                               ChatSource(kind: .file, name: "ETF-Ideen.md", location: "/Users/me/Documents/ETF-Ideen.md", detail: nil)]
             answer.checkedDates = ["1. November 2026"]
+            answer.session = PiSession.macSession
         }
         var messages = [ChatMessage(role: .user, text: "Wo ist meine aktuelle ETF-Übersicht und was steht drin?"), answer]
         if !answering && !failed && !limited {

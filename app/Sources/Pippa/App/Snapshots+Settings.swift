@@ -17,6 +17,8 @@ extension SnapshotArea {
             SnapshotScene("settings-\(tab.rawValue)", size: NSSize(width: SettingsWindow.width, height: 400), chrome: false, fits: true, prepare: {
                 SavedPasswords.shared.showForSnapshot([.init(id: UUID(), fileName: "Gehaltsabrechnung-Oktober.pdf"),
                                                        .init(id: UUID(), fileName: "Kontoauszug-November.pdf")])
+                IslandSelection.shared.showForSnapshot([.init(bundleID: "org.example.writer", team: "A", name: "Example Writer", reads: true),
+                                                        .init(bundleID: "org.example.notes", team: "A", name: "Example Notes", reads: false)])
             }) { SettingsView(tab: tab, settings: .shared, setup: setup, permissions: permissions) }
         }
         // A model switch leaves the earlier grant behind. Only fixture recipients, even on a signed-in Mac.

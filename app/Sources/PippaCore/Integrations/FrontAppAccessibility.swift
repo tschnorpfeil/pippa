@@ -153,13 +153,13 @@ public struct SystemAccessibilityFrontReader: AccessibilityFrontReading {
 
     public func accessibilityAccess(ask: Bool) -> IntegrationAccess {
         if ask {
-            UserDefaults.standard.set(true, forKey: Self.promptedKey)
+            Pippa.defaults.set(true, forKey: Self.promptedKey)
             // The value of `kAXTrustedCheckOptionPrompt`; the global itself is not concurrency-safe in Swift 6.
             let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
             return AXIsProcessTrustedWithOptions(options) ? .granted : .denied
         }
         if AXIsProcessTrusted() { return .granted }
-        return UserDefaults.standard.bool(forKey: Self.promptedKey) ? .denied : .notDetermined
+        return Pippa.defaults.bool(forKey: Self.promptedKey) ? .denied : .notDetermined
     }
 
     public func readAccessibility(_ app: FrontApp) async throws -> FrontContent? {

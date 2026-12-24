@@ -76,22 +76,49 @@ if let index = CommandLine.arguments.firstIndex(of: "--snapshot-press"), Command
     Task { @MainActor in exit(await PressSnapshots.run(into: folder)) }
     app.run()
 }
-// `Pippa --check-approvals`: the in-app question flow (Approvals), the conversation store and the side panel, without a
-// window on screen.
+// `Pippa --check-approvals`: the in-app question flow (Approvals), the conversation store, the side panel, the keyboard,
+// the browser, the start page and For You, without a window on screen. While working on them: `PIPPA_KEYBOARD_CHECKS=1` runs only the
+// keyboard, `PIPPA_TODAY_CHECKS=1` only the last two.
 if CommandLine.arguments.dropFirst().contains("--check-approvals") {
     Task { @MainActor in
+        if ProcessInfo.processInfo.environment["PIPPA_KEYBOARD_CHECKS"] == "1" { exit(await KeyboardChecks.run()) }
+        if ProcessInfo.processInfo.environment["PIPPA_TODAY_CHECKS"] != nil { exit(await TodayPageChecks.run()) }
         let approvals = await ApprovalsChecks.run()
         let admission = await SharingRouteChecks.admission()
         let artifacts = await ArtifactChecks.run()
         let store = ConversationStoreChecks.run(), routes = SharingRouteChecks.run(), retry = AnswerRetryChecks.run()
-        let panel = await SidePanelChecks.run(), browser = await BrowserChecks.run()
-        exit(max(approvals, store, routes, admission, retry, artifacts, panel, browser))
+        let panel = await SidePanelChecks.run(), keyboard = await KeyboardChecks.run(), island = await IslandFlowChecks.run()
+        let browser = await BrowserChecks.run()
+        // Last: it leaves calm notices in their picture mode.
+        let today = await TodayPageChecks.run()
+        exit(max(approvals, store, routes, admission, retry, artifacts, panel, keyboard, island, browser, today))
     }
     app.run()
 }
 // `Pippa --check-browser`: only the browser on its invented pages, part of `--check-approvals`.
 if CommandLine.arguments.dropFirst().contains("--check-browser") {
     Task { @MainActor in exit(await BrowserChecks.run()) }
+    app.run()
+}
+// `Pippa --check-artifacts [files|guards|dark|work|panel|answers|speed|reading|list|reminders]`: the artifact part of `--check-approvals`
+// alone, or one piece of it.
+if let index = CommandLine.arguments.firstIndex(of: "--check-artifacts") {
+    let part = CommandLine.arguments.dropFirst(index + 1).first
+    Task { @MainActor in exit(await ArtifactChecks.run(only: part)) }
+    app.run()
+}
+// `Pippa --check-island [folder]`: how the island moves and how it closes, on the real island with made-up content; the
+// folder gets the film.
+if let index = CommandLine.arguments.firstIndex(of: "--check-island") {
+    let folder = CommandLine.arguments.count > index + 1 ? URL(fileURLWithPath: CommandLine.arguments[index + 1]) : nil
+    Task { @MainActor in exit(await IslandMotionChecks.run(into: folder)) }
+    app.run()
+}
+// `Pippa --check-selection <app> <other app>`: selected text, Replace and Undo through macOS itself, from the real island,
+// in the two invented apps that scripts/check-selection.sh builds. Needs an unlocked screen.
+if let index = CommandLine.arguments.firstIndex(of: "--check-selection") {
+    let apps = CommandLine.arguments.dropFirst(index + 1).prefix(2).map { URL(fileURLWithPath: $0) }
+    Task { @MainActor in exit(await SelectionRealChecks.run(apps)) }
     app.run()
 }
 // Isolated acceptance run: the harness clones the app under a different bundle ID to keep real preferences intact.
@@ -107,9 +134,9 @@ if CommandLine.arguments.dropFirst().contains("--check-island-drop") {
     Task { @MainActor in exit(await IslandDropCheck.run()) }
     app.run()
 }
-// A check this build does not know must never start Pippa itself, with the person's own data.
-if let unknown = CommandLine.arguments.dropFirst().first(where: { $0.hasPrefix("--check") }) {
-    print("unknown check: \(unknown)")
+// A flag this build does not know (a typo, a newer check) must never start Pippa itself, with the person's own data.
+if let unknown = CommandLine.arguments.dropFirst().first(where: { $0.hasPrefix("--") }) {
+    FileHandle.standardError.write(Data("Unknown option: \(unknown)\n".utf8))
     exit(2)
 }
 // First launch from the disk image or Downloads: offer once to move to Applications.

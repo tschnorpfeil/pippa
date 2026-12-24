@@ -73,7 +73,8 @@ extension Snapshots {
         var scene = SnapshotScene.chat(name, width: width, panel: .browser) {
             ChatModel.shared.showSample(Snapshots.sampleConversations(answering: answering), current: "c1", answering: answering)
         }
-        scene.settle = { await show(shopPage, width: min(SidePanelModel.shared.width, SidePanelModel.limit(window: width)), then: then) }
+        let limit = PanelRoom.limit(window: width, list: PanelRoom.list), covers = PanelRoom.covers(window: width, list: PanelRoom.list)
+        scene.settle = { await show(shopPage, width: covers ? limit : min(SidePanelModel.shared.width, limit), then: then) }
         return scene
     }
     static func state(_ name: String, _ trouble: BrowserTrouble) -> SnapshotScene {

@@ -995,11 +995,11 @@ enum ConversationStoreChecks {
 
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("pippa-store-check-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: root) }
-        let first = ConversationStore(folder: root.appendingPathComponent("conversations", isDirectory: true)).load()
+        let first = ConversationStore(folder: root.appendingPathComponent("conversations", isDirectory: true), sessions: root).load()
         check(first.conversations.isEmpty && first.unreadable == 0, "a first run without a folder is an empty history, not a failure")
 
         let folder = root.appendingPathComponent("conversations", isDirectory: true)
-        let store = ConversationStore(folder: folder)
+        let store = ConversationStore(folder: folder, sessions: root)
         store.save(Conversation(id: "kept", title: "Kept", updated: Date(), messages: []))
         store.flush()
         try? Data("{ not a conversation".utf8).write(to: folder.appendingPathComponent("broken.json"))
@@ -1008,7 +1008,7 @@ enum ConversationStoreChecks {
 
         let file = root.appendingPathComponent("not-a-folder")
         try? Data().write(to: file)
-        let blocked = ConversationStore(folder: file).load()
+        let blocked = ConversationStore(folder: file, sessions: root).load()
         check(blocked.conversations.isEmpty && blocked.unreadable == 1, "a folder that cannot be read is a failure, not an empty history")
 
         print(failures == 0 ? "conversation store: all checks passed" : "conversation store: \(failures) failed")

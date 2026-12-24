@@ -8,6 +8,8 @@ pippa-prompt: Can you improve this text? It should sound clearer and friendlier.
 pippa-prompt-de: Kannst du diesen Text verbessern? Er soll klarer und freundlicher klingen.
 pippa-suggest: text, dokument
 pippa-draft: true
+pippa-needs: Needs a text
+pippa-needs-de: Braucht einen Text
 ---
 Verbessere den ausgewählten oder angehängten Text. Wünscht die Person etwas Bestimmtes (kürzer, förmlicher, lockerer, nur Rechtschreibung), tu genau das; sonst klarer, freundlicher und kürzer.
 - Inhalt, Namen, Daten und Beträge bleiben gleich. Nichts erfinden.

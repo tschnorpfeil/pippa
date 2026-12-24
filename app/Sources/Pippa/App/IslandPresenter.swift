@@ -26,6 +26,24 @@ final class IslandPanel: NSPanel {
         setAccessibilityLabel("Pippa")
     }
 
+    /// Checks only: stands in for the window server, which gives no window the keyboard while the screen is locked.
+    var isKeyForCheck: Bool?
+    override var isKeyWindow: Bool { isKeyForCheck ?? super.isKeyWindow }
+    override func makeKeyAndOrderFront(_ sender: Any?) {
+        if isKeyForCheck != nil { isKeyForCheck = allowsKey }
+        super.makeKeyAndOrderFront(sender)
+    }
+    override func orderOut(_ sender: Any?) {
+        if isKeyForCheck != nil { isKeyForCheck = false }
+        super.orderOut(sender)
+    }
+
+    var onResignKey: (() -> Void)?
+    override func resignKey() {
+        super.resignKey()
+        onResignKey?()
+    }
+
     override var canBecomeKey: Bool { allowsKey }
     override var canBecomeMain: Bool { false }
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
@@ -176,7 +194,11 @@ final class IslandView: NSView {
         clip.frame = body
         clip.layer?.cornerRadius = min(shape.radius, body.width / 2, body.height / 2)
         clip.isHidden = body.width < 1 || body.height < 1
-        compact.frame = compactTarget.offsetBy(dx: -shape.rect.minX, dy: -shape.rect.minY)
+        // At the notch her mark travels with the left edge, in the closed island's line and in the panel's row alike.
+        let inset = IslandStyle.wingInset + (IslandStyle.padding - IslandStyle.wingInset) * min(max(open, 0), 1)
+        let travel = placement.isNotch ? shape.rect.minX - compactShape.minX + inset - IslandStyle.wingInset : 0
+        let headerShift = placement.isNotch ? shape.rect.minX + inset - (openRect.minX + IslandStyle.padding) : 0
+        compact.frame = compactTarget.offsetBy(dx: travel - shape.rect.minX, dy: -shape.rect.minY)
         // Zero-blink morph on `.notch`: keep Pippa's mark visible smoothly across 0.20 → 0.55 while the drawer below
         // waits for `contentAlpha(open)` and settles via `edge.drawerOffset` (leaving `menuBarRow` pinned in place).
         let content = contentRect ?? openRect
@@ -195,6 +217,7 @@ final class IslandView: NSView {
         }
         compact.isHidden = compact.alphaValue < 0.01
         if edge.lag != lag { edge.lag = lag }
+        if edge.headerShift != headerShift { edge.headerShift = headerShift }
         if edge.drawerOffset != drawerOffset { edge.drawerOffset = drawerOffset }
         if edge.drawerAlpha != drawerAlpha { edge.drawerAlpha = drawerAlpha }
         let hidden = open < 0.01
@@ -281,6 +304,14 @@ final class IslandView: NSView {
         return super.hitTest(point)
     }
 
+    /// How tall the black shape stands (checks).
+    var shapeHeight: CGFloat { silhouette?.rect.height ?? 0 }
+
+    /// Where her mark stands on the display in the closed island's line and in the panel's row (checks).
+    var marks: (compact: CGFloat, panel: CGFloat) {
+        (clip.frame.minX + compact.frame.minX + IslandStyle.wingInset, clip.frame.minX + panel.frame.minX + IslandStyle.padding + edge.headerShift)
+    }
+
     func shapeContains(_ point: NSPoint) -> Bool {
         silhouette?.contains(CGPoint(x: point.x + origin.x, y: point.y + origin.y)) ?? false
     }
@@ -305,6 +336,8 @@ final class IslandPresenter: NSObject {
     /// The tallest the panel has been since its height last settled: the window and the content keep that size until
     /// then, so neither is resized on every frame.
     private var heightReach: CGFloat = 180
+    /// The content's height changed while the island closed (`contentHeightChanged`).
+    private var waitingHeight: Double?
     private var link: CADisplayLink?
     private var lastTick: CFTimeInterval = 0
     private var fadeToken = 0
@@ -331,6 +364,8 @@ final class IslandPresenter: NSObject {
         view.compact.onDrop = { [weak island] in island?.attach($0) }
         view.panel.onDrop = { [weak island] in island?.attach($0) }
         view.onPanelShown = { [weak island] in island?.panelShown() }
+        // Its key comes up in another window, unseen from here.
+        panel.onResignKey = { [weak self] in self?.shortcutCameUp() }
     }
 
     func setStatusTone(_ tone: IslandStatus.Tone) {
@@ -403,6 +438,8 @@ final class IslandPresenter: NSObject {
         guard !isPresented else { return }
         isPresented = true
         installMonitors()
+        // Called back while it closed: the height that waited counts again.
+        if let waiting = waitingHeight { contentHeightChanged(CGFloat(waiting)) }
         if reduceMotion() {
             opening.snap(to: 1)
             render()
@@ -418,24 +455,19 @@ final class IslandPresenter: NSObject {
         guard isPresented else { return }
         isPresented = false
         removeMonitors()
-        panel.allowsKey = false
-        // Hand the keyboard back: a window that stays on screen keeps key focus until it is ordered out once.
-        if panel.isKeyWindow {
-            panel.orderOut(nil)
-            panel.orderFrontRegardless()
-            // Still open while it closes: another notch tool stays in front.
-            if let placement { keepBehindNotchTool(placement) }
-        }
+        shortcutCameUp()
+        // Still open while it closes: another notch tool stays in front.
+        releaseKeyboard()
         onClosed?()
         if !animated {
             opening.snap(to: 0)
-            height.snap(to: height.target)
+            settleClosed()
             render()
             onIdle?()
         } else if reduceMotion() {
             fade(from: 1, to: 0) { [weak self] in
                 self?.opening.snap(to: 0)
-                if let self { self.height.snap(to: self.height.target) }
+                self?.settleClosed()
                 self?.render()
                 self?.panel.alphaValue = 1
                 self?.onIdle?()
@@ -446,6 +478,46 @@ final class IslandPresenter: NSObject {
             startLink()
         }
     }
+
+    /// Stays open, but the app in front has the keyboard again: a window that stays on screen keeps it until it is ordered
+    /// out once.
+    func releaseKeyboard() {
+        panel.allowsKey = false
+        // Still open, a click into its field takes the keyboard again.
+        defer { panel.allowsKey = isPresented }
+        guard panel.isKeyWindow else { return }
+        panel.orderOut(nil)
+        panel.orderFrontRegardless()
+        if let placement { keepBehindNotchTool(placement) }
+    }
+
+    /// The key of ⌘R while it is held down here. Its repeats do nothing: they would scroll through a text and replace it
+    /// unread. And the keyboard stays until it is up: in the app in front, a browser, the next repeat reloads the page.
+    private var heldKey: UInt16?
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    func shortcutIsUp() async {
+        if heldKey != nil { await withCheckedContinuation { waiting.append($0) } }
+    }
+
+    private func shortcutCameUp() {
+        heldKey = nil
+        let ready = waiting
+        waiting = []
+        ready.forEach { $0.resume() }
+    }
+
+    /// `true`: a repeat, which goes nowhere.
+    private func isHeld(_ event: NSEvent) -> Bool {
+        if event.type == .keyDown, event.isARepeat { return event.keyCode == heldKey }
+        guard event.type == .keyUp || event.type == .keyDown else { return false }
+        if event.keyCode == heldKey { shortcutCameUp() }
+        if event.type == .keyDown, event.window === panel, event.modifierFlags.contains(.command), event.charactersIgnoringModifiers?.lowercased() == "r" { heldKey = event.keyCode }
+        return false
+    }
+
+    /// The pointer is over the island.
+    var isPointerInside: Bool { view.shapeContains(panel.convertPoint(fromScreen: NSEvent.mouseLocation)) }
 
     /// Another notch tool right of the housing (like tinyStats) stays in front of the open panel: the panel goes right
     /// behind its window, at its level if that is lower. Without one the panel is back at menu bar level.
@@ -481,6 +553,9 @@ final class IslandPresenter: NSObject {
     private func contentHeightChanged(_ newHeight: CGFloat) {
         let target = Double(newHeight)
         guard newHeight > 0, abs(target - height.target) > 0.5 else { return }
+        // On its way out the shape only shrinks: a new height waits until it is closed.
+        guard isPresented || opening.value == 0 else { waitingHeight = target; return }
+        waitingHeight = nil
         heightReach = max(heightReach, CGFloat(height.value), newHeight)
         // Closed nothing shows it; under Reduce Motion sizes jump.
         let shown = isPresented || opening.value > 0
@@ -489,7 +564,9 @@ final class IslandPresenter: NSObject {
         } else {
             height.retarget(target, target > height.value ? IslandSpring.opening : IslandSpring.closing)
         }
-        if height.isSettled { render() } else { startLink() }
+        // Now, not with the next frame: the taller content is already drawn in this one.
+        render()
+        if !height.isSettled { startLink() }
     }
 
     // MARK: Drawing
@@ -518,6 +595,7 @@ final class IslandPresenter: NSObject {
     }
 
     private func startLink() {
+        guard !isFilmed else { return }
         if link == nil {
             let link = view.displayLink(target: self, selector: #selector(tick(_:)))
             link.isPaused = true
@@ -532,16 +610,31 @@ final class IslandPresenter: NSObject {
     @objc private func tick(_ link: CADisplayLink) {
         // Step by presented frame time; callback time jitters from frame to frame.
         let now = link.targetTimestamp
-        wing.advance(by: now - lastTick)
-        opening.advance(by: now - lastTick)
-        height.advance(by: now - lastTick)
-        // Closed, nothing shows the height: it does not keep the island from going idle.
-        if !isPresented, opening.isSettled, opening.value == 0 { height.snap(to: height.target) }
+        advance(by: now - lastTick)
         lastTick = now
+    }
+
+    /// One frame. Also how checks film the island: they stop the display link (`isFilmed`) and step by hand.
+    func advance(by interval: TimeInterval) {
+        wing.advance(by: interval)
+        opening.advance(by: interval)
+        height.advance(by: interval)
+        // Closed, nothing shows the height: it does not keep the island from going idle.
+        if !isPresented, opening.isSettled, opening.value == 0 { settleClosed() }
         render()
-        guard wing.isSettled && opening.isSettled && height.isSettled else { return }
-        link.isPaused = true
+        guard isStill else { return }
+        link?.isPaused = true
         if isIdle { onIdle?() }
+    }
+
+    /// Nothing moves.
+    var isStill: Bool { wing.isSettled && opening.isSettled && height.isSettled }
+    var isFilmed = false { didSet { if isFilmed { link?.isPaused = true } } }
+
+    /// Closed: the height is that of what the panel holds now.
+    private func settleClosed() {
+        height.snap(to: waitingHeight ?? height.target)
+        waitingHeight = nil
     }
 
     /// A spring takes over from a fade that is still running (Reduce Motion switched off mid-way).
@@ -571,7 +664,9 @@ final class IslandPresenter: NSObject {
     private func installMonitors() {
         removeMonitors()
         let clicks: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
-        let local = NSEvent.addLocalMonitorForEvents(matching: clicks.union(.keyDown)) { [weak self] event in
+        let local = NSEvent.addLocalMonitorForEvents(matching: clicks.union([.keyDown, .keyUp])) { [weak self] event in
+            if MainActor.assumeIsolated({ self?.isHeld(event) == true }) { return nil }
+            if event.type == .keyUp { return event }
             // Escape is the island's only when typed there; in the chat window it stays the chat's.
             let inPanel = event.window === self?.panel
             let escape = event.type == .keyDown && event.keyCode == 53 && inPanel
@@ -616,7 +711,7 @@ final class IslandPresenter: NSObject {
     /// A press in another app may be the start of a drag onto the island ("drop a file here"), so the island waits for
     /// the button to come up: a plain click closes it then, and so does a drag that ends anywhere else. A drag that
     /// ends on the island leaves it open with the files.
-    private func pressedOutside() {
+    func pressedOutside() {
         let drags = NSPasteboard(name: .drag).changeCount
         pressWatch?.invalidate()
         pressWatch = Timer.scheduledTimer(withTimeInterval: 0.03, repeats: true) { [weak self] _ in

@@ -62,7 +62,4 @@ public enum InlineText {
     }
 
     public static func plain(_ markdown: String) -> String { runs(markdown).map(\.text).joined() }
-
-    /// A cell that holds a number: right-aligned in documents, a number in XLSX.
-    public static func isNumeric(_ text: String) -> Bool { CellValue.parse(text).isNumber }
 }

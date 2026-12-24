@@ -57,6 +57,8 @@ await focused("PIPPA_RELIABILITY_CHECKS", "Reliability") {
     await runPermissionRepairChecks()
     await runDeadlineChecks()
 }
+await focused("PIPPA_SEARCH_CHECKS", "Search") { await runSearchChecks() }
+await focused("PIPPA_CONTEXT_CHECKS", "Context") { runContextChecks(); await runPickedIDChecks() }
 await focused("PIPPA_DURABLE_JOB_CHECKS", "Durable job") { await runDurableJobChecks() }
 await focused("PIPPA_FILE_PREPARATION_CHECKS", "File preparation") { await runFilePreparationChecks() }
 await focused("PIPPA_MCP_FILE_PREPARATION_CHECKS", "MCP file preparation") { await runMCPFilePreparationChecks() }
@@ -65,8 +67,16 @@ await focused("PIPPA_DOWNLOAD_CHECKS", "Download") { await runDownloadChecks() }
 // The real AI runtime archive from GitHub releases (about 350 MB), with its speed: only on request, it needs the network.
 await focused("PIPPA_LIVE_DOWNLOAD_CHECKS", "Live download") { await runLiveDownloadChecks() }
 await focused("PIPPA_MARKDOWN_CHECKS", "Markdown") { runMarkdownChecks() }
+// Tables, checklists, drafts and versions in an answer, and the documents made from it.
+await focused("PIPPA_LIVE_ARTIFACT_CHECKS", "Live artifact") { runLiveArtifactChecks() }
+await focused("PIPPA_SHUT_PAGE_CHECKS", "Shut page") { await runShutPageChecks() }
 // Pippa Island's geometry, spring and choreography; no windows.
-await focused("PIPPA_ISLAND_CHECKS", "Island") { runIslandChecks() }
+await focused("PIPPA_ISLAND_CHECKS", "Island") {
+    runIslandChecks()
+    runSelectionChecks()
+    runIslandActivityChecks()
+    await runIslandEventChecks()
+}
 // Mail identity, readback and insertion decisions; no native app actions.
 await focused("PIPPA_LETTER_CHECKS", "Letter") { await runLetterChecks() }
 // Installer only (PiSetup, fake HOME under .build/fake-home-*).
@@ -90,6 +100,7 @@ await focused("PIPPA_BROWSER_CHECKS", "Browser") { await runMCPBrowserChecks(); 
 await focused("PIPPA_MEMORY_PROBE_CHECKS", "Memory probe") { await runMemoryProbeChecks() }
 await focused("PIPPA_UPDATE_CHECKS", "Update action") { runUpdateActionChecks() }
 await focused("PIPPA_PROACTIVITY_CHECKS", "Proactivity") { await runProactivityChecks(); await runRoutineChecks() }
+await focused("PIPPA_TODAY_CHECKS", "Today") { await runTodayChecks() }
 await focused("PIPPA_VOICE_CHECKS", "Voice") { await runVoiceDictationChecks() }
 
 func dir(_ name: String) -> URL {
@@ -453,8 +464,13 @@ runMailSingularChecks()
 runAmountHintChecks()
 runErrorMessageChecks()
 runMarkdownChecks()
+runLiveArtifactChecks()
+await runShutPageChecks()
 runLocalizationChecks()
 runSkillChecks()
+await runSearchChecks()
+runContextChecks()
+await runPickedIDChecks()
 await runInferenceChecks()
 await runToolChecks()
 await runOCRChecks()
@@ -476,6 +492,9 @@ await runCalendarChecks()
 runCalendarStoreChecks()
 await runResultCardChecks()
 runIslandChecks()
+runSelectionChecks()
+runIslandActivityChecks()
+await runIslandEventChecks()
 await runSetupChecks()
 await runMCPActionClassChecks()
 await runMCPMailSendChecks()
@@ -498,6 +517,7 @@ await runLocalReflexChecks()
 runUpdateActionChecks()
 await runProactivityChecks()
 await runRoutineChecks()
+await runTodayChecks()
 await runVoiceDictationChecks()
 
 // A group that only runs by its own switch would never turn the full run red.

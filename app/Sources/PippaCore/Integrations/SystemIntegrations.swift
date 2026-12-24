@@ -61,4 +61,5 @@ public final class SystemIntegrations: AppIntegrations, @unchecked Sendable {
     public func insertReply(_ draft: MailDraft) async throws -> MailInsertResult { try await MailReplyScript.insert(draft) }
 
     public func events(in interval: DateInterval, limit: Int) async throws -> CalendarFetch { try eventKit.read(interval, limit: limit) }
+    public func hasEvent(id: String) async throws -> Bool { try eventKit.hasEvent(id: id) }
 }

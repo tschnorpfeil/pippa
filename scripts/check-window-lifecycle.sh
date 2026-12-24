@@ -16,7 +16,7 @@ cp -cR "$APP" "$WORK/Pippa.app"
 codesign --force --sign - "$WORK/Pippa.app" >/dev/null 2>&1
 mkdir -p "$WORK/home"
 # Use LaunchServices, like a Dock/Finder launch. Directly executing the Mach-O does not grant foreground activation.
-open -n -W --env "HOME=$WORK/home" --env "CFFIXED_USER_HOME=$WORK/home" --env "PIPPA_PI_HOME=$WORK/home" \
+open -n -W --env "HOME=$WORK/home" --env "CFFIXED_USER_HOME=$WORK/home" --env "PIPPA_PI_HOME=$WORK/home" --env "PIPPA_CHECK_HOME=$WORK/home" \
   --stdout "$WORK/checks.log" --stderr "$WORK/errors.log" "$WORK/Pippa.app" --args --check-window-lifecycle
 cat "$WORK/checks.log"
 if ! rg -q '^Window lifecycle checks passed\.$' "$WORK/checks.log"; then
