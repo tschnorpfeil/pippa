@@ -84,21 +84,23 @@ public enum AnswerNextSteps {
 
     // MARK: A deadline
 
-    /// The day stands right behind these: "Frist: 30.11.2026", "zahlbar bis zum …", "due by …", "the deadline is …".
+    /// The day stands right behind these: "Frist: 30.11.2026", "die Frist endet am …", "zahlbar bis zum …", "due by …". "Eine Frist
+    /// bis zum …" may be anybody's.
     private static let deadlines = [
-        #"(\p{L}*frist|deadline)( (ist|endet|läuft|is|ends))?:?( (der|am|on|bis( spätestens)?( zum)?))?"#,
+        #"^(\p{L}*frist|deadline):?( (der|am|on|bis( spätestens)?( zum)?))?"#,
+        #"(die|deine|the|your) (\p{L}*frist|deadline) (ist|endet|läuft|is|ends)( (der|am|on|bis( spätestens)?( zum)?))?"#,
         #"zahlbar (bis( spätestens)?( zum)?|spätestens am)"#, #"(due|payable) (by|no later than)"#,
     ]
     /// Only "until": whose deadline it is, the words around it say.
     private static let until = #"(bis( spätestens)?( zum)?|spätestens (bis zum|am)|by|no later than)"#
     /// The person has to do something, in the same part of the sentence.
-    private static let yours = #"(du musst|bitte|you must|you have to|you need to|please) [^,;:.]*"#
+    private static let yours = #"(du musst|you must|you have to|you need to|bitte (überweis|zahl|bezahl|begleich|reich|send|schick|antwort|meld|kündig|unterschreib)\p{L}*|please (pay|transfer|submit|send|return|reply|respond|register|apply|sign|cancel)) [^,;:.]*"#
     /// "… ist bis zum … zu zahlen".
     private static let toDo = #"^ (zu (zahlen|bezahlen|überweisen|begleichen|entrichten)|einzureichen|abzugeben|zurückzugeben|zurückzuschicken)(?!\p{L})"#
     /// Said about a deadline, these mean there is none, or none any more.
     private static let undone = [
-        "de": ["kein", "keine", "keinen", "keiner", "nicht", "ohne", "verstrichen", "abgelaufen", "vorbei", "entfällt", "erledigt", "bezahlt", "war", "wurde", "nichts"],
-        "en": ["no longer", "not", "without", "expired", "passed", "over", "was", "already", "paid", "nothing"],
+        "de": ["kein", "keine", "keinen", "keiner", "nicht", "ohne", "verstrichen", "abgelaufen", "vorbei", "entfällt", "erledigt", "bezahlt", "war", "wurde", "nichts", "warten", "gedulden"],
+        "en": ["no longer", "not", "without", "expired", "passed", "over", "was", "already", "paid", "nothing", "wait"],
     ]
 
     /// Whether the conversation has a reminder or an event for that day already, or one that may be for it: a list read from
@@ -116,19 +118,25 @@ public enum AnswerNextSteps {
         } || (answer.earlierReceipts + answer.receipts).contains { receipt in
             guard ["reminderAdd", "reminderUpdate", "calendarAdd", "calendarUpdate"].contains(receipt.action), !["failed", "cancelled"].contains(receipt.outcome),
                   !["removed", "gone"].contains(receipt.undo) else { return false }
-            // Its line names the day without the year: "Rechnung (fällig Mo., 15. Nov.)".
-            let named = days(in: receipt.name)
+            // Its line names the day without the year: "Mo., 15. Nov., 09:00 – Zahnarzt", "Rechnung (fällig Mo., 15. Nov.)". A day in
+            // the title of a reminder is not its own.
+            let line = receipt.action.hasPrefix("reminder") ? receipt.name.lastIndex(of: "(").map { String(receipt.name[$0...]) } ?? "" : receipt.name
+            let named = days(in: line)
             return named.isEmpty || named.contains { $0 == (day.day, day.month) }
         }
     }
 
-    private static let months = ["jan": 1, "feb": 2, "mär": 3, "mar": 3, "apr": 4, "mai": 5, "may": 5, "jun": 6, "jul": 7, "aug": 8, "sep": 9, "okt": 10, "oct": 10, "nov": 11, "dez": 12, "dec": 12]
+    private static let months: [String: Int] = {
+        let names = [["jan", "januar", "january"], ["feb", "februar", "february"], ["mär", "märz", "mar", "march"], ["apr", "april"], ["mai", "may"], ["jun", "juni", "june"], ["jul", "juli", "july"],
+                     ["aug", "august"], ["sep", "sept", "september"], ["okt", "oktober", "oct", "october"], ["nov", "november"], ["dez", "dezember", "dec", "december"]]
+        return Dictionary(uniqueKeysWithValues: names.enumerated().flatMap { index, names in names.map { ($0, index + 1) } })
+    }()
 
     /// Days and months named in a line, in German or English.
     private static func days(in line: String) -> [(day: Int, month: Int)] {
         let words = line.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
         return words.indices.flatMap { index -> [(day: Int, month: Int)] in
-            guard let month = months[String(words[index].prefix(3))], !words[index].contains(where: \.isNumber) else { return [] }
+            guard let month = months[words[index]] else { return [] }
             return [index - 1, index + 1].filter(words.indices.contains).compactMap { Int(words[$0]).flatMap { (1...31).contains($0) ? ($0, month) : nil } }
         }
     }
@@ -161,7 +169,7 @@ public enum AnswerNextSteps {
         let before = plain(sentence[..<date.lowerBound]), after = " " + plain(sentence[date.upperBound...])
         // "vom 3. bis 9. November" is a span of days.
         let span = #"\b(vom|von|zwischen|from|between)\s+(dem |the )?(\d{1,2}(\.|st|nd|rd|th)?(\s*\p{L}+)?|\p{L}+\s+\d{1,2}(st|nd|rd|th)?)(,?\s*\d{4})?\s+(bis|to|until|und|and|through)( zum| the)?$|\d\.?\s*[–-]$"#
-        func ends(_ pattern: String) -> Bool { before.range(of: #"(^|[^\p{L}])"# + pattern + "$", options: .regularExpression) != nil }
+        func ends(_ pattern: String) -> Bool { before.range(of: (pattern.hasPrefix("^") ? "" : #"(^|[^\p{L}])"#) + pattern + "$", options: .regularExpression) != nil }
         if ends(span) { return false }
         if deadlines.contains(where: ends) { return true }
         return ends(yours + "(?<= )" + until) || ends("(ist|sind) [^,;:.]*(?<= )" + until) && after.range(of: toDo, options: .regularExpression) != nil

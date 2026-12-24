@@ -15,6 +15,34 @@ extension AnswerChecks {
         await stillThere(check)
         await otherAI(check)
         await alreadyThere(check)
+        await headingStays(check)
+    }
+
+    /// A table longer than the window, in an answer: its heading stays at the top while its rows go by.
+    private static func headingStays(_ check: (Bool, String) -> Void) async {
+        let rows = (1...20).map { "| Posten \($0) | \($0 * 7),00 € |" }.joined(separator: "\n"), more = Array(repeating: "Danach steht noch etwas Text.", count: 30).joined(separator: "\n\n")
+        let stage = Stage([asked("Welche Posten?", 60), answered("Hier sind alle Posten der Abrechnung:\n\n| Bezeichnung | Betrag |\n|---|---:|\n" + rows + "\n\n" + more)], answering: false, height: 460)
+        defer { stage.close() }
+        await stage.wait(1.4)
+        /// A strip of the window, `height` high, `down` below the upper edge of what can be read.
+        func strip(_ down: CGFloat, _ height: CGFloat) -> Data? {
+            guard let scroll = stage.scroll, let root = stage.window.contentView else { return nil }
+            let area = root.convert(NSRect(x: scroll.bounds.midX - 340, y: 0, width: 400, height: scroll.bounds.height), from: scroll)
+            let top = root.isFlipped ? area.minY + scroll.contentInsets.top + down : area.maxY - scroll.contentInsets.top - down - height
+            let part = NSRect(x: area.minX, y: top, width: area.width, height: height)
+            guard let rep = root.bitmapImageRepForCachingDisplay(in: part) else { return nil }
+            root.cacheDisplay(in: part, to: rep)
+            if let folder = ProcessInfo.processInfo.environment["PIPPA_CHECK_PICTURES"] { try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: folder).appendingPathComponent("strip-\(Int(stage.top))-\(Int(down)).png")) }
+            return rep.tiffRepresentation
+        }
+        guard let table = stage.views(AnswerBlockHost.self).max(by: { $0.frame.height < $1.frame.height }), let clip = stage.scroll?.contentView else { return check(false, "the table is there") }
+        let edge = clip.bounds.minY + (stage.scroll?.contentInsets.top ?? 0)
+        stage.scrollUp(edge - table.convert(table.bounds, to: clip).minY - 120)
+        await stage.wait(0.4)
+        let place = stage.top, heading = strip(24, 16), below = strip(120, 60)
+        stage.scrollUp(41)
+        await stage.wait(0.4)
+        check(table.frame.height > 400 && stage.top < place && heading != nil && strip(24, 16) == heading && strip(120, 60) != below, "a long table keeps its heading in view inside an answer (\(Int(place)) → \(Int(stage.top)) down)")
     }
 
     private static func asked(_ text: String, _ ago: Double) -> ChatMessage {
@@ -282,6 +310,14 @@ extension AnswerChecks {
         await wait(0.5)
         let inWindow = chat.nextSteps(under: answer.id).map(\.title), inIsland = IslandNextSteps.steps(for: answer, in: "check").map(\.title)
         check(inWindow.count == 2 && inWindow == inIsland && inWindow.allSatisfy(shows), "the island offers the same steps as the window (\(inWindow) / \(inIsland))")
+        var sent: [String] = []
+        chat.startForCheck = { _, text, _ in sent.append(text) }
+        let steps = chat.nextSteps(under: answer.id)
+        if let remind = steps.first(where: { $0.kind == .reminder }) { island.take(remind) }
+        check(sent.isEmpty && chat.draft.contains("15. November"), "a step that changes something waits in the island's field (“\(chat.draft)”)")
+        chat.composer = ShareComposer()
+        if let chart = steps.first(where: { $0.kind == .chart }) { island.take(chart) }
+        check(sent.count == (SetupModel.shared.canAnswer ? 1 : 0), "one that only reads goes out from there (\(sent), can answer: \(SetupModel.shared.canAnswer))")
     }
 
     private final class Mute: ReadingVoice {

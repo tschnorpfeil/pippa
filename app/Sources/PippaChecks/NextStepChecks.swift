@@ -68,6 +68,12 @@ func runNextStepChecks() async {
         .init(name: "someone else's at the latest", text: "Die Versicherung zahlt dir den Betrag bis spätestens 15. November 2026.", dates: ["15. November 2026"], expects: []),
         .init(name: "someone else has to", text: "Die Versicherung hat die Rechnung bis zum 15. November 2026 zu prüfen.", dates: ["15. November 2026"], expects: []),
         .init(name: "nothing to do", text: "Du musst nichts tun, die Versicherung meldet sich bis zum 15. November 2026.", dates: ["15. November 2026"], expects: []),
+        .init(name: "a deadline someone else has", text: "Der Vermieter hat eine Frist bis zum 15. November 2026.", dates: ["15. November 2026"], expects: []),
+        .init(name: "a deadline the person has set", text: "Du hast dem Vermieter eine Frist bis zum 15. November 2026 gesetzt.", dates: ["15. November 2026"], expects: []),
+        .init(name: "only waiting", text: "Du musst bis zum 15. November 2026 warten.", dates: ["15. November 2026"], expects: []),
+        .init(name: "please, but nothing to do by then", text: "Bitte beachte die Öffnungszeiten bis zum 15. November 2026.", dates: ["15. November 2026"], expects: []),
+        .init(name: "what the letter asks for", text: "Im Brief steht: Bitte überweisen Sie den Betrag bis zum 15. November 2026.", dates: ["15. November 2026"], expects: [.reminder]),
+        .init(name: "when the deadline ends", text: "Die Einspruchsfrist endet am 15. November 2026.", dates: ["15. November 2026"], expects: [.reminder]),
         .init(name: "a deadline word elsewhere in the sentence", text: "Die Rechnung mit der kurzen Frist kam am 15. November 2026 noch einmal per Post.", dates: ["15. November 2026"], expects: []),
         .init(name: "a day named before its deadline word", text: "Am 15. November 2026 ist die Rechnung fällig, vielleicht auch später.", dates: ["15. November 2026"], expects: []),
         .init(name: "a deadline she has already put into Reminders", text: "Du musst die Rechnung bis zum 15. November 2026 zahlen. Ich erinnere dich daran.", receipts: [receipt("reminderAdd")], dates: ["15. November 2026"], expects: []),
@@ -109,6 +115,17 @@ func runNextStepChecks() async {
             if got.map(\.kind) != example.expects || got.count > AnswerNextSteps.most { print("  \(example.name): \(got.map(\.kind)) instead of \(example.expects)"); right = false }
         }
         return right
+    }
+
+    check("Next steps: a reminder or an event for that day, wherever in the conversation, leaves none to offer; one for another day does not stand in its way") {
+        func offers(_ receipts: [PippaMCPWriteReceipt] = [], cards: [ResultCard] = []) -> Bool {
+            AnswerNextSteps.steps(for: .init(question: "Wann?", text: "Du musst die Rechnung bis zum 15. November 2026 zahlen.", earlierCards: cards, earlierReceipts: receipts,
+                                             checkedDates: ["15. November 2026"]), now: now, calendar: calendar).contains { $0.kind == .reminder }
+        }
+        func made(_ action: String, _ name: String) -> [PippaMCPWriteReceipt] { [PippaMCPWriteReceipt(action: action, outcome: "done", name: name)] }
+        return offers() && !offers(made("reminderAdd", "Rechnung (fällig So., 15. Nov.)")) && !offers(made("calendarAdd", "Sun 15 Nov, 09:00 – Bill"))
+            && !offers(made("reminderAdd", "Rechnung")) && !offers(made("reminderAdd", "Markus 3 anrufen")) && !offers(made("reminderAdd", "Brief vom 3. Mai"))
+            && offers(made("reminderAdd", "Zahnarzt (fällig Di., 10. Nov.)")) && offers(made("calendarAdd", "Di., 10. Nov., 09:00 – Zahnarzt")) && offers(made("mailDraft", "„Rechnung“"))
     }
 
     check("Next steps: the reminder has the nearest deadline and its sentence, in the conversation's language, and is not sent") {
