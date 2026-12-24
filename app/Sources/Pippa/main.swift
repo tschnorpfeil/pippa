@@ -85,10 +85,10 @@ if CommandLine.arguments.dropFirst().contains("--check-approvals") {
         let admission = await SharingRouteChecks.admission()
         let artifacts = await ArtifactChecks.run()
         let store = ConversationStoreChecks.run(), routes = SharingRouteChecks.run(), retry = AnswerRetryChecks.run()
-        let panel = await SidePanelChecks.run(), answers = await AnswerChecks.run()
+        let panel = await SidePanelChecks.run(), answers = await AnswerChecks.run(), island = await IslandFlowChecks.run()
         // Last: it leaves calm notices in their picture mode.
         let today = await TodayPageChecks.run()
-        exit(max(approvals, store, routes, admission, retry, artifacts, panel, answers, today))
+        exit(max(approvals, store, routes, admission, retry, artifacts, panel, answers, island, today))
     }
     app.run()
 }
@@ -100,6 +100,20 @@ if CommandLine.arguments.dropFirst().contains("--check-answers") {
 // `Pippa --bench-answer`: how evenly and how cheaply an answer streams in, measured in the chat window off screen.
 if CommandLine.arguments.dropFirst().contains("--bench-answer") {
     Task { @MainActor in exit(await AnswerStreamBench.run()) }
+    app.run()
+}
+// `Pippa --check-island [folder]`: how the island moves and how it closes, on the real island with made-up content; the
+// folder gets the film.
+if let index = CommandLine.arguments.firstIndex(of: "--check-island") {
+    let folder = CommandLine.arguments.count > index + 1 ? URL(fileURLWithPath: CommandLine.arguments[index + 1]) : nil
+    Task { @MainActor in exit(await IslandMotionChecks.run(into: folder)) }
+    app.run()
+}
+// `Pippa --check-selection <app> <other app>`: selected text, Replace and Undo through macOS itself, from the real island,
+// in the two invented apps that scripts/check-selection.sh builds. Needs an unlocked screen.
+if let index = CommandLine.arguments.firstIndex(of: "--check-selection") {
+    let apps = CommandLine.arguments.dropFirst(index + 1).prefix(2).map { URL(fileURLWithPath: $0) }
+    Task { @MainActor in exit(await SelectionRealChecks.run(apps)) }
     app.run()
 }
 // Isolated acceptance run: the harness clones the app under a different bundle ID to keep real preferences intact.

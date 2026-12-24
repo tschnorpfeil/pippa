@@ -6,9 +6,9 @@ public struct AnswerReveal: Sendable {
     private var pace = AnswerPace()
     private var stream = MarkdownStream()
     private var source = ""
-    /// The line the visible end is in, and whether it starts inside a code fence.
+    /// The line the visible end is in, and how many marks opened the code it starts in (0: no code).
     private var line = 0
-    private var inCode = false
+    private var fence = 0
     /// UTF-8 length of the source that is on screen.
     public private(set) var shown = 0
     /// The same, counting signs that never show: an address being typed is not text that is missing.
@@ -33,19 +33,19 @@ public struct AnswerReveal: Sendable {
         let (wanted, due) = pace.advance(to: now)
         guard max(wanted, due) > shown else { return false }
         var copy = text
-        let (line, inCode, end, hidden) = copy.withUTF8 { bytes -> (Int, Bool, Int, Bool) in
-            var line = self.line, inCode = self.inCode
+        let (line, fence, end, hidden) = copy.withUTF8 { bytes -> (Int, Int, Int, Bool) in
+            var line = self.line, fence = self.fence
             while let newline = bytes[line...].firstIndex(of: UInt8(ascii: "\n")), newline < max(wanted, due) {
-                if Self.isFence(bytes[line..<newline]) { inCode.toggle() }
+                fence = Self.fence(after: bytes[line..<newline], in: fence)
                 line = newline + 1
             }
-            let cut = MarkdownTail.cut(bytes, line: line, wanted: max(wanted, line), due: due, inCode: inCode)
+            let cut = MarkdownTail.cut(bytes, line: line, wanted: max(wanted, line), due: due, fence: fence)
             // Signs without a letter or digit among them are nothing a reader waits for.
             let readable = bytes[min(cut.end, due)..<due].contains { $0 >= 0x80 || (0x30...0x39).contains($0) || (0x41...0x5A).contains($0) || (0x61...0x7A).contains($0) }
-            return (line, inCode, cut.end, cut.hidden || !readable)
+            return (line, fence, cut.end, cut.hidden || !readable)
         }
         self.line = line
-        self.inCode = inCode
+        self.fence = fence
         accounted = max(accounted, end, hidden ? due : 0)
         guard end > shown else { return false }
         shown = end
@@ -67,13 +67,13 @@ public struct AnswerReveal: Sendable {
         finished = ended
         // Where the next piece goes on.
         var copy = text
-        (line, inCode) = copy.withUTF8 { bytes in
-            var line = self.line, inCode = self.inCode
+        (line, fence) = copy.withUTF8 { bytes in
+            var line = self.line, fence = self.fence
             while let newline = bytes[line...].firstIndex(of: UInt8(ascii: "\n")) {
-                if Self.isFence(bytes[line..<newline]) { inCode.toggle() }
+                fence = Self.fence(after: bytes[line..<newline], in: fence)
                 line = newline + 1
             }
-            return (line, inCode)
+            return (line, fence)
         }
         return changed
     }
@@ -87,7 +87,9 @@ public struct AnswerReveal: Sendable {
         source = text
     }
 
-    private static func isFence(_ line: Slice<UnsafeBufferPointer<UInt8>>) -> Bool {
-        line.drop { $0 == 0x20 || $0 == 0x09 }.starts(with: "```".utf8)
+    /// Three marks or more open code; only as many close it again (`MarkdownLineState`).
+    private static func fence(after line: Slice<UnsafeBufferPointer<UInt8>>, in fence: Int) -> Int {
+        let marks = line.drop { $0 == 0x20 || $0 == 0x09 }.prefix { $0 == UInt8(ascii: "`") }.count
+        return marks < max(3, fence) ? fence : fence == 0 ? marks : 0
     }
 }

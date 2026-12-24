@@ -61,6 +61,8 @@ struct ChatMessage: Codable, Identifiable, Equatable {
     var asked: Date?
     /// Question: the parts the person checked and shared with `destination` ("Lease.pdf", "Calendar, next 7 days").
     var shared: [String]?
+    /// Question: the text the person had selected in another app (`ChatModel+Selection`).
+    var selection: SelectedQuote?
     /// Answer: the online AI stayed at its limit after all of Pi's tries. From this time on, Continue picks the answer
     /// up in the same Pi session (`ChatModel.resume`).
     var resumeAfter: Date?
@@ -360,6 +362,7 @@ final class ChatModel: ObservableObject {
         desk.forget(id)
         WKBrowserSession.shared.forgetConversation(id)
         ArtifactRegistry.shared.forgetConversation(id)
+        IslandSelection.shared.forget(id)
         store.trash(id)
         Task { await PiSession.shared.forget(id) }
     }

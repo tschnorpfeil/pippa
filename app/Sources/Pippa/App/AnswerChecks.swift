@@ -463,6 +463,13 @@ enum AnswerChecks {
         chat.sendFromIsland(following: "check")
         _ = await stage.holds { !chat.isAnswering }
         check(chat.current?.messages.count == 8, "Pippa Island, which shows no notice, replaces nothing")
+        // The message field can't hold the text from the other app; without it "Kürze das" would ask about nothing.
+        chat.composer = ShareComposer()
+        let field = SelectedText(app: FrontApp(name: "Notizen", bundleID: "com.apple.Notes", pid: 1), element: SelectionHandle("field"), text: "Ein Satz.",
+                                 range: nil, placing: .notAllowed)
+        chat.update(first.id, in: "check") { $0.selection = SelectedQuote(field, task: .shorten) }
+        if let about = chat.current?.messages.first(where: { $0.id == first.id }) { chat.edit(about) }
+        check(chat.current?.messages.first?.selection != nil && chat.editScope == nil && chat.draft.isEmpty, "a question about text from another app is not edited without that text")
     }
 
     private final class SilentVoice: ReadingVoice {

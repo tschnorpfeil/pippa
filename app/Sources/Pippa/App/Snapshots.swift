@@ -62,6 +62,7 @@ enum Snapshots {
         .files,
         .panel,
         .settings,
+        .island,
         .setup,
         .today,
     ]

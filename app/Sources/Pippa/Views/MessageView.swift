@@ -73,8 +73,10 @@ struct MessageView: View, Equatable {
                             openRoutineEditor(.fromText(message.text))
                         }
                     }
-                    GhostButton(title: T("Edit", table: "App"), symbol: "pencil", compact: true) { chat.edit(message) }
-                        .disabled(answering)
+                    if message.selection == nil {
+                        GhostButton(title: T("Edit", table: "App"), symbol: "pencil", compact: true) { chat.edit(message) }
+                            .disabled(answering)
+                    }
                 }
                 .opacity(hover ? 1 : 0)
                 .allowsHitTesting(hover)
@@ -88,6 +90,7 @@ struct MessageView: View, Equatable {
                     }
                 }
             }
+            if let quote = message.selection { SelectedQuoteView(quote: quote).padding(.leading, 64) }
             // Where it went, said where it happened: "Sent to OpenAI · GPT-6.1 with Lease.pdf, Calendar, next 7 days".
             if let destination = message.destination {
                 Label {

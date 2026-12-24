@@ -188,6 +188,13 @@ private func runMeetingLinkChecks() {
             && link(url: "http://praxis.example") == nil && link(url: "https://localhost/x") == nil && link(url: "https://user:pw@praxis.example/") == nil
             && link(url: "javascript:alert(1)") == nil && link(url: "x-apple.systempreferences:") == nil
     }
+    check("Today: a page of a meeting service that only leads on is no link, and a real room is one") {
+        let away = ["https://meet.google.com/linkredirect?dest=https://evil.example/x", "https://meet.google.com/linkredirect?dest=https%3A%2F%2Fevil.example",
+                    "https://meet.google.com/", "https://meet.google.com/new", "https://meet.google.com/landing/abc-defg-hij", "https://meet.google.com/abc-defg-hijk",
+                    "https://meet.google.com/ABC-1234-xyz", "https://zoom.us/launch?next=//evil.example"]
+        let real = ["https://meet.google.com/abc-defg-hij", "https://meet.google.com/abc-defg-hij?authuser=0", "https://meet.google.com/lookup/abcdef", "https://us02web.zoom.us/j/123?pwd=abc.1"]
+        return away.allSatisfy { link(notes: $0) == nil && link(url: $0) == nil } && real.allSatisfy { link(notes: $0)?.url.absoluteString == $0 && link(url: $0)?.isKnownService == true }
+    }
     check("Today: a known service in the notes wins over an unknown link of the event") {
         link(url: "https://calendar.example/e/1", notes: "https://zoom.us/j/9")?.host == "zoom.us"
     }

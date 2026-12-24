@@ -8,19 +8,17 @@ enum MarkdownTail {
     static let pendingLink = "pending:link"
 
     /// Where the line from `start` may end on screen, in UTF-8 offsets of `text`.
+    /// `fence`: how many marks opened the code the line is in, 0 outside code.
     /// `hidden`: what follows the end consists of signs that never show, so nothing readable is held back.
-    static func cut(_ text: UnsafeBufferPointer<UInt8>, line start: Int, wanted: Int, due: Int, inCode: Bool) -> (end: Int, hidden: Bool) {
+    static func cut(_ text: UnsafeBufferPointer<UInt8>, line start: Int, wanted: Int, due: Int, fence: Int) -> (end: Int, hidden: Bool) {
         let count = text.count
         let newline = text[min(start, count)...].firstIndex(of: UInt8(ascii: "\n"))
         let end = newline ?? count, complete = newline != nil
         let content = text[start..<end].firstIndex { $0 != 0x20 && $0 != 0x09 } ?? end
-        func has(_ prefix: StaticString, at index: Int) -> Bool {
-            index + prefix.utf8CodeUnitCount <= end && memcmp(text.baseAddress! + index, prefix.utf8Start, prefix.utf8CodeUnitCount) == 0
-        }
 
         // A fence is a sign, not text; the line that names its language arrives with it.
-        if has("```", at: content) { return complete ? (end, true) : (start, true) }
-        if inCode {
+        if text[content..<end].prefix(while: { $0 == UInt8(ascii: "`") }).count >= max(3, fence) { return complete ? (end, true) : (start, true) }
+        if fence > 0 {
             if !complete, content < end, text[content..<end].allSatisfy({ $0 == UInt8(ascii: "`") }) { return (start, true) }
             return (max(words(text, from: start, wanted: wanted, end: end, complete: complete), min(due, end)), false)
         }

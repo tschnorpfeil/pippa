@@ -72,6 +72,9 @@ func runAnswerStreamChecks() {
         """,
         "```chart\n{\"type\":\"bar\",\"labels\":[\"A\"],\"values\":[1]}\n```\nDazu **zwei Sätze**. Und einer.\n\n```\nnur Text\n```",
         "Ein Satz ohne alles, dann `code mit **Sternen**` und **fett mit `code` darin** am Ende.\nZweite Zeile\\* mit [Link](https://a.example) direkt am Schluss",
+        // Four marks hold a text that has three of its own.
+        "So:\n\n````markdown\nVorher **roh**\n```swift\nlet a = 1 // **x**\n```\n``` und noch eins\n````\n\nDanach **fett** und [Link](https://a.example) in *einem* Satz.",
+        "````draft Liebe Frau Kim,\n```\nls\n````\nIst **das** so recht?",
     ]
     struct Dice { var state: UInt64; mutating func roll(_ range: ClosedRange<Int>) -> Int { state = state &* 6364136223846793005 &+ 1442695040888963407; return range.lowerBound + Int(state >> 33) % range.count } }
 

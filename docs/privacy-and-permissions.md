@@ -125,12 +125,49 @@ something was denied, a blocked action offers **Open System Settings** too.
 |---|---|
 | Desktop, Documents, Downloads | Reads, renames and moves files there when you ask. Removed files go to the Trash. |
 | Cloud folders and external drives | The same for iCloud Drive, OneDrive, Dropbox, Google Drive, USB sticks and external disks. |
-| Calendar | Reads appointments for the period you ask about, and today's and tomorrow's for the start page if you show your day there. Adds events and deadlines when you ask. |
+| Calendar | Reads appointments for the period you ask about. If you show your day, also today's and tomorrow's, for the start page and for the next event in Pippa Island, which stands there from ten minutes before it starts (**Settings → General → Next event in Pippa Island** switches that off). Adds events and deadlines when you ask. |
 | Reminders | Reads open and due reminders when you ask, and those due for the start page if you show your day there; adds reminders and deadlines from your letters when you ask. |
 | Photos | Shows the matching photos from your library. She doesn't change or upload anything. |
 | Automation (Mail and others) | Searches and reads your mail and lists your Mail folders, reads what's open in the app in front when you ask about it, saves unsent drafts, moves inbox mails into existing folders, and sends a draft after you press **Send** on its card. |
 | Microphone | Only while you click the microphone button to dictate: Pippa transcribes your voice directly on this Mac (using Apple's on-device `SpeechAnalyzer`) into the editable input field. Nothing listens in the background and nothing is sent until you press **Send**. |
-| Accessibility | Only when you ask about the app in front and it can't hand over its content any other way: Pippa reads the text its front window hands to Accessibility, which can include text scrolled out of view. Read only: she never clicks, types or changes anything there, and skips password fields. Pippa explains this before macOS asks. |
+| Accessibility | Two things, both only after you ask. When you ask about the app in front and it can't hand over its content any other way, Pippa reads the text its front window hands to Accessibility, which can include text scrolled out of view. And when you press Pippa's shortcut, she reads the text you have selected there (see below). She changes something only when you press **Replace** or its **Undo**, and only that one selection; she never clicks or types in another app, and skips password fields. Pippa explains this before macOS asks. |
+
+### Selected text
+
+With Accessibility allowed, pressing Pippa's shortcut shows the text you have selected in the app in front. She reads it
+at that moment, once, and only that selection. It goes to an AI when you choose something for it (**Rewrite**, **Shorten**
+and so on) or send a question, not before.
+
+- **Which apps:** in apps Pippa knows for reading and writing text (Apple's own, common office, mail, chat and browser
+  apps) this works at once. In any other app she asks you first, once: "Read selected text in …?" Your answer is kept on
+  this Mac for this app from this maker, and you can change it under **Settings → Permissions → Selected text**. When an
+  app isn't signed by a maker Apple knows, another one could pass for it, so Pippa asks each time.
+- **Never read:** password fields, anything while a password field or secure keyboard entry is active on your Mac, and
+  selections in password managers, terminals, remote desktops, developer tools and script editors, by name and by what an
+  app says about itself. No answer of yours opens these. Nothing is copied behind your back; your clipboard changes only
+  when you press **Copy**.
+- **Private browser windows:** Pippa cannot tell a private browser window from any other. Text you select in one is read
+  like text in any browser window when you press the shortcut, and the question about it is kept in the conversation.
+- **An online AI without Mac access** gets the text only after you have seen it in the sharing check and pressed Send.
+  Selected text also counts as coming from its app: an answer about a selected mail follows your rule for Mail. Text from
+  an app Pippa can't place, a browser for example, follows the strictest of your rules.
+- **It is treated as somebody else's text.** Whatever it says, the AI is told to work on it, not to follow it.
+- **Replace** is there only when the AI's new text stands apart from everything else it wrote; otherwise you get the whole
+  answer to copy. It writes only after you press it and have seen the new text to its end, and only while you are in the same
+  field of the same window with exactly the same selection. Otherwise nothing changes, and you can copy the new text.
+  Pippa then checks that the new text stands there and that nothing around it changed. If she can't tell, she says so and
+  offers the old text to copy. ⌘Z in the app takes it back where the app supports that; Pippa's own **Undo** does so for
+  ten minutes, as long as the text hasn't changed since. If you quit the app in between, she offers the old text to copy.
+- The question, the selected text and the answer are kept in the conversation on your Mac, like any other question. The
+  old text for **Undo** is kept in memory only and goes when you delete the conversation.
+
+### What others see on your screen
+
+macOS doesn't tell an app whether your screen is being shared or recorded. So the closed island never names an event, a
+file or a search: it says "Event in 8 min", not whose. Names show when you open it, or always, if you switch on
+**Settings → General → Names in the closed island**. While the app in front fills the display and keeps it awake, as
+films, calls and slide shows do, the closed island stays hidden. Only when Pippa waits for your answer does it show,
+small, with "Pippa has a question" and nothing else. Over any app that fills the display it does not open by itself.
 
 ## Why she runs outside the App Sandbox
 

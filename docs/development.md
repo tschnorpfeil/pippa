@@ -636,6 +636,25 @@ a person’s interaction and is not part of these offline checks.
 Pi 1.5 includes Anthropic, OpenAI/ChatGPT, OpenRouter, OpenCode, and xAI. Its separate `openai-codex` provider is marked
 legacy. Google Antigravity is not built in; Google Gemini and Vertex are listed with their actual Pi capabilities.
 
+### Pippa Island checks
+
+```sh
+PIPPA_ISLAND_CHECKS=1 app/.build/debug/PippaChecks   # geometry, selected text, Replace and Undo with an invented app, what the island tells
+app/.build/debug/Pippa --check-approvals             # among others: the same through the island's own models, and its words in both languages
+app/.build/debug/Pippa --check-island [folder]       # the real island: one movement, and every way out ends clean; the folder gets the film
+app/.build/debug/Pippa --snapshot-island <folder>    # every state as a picture; PIPPA_SNAPSHOT_ONLY=selection,event draws some
+scripts/check-selection.sh                           # through macOS itself: the real island (`Pippa --check-selection`) and two invented apps
+```
+
+`--check-island` steps the springs by hand and works while the screen is locked. `check-selection.sh` needs an unlocked
+screen and Accessibility for the app it runs in; it exits with 2 when it could not run or
+build.
+
+What the closed island tells is decided in one place, `IslandActivity` (`PippaCore`): what wins, when it appears and when
+it goes. Events are the start page's (`IslandEvent.next`): the same read, choice and `MeetingLink`, and none before the
+person said yes to showing their day. The apps whose selections are read at once, and those where they never are, are in
+`SelectionRules`.
+
 ### Mac app window checks
 
 After building the app, run `scripts/check-window-lifecycle.sh`. It clones the bundle with APFS, assigns a temporary

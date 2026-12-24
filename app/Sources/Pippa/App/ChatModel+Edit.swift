@@ -31,9 +31,10 @@ extension ChatModel {
     }
 
     /// The person picks up their question again: its words and files go into the message field. What they had typed
-    /// there comes back afterwards.
+    /// there comes back afterwards. Not for a question about text from another app: the message field can't hold that text,
+    /// and the question would go out without it.
     func edit(_ message: ChatMessage) {
-        guard !isAnswering, message.role == .user, let id = currentID, current?.messages.contains(where: { $0.id == message.id }) == true else { return }
+        guard !isAnswering, message.role == .user, message.selection == nil, let id = currentID, current?.messages.contains(where: { $0.id == message.id }) == true else { return }
         if editing == nil { beforeEdit[id] = composer.isEmpty ? nil : composer }
         composer = ShareComposer(text: message.text, files: message.files.map { URL(fileURLWithPath: $0) }, replaces: message.id)
         focusComposerAtEnd()
