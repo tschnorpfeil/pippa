@@ -73,13 +73,16 @@ if let index = CommandLine.arguments.firstIndex(of: "--snapshot-press"), Command
     Task { @MainActor in exit(await PressSnapshots.run(into: folder)) }
     app.run()
 }
-// `Pippa --check-approvals`: the in-app question flow (Approvals) and the conversation store, without a window.
+// `Pippa --check-approvals`: the in-app question flow (Approvals), the conversation store and the side panel, without a
+// window on screen.
 if CommandLine.arguments.dropFirst().contains("--check-approvals") {
     Task { @MainActor in
         let approvals = await ApprovalsChecks.run()
         let admission = await SharingRouteChecks.admission()
         let artifacts = await ArtifactChecks.run()
-        exit(max(approvals, ConversationStoreChecks.run(), SharingRouteChecks.run(), admission, AnswerRetryChecks.run(), artifacts))
+        let store = ConversationStoreChecks.run(), routes = SharingRouteChecks.run(), retry = AnswerRetryChecks.run()
+        let panel = await SidePanelChecks.run()
+        exit(max(approvals, store, routes, admission, retry, artifacts, panel))
     }
     app.run()
 }

@@ -322,12 +322,19 @@ PIPPA_PI_CLI=<pi>/dist/bundle/cli.js node --experimental-strip-types --test runt
 node --test runtime/pippa-auth/*.test.mjs                               # Provider/login bridge, turn preparation with the bundled Pi (no network)
 node --experimental-strip-types --test runtime/pippa-local-server/test/autostart.test.mjs   # terminal autostart, fake server
 scripts/check-downloads.sh                                              # downloader fixtures; build PippaChecks first
-app/.build/debug/Pippa --check-approvals                                # questions and conversation files, no window
-PIPPA_SNAPSHOT_LIVE=1 PIPPA_SNAPSHOT_ONLY=artifacts app/.build/debug/Pippa --snapshot <folder>  # charts, drawings and HTML in an answer
+app/.build/debug/Pippa --check-approvals                                # questions, conversation files and the side panel, no window on screen
 app/.build/debug/Pippa --snapshot <folder>                              # sample windows as PNGs, no system glass
 PIPPA_SNAPSHOT_LIVE=1 app/.build/debug/Pippa --snapshot <folder>        # the same, drawn by the window server with Liquid Glass
+PIPPA_SNAPSHOT_ONLY=answers,panel app/.build/debug/Pippa --snapshot <folder>  # only these areas, or scenes whose name starts like this
 node scripts/check-site.cjs                                             # website content and behavior
 ```
+
+### Sample windows
+
+`Pippa --snapshot` draws the scenes of every area in `Snapshots.areas` (`app/Sources/Pippa/App/Snapshots.swift`) in light
+and dark. A new area is one file, `Snapshots+<Area>.swift` with a `SnapshotArea`, and one line in that list. Pictures
+without the window server lack glass and some system controls (search field, toolbar symbols), so judge color, contrast
+and motion in live mode. Live mode needs the display to be on, and only one live run works at a time.
 
 ### Headless evidence and the memory experiment
 
@@ -470,7 +477,7 @@ become localized resources in `Bundle.module` and must not contain subfolders.
 | Module | Call | Files |
 |---|---|---|
 | `PippaCore` | `L("…", table: "Core")` | `app/Sources/PippaCore/Resources/{en,de}.lproj/<Table>.strings` |
-| `Pippa` | `T("…", table: "App")` | `app/Sources/Pippa/Localization/{en,de}.lproj/<Table>.strings` (`App`, `CalendarUI`, `Island`, `Settings`, `Views`) |
+| `Pippa` | `T("…", table: "App")` | `app/Sources/Pippa/Localization/{en,de}.lproj/<Table>.strings` (`App`, `Settings`, `Views`, …; full list in `scripts/check-strings.py`) |
 | App bundle | system | `app/Packaging/Localization/{en,de}.lproj/{InfoPlist,ServicesMenu}.strings`, copied by `build-app.sh` |
 
 **Rules.**
