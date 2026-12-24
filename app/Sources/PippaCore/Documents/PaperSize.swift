@@ -42,6 +42,6 @@ enum ColumnWidths {
 
     static func isNumberColumn(_ rows: [[String]], _ column: Int) -> Bool {
         let values = rows.compactMap { column < $0.count ? InlineText.plain($0[column]).trimmingCharacters(in: .whitespaces) : nil }.filter { !$0.isEmpty }
-        return !values.isEmpty && CellValue.column(values).allSatisfy { if case .text = $0 { false } else { true } }
+        return !values.isEmpty && [true, false].contains { ColumnReader(values, decimalComma: $0).cells.allSatisfy { if case .text = $0 { false } else { true } } }
     }
 }

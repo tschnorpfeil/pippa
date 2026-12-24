@@ -5,6 +5,8 @@ import Foundation
 
 /// One contact returned by `contacts_search`, bounded to the fields Pippa needs.
 public struct ContactSummary: Sendable, Equatable {
+    /// Contacts' own identifier (`CNContact.identifier`).
+    public var id: String?
     public var name: String
     public var organization: String?
     public var emails: [String]
@@ -12,7 +14,8 @@ public struct ContactSummary: Sendable, Equatable {
     /// ISO date (`YYYY-MM-DD`) when the year is known, or `--MM-DD` when only month and day are stored.
     public var birthday: String?
 
-    public init(name: String, organization: String? = nil, emails: [String] = [], phones: [String] = [], birthday: String? = nil) {
+    public init(id: String? = nil, name: String, organization: String? = nil, emails: [String] = [], phones: [String] = [], birthday: String? = nil) {
+        self.id = id
         self.name = name
         self.organization = organization
         self.emails = emails
@@ -25,6 +28,8 @@ public struct ContactSummary: Sendable, Equatable {
 public protocol ContactsReading: Sendable {
     func access(ask: Bool) async -> IntegrationAccess
     func search(query: String, limit: Int) async throws -> [ContactSummary]
+    /// Exactly the contact with this id; `nil`: it is no longer there.
+    func contact(id: String) async throws -> ContactSummary?
 }
 
 /// Shared constants for macOS Contacts.
@@ -68,16 +73,7 @@ public struct SystemContactsStore: ContactsReading {
         guard !trimmed.isEmpty else { return [] }
         let cap = max(1, min(limit, ContactsStore.maxLimit))
         return try await Task.detached(priority: .userInitiated) { () throws -> [ContactSummary] in
-            let store = CNContactStore()
-            let keys: [CNKeyDescriptor] = [
-                CNContactFormatter.descriptorForRequiredKeys(for: .fullName),
-                CNContactGivenNameKey as CNKeyDescriptor,
-                CNContactFamilyNameKey as CNKeyDescriptor,
-                CNContactOrganizationNameKey as CNKeyDescriptor,
-                CNContactEmailAddressesKey as CNKeyDescriptor,
-                CNContactPhoneNumbersKey as CNKeyDescriptor,
-                CNContactBirthdayKey as CNKeyDescriptor,
-            ]
+            let store = CNContactStore(), keys = Self.keys
             var seen = Set<String>()
             var matches: [ContactSummary] = []
 
@@ -130,6 +126,27 @@ public struct SystemContactsStore: ContactsReading {
         }.value
     }
 
+    public func contact(id: String) async throws -> ContactSummary? {
+        try await Task.detached(priority: .userInitiated) { () throws -> ContactSummary? in
+            do {
+                let found = try CNContactStore().unifiedContact(withIdentifier: id, keysToFetch: Self.keys)
+                // Two cards the person has linked since count as one contact with either id.
+                guard found.identifier == id || found.isUnifiedWithContact(withIdentifier: id) else { return nil }
+                return Self.summary(from: found)
+            } catch let error as CNError where error.code == .recordDoesNotExist {
+                return nil
+            } catch let error as CNError where error.code == .authorizationDenied {
+                throw PippaError.accessDenied(ContactsStore.appName)
+            }
+        }.value
+    }
+
+    private static var keys: [CNKeyDescriptor] {
+        [CNContactFormatter.descriptorForRequiredKeys(for: .fullName)]
+            + [CNContactGivenNameKey, CNContactFamilyNameKey, CNContactOrganizationNameKey, CNContactEmailAddressesKey, CNContactPhoneNumbersKey, CNContactBirthdayKey]
+                .map { $0 as CNKeyDescriptor }
+    }
+
     static func summary(from contact: CNContact) -> ContactSummary {
         let formatted = CNContactFormatter.string(from: contact, style: .fullName)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let fallbackName = [contact.givenName, contact.familyName]
@@ -141,7 +158,7 @@ public struct SystemContactsStore: ContactsReading {
         let emails = contact.emailAddresses.prefix(5).map { String($0.value).trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         let phones = contact.phoneNumbers.prefix(5).map { $0.value.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         let birthday = formatBirthday(contact.birthday)
-        return ContactSummary(name: name, organization: org.isEmpty ? nil : org, emails: emails, phones: phones, birthday: birthday)
+        return ContactSummary(id: contact.identifier, name: name, organization: org.isEmpty ? nil : org, emails: emails, phones: phones, birthday: birthday)
     }
 
     static func formatBirthday(_ components: DateComponents?) -> String? {
@@ -162,11 +179,11 @@ public final class DemoContactsStore: ContactsReading, @unchecked Sendable {
 
     public static var defaultContacts: [ContactSummary] {
         [
-            ContactSummary(name: "Anna Berger", organization: "Hausverwaltung Berger",
+            ContactSummary(id: "demo-anna", name: "Anna Berger", organization: "Hausverwaltung Berger",
                            emails: ["info@berger-hv.example"], phones: ["+49 221 5550199"], birthday: "1982-05-14"),
-            ContactSummary(name: "Dr. Lukas Weber", organization: "Zahnarztpraxis Weber",
+            ContactSummary(id: "demo-lukas", name: "Dr. Lukas Weber", organization: "Zahnarztpraxis Weber",
                            emails: ["praxis@weber-dental.example"], phones: ["+49 30 5550142"]),
-            ContactSummary(name: "Clara Miller", organization: "Northwind Legal",
+            ContactSummary(id: "demo-clara", name: "Clara Miller", organization: "Northwind Legal",
                            emails: ["clara@northwind.example"], phones: ["+1 415 555 0184"], birthday: "--11-03"),
         ]
     }
@@ -202,5 +219,11 @@ public final class DemoContactsStore: ContactsReading, @unchecked Sendable {
             return words.allSatisfy { combined.contains($0) }
         }
         return Array(matched.prefix(cap))
+    }
+
+    public func contact(id: String) async throws -> ContactSummary? {
+        let (access, contacts) = lock.withLock { (storedAccess, storedContacts) }
+        guard access == .granted else { throw PippaError.accessDenied(ContactsStore.appName) }
+        return contacts.first { $0.id == id }
     }
 }

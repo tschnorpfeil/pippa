@@ -7,6 +7,8 @@ pippa-label-de: Einfach erklären
 pippa-prompt: What does this letter say, and what do I need to do now? Please use simple words.
 pippa-prompt-de: Was steht in diesem Brief, und was muss ich jetzt tun? Bitte in einfachen Worten.
 pippa-suggest: brief
+pippa-needs: Needs a letter, a notice or a mail
+pippa-needs-de: Braucht einen Brief, einen Bescheid oder eine Mail
 ---
 Erkläre den angehängten Brief in einfacher Sprache. Freundlich und ohne Amtssprache.
 1. Ein Satz: Wer schreibt, und was will er?

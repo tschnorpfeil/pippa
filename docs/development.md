@@ -173,11 +173,61 @@ preview, Copy and **Open in Mail**, never direct send), events, reminders, photo
 in-process MCP server's own read and write notes (`PippaMCPService`). Answered approvals and `ask` choices stay as
 dimmed read-only `AnsweredQuestion` rows on `ChatMessage`.
 
+**Artifacts.** Charts, SVG drawings, HTML pages, drafts and tables are blocks of an answer (`MarkdownBlock`,
+`AnswerArtifact`). `ArtifactLibrary` offers those of finished answers to the panel and groups versions: same kind and name,
+or a table that clearly goes on; when unsure, separate. `ArtifactWorkspace` is the panel's view.
+
+- *Shut.* A page has no scripts, no network and no navigation: the policy and renamed tags in `ArtifactPage`, and a
+  second time the rule list and delegates in `ShutPage`. Pressing a link would already look its address up, so
+  `ArtifactPage.shut` takes every address out. A page can name its parts like what a script asks for
+  (`<img name="querySelectorAll">`): that script asks nothing of the page directly, and nobody takes its word. `ShutPage` accepts
+  a click, a key or VoiceOver only after a second look made another way (`ArtifactPage.look`, judged in Swift) found nothing;
+  otherwise a picture of the page stands there with a sentence. `ShutPageChecks` proves it with a listener on this Mac and
+  without a window, `ArtifactChecks` in the real view, each guard alone. Zoom, the ground for dark windows
+  (`ArtifactPage.dress`) and measuring are Pippa's own scripts in a content world of their own.
+- *Saved as SVG or HTML*, a file has none of these guards. `CleanMarkup` reads it as a tree and writes it anew from lists of
+  allowed elements and attributes; never patch its text. A style goes in word for word or there is no file: a comment, an
+  escaped letter, a rule with "@" or a function that takes any address but `url(#id)` ends it (`CleanMarkup.css`). A drawing
+  it cannot read, or whose file would show less than Pippa does (animations, HTML inside it, any element it does not know),
+  is not offered as SVG; words and shapes are counted once more in the source and in the file. A page with such a style
+  leaves as a picture, PDF or Word. `ShutPageChecks` opens thousands of random styles in a browser.
+- *Tables.* `ColumnReader` is the one reader for the screen, `LiveTable` and Excel. A cell is a number only as a whole: sign,
+  currency, number, currency or unit, or "25,– €" (`CellValue`). A column has one way to write numbers, that of the answer's
+  language (`NumberConvention`); the other one counts only where a cell is impossible in the first and every cell is possible in
+  it. "1,759 €" in a German answer is 1.759. In Excel a column is all numbers or all text; "24.12" and "1.10" are text.
+- *Sums.* The person chooses the column and so decides what its sum means; there are no lists of words. Every filled cell needs
+  the same currency or unit, else the line names the first that does not fit. Per cents, days and times are never added.
+  A row is a total by arithmetic alone, when the last row is one too; where a row could be one or not, there is no sum. The line
+  always says how many rows are in it. `TableSumChecks` is one list of columns with what they show: add to it, not to the rules.
+- *A finished table is read once*: `MarkdownRender` and `RenderedTable` keep what they read until the answer changes.
+  `--check-artifacts reading` counts it.
+- *While a table grows*, a word costs the cell it is in: `RenderedTable` keeps its finished rows, and only the columns in
+  sight are laid out. `--check-artifacts speed` holds this under 8 ms.
+- *What the person changes* changes the answer's text, so there is one text for the screen, the island, Copy, exports and a
+  hand-over: a tick (`MarkdownBlock.tick`) and a corrected draft (`MarkdownBlock.replaceDraft`). `DraftEdit` keeps the first
+  wording for Show Original, `ChatMessage.known` the text Pi knows; each question tells Pi the difference
+  (`AnswerChanges`) until it has answered one (`ChatModel.told`). An online AI without Mac access gets only typed words. An
+  answer still being written takes neither. Ask Again asks first when such work would go. **Add to Reminders** runs
+  `reminder_add`'s writer with its journal, receipts and Undo.
+- *Export.* `ArtifactExport` paints drawings with the same shut web view, always on a light ground, and hands them to the
+  document writers as finished pictures (`DocumentPicture`); tables stay tables.
+
 **Concurrency and follow-ups (`ChatModel`).** The composer's **One PDF** action (`PippaMCPService.makePDF`) runs in its
 own `PippaMCPTurns` alongside an active answer. Other conversations can queue one pending message while Pippa answers
 elsewhere; on dequeue, Pippa re-verifies settings, sharing rules and destination before sending. Mid-turn follow-ups
 coalesce rapid bursts (250 ms) and send immediately when an approval card is open, cancelling open approval cards once Pi
 accepts the follow-up.
+
+**The day (`PippaCore/Proactivity/Today`).** `DayModel` keeps the start page's day while the page is on screen. It reads
+through `DaySource` (which can't ask for a permission) off the main thread and turns the facts into at most five lines
+(`Day.make`, pure code). It looks again on EventKit's change notice, at midnight, after sleep and when the clock changes; in
+between it holds one wake-up, for the next moment a line changes. Clock, calendar, source and notification centers are
+injected, so `TodayChecks` runs it without a calendar. `TodayModel` wires it to the app and does nothing before `start()`,
+which only `AppDelegate` calls: snapshots, checks and `--ask` never read a day and never count a question. The day
+suggests one question, which never holds a word from an event; `MeetingLink` decides what **Join** may open, and `Agenda`
+which line gets the accent: never because of a stranger's link. `LearnedQuestions` counts repeated
+questions as keyed digests; `QuestionDigest.normalize` decides which wordings are the same question. `MorningDesk` holds For
+You's item in hand, its keys and Undo (`ProactiveMatterStore.applyUndoable` and `undo`).
 
 **Pippa's extensions (`runtime/pippa-tools`).**
 
@@ -346,8 +396,11 @@ PIPPA_PI_CLI=<pi>/dist/bundle/cli.js node --experimental-strip-types --test runt
 node --test runtime/pippa-auth/*.test.mjs                               # Provider/login bridge, turn preparation with the bundled Pi (no network)
 node --experimental-strip-types --test runtime/pippa-local-server/test/autostart.test.mjs   # terminal autostart, fake server
 scripts/check-downloads.sh                                              # downloader fixtures; build PippaChecks first
-app/.build/debug/Pippa --check-approvals                                # questions, conversation files and the side panel, no window on screen
+scripts/while-locked.sh app/.build/debug/Pippa --check-approvals        # questions, conversation files, the side panel, the keyboard, the start page and For You, no window on screen
+PIPPA_KEYBOARD_CHECKS=1 scripts/while-locked.sh app/.build/debug/Pippa --check-approvals        # only ⌘K, @, /, what may leave the Mac, deleting with Undo
+scripts/while-locked.sh app/.build/debug/Pippa --check-artifacts [files|guards|dark|work|panel|answers|speed|reading|list|reminders]    # its artifact part alone (list: beside a wide conversation list); PIPPA_ARTIFACT_PICTURES=<folder> keeps the pictures
 app/.build/debug/Pippa --snapshot <folder>                              # sample windows as PNGs, no system glass
+PIPPA_TODAY_CHECKS=1 app/.build/debug/Pippa --check-approvals           # only the start page and For You; the same switch works for PippaChecks
 PIPPA_SNAPSHOT_LIVE=1 app/.build/debug/Pippa --snapshot <folder>        # the same, drawn by the window server with Liquid Glass
 PIPPA_SNAPSHOT_ONLY=answers,panel app/.build/debug/Pippa --snapshot <folder>  # only these areas, or scenes whose name starts like this
 node scripts/check-site.cjs                                             # website content and behavior
@@ -565,7 +618,7 @@ defaults domain, so back up that preferences file first.
 
 | What | Where |
 |---|---|
-| Conversations (`conversations/`), Pi sessions (`pi-sessions/`), Pi's working folder (`pi-work/`), `memory.md`, `Backups/`, web settings (`pi-web/`), `journal.sqlite`, oMLX and its model (`omlx/`), the Python runtime (`mlx-runtime/`), `settings.json` | `~/Library/Application Support/Pippa/` |
+| Conversations (`conversations/`), deleted ones while Undo works, then in the Trash (`deleted-conversations/`), Pi sessions (`pi-sessions/`), Pi's working folder (`pi-work/`), `memory.md`, `Backups/`, web settings (`pi-web/`), `journal.sqlite`, oMLX and its model (`omlx/`), the Python runtime (`mlx-runtime/`), `settings.json` | `~/Library/Application Support/Pippa/` |
 | Tool results (`Results/`), read mails and their attachments (`Inbox/`), `pippa.lock` | `~/Library/Caches/Pippa/` |
 | Preferences | `~/Library/Preferences/io.github.tschnorpfeil.pippa.plist` |
 | Log `pippa.log` (version and events, no file contents; `PIPPA_LOG_DIR` overrides) | `~/Library/Logs/Pippa/` |
@@ -628,6 +681,25 @@ a person’s interaction and is not part of these offline checks.
 
 Pi 1.5 includes Anthropic, OpenAI/ChatGPT, OpenRouter, OpenCode, and xAI. Its separate `openai-codex` provider is marked
 legacy. Google Antigravity is not built in; Google Gemini and Vertex are listed with their actual Pi capabilities.
+
+### Pippa Island checks
+
+```sh
+PIPPA_ISLAND_CHECKS=1 app/.build/debug/PippaChecks   # geometry, selected text, Replace and Undo with an invented app, what the island tells
+app/.build/debug/Pippa --check-approvals             # among others: the same through the island's own models, and its words in both languages
+app/.build/debug/Pippa --check-island [folder]       # the real island: one movement, and every way out ends clean; the folder gets the film
+app/.build/debug/Pippa --snapshot-island <folder>    # every state as a picture; PIPPA_SNAPSHOT_ONLY=selection,event draws some
+scripts/check-selection.sh                           # through macOS itself: the real island (`Pippa --check-selection`) and two invented apps
+```
+
+`--check-island` steps the springs by hand and works while the screen is locked. `check-selection.sh` needs an unlocked
+screen and Accessibility for the app it runs in; it exits with 2 when it could not run or
+build.
+
+What the closed island tells is decided in one place, `IslandActivity` (`PippaCore`): what wins, when it appears and when
+it goes. Events are the start page's (`IslandEvent.next`): the same read, choice and `MeetingLink`, and none before the
+person said yes to showing their day. The apps whose selections are read at once, and those where they never are, are in
+`SelectionRules`.
 
 ### Mac app window checks
 

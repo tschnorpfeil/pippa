@@ -59,6 +59,8 @@ struct MessageView: View, Equatable {
                 }
                 .padding(.leading, 64)
             }
+            // Shared parts are named below the question already.
+            if let along = message.along, message.shared == nil { SentContext(along: along) }
             HStack(alignment: .bottom, spacing: Space.xs) {
                 // Quiet actions beside the bubble, shown on hover: no space taken below it.
                 HStack(spacing: Space.xxs) {
@@ -83,6 +85,7 @@ struct MessageView: View, Equatable {
                     }
                 }
             }
+            if let quote = message.selection { SelectedQuoteView(quote: quote).padding(.leading, 64) }
             // Where it went, said where it happened: "Sent to OpenAI · GPT-6.1 with Lease.pdf, Calendar, next 7 days".
             if let destination = message.destination {
                 Label {
@@ -112,6 +115,7 @@ struct MessageView: View, Equatable {
             }
             if !message.text.isEmpty {
                 MarkdownText(text: message.text, highlights: live ? [] : message.unsupportedDates ?? [], live: live)
+                    .environment(\.answer, AnswerContext(chat: chat, message: message, live: live, undoing: undoing))
             }
             if !live, let dates = message.unsupportedDates, !dates.isEmpty { DateNote(dates: dates) }
             if !message.cards.isEmpty { ResultCardsView(cards: message.cards, arrivingFrom: seen?.cards).environment(\.fileCardChat, chat) }
@@ -162,7 +166,10 @@ struct MessageView: View, Equatable {
                 if !sources.isEmpty { SourceChips(sources: sources) }
                 Spacer(minLength: Space.m)
                 HStack(spacing: Space.xxs) {
-                    if !message.text.isEmpty { CopyButton(text: message.text) }
+                    if !message.text.isEmpty {
+                        CopyButton(text: message.text)
+                        if message.error == nil { ArtifactExportButton(kind: .answer) { ArtifactExport(answer: message, title: chat.current?.title ?? "Pippa") } }
+                    }
                     if isLast && message.error == nil {
                         GhostButton(title: T("Ask Again", table: "App"), symbol: "arrow.clockwise") { chat.retry() }
                             .disabled(answering)

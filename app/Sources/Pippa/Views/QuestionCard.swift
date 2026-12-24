@@ -138,11 +138,7 @@ struct QuestionCard: View {
                         RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
                             .strokeBorder(fieldFocused ? Theme.accent.opacity(0.55) : Theme.hairline, lineWidth: 1)
                     }
-                    // After the composer's own focus on appear, so a password is never typed into the chat.
-                    .task {
-                        try? await Task.sleep(for: .milliseconds(150))
-                        if handlesKeys { fieldFocused = true }
-                    }
+                    .task(id: handlesKeys) { await takeKeyboard() }
                 HStack(spacing: Space.m) {
                     Toggle(T("Remember in Keychain", table: "App"), isOn: rememberState.projectedValue)
                         .toggleStyle(.checkbox).font(Typo.callout)
@@ -163,13 +159,24 @@ struct QuestionCard: View {
                     .padding(.horizontal, Space.ml).padding(.vertical, Space.m)
                     .background(Theme.chatInset, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
                     .overlay { RoundedRectangle(cornerRadius: Radius.control, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 1) }
-                    .onAppear { if handlesKeys { fieldFocused = true } }
+                    .task(id: handlesKeys) { await takeKeyboard() }
                 HStack(spacing: Space.m) {
                     ActionPill(title: T("Cancel", table: "App"), shortcut: escape) { answer(.cancelled) }
                     ActionPill(title: T("OK", table: "App"), primary: true) { submitInput() }
                         .disabled(!canSubmitInput)
                 }
             }
+        }
+    }
+
+    /// The field gets the keyboard once it is free, now or later: from the empty question field, so a password is not typed
+    /// into the chat, but never from under the person's hands. A search word with Return would be the answer otherwise.
+    private func takeKeyboard() async {
+        while handlesKeys, !fieldFocused {
+            // After the question field's own focus when both appear.
+            try? await Task.sleep(for: .milliseconds(200))
+            if Task.isCancelled { return }
+            if FreeKeyboard.isFree() { fieldFocused = true; return }
         }
     }
 

@@ -32,22 +32,20 @@ enum SidePanelTab: String, CaseIterable, Identifiable {
 /// another tab takes its place, so there is one place to look and one button to press.
 @MainActor
 final class SidePanelModel: ObservableObject {
-    static let shared = SidePanelModel(browser: .shared, artifacts: .shared, defaults: .standard)
+    static let shared = SidePanelModel(browser: .shared, artifacts: .shared, defaults: Pippa.defaults)
 
-    /// Below this window width the conversation list and the panel take turns: there is room for one of them.
-    static let compactBelow: CGFloat = 1100
-    static let minWidth: CGFloat = 320
+    static let minWidth = PanelRoom.minPanel, maxWidth = PanelRoom.maxPanel
     static let idealWidth: CGFloat = 400
-    static let maxWidth: CGFloat = 760
-    /// The conversation beside the open panel never gets narrower.
-    static let minConversation: CGFloat = 320
 
     @Published private(set) var isOpen: Bool
     @Published private(set) var tab: SidePanelTab = .details
     /// The artifact the Artifact tab shows; without one in this conversation, the conversation's latest.
     @Published private(set) var artifactID: String?
     /// How wide the person left the panel; the same for every tab, so changing tabs moves nothing.
-    @Published private(set) var width: CGFloat
+    @Published private(set) var chosenWidth: CGFloat
+    /// An artifact was opened large: until the panel closes or its edge is dragged, it takes the room it can get.
+    @Published private(set) var enlarged = false
+    var width: CGFloat { enlarged ? Self.maxWidth : chosenWidth }
 
     let browser: WKBrowserSession
     let artifacts: ArtifactRegistry
@@ -63,13 +61,13 @@ final class SidePanelModel: ObservableObject {
         self.defaults = defaults
         isOpen = defaults?.bool(forKey: "contextPanel") ?? false
         let saved = defaults?.double(forKey: "sidePanelWidth") ?? 0
-        width = saved > 0 ? min(Self.maxWidth, max(Self.minWidth, saved)) : Self.idealWidth
+        chosenWidth = saved > 0 ? min(Self.maxWidth, max(Self.minWidth, saved)) : Self.idealWidth
         // `$isOpen` reports before the session has the new value: only the value passed on counts here.
         browserLink = browser.$isOpen.dropFirst().sink { [weak self] open in self?.browserChanged(open) }
     }
 
     /// Opens the panel on this tab. An artifact nobody registered opens nothing.
-    func show(_ content: SidePanelContent) {
+    func show(_ content: SidePanelContent, enlarged: Bool = false) {
         switch content {
         case .details:
             open(.details)
@@ -77,15 +75,20 @@ final class SidePanelModel: ObservableObject {
         case .artifact(let id):
             guard artifacts.item(id) != nil else { return }
             artifactID = id
+            if enlarged { self.enlarged = true }
             open(.artifact)
         case .browser:
             browser.isOpen = true
         }
     }
 
+    /// The artifact on screen goes on under another id: nothing opens or moves for it.
+    func replace(_ id: String, with other: String) { if artifactID == id { artifactID = other } }
+
     func close() {
         coveredTab = nil
         isOpen = false
+        enlarged = false
         // Closing a page says nothing about Details: whoever keeps it open finds it again.
         if tab != .browser { defaults?.set(false, forKey: "contextPanel") }
         if browser.isOpen { browser.isOpen = false }
@@ -130,14 +133,9 @@ final class SidePanelModel: ObservableObject {
         let width = width.rounded()
         guard width >= Self.minWidth, width <= Self.maxWidth, abs(width - self.width) >= 1,
               !(width < self.width && width >= limit - 1) else { return }
-        self.width = width
+        chosenWidth = width
+        enlarged = false
         defaults?.set(Double(width), forKey: "sidePanelWidth")
-    }
-
-    /// The panel's widest in a window: the conversation keeps its minimum, and so does the list where both are shown.
-    static func limit(window: CGFloat) -> CGFloat {
-        let others = minConversation + (window < compactBelow ? 0 : Layout.sidebarIdeal)
-        return max(minWidth, min(maxWidth, window - others))
     }
 
     private func open(_ tab: SidePanelTab) {
@@ -154,7 +152,7 @@ final class SidePanelModel: ObservableObject {
             tab = .browser
             isOpen = true
         } else if isOpen, tab == .browser {
-            if let coveredTab { tab = coveredTab } else { isOpen = false }
+            if let coveredTab { tab = coveredTab } else { isOpen = false; enlarged = false }
             coveredTab = nil
         }
     }
@@ -162,7 +160,7 @@ final class SidePanelModel: ObservableObject {
     /// Snapshots only: this panel from now on, nothing read from or written to the person's choices.
     func showForSnapshot(_ content: SidePanelContent?, width: CGFloat = SidePanelModel.idealWidth) {
         defaults = nil
-        self.width = width
+        chosenWidth = width
         close()
         tab = .details
         if let content { show(content) }
@@ -236,6 +234,8 @@ struct SidePanel: View {
     var tab: SidePanelTab
     /// The widest the panel can be in this window.
     var limit: CGFloat
+    /// There is no room for the conversation beside it.
+    var covers = false
 
     var body: some View {
         Group {
@@ -257,7 +257,7 @@ struct SidePanel: View {
         // window's content grew by that, with the composer below the edge.
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top)
         .background(Theme.sideTint)
-        .background { PanelWidth(wanted: min(model.width, limit)) { model.remember(width: $0, limit: limit) } }
+        .background { PanelWidth(wanted: covers ? limit : min(model.width, limit)) { if !covers { model.remember(width: $0, limit: limit) } } }
     }
 
     /// The latest public page the conversation read, offered by the empty browser ("Open … in Pippa").

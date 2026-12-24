@@ -109,6 +109,7 @@ struct ActionPill: View {
     var action: () -> Void
     private let hoverState = State(initialValue: false)
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.underPalette) private var underPalette
 
     var body: some View {
         let shape = Capsule()
@@ -125,7 +126,7 @@ struct ActionPill: View {
                 .contentShape(shape)
         }
         .buttonStyle(.plain)
-        .keyboardShortcut(shortcut)
+        .keyboardShortcut(underPalette ? nil : shortcut)
         .fixedSize()
         .onHover { hovering in withAnimation(Theme.quick) { hoverState.wrappedValue = enabled && hovering } }
     }

@@ -63,6 +63,12 @@ public enum PiSessionFiles {
         return moved
     }
 
+    /// Whether this file is the session of one of these conversations, or one scoped to it (`trash(conversation:)`).
+    public static func belongs(_ url: URL, to conversations: Set<String>) -> Bool {
+        guard let id = header(url)?["id"] as? String else { return false }
+        return conversations.contains(id) || id.indices.contains { id[$0] == "_" && conversations.contains(String(id[..<$0])) }
+    }
+
     /// First line as JSON (read at most 64 KB).
     static func header(_ url: URL) -> [String: Any]? {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }

@@ -47,7 +47,7 @@ enum MacPermission: CaseIterable {
         case .microphone:
             T("Lets you dictate questions directly on this Mac.", table: "Settings")
         case .accessibility:
-            T("Reads text in the open app when you ask. Never clicks, types, or reads passwords.", table: "Settings")
+            T("Reads text in the open app when you ask. Changes selected text only when you press Replace. Never reads passwords.", table: "Settings")
         }
     }
 
@@ -246,6 +246,7 @@ struct PermissionSettings: View {
                 }
             }
 
+            SelectionAppsSettings()
             AppUseSettings(access: effectiveAccess(for: .accessibility), isRequesting: status.requesting.contains(.accessibility)) { status.request(.accessibility) }
 
             if !passwords.entries.isEmpty {

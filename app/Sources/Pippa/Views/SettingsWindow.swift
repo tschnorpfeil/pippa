@@ -184,7 +184,7 @@ private final class SettingsTabsController: NSTabViewController {
             item.image = NSImage(systemSymbolName: tab.symbol, accessibilityDescription: nil)
             addTabViewItem(item)
         }
-        let saved = UserDefaults.standard.string(forKey: SettingsTab.defaultsKey).flatMap(SettingsTab.init(rawValue:)) ?? .general
+        let saved = Pippa.defaults.string(forKey: SettingsTab.defaultsKey).flatMap(SettingsTab.init(rawValue:)) ?? .general
         selectedTabViewItemIndex = SettingsTab.allCases.firstIndex(of: saved) ?? 0
     }
 
@@ -201,7 +201,7 @@ private final class SettingsTabsController: NSTabViewController {
     override func tabView(_ tabView: NSTabView, didSelect item: NSTabViewItem?) {
         super.tabView(tabView, didSelect: item)
         guard let item, let id = item.identifier as? String else { return }
-        UserDefaults.standard.set(id, forKey: SettingsTab.defaultsKey)
+        Pippa.defaults.set(id, forKey: SettingsTab.defaultsKey)
         view.window?.title = item.label
         fitWindow(animated: true)
     }

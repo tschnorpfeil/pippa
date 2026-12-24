@@ -23,15 +23,16 @@ public enum DocumentExport {
         case .csv, .xlsx:
             let tables = DocumentTable.tables(in: markdown)
             guard !tables.isEmpty else { throw Failure.noTable }
-            return try data(tables: tables, format: format)
+            return try data(tables: tables, format: format, decimalComma: NumberConvention.decimalComma(in: markdown))
         }
     }
 
-    public static func data(tables: [DocumentTable], format: DocumentFormat) throws -> Data {
+    /// `decimalComma`: what the text around the tables says (`NumberConvention`).
+    public static func data(tables: [DocumentTable], format: DocumentFormat, decimalComma: Bool? = nil) throws -> Data {
         guard tables.contains(where: { $0.columnCount > 0 }) else { throw Failure.empty }
         switch format {
         case .csv: return CSVWriter.data(tables)
-        case .xlsx: return XLSXWriter.data(tables)
+        case .xlsx: return XLSXWriter.data(tables, decimalComma: decimalComma)
         case .pdf, .docx, .rtf:
             let markdown = tables.map { table in
                 func line(_ cells: [String]) -> String { "| " + cells.map { $0.replacingOccurrences(of: "|", with: "\\|").replacingOccurrences(of: "\n", with: "<br>") }.joined(separator: " | ") + " |" }
@@ -80,7 +81,7 @@ public enum DocumentExport {
                     paragraph.firstLineHeadIndent = 0
                     paragraph.textLists = [marker]
                     paragraph.tabStops = [NSTextTab(textAlignment: .left, location: indent - 14), NSTextTab(textAlignment: .left, location: indent)]
-                    let text = NSMutableAttributedString(string: "\t" + (ordered ? "\(number)." : "•") + "\t",
+                    let text = NSMutableAttributedString(string: "\t" + (ordered ? "\(number)." : item.check.map { $0.done ? "☑" : "☐" } ?? "•") + "\t",
                                                          attributes: [.font: PDFWriter.font(11)])
                     text.append(PDFWriter.attributed(item.text, size: 11))
                     add(text, paragraph)

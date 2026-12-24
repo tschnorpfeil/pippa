@@ -23,6 +23,28 @@ struct Transcript: View {
         var count: Int
     }
 
+    /// The message a search opened, tinted for a moment.
+    private let shownPassageState = State<UUID?>(initialValue: nil)
+
+    /// Goes to the passage a search opened, once more after the first layout, and marks its message for a moment.
+    private func showPassage(_ proxy: ScrollViewProxy) {
+        guard let target = chat.passage, target.conversation == conversation.id else { return }
+        chat.passage = nil
+        atBottomState.wrappedValue = false
+        openingUntilState.wrappedValue = .distantPast
+        shownPassageState.wrappedValue = target.message
+        let place = UnitPoint(x: 0.5, y: target.position)
+        proxy.scrollTo(target.message, anchor: place)
+        Task { @MainActor in
+            for wait in [0, 80, 200] {
+                try? await Task.sleep(for: .milliseconds(wait))
+                if !userScrollingState.wrappedValue { proxy.scrollTo(target.message, anchor: place) }
+            }
+            try? await Task.sleep(for: .seconds(1.6))
+            withAnimation(Theme.Curve.fade) { shownPassageState.wrappedValue = nil }
+        }
+    }
+
     /// What may move the end of the conversation while an answer comes in: cheap to compare on every new word,
     /// unlike the whole message.
     private struct Progress: Equatable {
@@ -68,6 +90,7 @@ struct Transcript: View {
                                     undoing: chat.undoing)
                             .equatable()
                             .arrives(arrives, delay: message.role == .assistant ? Theme.stagger : 0)
+                            .background { if shownPassageState.wrappedValue == message.id { PassageMark() } }
                             .padding(.top, index == 0 ? 0 : message.role == .assistant ? 12 : 28)
                             .id(message.id)
                     }
@@ -116,8 +139,11 @@ struct Transcript: View {
                 openingUntilState.wrappedValue = Date().addingTimeInterval(1)
                 proxy.scrollTo("end", anchor: .bottom)
                 // Once more after the first layout: lazy rows only know their real height then.
-                Task { @MainActor in proxy.scrollTo("end", anchor: .bottom) }
+                Task { @MainActor in if atBottomState.wrappedValue { proxy.scrollTo("end", anchor: .bottom) } }
+                showPassage(proxy)
             }
+            // After what opening the conversation itself scrolls (`conversation.id` below).
+            .onChange(of: chat.passage) { _, _ in Task { @MainActor in showPassage(proxy) } }
             .onDisappear { Approvals.shared.dismiss("chat") }
             .onChange(of: conversation.id) { _, id in
                 settledState.wrappedValue = Settled(id: id, count: conversation.messages.count)
@@ -166,6 +192,14 @@ struct Transcript: View {
             .animation(Theme.arrive, value: showsCompactSetupStrip)
             .animation(Theme.arrive, value: setup.canAnswer)
         }
+    }
+}
+
+/// Behind the message a search opened: a quiet tint that goes away by itself.
+private struct PassageMark: View {
+    var body: some View {
+        RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(Theme.accentTint).padding(-Space.m)
+            .transition(.opacity).accessibilityHidden(true)
     }
 }
 

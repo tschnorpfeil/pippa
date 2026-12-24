@@ -6,14 +6,16 @@ import SwiftUI
 /// makes room in a small window. The window stays off screen and nothing is written to the person's settings.
 @MainActor
 enum SidePanelChecks {
-    static func run() async -> Int32 {
+    static func run(only part: String? = nil) async -> Int32 {
         var failures: Int32 = 0
         func check(_ ok: Bool, _ name: String) {
             print("\(ok ? "PASS" : "FAIL") side panel: \(name)")
             if !ok { failures += 1 }
         }
+        if let part { if part == "list" { await wideList(check) }; return failures == 0 ? 0 : 1 }
         choices(check)
         await window(check)
+        await wideList(check)
         await conversations(check)
         await artifacts(check)
         await button(check)
@@ -24,10 +26,7 @@ enum SidePanelChecks {
     }
 
     private static func choices(_ check: (Bool, String) -> Void) {
-        let suite = "app.pippa.side-panel-checks"
-        guard let defaults = UserDefaults(suiteName: suite) else { return check(false, "separate settings for the checks") }
-        defer { defaults.removePersistentDomain(forName: suite) }
-        defaults.removePersistentDomain(forName: suite)
+        guard let defaults = CheckHome.defaults("side-panel-checks") else { return check(false, "separate settings for the checks") }
         let browser = WKBrowserSession.makeLocalPool(), artifacts = ArtifactRegistry()
         func panel() -> SidePanelModel { SidePanelModel(browser: browser, artifacts: artifacts, defaults: defaults) }
         func shown(_ panel: SidePanelModel, _ conversation: String = "a", transcript: Bool = true) -> SidePanelTab? {
@@ -87,19 +86,20 @@ enum SidePanelChecks {
         model.remember(width: 350, limit: 350)
         model.remember(width: 40, limit: 760)
         check(panel().width == 512, "a panel squeezed by a small window, or still opening, keeps the remembered width")
-        check(SidePanelModel.limit(window: 640) == 320 && SidePanelModel.limit(window: 1240) == 672 && SidePanelModel.limit(window: 2000) == 760,
-              "the conversation keeps its room in every window")
     }
 
-    /// The real chat window, off screen.
+    /// The real chat window, off screen. `keyboard`: it takes keys without Pippa coming to the front.
     @MainActor
-    private final class Stage {
+    final class Stage {
+        final class KeyWindow: NSWindow { override var isKeyWindow: Bool { true } }
         let window: NSWindow
 
-        init(width: CGFloat = 1300, height: CGFloat = 700) {
-            window = NSWindow(contentRect: NSRect(x: -4000, y: -4000, width: width, height: height),
+        init(width: CGFloat = 1300, height: CGFloat = 700, keyboard: Bool = false) {
+            window = (keyboard ? KeyWindow.self : NSWindow.self).init(contentRect: NSRect(x: -4000, y: -4000, width: width, height: height),
                               styleMask: [.titled, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
+            ChatWindow.shared.staysClosed = true
+            window.animationBehavior = .none
             // Without animations: with the display off macOS never finishes one, and the columns would stay where they were.
             window.contentView = NSHostingView(rootView: ChatView(chat: .shared, setup: .shared).transaction {
                 $0.animation = nil
@@ -107,6 +107,7 @@ enum SidePanelChecks {
             })
             resize(width, height)
             window.orderFrontRegardless()
+            if keyboard { NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window) }
         }
 
         func resize(_ width: CGFloat, _ height: CGFloat = 700) { window.setContentSize(NSSize(width: width, height: height)) }
@@ -212,7 +213,7 @@ enum SidePanelChecks {
         panel.show(.details)
         await reach("it opens again as wide as it was") { $0.panel == wide }
         for width: CGFloat in [1000, 640] {
-            let expected = min(wide, SidePanelModel.limit(window: width))
+            let expected = PanelRoom.covers(window: width, list: PanelRoom.list) ? width : min(wide, PanelRoom.limit(window: width, list: PanelRoom.list))
             stage.resize(width)
             await reach("in a window of \(Int(width)) pt the list makes room") { $0 == (0, width - expected, expected) }
             panel.close()
@@ -224,6 +225,38 @@ enum SidePanelChecks {
         }
         stage.resize(1300)
         await reach("with room again, everything is as before") { $0 == (list, 1300 - list - wide, wide) && panel.width == wide }
+        // A chart opened large takes what it can get, and no more.
+        ArtifactRegistry.shared.register(PanelArtifact(id: "x", title: "X", symbol: "chart.bar", conversation: "panel"))
+        panel.show(.artifact("x"), enlarged: true)
+        for width: CGFloat in [1300, 1100, 1000, 740] {
+            stage.resize(width)
+            await reach("beside a large chart the conversation is at least 420 pt wide in a window of \(Int(width)) pt") {
+                $0.panel >= SidePanelModel.minWidth && $0.panel == PanelRoom.limit(window: width, list: PanelRoom.list) && $0.conversation >= 420 && stage.window.frame.width == width
+            }
+        }
+    }
+
+    /// The list dragged as wide as it goes, before the panel opens and beside the open panel.
+    private static func wideList(_ check: (Bool, String) -> Void) async {
+        _ = sample()
+        let panel = SidePanelModel.shared, stage = Stage()
+        defer { stage.close(); Snapshots.reset() }
+        _ = await stage.holds { stage.columns.list == PanelRoom.list }
+        ArtifactRegistry.shared.register(PanelArtifact(id: "x", title: "X", symbol: "chart.bar", conversation: "panel"))
+        for window: CGFloat in [1300, 1100] {
+            for opensFirst in [false, true] {
+                stage.resize(window)
+                if opensFirst { panel.show(.artifact("x"), enlarged: true); _ = await stage.holds { stage.columns.panel > 0 } }
+                stage.views(NSSplitView.self).first?.setPosition(340, ofDividerAt: 0)
+                _ = await stage.holds { stage.columns.list == 340 }
+                if !opensFirst { panel.show(.artifact("x"), enlarged: true) }
+                let ok = await stage.holds { stage.columns.list > 300 && stage.columns.conversation >= PanelRoom.minConversation && stage.columns.panel >= PanelRoom.minPanel }
+                check(ok, "beside a list of 340 pt the conversation keeps its 420 pt in a window of \(Int(window)) pt, \(opensFirst ? "also when the list is dragged later" : "and the panel gets the rest") \(stage.columns)")
+                panel.close()
+                stage.views(NSSplitView.self).first?.setPosition(PanelRoom.list, ofDividerAt: 0)
+                _ = await stage.holds { stage.columns.list == PanelRoom.list && stage.columns.panel == 0 }
+            }
+        }
     }
 
     /// Changing conversations: the panel, the browser and the artifacts go with them.
@@ -318,9 +351,9 @@ enum SidePanelChecks {
         check(await counts(""), "nothing read or changed, nothing counted")
     }
 
-    /// The composer stays whole in the smallest window, whatever the panel shows.
+    /// The composer stays whole in the smallest window with room for both, whatever the panel shows.
     private static func shortWindows(_ check: (Bool, String) -> Void) async {
-        let chat = sample(), panel = SidePanelModel.shared, stage = Stage(width: 640, height: 460)
+        let chat = sample(), panel = SidePanelModel.shared, stage = Stage(width: 740, height: 460)
         defer { stage.close(); Snapshots.reset() }
         var long = answer("Answer", sources: 6)
         long.destination = "An online AI with a name that needs more than one line beside a conversation"
@@ -330,23 +363,27 @@ enum SidePanelChecks {
         ArtifactRegistry.shared.register(PanelArtifact(id: "x", title: "X", symbol: "chart.bar", conversation: "panel"))
         /// The composer's lowest control, from the window's lower edge.
         func room() -> CGFloat? {
-            guard let send = stage.element(T("Send", table: "App")) else { return nil }
+            guard let send = stage.element(T("Send", table: "App")), send.frame.maxX <= stage.window.frame.maxX - 8 else { return nil }
             return (send.frame.minY - stage.window.frame.minY).rounded()
         }
         _ = await stage.holds { room() != nil }
         let expected = room()
-        check((expected ?? 0) > 0, "the composer is whole in the smallest window (\(expected ?? -1))")
+        check((expected ?? 0) > 0, "the composer is whole there (\(expected ?? -1))")
         for (name, content) in [("Details", SidePanelContent.details), ("a result", .artifact("x")), ("the browser", .browser)] {
             for height: CGFloat in [460, 560, 640] {
                 panel.show(content)
-                stage.resize(640, height)
+                stage.resize(740, height)
                 let ok = await stage.holds { stage.columns.panel == 320 && expected != nil && room() == expected }
                 check(ok, "it stays whole beside \(name) at \(Int(height)) pt" + (ok ? "" : " – \(room() ?? -1) instead of \(expected ?? -1)"))
             }
         }
         WKBrowserSession.shared.showHandoff("Please sign in here. Pippa never sees your password. Then choose Done.", conversation: "panel")
-        stage.resize(640, 460)
+        stage.resize(740, 460)
         check(await stage.holds { room() == expected }, "and beside a page that waits for the person")
+        stage.resize(640, 460)
+        _ = await stage.holds { stage.columns.panel == 640 }
+        panel.close()
+        check(await stage.holds { stage.columns.panel == 0 && stage.columns.list > 0 && room() == expected }, "and is there again, whole beside the list, when a panel that covered it closes")
     }
 
     /// The width the person drags the panel to.
@@ -371,7 +408,7 @@ enum SidePanelChecks {
             MainActor.assumeIsolated { widest = max(widest, stage.columns.panel) }
         }
         defer { NotificationCenter.default.removeObserver(watch) }
-        let limit = SidePanelModel.limit(window: 1300)
+        let limit = PanelRoom.limit(window: 1300, list: PanelRoom.list)
         for _ in 0..<2 where ok {
             stage.dragEdge(from: 520, by: [100, 300, 600])
             ok = await stage.holds { stage.columns.panel == limit && panel.width == limit }
@@ -383,7 +420,7 @@ enum SidePanelChecks {
         stage.resize(1000)
         _ = await stage.holds { stage.columns.panel == 520 }
         stage.dragEdge(from: 520, by: [100, 400])
-        let narrow = SidePanelModel.limit(window: 1000)
+        let narrow = PanelRoom.limit(window: 1000, list: PanelRoom.list)
         ok = await stage.holds { stage.columns == (0, 1000 - narrow, narrow) }
         check(ok, "in a narrow window too (\(stage.columns))")
         stage.dragEdge(from: narrow, by: [-100, -400, -narrow + 1])

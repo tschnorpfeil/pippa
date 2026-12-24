@@ -1,9 +1,9 @@
 import Foundation
 
 /// A workbook with one sheet per table. Numbers are numbers and dates are dates where the text allows one reading
-/// (`CellValue`); every other cell is a string. No cell is ever written as a formula.
+/// (`ColumnReader`, the same as on screen); every other cell is a string. No cell is ever written as a formula.
 public enum XLSXWriter {
-    public static func data(_ tables: [DocumentTable], decimalComma: Bool = CellValue.regionUsesDecimalComma) -> Data {
+    public static func data(_ tables: [DocumentTable], decimalComma: Bool? = nil) -> Data {
         var formats: [String] = []   // custom number formats, ids from 164
         var styles: [(format: Int, bold: Bool)] = [(0, false), (0, true)]
         func style(_ code: String) -> Int {
@@ -21,9 +21,7 @@ public enum XLSXWriter {
         var sheets: [String] = []
         for table in tables {
             let columns = table.columnCount
-            let values: [[CellValue]] = (0..<columns).map { column in
-                CellValue.column(table.rows.map { column < $0.count ? $0[column] : "" }, decimalComma: decimalComma)
-            }
+            let values = (0..<columns).map { column in Self.values(table.rows.map { column < $0.count ? $0[column] : "" }, decimalComma: decimalComma) }
             var widths = [Int](repeating: 8, count: columns)
             var xml: [String] = []
             let header = table.header.isEmpty ? [] : [table.header]
@@ -38,6 +36,7 @@ public enum XLSXWriter {
                         if text.isEmpty { continue }
                         cells += "<c r=\"\(at)\" t=\"inlineStr\"\(isHeader ? " s=\"1\"" : "")><is><t xml:space=\"preserve\">\(ZipWriter.escape(String(text.prefix(32_767))))</t></is></c>"
                     case .number(let value, let kind):
+                        let value = kind.unit == "%" ? value / 100 : value
                         cells += "<c r=\"\(at)\" s=\"\(style(code(kind)))\"><v>\(NSDecimalNumber(decimal: value).description(withLocale: Locale(identifier: "en_US_POSIX")))</v></c>"
                     case .date(let serial):
                         cells += "<c r=\"\(at)\" s=\"\(style("date"))\"><v>\(serial)</v></c>"
@@ -75,20 +74,22 @@ public enum XLSXWriter {
         return ZipWriter.archive(entries.map { ($0.0, Data($0.1.utf8)) })
     }
 
+    /// What a column's cells become. A number beside cells that are none would be missing from every sum: then all stay text.
+    public static func values(_ cells: [String], decimalComma: Bool?) -> [CellValue] {
+        let column = ColumnReader(cells, decimalComma: decimalComma)
+        return column.isNumeric ? column.cells : zip(cells, column.cells).map { $1.isNumber ? .text($0) : $1 }
+    }
+
     private static let prolog = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
     private static let main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
     private static let officeRels = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
     private static let packageRels = "http://schemas.openxmlformats.org/package/2006/relationships"
 
+    /// "€" and "kg" stand where the column has them; Excel counts per cents as hundredths.
     private static func code(_ style: CellValue.Style) -> String {
-        func number(_ decimals: Int, _ grouped: Bool) -> String {
-            (grouped ? "#,##0" : "0") + (decimals > 0 ? "." + String(repeating: "0", count: decimals) : "")
-        }
-        switch style {
-        case .plain(let decimals, let grouped): return number(decimals, grouped)
-        case .percent(let decimals): return number(decimals, false) + "%"
-        case .currency(let symbol, let decimals, let grouped): return number(decimals, grouped) + " \"\(symbol)\""
-        }
+        func words(_ text: String) -> String { text.isEmpty ? "" : "\"\(text)\"" }
+        let number = (style.grouped || style.isMoney ? "#,##0" : "0") + (style.decimals > 0 ? "." + String(repeating: "0", count: style.decimals) : "")
+        return style.unit == "%" ? number + "%" : words(style.before) + number + words(style.after)
     }
 
     static func reference(column: Int, row: Int) -> String {

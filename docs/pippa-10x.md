@@ -79,16 +79,28 @@ Each owns its files. To touch a file another stream owns, keep the change to a f
 
 ### V Vault
 
-The person keeps details she needs often: name, address, IBAN, insurance and customer numbers, ID numbers, and free
-entries. The AI only ever learns the **label**.
+The person keeps details she needs often: name, address, birthday, IBAN, insurance and customer numbers, ID numbers, and
+free entries. Decided by the owner on 24 December 2026, after four reviews of a stricter design: two groups, one simple
+promise each.
+
+- **Numbers that identify or pay** (IBAN, card, tax, ID, passport and insurance numbers, and every other entry with nine or
+  more letters and digits that contains a digit): the complete value never reaches the AI, anywhere. Everything a page or
+  window hands to the AI passes one filter that replaces a complete occurrence, whatever the spaces, grouping or case.
+  Guessing one through the filter needs the whole number, so the filter tells nothing.
+- **Everything else** (name, address, birthday, short numbers) and the **last digits** a website shows again: filled in
+  without passing through the AI, but the AI may read them once the website displays them. The card says so in one
+  sentence, before the person agrees.
+
+How it works:
 
 - Values live in the Keychain through the existing credential store. Labels and kinds are in the item's attributes.
   Seeing or using a value needs Touch ID or the Mac's password, once per answer.
-- The model writes `{{vault:IBAN}}` as the text of a field. `VaultResolver` replaces it in the app, after the person's
-  yes on a card that shows label, masked value and **where it goes** (host or app and field).
-- **Nothing comes back.** After a fill, snapshots, page text, element values, tool results, journal rows, logs and
-  diagnostics must not contain the value, in any formatting the page may apply (spaces, grouping, case). A value that
-  cannot be redacted reliably is refused.
+- The model writes `{{vault:IBAN}}` as the text of a field. The app replaces it after the person's yes on one card that
+  shows the label, the masked value and **where it goes** (host and field). The placeholder works in a field only, never in
+  an address, a search or a file.
+- The filter also covers tool results, journal rows, logs and diagnostics.
+- No recipients to keep track of, no questions on arrival, no piecewise masking, no list of public suffixes. A field that
+  is not on the page's own host is refused.
 - No new tool: labels reach the model with the results of `browse` and `app_use` when a page or window has fields.
 - `remember` refuses numbers today. It then offers a card that opens the Vault with the kind preselected.
 - Saved PDF passwords move into the Vault page as their own section; the Keychain items stay where they are.
