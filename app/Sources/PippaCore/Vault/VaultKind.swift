@@ -86,11 +86,6 @@ public enum VaultKind: String, Sendable, CaseIterable, Codable, Identifiable {
         }
         return value.split(whereSeparator: \.isWhitespace).map { word in word.first.map { $0.isLetter ? "\($0)•••" : "••" } ?? "" }.joined(separator: " ")
     }
-
-    /// The value as it goes into a field: one line where the field has only one.
-    func text(_ value: String, singleLine: Bool) -> String {
-        singleLine ? value.split(whereSeparator: \.isNewline).joined(separator: ", ") : value
-    }
 }
 
 /// ISO 13616: length per country where it is known, and the check digits.
