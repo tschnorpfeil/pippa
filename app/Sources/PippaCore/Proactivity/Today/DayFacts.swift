@@ -10,23 +10,37 @@ public protocol DaySource: Sendable {
 }
 
 /// Calendar and Reminders through EventKit, on this Mac and off the main thread.
-public final class SystemDaySource: DaySource {
+public final class SystemDaySource: DaySource, @unchecked Sendable {
     /// Far above a busy day, so nothing is cut before the lines are chosen.
     static let limit = 1000
     private let eventKit = EventKitBridge()
+    private let lock = NSLock()
+    /// What macOS allowed at the last read.
+    private var known: Set<Integration> = []
 
     public init() {}
+
+    /// A store opened before Reminders was allowed stays blind to them, so a new permission gets a new store.
+    private func open() {
+        let allowed = Set([Integration.calendar, .reminders].filter(allows))
+        lock.withLock {
+            if !allowed.isSubset(of: known), !known.isEmpty { eventKit.renew() }
+            known = allowed
+        }
+    }
 
     public func allows(_ integration: Integration) -> Bool {
         integration != .mail && eventKit.access(integration) == .granted
     }
 
     public func events(in interval: DateInterval) async throws -> [CalendarEvent] {
-        try eventKit.read(interval, limit: Self.limit, refreshing: false).events
+        open()
+        return try eventKit.read(interval, limit: Self.limit, refreshing: false).events
     }
 
     public func reminders(dueBefore: Date) async throws -> [ReminderItem] {
-        try await eventKit.openReminders(dueBefore: dueBefore, limit: Self.limit).items
+        open()
+        return try await eventKit.openReminders(dueBefore: dueBefore, limit: Self.limit).items
     }
 }
 

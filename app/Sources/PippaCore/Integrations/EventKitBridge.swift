@@ -16,6 +16,9 @@ final class EventKitBridge: @unchecked Sendable {
         }
     }
 
+    /// The next read opens a new store: this one was opened before macOS allowed something more.
+    func renew() { lock.withLock { cached = nil } }
+
     private static func type(_ i: Integration) -> EKEntityType { i == .reminders ? .reminder : .event }
 
     func access(_ i: Integration) -> IntegrationAccess {
