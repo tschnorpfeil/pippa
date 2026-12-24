@@ -35,6 +35,11 @@ struct AnswerContext: Equatable {
     }
 
     func version(_ block: Int) -> ArtifactLibrary.Version { .init(message: message, block: block) }
+
+    /// Opens a block large in the panel. Not while it is still written: it would stand still there.
+    @MainActor func enlarge(_ block: Int) -> (() -> Void)? {
+        live ? nil : { [chat, version = version(block)] in ArtifactLibrary.shared.open(version, in: chat) }
+    }
 }
 
 private struct AnswerContextKey: EnvironmentKey { static var defaultValue: AnswerContext? { nil } }
@@ -48,7 +53,7 @@ extension EnvironmentValues {
 
 /// Which artifacts a conversation has and which of them are versions of one another, for the panel. Kept beside the
 /// conversation, from its finished answers: while an answer is written nothing here changes, so the window is not drawn
-/// again for it. An artifact the person opens meanwhile is there at once.
+/// again for it.
 @MainActor @Observable
 final class ArtifactLibrary {
     static let shared = ArtifactLibrary(registry: .shared, panel: .shared)
@@ -73,6 +78,8 @@ final class ArtifactLibrary {
     /// The version chosen in the panel; the latest where nothing was chosen.
     private var chosen: [String: Version] = [:]
     @ObservationIgnored private var read: [UUID: (message: ChatMessage, items: [AnswerArtifact])] = [:]
+    /// Which belong together, until a conversation's artifacts change: large tables are compared row by row.
+    @ObservationIgnored private var grouped: [String: (made: [[AnswerArtifact]], places: [[AnswerArtifact.Place]])] = [:]
     @ObservationIgnored private var tables: [String: TableState] = [:]
     @ObservationIgnored private let registry: ArtifactRegistry
     @ObservationIgnored private let panel: SidePanelModel
@@ -81,14 +88,12 @@ final class ArtifactLibrary {
 
     // MARK: Reading a conversation
 
-    /// The artifacts as the conversation has them now. `opened`: an artifact in the answer that is still being written.
-    func refresh(_ conversation: Conversation?, in chat: ChatModel, opened: Version? = nil) {
+    /// The artifacts as the conversation has them now.
+    func refresh(_ conversation: Conversation?, in chat: ChatModel) {
         guard let conversation else { return }
         let live = chat.isAnswering && chat.answeringID == conversation.id ? conversation.messages.last?.id : nil
-        // Opened earlier in the answer that is still being written: it stays.
-        let opened = opened ?? entries[conversation.id]?.compactMap(\.versions.last).first { $0.message == live }
-        let answers = conversation.messages.filter { $0.role == .assistant && ($0.id != live || opened?.message == $0.id) }
-        let items = answers.map { items(of: $0, live: $0.id == live) }
+        let answers = conversation.messages.filter { $0.role == .assistant && $0.id != live }
+        let items = answers.map(items)
         // The person may have renamed a draft: which ones belong together is told by how they were made.
         let made = zip(answers, items).map { answer, items in
             items.map { item in
@@ -96,10 +101,9 @@ final class ArtifactLibrary {
                 return AnswerArtifact.all(in: [.artifact(Artifact(kind: .draft, source: edit.source, complete: true))])[0]
             }
         }
-        let fresh = AnswerArtifact.versions(made).compactMap { places -> Entry? in
+        if grouped[conversation.id]?.made != made { grouped[conversation.id] = (made, AnswerArtifact.versions(made)) }
+        let fresh = grouped[conversation.id]!.places.map { places in
             let versions = places.map { Version(message: answers[$0.answer].id, block: items[$0.answer][$0.item].block) }
-            // Of an unfinished answer only what was opened: the rest may still turn into something else.
-            if answers[places.last!.answer].id == live, versions.last != opened { return nil }
             let latest = items[places.last!.answer][places.last!.item]
             return Entry(conversation: conversation.id, title: Self.title(latest), symbol: Self.symbol(latest.content), versions: versions)
         }
@@ -108,41 +112,30 @@ final class ArtifactLibrary {
         entries[conversation.id] = fresh
         // Something newer is there: that is what the person waits for, also when they looked at an older one.
         for entry in fresh where (old.first { $0.id == entry.id }?.versions.count ?? .max) < entry.versions.count { chosen[entry.id] = nil }
-        for entry in old where !fresh.contains(where: { $0.id == entry.id }) {
-            // Opened while it was written, it turned out to be the next version of an earlier one: the panel follows.
-            if panel.artifactID == entry.id, let now = fresh.first(where: { $0.versions.contains(entry.versions.last!) }) {
-                register(now, chat: chat)
-                panel.replace(entry.id, with: now.id)
-            }
-            registry.remove(entry.id)
-        }
+        for entry in old where !fresh.contains(where: { $0.id == entry.id }) { registry.remove(entry.id) }
         for entry in fresh {
             let known = registry.item(entry.id)
-            if known?.title != entry.title || known?.symbol != entry.symbol || known?.conversation != entry.conversation { register(entry, chat: chat) }
+            guard known?.title != entry.title || known?.symbol != entry.symbol || known?.conversation != entry.conversation else { continue }
+            registry.register(PanelArtifact(id: entry.id, title: entry.title, symbol: entry.symbol, conversation: entry.conversation) { [id = entry.id, conversation = entry.conversation] in
+                AnyView(ArtifactWorkspace(chat: chat, library: self, conversation: conversation, id: id))
+            })
         }
     }
 
-    private func register(_ entry: Entry, chat: ChatModel) {
-        registry.register(PanelArtifact(id: entry.id, title: entry.title, symbol: entry.symbol, conversation: entry.conversation) { [id = entry.id, conversation = entry.conversation] in
-            AnyView(ArtifactWorkspace(chat: chat, library: self, conversation: conversation, id: id))
-        })
-    }
-
-    /// What is finished in an answer. Half a drawing, or the table a stopped answer broke off in, is no artifact, except while
-    /// it is still being written.
-    private func items(of message: ChatMessage, live: Bool = false) -> [AnswerArtifact] {
-        if !live, let known = read[message.id], known.message.text == message.text, known.message.stopped == message.stopped, known.message.error == message.error { return known.items }
+    /// What is finished in an answer. Half a drawing, or the table a stopped answer broke off in, is no artifact.
+    private func items(of message: ChatMessage) -> [AnswerArtifact] {
+        if let known = read[message.id], known.message.text == message.text, known.message.stopped == message.stopped, known.message.error == message.error { return known.items }
         // Most answers are words only.
         guard message.text.contains("|") || message.text.contains("```") else { return [] }
         let blocks = MarkdownBlock.parse(message.text), brokeOff = message.stopped == true || message.error != nil
         let items = AnswerArtifact.all(in: blocks).filter { item in
             switch item.content {
-            case .picture(let artifact): live || (artifact.complete && (artifact.kind != .chart || ChartSpec(json: artifact.source) != nil))
-            case .draft(let artifact): live || artifact.complete
-            case .table: live || !brokeOff || item.block < blocks.count - 1
+            case .picture(let artifact): artifact.complete && (artifact.kind != .chart || ChartSpec(json: artifact.source) != nil)
+            case .draft(let artifact): artifact.complete
+            case .table: !brokeOff || item.block < blocks.count - 1
             }
         }
-        if !live { read[message.id] = (message, items) }
+        read[message.id] = (message, items)
         return items
     }
 
@@ -151,7 +144,7 @@ final class ArtifactLibrary {
     /// Opens the panel, large, on this artifact of an answer.
     func open(_ version: Version, in chat: ChatModel) {
         guard let conversation = chat.conversations.first(where: { $0.messages.contains { $0.id == version.message } }) else { return }
-        refresh(conversation, in: chat, opened: version)
+        refresh(conversation, in: chat)
         guard let entry = entries[conversation.id]?.first(where: { $0.versions.contains(version) }) else { return }
         choose(version, in: entry)
         panel.show(.artifact(entry.id), enlarged: true)

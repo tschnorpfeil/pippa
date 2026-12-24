@@ -3,13 +3,15 @@ import SwiftUI
 
 /// A question Pi asks during an answer ("May Pippa search the web?"), right in the conversation instead of a window
 /// (`Approvals`): what she wants to do, the exact details below, and the answers. Nothing is pre-selected, so Return
-/// never allows by accident; Escape says no or cancels.
+/// never allows by accident; Escape says no or cancels, once the answers have been in sight for a moment.
 struct QuestionCard: View {
     var question: Approvals.Question
     /// Only the oldest open question takes Escape and Return.
     var handlesKeys: Bool
     private let textState: State<String>
     private let rememberState = State(initialValue: false)
+    private let inSightState = State(initialValue: false)
+    private let takesEscapeState = State(initialValue: false)
     @FocusState private var fieldFocused: Bool
 
     init(question: Approvals.Question, handlesKeys: Bool) {
@@ -20,7 +22,7 @@ struct QuestionCard: View {
 
     private var request: PiUIRequest { question.request }
     /// Escape says no or cancels, on the oldest question only.
-    private var escape: KeyboardShortcut? { handlesKeys ? .cancelAction : nil }
+    private var escape: KeyboardShortcut? { takesEscapeState.wrappedValue ? .cancelAction : nil }
     private var isPermissionGate: Bool { request.method == "confirm" }
 
     private var text: ApprovalPresentation { ApprovalPresentation.parse(request) }
@@ -66,6 +68,14 @@ struct QuestionCard: View {
                 }
             }
             answers
+                .onScrollVisibilityChange(threshold: 0.9) { inSightState.wrappedValue = $0 }
+        }
+        .task(id: handlesKeys && inSightState.wrappedValue) {
+            takesEscapeState.wrappedValue = false
+            guard handlesKeys, inSightState.wrappedValue else { return }
+            // An Escape on its way when the question came was meant for something else.
+            try? await Task.sleep(for: .seconds(1))
+            if !Task.isCancelled { takesEscapeState.wrappedValue = true }
         }
         .padding(Space.card)
         .frame(maxWidth: Layout.cardMax, alignment: .leading)

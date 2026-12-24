@@ -7,6 +7,7 @@ import SwiftUI
 /// Pippa Island while she writes, reading aloud, and what was offered before another AI was chosen.
 extension AnswerChecks {
     static func turns(_ check: (Bool, String) -> Void) async {
+        await typing(check)
         await quitting(check)
         await following(check)
         await stoppedAtOnce(check)
@@ -53,6 +54,42 @@ extension AnswerChecks {
         var message = ChatMessage(role: .assistant, text: text); message.duration = 3; return message
     }
     static func shape(_ messages: [ChatMessage]?) -> [String] { (messages ?? []).map { $0.text + ($0.error == nil ? "" : "!") } }
+
+    /// A draft corrected letter by letter: written once the typing pauses, and before anything that ends or leaves it.
+    private static func typing(_ check: (Bool, String) -> Void) async {
+        let home = Home(Pippa.supportDirectory.deletingLastPathComponent().appendingPathComponent("typing", isDirectory: true)), chat = await home.chat()
+        let answer = answered("Hier:\n\n```draft\nErster Text\n```"), file = home.conversations.appendingPathComponent("edit.json")
+        chat.conversations = [Conversation(id: "edit", title: "Brief", updated: Date(), messages: [asked("Brief?", 60), answer]), Conversation(id: "other", title: "Other", updated: Date(), messages: [asked("x", 9)])]
+        chat.currentID = "edit"
+        chat.save("edit"); chat.store.flush()
+        var written = 0, last = home.text(file)
+        func look() { chat.store.flush(); let now = home.text(file); if now != last { written += 1; last = now } }
+        func type(_ text: String) { chat.edit(DraftEdit(block: 1, source: "Erster Text", to: "", subject: "", body: text), in: answer.id) }
+        func isThere(_ text: String) -> Bool { chat.store.flush(); return home.saved("edit").last?.contains(text) == true }
+        let words = "Ein neuer Text, Wort für Wort"
+        for end in 1...words.count { type(String(words.prefix(end))); look(); try? await Task.sleep(for: .milliseconds(10)) }
+        let meanwhile = written
+        for _ in 0..<150 where !isThere(words) { try? await Task.sleep(for: .milliseconds(20)) }
+        look()
+        check(meanwhile <= 2 && written <= meanwhile + 1 && isThere(words), "a draft is not saved with every letter but once the typing pauses (\(meanwhile) times while typing, \(written) in all, \(home.saved("edit").last ?? "-"))")
+        let ends: [(String, () -> Void)] = [
+            ("another conversation", { chat.select("other") }), ("a new conversation", { chat.newConversation() }),
+            ("quitting", { NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: nil) }),
+        ]
+        for (index, (name, act)) in ends.enumerated() {
+            chat.select("edit")
+            let text = "Fassung \(index)"
+            type(text)
+            act()
+            check(isThere(text), "\(name) saves what was typed a moment ago")
+        }
+        chat.select("edit")
+        type("Vor dem Löschen")
+        chat.delete("edit")
+        let again = await home.copy().launch()
+        again.undoDeletion()
+        check(again.conversations.contains { $0.id == "edit" && $0.messages.last?.text.contains("Vor dem Löschen") == true }, "deleted a moment after typing and brought back after a restart, it has the last words")
+    }
 
     /// One Pippa's own folders, as the app has them side by side.
     struct Home {

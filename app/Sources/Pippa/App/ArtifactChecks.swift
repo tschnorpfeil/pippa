@@ -19,7 +19,7 @@ enum ArtifactChecks {
         if part == "guards" { await guards(check); return failures == 0 ? 0 : 1 }
         if part == "room" { await room(check); return failures == 0 ? 0 : 1 }
         if part == "answers" { await answers(check); return failures == 0 ? 0 : 1 }
-        if part == "list" { return await SidePanelChecks.run(only: part) }
+        if part == "list" || part == "questions" { return await SidePanelChecks.run(only: part) }
         if part == "reading" { await reading(check); return failures == 0 ? 0 : 1 }
         if part == "speed" { speed(check); return failures == 0 ? 0 : 1 }
         if part == "reminders" { await reminders(check); return failures == 0 ? 0 : 1 }

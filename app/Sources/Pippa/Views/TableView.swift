@@ -489,7 +489,7 @@ struct AnswerTable: View {
         } else {
             let state = answer.map { ArtifactLibrary.shared.table($0.version(block)) } ?? localState.wrappedValue
             VStack(alignment: .leading, spacing: Space.xxs) {
-                TableView(table: table, state: state, live: answer?.live == true, enlarge: answer.map { answer in { open(answer) } })
+                TableView(table: table, state: state, live: answer?.live == true, enlarge: answer?.enlarge(block))
                 if let answer {
                     HStack(spacing: Space.xxs) {
                         if !answer.live { TableSummary(table: table, state: state).layoutPriority(1) }
@@ -500,7 +500,7 @@ struct AnswerTable: View {
                                 ArtifactExportButton(kind: .table) { [title = ArtifactLibrary.shared.title(answer.version(block), in: answer.chat)] in
                                     ArtifactExport(table: table, sort: state.sort, title: title)
                                 }
-                                GhostButton(title: T("Enlarge", table: "Artifacts"), symbol: "arrow.up.left.and.arrow.down.right", compact: true) { open(answer) }
+                                GhostButton(title: T("Enlarge", table: "Artifacts"), symbol: "arrow.up.left.and.arrow.down.right", compact: true) { answer.enlarge(block)?() }
                             }
                             .opacity(hoverState.wrappedValue ? 1 : 0)
                         }
@@ -513,8 +513,6 @@ struct AnswerTable: View {
             .onHover { hovering in withAnimation(Theme.quick) { hoverState.wrappedValue = hovering } }
         }
     }
-
-    private func open(_ answer: AnswerContext) { ArtifactLibrary.shared.open(answer.version(block), in: answer.chat) }
 }
 
 /// Copies the table in the order on screen.

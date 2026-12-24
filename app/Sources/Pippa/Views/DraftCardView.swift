@@ -50,9 +50,7 @@ struct DraftCardView: View {
             if let answer, !answer.live, !island {
                 HStack(spacing: Space.xxs) {
                     ArtifactExportButton(kind: .draft) { [edit] in ArtifactExport(draft: edit) }
-                    GhostButton(title: T("Enlarge", table: "Artifacts"), symbol: "arrow.up.left.and.arrow.down.right", compact: true) {
-                        ArtifactLibrary.shared.open(answer.version(block), in: answer.chat)
-                    }
+                    GhostButton(title: T("Enlarge", table: "Artifacts"), symbol: "arrow.up.left.and.arrow.down.right", compact: true) { answer.enlarge(block)?() }
                 }
                 .opacity(hoverState.wrappedValue ? 1 : 0)
             }
