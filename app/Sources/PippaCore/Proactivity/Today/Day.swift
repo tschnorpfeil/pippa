@@ -21,6 +21,10 @@ public struct DayLine: Sendable, Equatable, Identifiable {
     public var isPressing: Bool
     /// Lower comes first.
     var rank: Int
+
+    public init(id: String, kind: Kind, title: String, detail: String, action: Action? = nil, isPressing: Bool = false, rank: Int = 0) {
+        self.id = id; self.kind = kind; self.title = title; self.detail = detail; self.action = action; self.isPressing = isPressing; self.rank = rank
+    }
 }
 
 /// The person's day in at most five lines, the most urgent first, and what to ask about it. Built from facts by code: no

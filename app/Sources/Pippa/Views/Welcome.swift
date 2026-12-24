@@ -3,21 +3,28 @@ import PippaCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The composer and shortcuts when ready, setup and local PDF tools before the first download.
+/// The composer, shortcuts and the person's day when ready, setup and local PDF tools before the first download.
 struct Welcome: View {
     @ObservedObject var chat: ChatModel
     @ObservedObject var setup: SetupModel
-    @ObservedObject private var proactivity = ProactivityCoordinator.shared
+    private let today: TodayModel
+    @ObservedObject private var day: DayModel
     @ObservedObject private var settingsModel = SettingsModel.shared
     private let focusTriggerState = State(initialValue: 0)
+
+    init(chat: ChatModel, setup: SetupModel, today: TodayModel = .shared) {
+        self.chat = chat; self.setup = setup; self.today = today
+        day = today.day
+    }
 
     /// First run with no AI ready yet: hide the dead composer and keep the One PDF file-drop path prominent instead.
     private var hidesComposer: Bool { setup.needsAttention && !setup.canAnswer }
 
-    /// What Pippa prepared, shown under the composer only while calm notices are on and something waits.
-    private var showsReady: Bool {
-        proactivity.settings.enabled && !proactivity.openMatters.isEmpty && !setup.needsAttention
-    }
+    private var showsDay: Bool { day.presence != .off && !setup.needsAttention && !setup.isCheckingInitialState }
+
+    /// Where the page starts when the day stands on it: from the window's height alone, never from what the day holds, so
+    /// the greeting and the composer stay where they are while it fills in. About centred with a day of three lines.
+    static func top(in height: CGFloat) -> CGFloat { max(Space.x4, ((height - 610) / 2).rounded()) }
 
     private var isDownloading: Bool {
         if case .downloading = setup.state { return true }
@@ -31,17 +38,20 @@ struct Welcome: View {
                     if setup.isCheckingInitialState {
                         checkingState
                     } else {
-                        mainContent
+                        mainContent(width: geometry.size.width)
                     }
                 }
                 .animation(Theme.arrive, value: setup.isCheckingInitialState)
-                .padding(.vertical, Space.x4)
+                .padding(.top, showsDay ? Self.top(in: geometry.size.height) : Space.x4)
+                .padding(.bottom, Space.x4)
                 .frame(maxWidth: .infinity)
                 // Center the complete introduction when there is room; shorter windows scroll naturally.
-                .frame(minHeight: geometry.size.height, alignment: .center)
+                .frame(minHeight: geometry.size.height, alignment: showsDay ? .top : .center)
             }
             .scrollIndicators(.never)
         }
+        .onAppear { day.appear() }
+        .onDisappear { day.disappear() }
     }
 
     private var checkingState: some View {
@@ -58,7 +68,7 @@ struct Welcome: View {
         .transition(.opacity)
     }
 
-    private var mainContent: some View {
+    private func mainContent(width: CGFloat) -> some View {
         VStack(spacing: Space.x3) {
             greeting
             if setup.needsAttention {
@@ -75,27 +85,29 @@ struct Welcome: View {
             } else {
                 Composer(chat: chat, setup: setup, focusTrigger: focusTriggerState.wrappedValue)
             }
-            if showsReady {
-                ReadyStrip(matters: Array(proactivity.openMatters.prefix(2)), coordinator: proactivity)
-                    .frame(maxWidth: Layout.cardMax)
-                    .padding(.horizontal, Layout.gutter)
-                    .transition(.opacity)
-            }
             if setup.canAnswer && !setup.needsAttention {
                 // Keep the field in place while typing. A shortcut must never replace a draft or send its files.
                 let idle = chat.composer.isEmpty && !chat.isAnswering && chat.review == nil
-                suggestionGrid
-                    .opacity(idle ? 1 : 0)
+                suggestionGrid(limit: showsDay && isNarrow(width) ? 2 : WelcomeTask.limit)
+                    // The day's own suggestions arrive with it; until then their place stays empty instead of changing words.
+                    .opacity(idle && (day.presence != .on || day.isSettled) ? 1 : 0)
                     .allowsHitTesting(idle)
                     .accessibilityHidden(!idle)
                     .disabled(!idle)
                     .animation(Theme.quick, value: idle)
+                    .animation(Theme.arrive, value: day.isSettled)
+            }
+            if showsDay {
+                DayCard(today: today, isNarrow: isNarrow(width))
+                    .frame(maxWidth: Layout.cardMax)
+                    .padding(.horizontal, Layout.gutter)
+                    .transition(.opacity)
             }
         }
         .animation(Theme.arrive, value: setup.needsAttention)
         .animation(Theme.arrive, value: hidesComposer)
         .animation(Theme.arrive, value: chat.attachments.isEmpty)
-        .animation(Theme.arrive, value: showsReady)
+        .animation(Theme.arrive, value: showsDay)
     }
 
     private var greeting: some View {
@@ -179,14 +191,23 @@ struct Welcome: View {
         chat.send()
     }
 
-    private var suggestions: [WelcomeTask] {
-        WelcomeTask.suggestions(sharing: settingsModel.isRestrictedOnline ? settingsModel.inferenceSettings.sharing : nil,
-                                frontApp: chat.frontApp, hasPreparedItems: showsReady)
-    }
+    /// One column: every line of the day needs two, and the shortcuts stand below each other.
+    private func isNarrow(_ width: CGFloat) -> Bool { width < 560 }
 
-    private var suggestionGrid: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: Space.m)], spacing: Space.m) {
-            ForEach(suggestions, id: \.self) { suggestion($0) }
+    private func suggestionGrid(limit: Int) -> some View {
+        let fromDay = day.presence == .on && !settingsModel.isRestrictedOnline ? day.day?.suggestions ?? [] : []
+        let tasks = WelcomeTask.suggestions(sharing: settingsModel.isRestrictedOnline ? settingsModel.inferenceSettings.sharing : nil,
+                                            frontApp: chat.frontApp, fromDay: fromDay.count + WelcomeTask.limit - limit)
+        // What is open in front comes first, then the day, then what always helps.
+        let front = tasks.prefix { $0 == .openEmail || $0 == .openPage }
+        return LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: Space.m)], spacing: Space.m) {
+            ForEach(front, id: \.self) { suggestion($0) }
+            ForEach(fromDay) { found in
+                SuggestionButton(symbol: found.kind == .reminders ? "checklist" : found.kind == .meeting ? "person.2" : "calendar", titles: found.titles) {
+                    askNow(found.question)
+                }
+            }
+            ForEach(tasks.dropFirst(front.count), id: \.self) { suggestion($0) }
         }
         .frame(maxWidth: Layout.cardMax)
         .padding(.horizontal, Layout.gutter)
@@ -196,23 +217,23 @@ struct Welcome: View {
     @ViewBuilder private func suggestion(_ task: WelcomeTask) -> some View {
         switch task {
         case .openEmail:
-            SuggestionButton(symbol: "envelope.open", title: T("Summarize this email", table: "App")) {
+            SuggestionButton(symbol: "envelope.open", titles: [T("Summarize this email", table: "App")]) {
                 askNow(T("Summarize the email I have open in Mail and tell me if anything needs a reply.", table: "Island"))
             }
         case .openPage:
-            SuggestionButton(symbol: "safari", title: T("Summarize this page", table: "App")) {
+            SuggestionButton(symbol: "safari", titles: [T("Summarize this page", table: "App")]) {
                 askNow(T("Summarize the web page I have open in Safari.", table: "Island"))
             }
         case .unansweredEmails:
-            SuggestionButton(symbol: "envelope", title: T("Emails to answer", table: "App")) {
+            SuggestionButton(symbol: "envelope", titles: [T("Emails to answer", table: "App")]) {
                 askNow(T("Which emails still need a reply from me?", table: "App"))
             }
         case .week:
-            SuggestionButton(symbol: "calendar", title: T("My week ahead", table: "App")) {
+            SuggestionButton(symbol: "calendar", titles: [T("My week ahead", table: "App")]) {
                 askNow(T("What’s on my calendar and reminders this week?", table: "App"))
             }
         case .explainLetter:
-            SuggestionButton(symbol: "doc.text.magnifyingglass", title: T("Explain a letter or bill…", table: "App")) {
+            SuggestionButton(symbol: "doc.text.magnifyingglass", titles: [T("Explain a letter or bill…", table: "App")]) {
                 let limited = settingsModel.isRestrictedOnline
                 let rules = settingsModel.inferenceSettings.sharing
                 var types: [UTType] = []
@@ -221,65 +242,23 @@ struct Welcome: View {
                 addFiles(types: types, prefill: T("Explain this document in plain words, what I need to do, and any deadlines.", table: "App"))
             }
         case .onePDF:
-            SuggestionButton(symbol: "doc.richtext", title: T("Photos into 1 PDF…", table: "App")) { addFiles(types: [.image, .pdf]) }
+            SuggestionButton(symbol: "doc.richtext", titles: [T("Photos into 1 PDF…", table: "App")]) { addFiles(types: [.image, .pdf]) }
         case .politeReply:
-            SuggestionButton(symbol: "square.and.pencil", title: T("Write a polite reply…", table: "App")) {
+            SuggestionButton(symbol: "square.and.pencil", titles: [T("Write a polite reply…", table: "App")]) {
                 chat.draft = T("Help me write a polite reply to:", table: "App") + " "
                 focusTriggerState.wrappedValue &+= 1
             }
         case .selectedEmail:
-            SuggestionButton(symbol: "envelope", title: T("Check the email selected in Mail…", table: "App")) { chat.share(.mail) }
+            SuggestionButton(symbol: "envelope", titles: [T("Check the email selected in Mail…", table: "App")]) { chat.share(.mail) }
         }
-    }
-}
-
-/// "Ready for you" under the composer: the newest prepared items with Open and Done, and the way to the rest.
-private struct ReadyStrip: View {
-    var matters: [ProactiveMatter]
-    var coordinator: ProactivityCoordinator
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: Space.m) {
-                Text(T("Ready for you", table: "Views")).font(Typo.callout.weight(.semibold)).foregroundStyle(Theme.ink)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: Space.m)
-                Button(T("See all in For You", table: "Views")) { coordinator.openDesk() }
-                    .pippa(.quiet).font(Typo.footnote.weight(.medium))
-            }
-            .padding(.horizontal, Space.card).padding(.top, Space.l).padding(.bottom, Space.s)
-            ForEach(matters) { matter in
-                SettingsDivider()
-                HStack(spacing: Space.ml) {
-                    Image(systemName: RoutineUI.kindIcon(matter.kind))
-                        .font(Typo.callout.weight(.medium)).foregroundStyle(Theme.accent).frame(width: 18)
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(matter.title).font(Typo.callout.weight(.medium)).foregroundStyle(Theme.ink).lineLimit(1)
-                        if !matter.summary.isEmpty {
-                            Text(matter.summary.split(whereSeparator: \.isNewline).first.map(String.init) ?? matter.summary)
-                                .font(Typo.footnote).foregroundStyle(Theme.ink2).lineLimit(1)
-                        }
-                    }
-                    .layoutPriority(1)
-                    Spacer(minLength: Space.m)
-                    ActionPill(title: T("Open", table: "Views"), primary: true) {
-                        coordinator.openInChat(matter, autoSend: false, surface: .panel)
-                    }
-                    ActionPill(title: T("Done", table: "Island")) { coordinator.markDone(matter, surface: .panel) }
-                }
-                .padding(.horizontal, Space.card).padding(.vertical, Space.ml)
-                .accessibilityElement(children: .contain)
-            }
-        }
-        .raised(Radius.card)
     }
 }
 
 /// One quiet line: a grey symbol and what it does.
 private struct SuggestionButton: View {
     var symbol: String
-    var title: String
+    /// The longest first; the first that fits on the line shows.
+    var titles: [String]
     var action: () -> Void
     private let hoverState = State(initialValue: false)
 
@@ -292,10 +271,11 @@ private struct SuggestionButton: View {
                     .foregroundStyle(Theme.ink2)
                     .frame(width: 20)
                     .accessibilityHidden(true)
-                Text(title)
-                    .font(Typo.callout)
-                    .foregroundStyle(Theme.ink)
-                    .lineLimit(1)
+                ViewThatFits(in: .horizontal) {
+                    ForEach(titles, id: \.self) { Text($0).lineLimit(1) }
+                }
+                .font(Typo.callout)
+                .foregroundStyle(Theme.ink)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, Space.l)
@@ -304,6 +284,7 @@ private struct SuggestionButton: View {
             .contentShape(shape)
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(titles.first ?? "")
         .onHover { hovering in withAnimation(Theme.quick) { hoverState.wrappedValue = hovering } }
     }
 }

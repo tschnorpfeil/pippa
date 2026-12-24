@@ -389,6 +389,7 @@ final class ChatModel: ObservableObject {
             }
             return
         }
+        TodayModel.shared.sent(text, withFiles: !files.isEmpty, opensConversation: current?.messages.isEmpty != false, in: id)
         if clearComposer { composer = ShareComposer(); frontApp = nil; problem = nil }
         if isAnswering {
             ensureConversation(id, text: text, files: files)

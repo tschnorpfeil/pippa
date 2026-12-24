@@ -6,12 +6,15 @@ import SwiftUI
 enum RoutineEditorSeed: Identifiable, Sendable {
     case blank
     case fromText(String)
+    /// A question the person keeps asking, at the time it usually comes.
+    case learned(String, ProactiveSchedule)
     case edit(ProactiveRoutine)
 
     var id: String {
         switch self {
         case .blank: "blank"
         case .fromText(let text): "text:" + text
+        case .learned(let question, _): "learned:" + question
         case .edit(let routine): "edit:" + routine.id.uuidString
         }
     }
@@ -665,6 +668,11 @@ struct RoutineForm {
                 instruction = text.trimmingCharacters(in: .whitespacesAndNewlines)
                 title = Self.suggestedTitle(from: instruction)
             }
+        case .learned(let question, let schedule):
+            apply(.customCheck)
+            instruction = question
+            title = Self.suggestedTitle(from: question)
+            load(.schedule(schedule))
         case .edit(let routine):
             existing = routine
             template = routine.template
