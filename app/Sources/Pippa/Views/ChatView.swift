@@ -16,6 +16,8 @@ struct ChatView: View {
     /// The list was hidden here, not by the person: it comes back by itself.
     private let autoHiddenSidebarState: State<Bool>
     private let windowWidthState = State<CGFloat?>(initialValue: nil)
+    /// How wide the person dragged the conversation list.
+    private let listWidthState = State(initialValue: PanelRoom.list)
     @ObservedObject private var proactivity = ProactivityCoordinator.shared
     /// "For You" instead of the conversation in the middle.
     private let forYouState: State<Bool>
@@ -39,7 +41,8 @@ struct ChatView: View {
     private var isShowingTranscript: Bool { !showingForYou && (chat.current?.messages.isEmpty == false) }
     private var offeredTabs: [SidePanelTab] { panel.offered(conversation: chat.currentID, showsTranscript: isShowingTranscript) }
     private var shownTab: SidePanelTab? { panel.shown(conversation: chat.currentID, showsTranscript: isShowingTranscript) }
-    private var windowWidth: CGFloat { windowWidthState.wrappedValue ?? SidePanelModel.compactBelow }
+    private var windowWidth: CGFloat { windowWidthState.wrappedValue ?? PanelRoom.compactBelow }
+    private var listWidth: CGFloat { max(PanelRoom.list, listWidthState.wrappedValue) }
     /// The conversation's title only: which AI answers lives quietly in the sidebar footer.
     private var title: String { showingForYou ? T("For You", table: "App") : chat.current?.title ?? "Pippa" }
 
@@ -47,6 +50,7 @@ struct ChatView: View {
         let _ = Self.redrawnForCheck?()
         NavigationSplitView(columnVisibility: columnVisibilityState.projectedValue) {
             Sidebar(chat: chat, setup: setup, showingForYou: forYouState.projectedValue)
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxX.rounded() } action: { listWidthState.wrappedValue = $0 }
                 .navigationSplitViewColumnWidth(min: 200, ideal: Layout.sidebarIdeal, max: 340)
         } detail: {
             Group {
@@ -58,7 +62,8 @@ struct ChatView: View {
                     Welcome(chat: chat, setup: setup)
                 }
             }
-            .frame(minWidth: SidePanelModel.minConversation, maxWidth: .infinity)
+            .frame(width: isCovered ? PanelRoom.minConversation : nil)
+            .frame(minWidth: isCovered ? 0 : shownTab == nil ? 320 : PanelRoom.minConversation, maxWidth: .infinity, alignment: .leading)
             .background(Color(nsColor: Theme.chatTint))
             .overlay { if dropFeedback.targeted { DropOverlay() } }
             .navigationTitle(title)
@@ -71,9 +76,9 @@ struct ChatView: View {
             // SwiftUI also says `false` when the panel hides by itself (⌘N, a conversation without this tab). That closes
             // nothing: only a panel on screen can be closed.
             .inspector(isPresented: Binding(get: { shownTab != nil }, set: { if !$0, shownTab != nil { panel.close() } })) {
-                let limit = SidePanelModel.limit(window: windowWidth)
-                SidePanel(model: panel, chat: chat, setup: setup, tab: shownTab ?? panel.tab, limit: limit)
-                    .inspectorColumnWidth(min: SidePanelModel.minWidth, ideal: min(panel.width, limit), max: limit)
+                let limit = PanelRoom.limit(window: windowWidth, list: listWidth)
+                SidePanel(model: panel, chat: chat, setup: setup, tab: shownTab ?? panel.tab, limit: limit, covers: isCovered)
+                    .inspectorColumnWidth(min: isCovered ? limit : SidePanelModel.minWidth, ideal: isCovered ? limit : min(panel.width, limit), max: limit)
                     .toolbar {
                         // At the trailing end, so both sit above the panel however wide it is.
                         ToolbarSpacer(.flexible)
@@ -127,6 +132,7 @@ struct ChatView: View {
             forYouState.wrappedValue = false
             panel.browser.selectConversation(id)
         }
+        .worksWithAnswers(of: chat)
         .onChange(of: setup.needsAttention) { _, _ in syncSidebar() }
         .onChange(of: chat.conversations.isEmpty) { _, _ in syncSidebar() }
         .onChange(of: proactivity.openChatToken) { _, _ in forYouState.wrappedValue = false }
@@ -161,8 +167,11 @@ struct ChatView: View {
         .accessibilityValue(count > 0 ? T("%lld read or changed", table: "App", count) : "")
     }
 
+    /// The panel stands where the conversation was: the window is too small for both.
+    private var isCovered: Bool { shownTab != nil && PanelRoom.covers(window: windowWidth, list: listWidth) }
+
     /// The panel took the list's room in a narrow window.
-    private var panelNeedsRoom: Bool { shownTab != nil && windowWidth < SidePanelModel.compactBelow }
+    private var panelNeedsRoom: Bool { shownTab != nil && windowWidth < PanelRoom.compactBelow }
 
     /// Hides the list on a first run and while the panel needs its room, and brings it back afterwards.
     private func syncSidebar(animated: Bool = true) {

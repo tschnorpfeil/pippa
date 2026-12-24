@@ -3,14 +3,17 @@ import Foundation
 /// Markdown as a Word document. AppKit's own OOXML export drops headings, lists and tables, so the parts are written here:
 /// real heading styles, numbered and bulleted lists, and tables whose heading row repeats on each page.
 enum DOCXWriter {
-    static func data(markdown: String, paper: PaperSize) -> Data {
+    static func data(markdown: String, paper: PaperSize) -> Data { data(blocks: MarkdownBlock.parse(markdown), pictures: [:], paper: paper) }
+
+    /// `pictures`: what stands for an artifact, by the place of its block.
+    static func data(blocks: [MarkdownBlock], pictures: [Int: [DocumentPicture]], paper: PaperSize) -> Data {
         var body = ""
         // One numbering instance per unbroken count; a new one where the numbers jump.
         var starts: [(level: Int, number: Int)] = []
         var numbers = ListNumbers()
         var counting: [Int: (id: Int, shown: Int)] = [:]
-        var links: [URL] = []
-        for block in MarkdownBlock.parse(markdown) {
+        var links: [URL] = [], media: [Data] = []
+        for (place, block) in blocks.enumerated() {
             if case .list = block {} else { numbers.reset(); counting = [:] }
             switch block {
             case .paragraph(let text): body += paragraph(text, links: &links)
@@ -18,6 +21,11 @@ enum DOCXWriter {
             case .list(let items, let ordered):
                 for item in items {
                     let level = min(item.indent, 2)
+                    if let check = item.check {
+                        body += paragraph((check.done ? "☑ " : "☐ ") + item.text, style: "ListParagraph",
+                                          extra: "<w:ind w:left=\"\(360 * (level + 1))\" w:hanging=\"360\"/>", links: &links)
+                        continue
+                    }
                     var id = 1
                     if ordered {
                         let shown = numbers.next(item)
@@ -31,6 +39,13 @@ enum DOCXWriter {
                 }
             case .quote(let text): body += paragraph(text, style: "Quote", links: &links)
             case .code(let code): body += "<w:p><w:pPr><w:pStyle w:val=\"Code\"/></w:pPr>\(run(code, font: "Menlo"))</w:p>"
+            case .artifact where pictures[place]?.isEmpty == false:
+                for picture in pictures[place]! {
+                    media.append(picture.png)
+                    // A line's own height is added to it: a little less than the page.
+                    body += self.picture(picture, number: media.count, size: picture.size(textWidth: paper.textWidth, pageHeight: paper.height - paper.margins.top - paper.margins.bottom - 24))
+                }
+            case .artifact(let artifact) where artifact.kind == .draft: body += "<w:p><w:pPr><w:pStyle w:val=\"Draft\"/></w:pPr>\(run(artifact.source))</w:p>"
             case .artifact(let artifact): body += "<w:p><w:pPr><w:pStyle w:val=\"Code\"/></w:pPr>\(run(artifact.source, font: "Menlo"))</w:p>"
             case .table(let header, let rows): body += table(header, rows, width: paper.textWidth, links: &links)
             case .rule: body += "<w:p><w:pPr><w:pBdr><w:bottom w:val=\"single\" w:sz=\"6\" w:space=\"1\" w:color=\"BBBBBB\"/></w:pBdr></w:pPr></w:p>"
@@ -40,15 +55,17 @@ enum DOCXWriter {
         let m = paper.margins
         let section = "<w:sectPr><w:pgSz w:w=\"\(twips(paper.width))\" w:h=\"\(twips(paper.height))\"/>"
             + "<w:pgMar w:top=\"\(twips(m.top))\" w:right=\"\(twips(m.right))\" w:bottom=\"\(twips(m.bottom))\" w:left=\"\(twips(m.left))\" w:header=\"708\" w:footer=\"708\" w:gutter=\"0\"/></w:sectPr>"
-        let document = prolog + "<w:document xmlns:w=\"\(w)\" xmlns:r=\"\(officeRels)\"><w:body>\(body)\(section)</w:body></w:document>"
+        let document = prolog + "<w:document xmlns:w=\"\(w)\" xmlns:r=\"\(officeRels)\" xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\" xmlns:a=\"\(drawing)/main\" xmlns:pic=\"\(drawing)/picture\"><w:body>\(body)\(section)</w:body></w:document>"
 
         let relations = prolog + "<Relationships xmlns=\"\(packageRels)\">"
             + "<Relationship Id=\"rId1\" Type=\"\(officeRels)/styles\" Target=\"styles.xml\"/>"
             + "<Relationship Id=\"rId2\" Type=\"\(officeRels)/numbering\" Target=\"numbering.xml\"/>"
             + links.enumerated().map { "<Relationship Id=\"rLink\($0.offset)\" Type=\"\(officeRels)/hyperlink\" Target=\"\(ZipWriter.escape($0.element.absoluteString))\" TargetMode=\"External\"/>" }.joined()
+            + media.indices.map { "<Relationship Id=\"rImage\($0 + 1)\" Type=\"\(officeRels)/image\" Target=\"media/image\($0 + 1).png\"/>" }.joined()
             + "</Relationships>"
         let types = prolog + "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">"
             + "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/>"
+            + (media.isEmpty ? "" : "<Default Extension=\"png\" ContentType=\"image/png\"/>")
             + "<Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/>"
             + "<Override PartName=\"/word/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml\"/>"
             + "<Override PartName=\"/word/numbering.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml\"/></Types>"
@@ -57,12 +74,22 @@ enum DOCXWriter {
             ("[Content_Types].xml", Data(types.utf8)), ("_rels/.rels", Data(rootRelations.utf8)),
             ("word/document.xml", Data(document.utf8)), ("word/styles.xml", Data(styles.utf8)),
             ("word/numbering.xml", Data(numbering(starts).utf8)), ("word/_rels/document.xml.rels", Data(relations.utf8)),
-        ])
+        ] + media.enumerated().map { ("word/media/image\($0.offset + 1).png", $0.element) })
+    }
+
+    /// A paragraph with one picture that is part of the file.
+    private static func picture(_ picture: DocumentPicture, number: Int, size: (width: Double, height: Double)) -> String {
+        let extent = "cx=\"\(Int(size.width * 12_700))\" cy=\"\(Int(size.height * 12_700))\"", name = "id=\"\(number)\" name=\"Picture \(number)\""
+        return "<w:p><w:pPr><w:spacing w:before=\"120\" w:after=\"120\" w:line=\"240\" w:lineRule=\"auto\"/></w:pPr><w:r><w:drawing><wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\"><wp:extent \(extent)/>"
+            + "<wp:docPr \(name) descr=\"\(ZipWriter.escape(picture.alt))\"/><a:graphic><a:graphicData uri=\"\(drawing)/picture\"><pic:pic>"
+            + "<pic:nvPicPr><pic:cNvPr \(name)/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed=\"rImage\(number)\"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>"
+            + "<pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext \(extent)/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"
     }
 
     private static let prolog = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
     private static let w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
     private static let officeRels = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    private static let drawing = "http://schemas.openxmlformats.org/drawingml/2006"
     private static let packageRels = "http://schemas.openxmlformats.org/package/2006/relationships"
 
     /// One run; line breaks become `<w:br/>`.
@@ -130,6 +157,7 @@ enum DOCXWriter {
             + heading(1, 32) + heading(2, 26) + heading(3, 22)
             + style("ListParagraph", "List Paragraph", "<w:spacing w:after=\"60\"/>", "")
             + style("Quote", "Quote", "<w:ind w:left=\"360\"/>", "<w:color w:val=\"555555\"/>")
+            + style("Draft", "Draft", "<w:pBdr><w:left w:val=\"single\" w:sz=\"12\" w:space=\"8\" w:color=\"BFBFBF\"/></w:pBdr><w:ind w:left=\"240\"/>", "")
             + style("Code", "Code", "<w:spacing w:after=\"140\" w:line=\"240\" w:lineRule=\"auto\"/>", "<w:sz w:val=\"18\"/>")
             + style("TableText", "Table Text", "<w:spacing w:before=\"40\" w:after=\"40\"/>", "<w:sz w:val=\"19\"/>")
             + "</w:styles>"

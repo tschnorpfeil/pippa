@@ -94,6 +94,13 @@ if CommandLine.arguments.dropFirst().contains("--check-approvals") {
     }
     app.run()
 }
+// `Pippa --check-artifacts [files|guards|dark|work|panel|answers|speed|reading|list|reminders]`: the artifact part of `--check-approvals`
+// alone, or one piece of it.
+if let index = CommandLine.arguments.firstIndex(of: "--check-artifacts") {
+    let part = CommandLine.arguments.dropFirst(index + 1).first
+    Task { @MainActor in exit(await ArtifactChecks.run(only: part)) }
+    app.run()
+}
 // `Pippa --check-island [folder]`: how the island moves and how it closes, on the real island with made-up content; the
 // folder gets the film.
 if let index = CommandLine.arguments.firstIndex(of: "--check-island") {

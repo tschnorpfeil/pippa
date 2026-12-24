@@ -1,22 +1,26 @@
 import AppKit
 import PippaCore
 import SwiftUI
-import UniformTypeIdentifiers
 
-/// A picture inside an answer: a chart, an SVG drawing or HTML. Its buttons (code or table, copy, save) show on hover.
+/// A picture inside an answer: a chart, an SVG drawing or HTML. Its buttons (code or table, copy, export, enlarge) show
+/// on hover.
 struct ArtifactView: View {
     var artifact: Artifact
     var style: MarkdownStyle
     /// A chart is read once, when its block is styled (`MarkdownRender`).
     var chart: ChartSpec?
+    /// Its place in the answer.
+    var block: Int
+    @Environment(\.answer) private var answer
     private let hoverState = State(initialValue: false)
     private let sourceState = State(initialValue: false)
     private let copiedState = State(initialValue: false)
+    private let tableState = State(initialValue: TableState())
     private let heightState: State<CGFloat>
-    @Environment(\.colorScheme) private var scheme
+    private let stillState = State(initialValue: false)
 
-    init(artifact: Artifact, chart: ChartSpec?, style: MarkdownStyle) {
-        self.artifact = artifact; self.chart = chart; self.style = style
+    init(artifact: Artifact, chart: ChartSpec?, style: MarkdownStyle, block: Int = 0) {
+        self.artifact = artifact; self.chart = chart; self.style = style; self.block = block
         heightState = State(initialValue: ArtifactWebView.heights.object(forKey: artifact.source as NSString).map { CGFloat($0.doubleValue) } ?? 200)
     }
 
@@ -24,7 +28,7 @@ struct ArtifactView: View {
         if style.island && chart == nil {
             // Too narrow for a drawing: the window has it.
             Button { Island.shared.openChat() } label: {
-                Label(T("Picture – open in Pippa", table: "App"), systemImage: symbol)
+                Label(T("Picture – open in Pippa", table: "App"), systemImage: ArtifactLibrary.symbol(.picture(artifact)))
                     .font(style.body).padding(.horizontal, Space.l).padding(.vertical, Space.m)
                     .background(Theme.fill2, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
                     .contentShape(Rectangle())
@@ -35,32 +39,25 @@ struct ArtifactView: View {
         }
     }
 
-    private var symbol: String { artifact.kind == .chart ? "chart.bar" : artifact.kind == .svg ? "scribble.variable" : "macwindow" }
-
     private var card: some View {
         let shape = RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
         return VStack(alignment: .leading, spacing: 0) {
             if let chart {
-                // The table comes without a frame of its own inside the card.
                 VStack(alignment: .leading, spacing: Space.l) {
-                    if !chart.title.isEmpty { Text(chart.title).font(style.island ? style.heading(3) : Typo.headline).padding(.trailing, 90) }
+                    if !chart.title.isEmpty { Text(chart.title).font(style.island ? style.heading(3) : Typo.headline) }
                     if let drawing = chart.drawing, !sourceState.wrappedValue {
                         ArtifactChart(spec: chart, drawing: drawing, island: style.island)
                     } else {
-                        table(chart)
+                        TableView(table: RenderedTable(numbers: ChartNumbers.table(chart), island: style.island), state: tableState.wrappedValue,
+                                  island: style.island, enlarge: enlarge)
                     }
                 }
                 .padding(style.island ? Space.l : Space.xl)
             } else if sourceState.wrappedValue {
-                ScrollView([.horizontal, .vertical]) {
-                    Text(artifact.source).font(style.code).lineSpacing(3)
-                        .padding(Space.l).frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .frame(height: min(max(heightState.wrappedValue, 160), 400))
+                ArtifactSource(artifact: artifact).frame(height: min(max(heightState.wrappedValue, 160), 400))
             } else {
-                ArtifactWebView(artifact: artifact, height: heightState.projectedValue)
-                    .frame(height: heightState.wrappedValue)
-                    .background(.white)
+                ArtifactWebView(artifact: artifact, height: heightState.projectedValue, isStill: stillState.projectedValue).frame(height: heightState.wrappedValue)
+                if stillState.wrappedValue { StillNote() }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -71,95 +68,77 @@ struct ArtifactView: View {
         .onHover { hovering in withAnimation(Theme.quick) { hoverState.wrappedValue = hovering } }
     }
 
+    private var enlarge: (() -> Void)? {
+        answer.map { answer in { ArtifactLibrary.shared.open(answer.version(block), in: answer.chat) } }
+    }
+
     private var buttons: some View {
         let shown = hoverState.wrappedValue || copiedState.wrappedValue || sourceState.wrappedValue
         return HStack(spacing: 0) {
             if chart?.drawing != nil || chart == nil {
-                let title = !sourceState.wrappedValue ? (chart == nil ? T("Show Code", table: "App") : T("Show Table", table: "App"))
-                    : T("Show Picture", table: "App")
-                button(sourceState.wrappedValue ? "eye" : chart == nil ? "chevron.left.forwardslash.chevron.right" : "tablecells", title) {
+                GhostButton(title: ArtifactSource.toggleTitle(chart: chart != nil, shown: sourceState.wrappedValue),
+                            symbol: ArtifactSource.toggleSymbol(chart: chart != nil, shown: sourceState.wrappedValue), compact: true) {
                     sourceState.wrappedValue.toggle()
                 }
             }
-            button(copiedState.wrappedValue ? "checkmark" : "doc.on.doc", T("Copy", table: "App")) {
-                CopyButton.copy(chart.map(Self.tabbed) ?? artifact.source, flag: copiedState)
+            ArtifactCopyButton(artifact: artifact, chart: chart, copiedState: copiedState)
+            ArtifactExportButton(kind: ArtifactExport.kind(artifact, chart)) {
+                ArtifactExport(picture: artifact, chart: chart, title: AnswerArtifact.all(in: [.artifact(artifact)]).first.map(ArtifactLibrary.title) ?? "")
             }
-            button("square.and.arrow.down", T("Save…", table: "App"), action: save)
+            if let enlarge { GhostButton(title: T("Enlarge", table: "Artifacts"), symbol: "arrow.up.left.and.arrow.down.right", compact: true, action: enlarge) }
         }
+        .padding(.horizontal, Space.xxs)
         .glass(Radius.row, interactive: true)
         .padding(Space.s)
         .opacity(shown ? 1 : 0)
     }
+}
 
-    private func button(_ symbol: String, _ title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol).font(Typo.caption.weight(.medium)).foregroundStyle(Theme.ink2)
-                .contentTransition(.symbolEffect(.replace))
-                .frame(width: 28, height: 26).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain).help(title).accessibilityLabel(title)
+/// Under a page that could not be made safe to press, where its picture stands (`ShutPage`).
+struct StillNote: View {
+    var body: some View {
+        Text(T("Shown as a picture: this page couldn’t be made safe to click.", table: "Artifacts"))
+            .font(Typo.footnote).foregroundStyle(Theme.ink3).fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, Space.l).padding(.vertical, Space.s)
     }
+}
 
-    // MARK: The numbers
+/// Copies a drawing's code, or a chart's numbers as a table for a spreadsheet.
+struct ArtifactCopyButton: View {
+    var artifact: Artifact
+    var chart: ChartSpec?
+    var copiedState: State<Bool>
 
-    private func table(_ chart: ChartSpec) -> some View {
-        // Every cell is laid out at once: a long table shows its beginning, Copy and Save have all of it.
-        let shown = max(20, 1000 / (chart.series.count + 1)), more = chart.labels.count - shown
-        let text = Self.cells(chart, rows: shown)
-        return ScrollView(.vertical) {
-            VStack(alignment: .leading, spacing: Space.m) {
-                MarkdownTable(header: text[0].map { AttributedString($0) }, rows: text.dropFirst().map { $0.map { AttributedString($0) } },
-                              numeric: text[0].indices.map { $0 > 0 }, font: style.cell)
-                if more > 0 { Text(T("%lld more rows – Copy has them all", table: "App", more)).font(Typo.footnote).foregroundStyle(Theme.ink3) }
+    var body: some View {
+        GhostButton(title: copiedState.wrappedValue ? T("Copied", table: "App") : chart == nil ? T("Copy Code", table: "Artifacts") : T("Copy Table", table: "Artifacts"),
+                    symbol: copiedState.wrappedValue ? "checkmark" : "doc.on.doc", compact: true) {
+            if let chart {
+                TableClipboard.copy(ChartNumbers.table(chart))
+                CopyButton.confirm(copiedState)
+            } else {
+                CopyButton.copy(artifact.source, flag: copiedState)
             }
         }
-        .frame(maxHeight: 400).fixedSize(horizontal: false, vertical: true)
     }
+}
 
-    private static func cells(_ chart: ChartSpec, rows: Int = .max) -> [[String]] {
-        let head = [""] + chart.series.enumerated().map { index, row in
-            row.name.isEmpty ? (chart.series.count == 1 ? T("Value", table: "App") : T("Series %lld", table: "App", index + 1)) : row.name
-        }
-        return [head] + chart.labels.indices.prefix(rows).map { index in
-            [chart.labels[index]] + chart.series.map { $0.values[index].map { ArtifactChart.number($0, in: chart) } ?? "–" }
-        }
-    }
+/// The code behind a drawing.
+struct ArtifactSource: View {
+    var artifact: Artifact
 
-    /// Copied as a spreadsheet takes it.
-    private static func tabbed(_ chart: ChartSpec) -> String { cells(chart).map { $0.joined(separator: "\t") }.joined(separator: "\n") }
-
-    // MARK: Save
-
-    private func save() {
-        // A chart too large for a picture saves its numbers.
-        let numbers = chart.flatMap { $0.drawing == nil ? Self.tabbed($0) : nil }
-        let type: UTType = numbers != nil ? .tabSeparatedText : artifact.kind == .chart ? .png : artifact.kind == .svg ? .svg : .html
-        let title = (chart?.title ?? "").components(separatedBy: CharacterSet(charactersIn: "/:\n")).joined(separator: "-")
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [type]
-        panel.nameFieldStringValue = title.isEmpty ? T("Picture", table: "App") : String(title.prefix(80))
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            guard let data = numbers.map({ Data($0.utf8) }) ?? (chart == nil ? Data(ArtifactPage.file(artifact).utf8) : png()) else { throw CocoaError(.fileWriteUnknown) }
-            try data.write(to: url, options: .atomic)
-        } catch {
-            NSAlert(error: error).runModal()
+    var body: some View {
+        ScrollView([.horizontal, .vertical]) {
+            Text(artifact.source).font(Typo.code).lineSpacing(3).foregroundStyle(Theme.ink).textSelection(.enabled)
+                .padding(Space.l).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
-    /// The chart as a picture for a document or an email: always light, twice the size of the screen.
-    func png() -> Data? {
-        guard let chart, let drawing = chart.drawing else { return nil }
-        let picture = VStack(alignment: .leading, spacing: Space.xl) {
-            if !chart.title.isEmpty { Text(chart.title).font(Typo.headline).foregroundStyle(Theme.ink) }
-            ArtifactChart(spec: chart, drawing: drawing)
-        }
-        .padding(Space.x3).frame(width: 720).background(.white).environment(\.colorScheme, .light)
-        let renderer = ImageRenderer(content: picture)
-        renderer.scale = 2
-        var image: CGImage?
-        (NSAppearance(named: .aqua) ?? NSApp.effectiveAppearance).performAsCurrentDrawingAppearance { image = renderer.cgImage }
-        return image.flatMap { NSBitmapImageRep(cgImage: $0).representation(using: .png, properties: [:]) }
+    static func toggleTitle(chart: Bool, shown: Bool) -> String {
+        shown ? T("Show Picture", table: "App") : chart ? T("Show Table", table: "App") : T("Show Code", table: "App")
+    }
+
+    static func toggleSymbol(chart: Bool, shown: Bool) -> String {
+        shown ? "eye" : chart ? "tablecells" : "chevron.left.forwardslash.chevron.right"
     }
 }
 
