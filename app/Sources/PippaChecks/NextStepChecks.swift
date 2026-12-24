@@ -44,6 +44,8 @@ func runNextStepChecks() async {
         // A deadline of the person's own that she read: the day stands right behind the words for it.
         .init(name: "a payment deadline", text: "Die Nachzahlung von 184,37 € ist bis zum 15. November 2026 zu überweisen.", dates: ["15. November 2026"], expects: [.reminder]),
         .init(name: "what the person has to do", text: "Du musst den Betrag bis spätestens 15. November 2026 überweisen.", dates: ["15. November 2026"], expects: [.reminder]),
+        .init(name: "an amount with a comma on the way", text: "Du musst die Nachzahlung von **1.184,37 €** bis zum 15. November 2026 überweisen.", dates: ["15. November 2026"], expects: [.reminder]),
+        .init(name: "a new part of the sentence on the way", text: "Du musst nur unterschreiben, die Versicherung zahlt bis zum 15. November 2026.", dates: ["15. November 2026"], expects: []),
         .init(name: "a deadline by its word", text: "**Frist:** 30.11.2026 für den Einspruch.", dates: ["30.11.2026"], expects: [.reminder]),
         .init(name: "a deadline in a table", text: "| Was | Wann |\n|---|---|\n| Zahlungsfrist | 20.11.2026 |", dates: ["20.11.2026"], expects: [.reminder]),
         .init(name: "payable by", text: "Der Betrag ist zahlbar bis zum 20. November 2026.", dates: ["20. November 2026"], expects: [.reminder]),

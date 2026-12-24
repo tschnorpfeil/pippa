@@ -93,8 +93,10 @@ public enum AnswerNextSteps {
     ]
     /// Only "until": whose deadline it is, the words around it say.
     private static let until = #"(bis( spätestens)?( zum)?|spätestens (bis zum|am)|by|no later than)"#
+    /// The same part of the sentence. The comma of "184,37 €" does not end it.
+    private static let within = #"([^,;:.]|[,;:.](?! ))*"#
     /// The person has to do something, in the same part of the sentence.
-    private static let yours = #"(du musst|you must|you have to|you need to|bitte (überweis|zahl|bezahl|begleich|reich|send|schick|antwort|meld|kündig|unterschreib)\p{L}*|please (pay|transfer|submit|send|return|reply|respond|register|apply|sign|cancel)) [^,;:.]*"#
+    private static let yours = #"(du musst|you must|you have to|you need to|bitte (überweis|zahl|bezahl|begleich|reich|send|schick|antwort|meld|kündig|unterschreib)\p{L}*|please (pay|transfer|submit|send|return|reply|respond|register|apply|sign|cancel)) "# + within
     /// "… ist bis zum … zu zahlen".
     private static let toDo = #"^ (zu (zahlen|bezahlen|überweisen|begleichen|entrichten)|einzureichen|abzugeben|zurückzugeben|zurückzuschicken)(?!\p{L})"#
     /// Said about a deadline, these mean there is none, or none any more.
@@ -172,7 +174,7 @@ public enum AnswerNextSteps {
         func ends(_ pattern: String) -> Bool { before.range(of: (pattern.hasPrefix("^") ? "" : #"(^|[^\p{L}])"#) + pattern + "$", options: .regularExpression) != nil }
         if ends(span) { return false }
         if deadlines.contains(where: ends) { return true }
-        return ends(yours + "(?<= )" + until) || ends("(ist|sind) [^,;:.]*(?<= )" + until) && after.range(of: toDo, options: .regularExpression) != nil
+        return ends(yours + "(?<= )" + until) || ends("(ist|sind) " + within + "(?<= )" + until) && after.range(of: toDo, options: .regularExpression) != nil
     }
 
     // MARK: A mail, a file, a table

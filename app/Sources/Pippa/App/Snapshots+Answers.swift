@@ -88,14 +88,14 @@ extension SnapshotArea {
 }
 
 @MainActor
-private extension Snapshots {
+extension Snapshots {
     /// A deadline from the letter, two mails that wait and a table: three steps.
     static func sampleNextSteps() -> [Conversation] {
         let soon = Calendar.current.date(byAdding: .day, value: 18, to: Date()) ?? Date()
         let day = DateFormatter()
         day.locale = Locale(identifier: "de_DE"); day.dateFormat = "d. MMMM yyyy"
         var answer = ChatMessage(role: .assistant, text: """
-        Die Nachzahlung von **184,37 €** ist spätestens am \(day.string(from: soon)) fällig. So haben sich die Kosten entwickelt:
+        Du musst die Nachzahlung von **184,37 €** bis zum \(day.string(from: soon)) überweisen. So haben sich die Kosten entwickelt:
 
         | Jahr | Heizung | Wasser |
         |---|---:|---:|
@@ -117,7 +117,10 @@ private extension Snapshots {
             ChatMessage(role: .user, text: "Was muss ich wegen der Nebenkosten noch tun?"), answer,
         ])]
     }
+}
 
+@MainActor
+private extension Snapshots {
     static func sampleWork(done: Bool) -> [Conversation] {
         var answer = ChatMessage(role: .assistant, text: done ? "Alle drei Angebote enthalten den Transport; nur Umzug Meier nennt einen festen Preis." : "")
         answer.steps = [step("w1", "search_files", ["query": "Angebot Umzug"], seconds: 1), step("w2", "mail_search", ["query": "Umzug"], seconds: 3),
