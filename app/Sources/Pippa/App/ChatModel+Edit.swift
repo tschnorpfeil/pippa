@@ -37,9 +37,12 @@ extension ChatModel {
     var editScope: EditScope? {
         guard let editing, let messages = current?.messages, let index = messages.firstIndex(where: { $0.id == editing }) else { return nil }
         let below = messages[index...].filter { $0.role == .assistant }
-        return EditScope(index: index, answers: below.count, keepsChanges: below.contains { answer in
-            answer.receipts.contains { $0.outcome == "done" && $0.undo != "removed" } || (answer.run?.undoable ?? 0) > 0
-        })
+        return EditScope(index: index, answers: below.count, keepsChanges: below.contains(where: Self.keepsChanges))
+    }
+
+    /// Something this answer changed on the Mac is still as it left it: it stays, but its Undo goes with the answer.
+    static func keepsChanges(_ answer: ChatMessage) -> Bool {
+        answer.receipts.contains { $0.outcome == "done" && $0.undo != "removed" } || (answer.run?.undoable ?? 0) > 0
     }
 
     /// A question as the message field holds it, to take its place. Text selected in another app is a passage there; what it

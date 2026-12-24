@@ -83,7 +83,8 @@ in the page (`WKBrowserSession+Presence.swift`). Files are asked about by name, 
 (`BrowserDownloads`); a no lasts until the person uses the page or asks something new. In the local window (`WKBrowserSession`), each conversation keeps its own browser tab on
 `WKWebsiteDataStore.default()` (at most 3 live `WKWebView`s, evicting the oldest idle tab while keeping its URL and
 title), supports real child-window OAuth popups under the same URL and private-DNS guards, and lets web source chips
-open directly in Pippa's browser panel.
+open directly in Pippa's browser panel. A page opened before the first question goes with the conversation once that has a
+name (`renameConversation`), as it stands.
 
 **Run journal.** `app/Sources/PippaCore/RunJournal.swift` writes one row per action into `journal.sqlite` before the
 action starts, as `dispatched`, and after it reads the object back from its source (a mail by Message-ID in the target
@@ -162,7 +163,9 @@ tool is registered (`PiNativeReadiness`).
 turns them into one line per call that changed something, never from model text: `move_files` to the Trash is a
 trash line, any other destination a move. Cards for mail, expandable unsent Mail drafts (`MailDraftCardView`, with
 preview, Copy and **Open in Mail**, never direct send), events, reminders, photos and prepared PDFs come from the
-in-process MCP server's own read and write notes (`PippaMCPService`). Answered approvals and `ask` choices stay as
+in-process MCP server's own read and write notes (`PippaMCPService`). In a window where the side panel covers the
+conversation, it steps aside until a question there is answered, and Escape is a no only once the answers have been in
+sight for a second (`QuestionCard`). Answered approvals and `ask` choices stay as
 dimmed read-only `AnsweredQuestion` rows on `ChatMessage`.
 
 **Artifacts.** Charts, SVG drawings, HTML pages, drafts and tables are blocks of an answer (`MarkdownBlock`,
@@ -199,8 +202,10 @@ or a table that clearly goes on; when unsure, separate. `ArtifactWorkspace` is t
   hand-over: a tick (`MarkdownBlock.tick`) and a corrected draft (`MarkdownBlock.replaceDraft`). `DraftEdit` keeps the first
   wording for Show Original, `ChatMessage.known` the text Pi knows; each question tells Pi the difference
   (`AnswerChanges`) until it has answered one (`ChatModel.told`). An online AI without Mac access gets only typed words. An
-  answer still being written takes neither. Ask Again asks first when such work would go. **Add to Reminders** runs
-  `reminder_add`'s writer with its journal, receipts and Undo.
+  answer still being written takes neither, and does not open in the panel. What is typed is on disk once the typing pauses
+  or the conversation is left (`ChatModel.saveSoon`). Ask Again asks first when such work would go, or Undo for what the
+  answer changed on the Mac (`ChatModel.keepsChanges`, as for an edit). **Add to Reminders** runs `reminder_add`'s writer
+  with its journal, receipts and Undo.
 - *Export.* `ArtifactExport` paints drawings with the same shut web view, always on a light ground, and hands them to the
   document writers as finished pictures (`DocumentPicture`); tables stay tables.
 
@@ -418,7 +423,7 @@ scripts/while-locked.sh app/.build/debug/Pippa --check-approvals        # questi
 scripts/while-locked.sh app/.build/debug/Pippa --check-answers [turns|window]    # the part of it about answers: words arriving, selection, next steps, editing; turns: what an edit, a quit, another AI or a correction must not lose
 scripts/while-locked.sh app/.build/debug/Pippa --bench-answer           # main-thread time and lag of an arriving answer, three recorded patterns
 PIPPA_KEYBOARD_CHECKS=1 scripts/while-locked.sh app/.build/debug/Pippa --check-approvals        # only ⌘K, @, /, what may leave the Mac, deleting with Undo
-scripts/while-locked.sh app/.build/debug/Pippa --check-artifacts [files|guards|dark|work|panel|answers|room|speed|reading|list|reminders]    # its artifact part alone (list: beside a wide conversation list); PIPPA_ARTIFACT_PICTURES=<folder> keeps the pictures
+scripts/while-locked.sh app/.build/debug/Pippa --check-artifacts [files|guards|dark|work|panel|answers|room|speed|reading|list|questions|reminders]    # its artifact part alone (list: beside a wide conversation list; questions: one that comes under the panel); PIPPA_ARTIFACT_PICTURES=<folder> keeps the pictures
 scripts/while-locked.sh app/.build/debug/Pippa --check-browser          # only the browser part of it: invented and hostile pages, no network, and filling in from the Vault
 PIPPA_VAULT_CHECKS=1 app/.build/debug/PippaChecks                       # only the Vault: the filter, every road out of a page, each way a filling can go wrong
 app/.build/debug/Pippa --snapshot <folder>                              # sample windows as PNGs, no system glass
