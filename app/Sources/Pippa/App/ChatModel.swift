@@ -74,6 +74,8 @@ struct ChatMessage: Codable, Identifiable, Equatable {
     var facts: [String]?
     /// Read-only records of Pi questions answered or cancelled during this assistant message.
     var answeredQuestions: [AnsweredQuestion]?
+    /// Answer: `remember` refused a number, and this is its kind (`VaultKind`). Never the number.
+    var vaultOffer: String?
     /// Answer: drafts in it the person corrected, with their first wording; the text has them as corrected.
     var drafts: [DraftEdit]?
     /// Answer: its text as Pi knows it, while the person has changed it since (`ChatModel.change`).
@@ -1044,6 +1046,7 @@ final class ChatModel: ObservableObject {
             if let fields = PiToolFailure.fields(tool: name, isError: isError, result: result) {
                 DiagnosticsLog.shared.event("pi-werkzeug", fields)
             }
+            if let kind = VaultPage.offer(tool: name, isError: isError, result: result) { updateLast(in: id) { $0.vaultOffer = kind.rawValue } }
             let failed = isError || (outcome.map { $0 != .done } ?? false)
             let label = stepLabels.removeValue(forKey: call)
             let notes = pendingNotes.removeValue(forKey: call)

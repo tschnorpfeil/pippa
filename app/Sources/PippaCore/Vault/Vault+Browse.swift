@@ -1,0 +1,169 @@
+import Foundation
+
+// Filling in from the Vault, the one way a value leaves it. The AI writes `{{vault:Label}}` as the text of a field. One card
+// shows label, masked value, website and field; after the person's yes and Touch ID or the password the app types the value.
+// - The yes belongs to this one step: the values go into it and are not kept, so doing it again asks again.
+// - The field is on the page itself (`browse` sees no frames), and its form sends to the page's own host.
+// - The page checks once more, right before typing, that the field is the same, visible and not covered
+//   (`BrowserFormField.isPrivate`, WKBrowserSession.actionScript).
+// - What an AI gets to read afterwards goes through `VaultFilter`, like everything else. Entries that are not kept from
+//   the AI (`VaultKind.isKeptFromAI`) can be read once the page shows them, and the card says so.
+// - A `tell` never has a word of the page in it.
+
+extension Vault {
+    private static let pattern = #"(?i)\{\{\s*vault\s*:([^{}]*)\}\}"#
+
+    /// Whether a text asks for the Vault, well-formed or not, also inside an address.
+    public static func mentions(_ text: String) -> Bool {
+        text.range(of: #"(?i)(\{|%7B)\s*(\{|%7B)(\s|%20)*vault\b"#, options: .regularExpression) != nil
+    }
+
+    /// The names the AI may use, for a page with fields. Never a kind or a value.
+    var labels: [String] {
+        var bytes = 0
+        return ((try? entries()) ?? []).map(\.label).prefix { bytes += $0.utf8.count + 3; return bytes <= 900 }
+    }
+
+    /// The text with `entry(label)` in place of every placeholder; `nil` when something in it only looks like one.
+    fileprivate static func replacing(_ text: String, _ entry: (String) throws -> String) rethrows -> String? {
+        var out = "", rest = text[...]
+        while let match = rest.range(of: pattern, options: .regularExpression) {
+            let label = rest[match].dropLast(2).split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false).last ?? ""
+            guard !mentions(String(rest[..<match.lowerBound])) else { return nil }
+            out += try rest[..<match.lowerBound] + entry(label.trimmingCharacters(in: .whitespaces))
+            rest = rest[match.upperBound...]
+        }
+        return mentions(String(rest)) ? nil : out + rest
+    }
+}
+
+extension PippaMCPBrowserTool {
+    /// What one card asked for. The values are read only after the yes.
+    struct VaultFill {
+        let fields: [BrowserFormField], entries: [VaultEntry], submit: String?, site: String
+        let title: String, message: String
+        /// For the journal: which entries went into which fields, without a mask.
+        let record: String
+    }
+    struct VaultRefusal: Error { let result: PippaMCPToolResult }
+
+    /// A placeholder anywhere but in the text of a field, or from an AI that has no Vault.
+    func misplacesVault(_ raw: [String: Any]) -> Bool {
+        var rest = raw
+        if host.egress == nil, !host.readOnly {
+            if raw["action"] as? String == "fill" { rest["text"] = nil }
+            if raw["action"] as? String == "form" { rest["fields"] = (raw["fields"] as? [[String: Any]])?.map { $0.filter { $0.key != "text" } } }
+        }
+        return Vault.mentions(PippaMCPTools.json(rest))
+    }
+
+    /// The card for a step that uses the Vault; `nil` for every other step.
+    func vaultFill(_ fields: [(element: BrowserElementRef, field: BrowserFormField)], submit: BrowserElementRef?, on page: URL?) throws(VaultRefusal) -> VaultFill? {
+        guard fields.contains(where: { !$0.field.choose && Vault.mentions($0.field.text) }) else { return nil }
+        guard let page, let site = Self.normalizedHost(page) else { throw Self.refusal(error: "This page can't take entries of the Vault.") }
+        guard let entries = try? host.vault.entries() else { throw Self.vaultUnreadable }
+        var used: [VaultEntry] = [], lines: [String] = [], records: [String] = []
+        for (element, field) in fields {
+            let label = Self.label(element, 60)
+            guard !field.choose, Vault.mentions(field.text) else {
+                lines.append(Self.formLine(element, field))
+                continue
+            }
+            if Self.isSearch(element) { throw Self.refusal(tell: L("Pippa doesn’t put anything from your Vault into a search field.", table: "Vault")) }
+            guard Self.takesText(element) else { throw Self.refusal(error: "Entries of the Vault only go into text fields.") }
+            if let raw = element.facts.sendsTo, !Self.stays(raw, on: page) { throw Self.goesElsewhere }
+            var names: [String] = []
+            let shown: String?
+            do {
+                shown = try Vault.replacing(field.text) { name in
+                    guard let entry = entries.first(where: { Vault.same($0.label, name) }) else { throw VaultProblem.gone }
+                    if !used.contains(entry) { used.append(entry) }
+                    names.append(entry.label)
+                    return try entry.label + " (" + entry.kind.masked(host.vault.value(entry.id)) + ")"
+                }
+            } catch VaultProblem.storage { throw Self.vaultUnreadable } catch {
+                let known = host.vault.labels.joined(separator: ", ")
+                throw Self.refusal(error: "The Vault has no such entry. " + (known.isEmpty ? "It is empty; the person can add entries in Settings > Vault." : "It has: \(known)."))
+            }
+            guard let shown else { throw Self.refusal(error: "Write an entry of the Vault as {{vault:Label}}, with a label from vault.") }
+            lines.append(L("• “%@”: %@", table: "Tools", label, BrowserWords.typed(shown, 300)))
+            records.append(L("%@ into “%@”", table: "Vault", names.joined(separator: ", "), label))
+        }
+        var message = L("On %@, from your Vault:", table: "Vault", site) + "\n\n" + lines.joined(separator: "\n")
+        if let submit {
+            if submit.submitsForm, let raw = submit.formAction, !Self.stays(raw, on: page) { throw Self.goesElsewhere }
+            message += "\n\n" + L("Then: %@", table: "Tools", Self.clickPrompt(page: Self.shortHost(site), element: submit).message)
+        }
+        if page.scheme?.lowercased() != "https" { message += "\n\n" + L("This site isn’t encrypted. Others on the network could read along.", table: "Vault") }
+        message += "\n\n" + Self.whatTheAIReads(used.map { entry in (entry.label, (try? host.vault.value(entry.id)).map(entry.kind.isKeptFromAI) ?? true) })
+        return VaultFill(fields: fields.map(\.field), entries: used, submit: submit?.ref, site: site, title: L("May Pippa fill this in?", table: "Vault"),
+                         message: message, record: L("On %@: %@", table: "Vault", site, records.joined(separator: "; ")))
+    }
+
+    /// The one sentence before the yes.
+    static func whatTheAIReads(_ entries: [(label: String, isKept: Bool)]) -> String {
+        func names(_ isKept: Bool) -> String { entries.filter { $0.isKept == isKept }.map { "“\($0.label)”" }.joined(separator: ", ") }
+        if entries.allSatisfy(\.isKept) { return L("The AI never reads the complete number, only what the website shows of it, such as the last digits.", table: "Vault") }
+        if !entries.contains(where: \.isKept) { return L("Once the website shows it, the AI may read it.", table: "Vault") }
+        return L("The AI never reads %@ in full. It may read %@ once the website shows it.", table: "Vault", names(true), names(false))
+    }
+
+    /// After the yes: Touch ID or the password, once per answer, and then the step with the values in it.
+    func fillIn(_ fill: VaultFill, snapshot: String) async throws(VaultRefusal) -> BrowserAction {
+        let vault = host.vault, turn = turn
+        let asking = Task { await vault.unlock(turn: turn, reason: L("fill in “%@” from your Vault", table: "Vault", fill.entries.map(\.label).joined(separator: ", "))) }
+        // Stop takes macOS's question away too.
+        guard let stop = writes.onStop({ asking.cancel() }) else { asking.cancel(); throw VaultRefusal(result: stopped) }
+        let outcome = await asking.value
+        writes.forget(stop)
+        if writes.snapshot.cancelled { throw VaultRefusal(result: stopped) }
+        switch outcome {
+        case .unlocked: break
+        case .cancelled: throw Self.refusal("cancelled", tell: L("Nothing filled in: the Vault stayed locked.", table: "Vault"))
+        case .noPassword: throw Self.refusal(tell: L("The Vault needs a password for your Mac. You can set one in System Settings.", table: "Vault"))
+        }
+        let fields: [BrowserFormField]? = try? fill.fields.map { field in
+            guard !field.choose, Vault.mentions(field.text) else { return field }
+            let text = try Vault.replacing(field.text) { name in
+                // The entry the card showed; one renamed or deleted since is not there any more.
+                guard let entry = fill.entries.first(where: { Vault.same($0.label, name) }), try vault.entries().contains(entry) else { throw VaultProblem.gone }
+                return try vault.value(entry.id).split(whereSeparator: \.isNewline).joined(separator: ", ")
+            }
+            var filled = field
+            filled.text = text ?? ""
+            filled.isPrivate = true
+            return filled
+        }
+        guard let fields else { throw Self.vaultUnreadable }
+        return .form(fields: fields, submit: fill.submit, snapshotId: snapshot)
+    }
+
+    /// The page is not what the card showed any more.
+    static var fieldChanged: PippaMCPToolResult {
+        refusal(tell: L("Nothing filled in: the field changed or was covered in the meantime.", table: "Vault")).result
+    }
+    private static var goesElsewhere: VaultRefusal {
+        refusal(tell: L("This form sends to another website, so Pippa doesn’t fill in anything from your Vault.", table: "Vault"))
+    }
+    private static var vaultUnreadable: VaultRefusal {
+        refusal("unavailable", tell: L("The Vault can’t be read right now. Please try again.", table: "Vault"))
+    }
+    private static func refusal(_ status: String = "blocked", tell: String) -> VaultRefusal {
+        VaultRefusal(result: notDone(status, tell: tell, isError: true, next: "Nothing was typed. Repeat the sentence in tell. Do not try another way, and never ask the person for the value."))
+    }
+    static func refusal(error: String) -> VaultRefusal { VaultRefusal(result: notDone("invalid_arguments", error: error + " Nothing was typed.", isError: true)) }
+
+    /// Whether a form's address is on the page's own host. A script in it stays on the page.
+    private static func stays(_ raw: String, on page: URL) -> Bool {
+        guard let url = URL(string: raw.trimmingCharacters(in: .whitespacesAndNewlines), relativeTo: page)?.absoluteURL else { return raw.isEmpty }
+        return url.scheme?.lowercased() == "javascript" || ["http", "https"].contains(url.scheme?.lowercased() ?? "") && normalizedHost(url) == normalizedHost(page)
+    }
+
+    /// What is typed into a search goes into an address, and from there into histories.
+    private static func isSearch(_ element: BrowserElementRef) -> Bool {
+        element.type?.lowercased() == "search" || element.role.lowercased() == "searchbox"
+            || element.name.range(of: #"(?i)^\W*(search|suche|suchen|suchbegriff|query|q)\b"#, options: .regularExpression) != nil
+    }
+
+    static func takesVault(_ page: BrowserSnapshot) -> Bool { page.refs.contains { takesText($0) && !isSensitive($0) && !isSearch($0) } }
+}

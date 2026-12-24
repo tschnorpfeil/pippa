@@ -3,3 +3,36 @@
   Module Pippa, looked up with T("…", table: "Vault"): the Vault: its settings page and cards.
   Key = the English text itself. Format: "English key" = "Translation";
 */
+"Don’t Fill In" = "Nicht einsetzen";
+"Fill In" = "Einsetzen";
+"Delete “%@”?" = "„%@“ löschen?";
+"Delete" = "Löschen";
+"Cancel" = "Abbrechen";
+"Pippa can’t fill it in anymore, and where it’s shown the AI may read it from then on. You can’t undo this." = "Pippa kann den Eintrag dann nicht mehr einsetzen, und wo er angezeigt wird, kann die KI ihn ab dann lesen. Das lässt sich nicht rückgängig machen.";
+"Fill in forms without typing" = "Formulare ausfüllen, ohne zu tippen";
+"Keep your address, your IBAN or a customer number here. Then say “Fill in my IBAN on this page”. The AI gets only the name of the entry." = "Leg hier deine Adresse, deine IBAN oder eine Kundennummer ab. Dann sag „Setz meine IBAN auf dieser Seite ein“. Die KI bekommt nur den Namen des Eintrags.";
+"Add an Entry…" = "Eintrag hinzufügen …";
+"Your private details" = "Deine privaten Angaben";
+"In your macOS Keychain. Before Pippa fills something in, she asks you, and your Mac asks for Touch ID or your password. The AI never reads a complete IBAN, card, ID or other long number. It can read names, addresses, birthdays, short numbers and last digits once a website shows them." = "Im Schlüsselbund von macOS. Bevor Pippa etwas einsetzt, fragt sie dich, und dein Mac fragt nach Touch ID oder deinem Passwort. Eine ganze IBAN, Karten-, Ausweis- oder andere lange Nummer liest die KI nie. Namen, Adressen, Geburtstage, kurze Nummern und letzte Ziffern kann sie lesen, sobald eine Website sie zeigt.";
+"Show" = "Anzeigen";
+"Hide" = "Ausblenden";
+"Show %@" = "%@ anzeigen";
+"Hide %@" = "%@ ausblenden";
+"Edit…" = "Bearbeiten …";
+"Delete…" = "Löschen …";
+"More for %@" = "Mehr zu %@";
+"New entry" = "Neuer Eintrag";
+"Edit entry" = "Eintrag bearbeiten";
+"What is it?" = "Was ist es?";
+"Your entry" = "Deine Angabe";
+"Name" = "Name";
+"The AI sees this name, so leave private details out of it." = "Diesen Namen sieht die KI. Lass private Angaben also heraus.";
+"Save" = "Sichern";
+"Street and number, postcode, town" = "Straße und Nummer, Postleitzahl, Ort";
+"Numbers like this belong in the Vault" = "Solche Nummern gehören in den Tresor";
+"From there Pippa can fill it in without showing it to the AI." = "Von dort kann Pippa sie einsetzen, ohne sie der KI zu zeigen.";
+"Open Vault" = "Tresor öffnen";
+"Vault" = "Tresor";
+"show “%@” from your Vault" = "„%@“ aus deinem Tresor anzuzeigen";
+"change “%@” in your Vault" = "„%@“ in deinem Tresor zu ändern";
+"The Vault needs a password for your Mac. Set one in System Settings, then try again." = "Der Tresor braucht ein Passwort für deinen Mac. Leg es in den Systemeinstellungen fest und versuch es dann noch einmal.";

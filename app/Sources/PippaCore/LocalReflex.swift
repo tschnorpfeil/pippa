@@ -543,7 +543,7 @@ public struct AppleFoundationReflex: LocalReflexModel {
     public func conversationTitle(for prompt: String, language: String) async -> String? {
         guard availability(for: language) == .available else { return nil }
         #if canImport(FoundationModels)
-        let bounded = LocalReflexInputBudget.truncate(prompt, contextSize: Self.contextSize(of: Self.makeModel()))
+        let bounded = LocalReflexInputBudget.truncate(Vault.shared.clean(prompt), contextSize: Self.contextSize(of: Self.makeModel()))
         guard !bounded.isEmpty else { return nil }
         let instructions = Self.titleInstructions(for: language)
         let raw: String? = await LocalReflexTimeout.run(timeout) {
@@ -562,12 +562,12 @@ public struct AppleFoundationReflex: LocalReflexModel {
     public func triage(_ input: LocalReflexTriageInput, timeout: Duration) async -> LocalReflexTriageResult? {
         guard availability(for: input.language) == .available else { return nil }
         #if canImport(FoundationModels)
-        let boundedExcerpt = LocalReflexInputBudget.truncate(input.excerpt, contextSize: Self.contextSize(of: Self.makeModel()))
+        let boundedExcerpt = LocalReflexInputBudget.truncate(Vault.shared.clean(input.excerpt), contextSize: Self.contextSize(of: Self.makeModel()))
         guard !boundedExcerpt.isEmpty else { return nil }
         let language = input.language
         let structuredInstructions = Self.triageInstructions(for: language, structured: true)
         let plainInstructions = Self.triageInstructions(for: language)
-        let prompt = Self.triagePrompt(fileName: input.fileName, fileExtension: input.fileExtension, excerpt: boundedExcerpt)
+        let prompt = Self.triagePrompt(fileName: Vault.shared.clean(input.fileName), fileExtension: input.fileExtension, excerpt: boundedExcerpt)
         return await LocalReflexTimeout.run(timeout) {
             let model = Self.makeModel()
             guard Self.canAnswer(model, language: language) else { return nil }

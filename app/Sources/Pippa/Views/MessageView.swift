@@ -141,6 +141,9 @@ struct MessageView: View, Equatable {
                 RunReceiptRow(summary: run, undoing: undoing.contains(ChatModel.undoKey(message.id, -1)),
                               undo: { chat.undoRun(in: message.id) })
             }
+            if !live, let kind = message.vaultOffer.flatMap(VaultKind.init(rawValue:)) {
+                VaultOfferCard(kind: kind, open: { VaultPage.shared.offer(kind) }, dismiss: { chat.dismissVaultOffer(in: message.id) })
+            }
             if let error = message.error {
                 ErrorBox(text: error, retry: isLast && !answering ? { chat.retry() } : nil,
                          resumeAfter: isLast && !answering && resumes ? message.resumeAfter : nil, resume: { chat.resume() },

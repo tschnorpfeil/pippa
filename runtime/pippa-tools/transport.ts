@@ -13,7 +13,12 @@
  * This covers Pi's providers that use `fetch` (OpenAI, Anthropic, Google and OpenAI- or Anthropic-compatible custom
  * endpoints): their clients take the global `fetch` when they are created, per request. A later replacement of the
  * global (Pi installs its bundled undici `fetch`) is wrapped as well.
+ *
+ * The same place takes the Vault's numbers out of a body (`clean`, vault.ts).
  */
+
+/** What a body looks like when it leaves. */
+export type CleanBody = (url: string, body: string) => Promise<string>;
 
 const GUARDED = Symbol.for("pippa.refuseRedirects");
 
@@ -31,11 +36,13 @@ function carriesBody(input: any, init: any): boolean {
 }
 
 /** `fetch` that never follows a redirect for a request with a body. */
-export function guardFetch<F extends (...args: any[]) => Promise<any>>(fetch: F): F {
+export function guardFetch<F extends (...args: any[]) => Promise<any>>(fetch: F, clean?: CleanBody): F {
 	if (typeof fetch !== "function" || (fetch as any)[GUARDED]) return fetch;
 	const wrapped = async function (input: any, init?: any) {
 		if (!carriesBody(input, init)) return fetch(input, init);
-		const response = await fetch(input, { ...(init ?? {}), redirect: "manual" });
+		const url = String(typeof input === "object" && input && "url" in input ? input.url : input);
+		const body = clean && typeof init?.body === "string" ? { body: await clean(url, init.body) } : {};
+		const response = await fetch(input, { ...(init ?? {}), ...body, redirect: "manual" });
 		const status = Number(response?.status);
 		if (response?.type === "opaqueredirect" || (status >= 300 && status < 400 && status !== 304)) {
 			try { await response.body?.cancel(); } catch { /* already closed */ }
@@ -51,14 +58,14 @@ export function guardFetch<F extends (...args: any[]) => Promise<any>>(fetch: F)
 }
 
 /** Wraps the global `fetch` now and whatever replaces it later. */
-export function refuseRedirects(target: any = globalThis): void {
+export function refuseRedirects(target: any = globalThis, clean?: CleanBody): void {
 	const descriptor = Object.getOwnPropertyDescriptor(target, "fetch");
 	if (descriptor?.get && (descriptor.get as any)[GUARDED]) return;
-	let current = guardFetch(target.fetch);
+	let current = guardFetch(target.fetch, clean);
 	const get = () => current;
 	(get as any)[GUARDED] = true;
 	Object.defineProperty(target, "fetch", {
 		configurable: true, enumerable: descriptor?.enumerable ?? true,
-		get, set: (value: any) => { current = guardFetch(value); },
+		get, set: (value: any) => { current = guardFetch(value, clean); },
 	});
 }
