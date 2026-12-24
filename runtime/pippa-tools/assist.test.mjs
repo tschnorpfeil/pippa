@@ -218,6 +218,51 @@ test('call budget: different calls still stop after MAX_CALLS per answer, then t
  assert.equal(await handlers.tool_call({toolName:'mcp__pippa__read_document',input:{path:'/fake/a.pdf'},toolCallId:'n1'},ctx),undefined);
 });
 
+test("app_use: a table is filled without using up the answer's calls, then she stops and says so once", async () => {
+	const { APP_USE, APP_CALLS, MAX_CALLS } = await import("./pippa-assist.ts");
+	assert.ok(APP_CALLS >= 25 && APP_CALLS <= 100, "twelve cells fit; nothing runs on for ever");
+	const run = loopHarness(), done = [{ type: "text", text: JSON.stringify({ done: true, dispatched: true }) }];
+	await run.handlers.agent_start({});
+	for (let i = 1; i <= APP_CALLS; i++) assert.equal(await run.call(`s${i}`, APP_USE, { action: "act", do: "set", ref: `@a${i}`, text: `${i}` }, { content: done }), undefined);
+	assert.equal(await run.call("other", "mcp__pippa__read_document", { path: "/fake/a.pdf" }), undefined, "steps in apps leave the other calls alone");
+	const over = await run.call("over", APP_USE, { action: "see" });
+	assert.equal(JSON.parse(over.reason).status, "not_dispatched");
+	assert.match(JSON.parse(over.reason).tell, /press Continue/);
+	await run.call("over2", APP_USE, { action: "see", app: "Numbers" });
+	assert.deepEqual(run.entries.filter((entry) => entry.data.steps).map((entry) => entry.data), [{ v: 1, tool: APP_USE, steps: APP_CALLS }], "the chat hears it once");
+	assert.equal(run.aborted, 0);
+	await run.handlers.agent_start({});
+	assert.equal(await run.call("next", APP_USE, { action: "see" }), undefined, "Continue is a new answer");
+	// Other calls keep their own limit, and steps from a script count too.
+	for (let i = 1; i <= MAX_CALLS; i++) assert.equal(await run.call(`r${i}`, "mcp__pippa__read_document", { path: `/fake/${i}.pdf` }), undefined);
+	assert.match((await run.call("r-over", "mcp__pippa__read_document", { path: "/fake/z.pdf" })).reason, /already used 20 tool calls/);
+	const script = loopHarness();
+	await script.handlers.agent_start({});
+	let blocked;
+	for (let i = 1; i <= APP_CALLS + 1; i++) blocked = await script.handlers.tool_call({ toolName: APP_USE, input: { action: "act", do: "press", ref: `@a${i}` }, toolCallId: `c${i}`, parentToolCallId: "s" }, {});
+	assert.match(blocked.reason, /press Continue/);
+});
+
+test("app_use: a step with an unclear outcome is not repeated; one that worked, a scroll or another look may be", async () => {
+	const { APP_USE } = await import("./pippa-assist.ts");
+	const press = { action: "act", do: "press", ref: "@a7" }, text = (value) => [{ type: "text", text: JSON.stringify(value) }];
+	for (const content of [text({ done: false, status: "unclear", dispatched: true }), [], [{ type: "text", text: "connection lost" }]]) {
+		const run = loopHarness();
+		assert.equal(await run.call("first", APP_USE, press, { content }), undefined);
+		assert.match(JSON.parse((await run.call("again", APP_USE, { ref: "@a7", do: "press", action: "act" })).reason).tell, /an unclear outcome/);
+		assert.equal(await run.call("look", APP_USE, { action: "see" }, { content }), undefined);
+		assert.equal(await run.call("look2", APP_USE, { action: "see" }, { content }), undefined, "a look changes nothing");
+	}
+	const run = loopHarness();
+	for (let i = 0; i < 8; i++) assert.equal(await run.call(`plus${i}`, APP_USE, press, { content: text({ done: true, dispatched: true }) }), undefined, "eight times + is eight steps");
+	for (const status of ["paused", "handoff_required", "stale_ref", "declined"]) {
+		const refused = loopHarness(), content = text({ done: false, status, dispatched: false });
+		assert.equal(await refused.call("first", APP_USE, press, { content }), undefined);
+		assert.equal(await refused.call("again", APP_USE, press, { content }), undefined, `${status} did nothing, so it may be asked once more`);
+		assert.match(JSON.parse((await refused.call("third", APP_USE, press)).reason).tell, /already failed 2 times/);
+	}
+});
+
 test('loop stop is distinct from manual Stop and preserves actual search locations', async () => {
  const handlers={},entries=[];let aborted=0;
   assist({ registerTool: () => {}, on:(name,fn)=>handlers[name]=fn,getAllTools:()=>tools,appendEntry:(type,data)=>entries.push({type,data})});
