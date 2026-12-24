@@ -189,7 +189,8 @@ extension ArtifactChecks {
         let pdf = await attempt { try await ArtifactExport(answer: answer, title: "Test").data(.pdf) }
         let word = await attempt { try await ArtifactExport(answer: answer, title: "Test").data(.word) }
         let sheet = await attempt { try await ArtifactExport(answer: answer, title: "Test").data(.picture) }
-        let page = Artifact(kind: .html, source: hostile, complete: true)
+        let page = Artifact(kind: .html, source: "<style>.g{display:grid;gap:12px}.g div:first-child{color:rgb(9, 9, 9)}</style><div class='g'><div>Kisten</div><div style='padding:4px'>42</div></div>", complete: true)
+        let refused = await attempt { try await ArtifactExport(picture: Artifact(kind: .html, source: hostile, complete: true), chart: nil, title: "Test").data(.html) }
         var single: [String: Data] = [:]
         for format in ArtifactExport.formats(.html) { single[format.fileExtension] = await attempt { try await ArtifactExport(picture: page, chart: nil, title: "Test").data(format) } }
         if let folder = pictures {
@@ -200,8 +201,8 @@ extension ArtifactChecks {
         let printed = pdf.flatMap { PDFDocument(data: $0) }?.string ?? ""
         check(["Übersicht", "Müller", "1.240,00 €", "Zweiter Text", "fertig"].allSatisfy(printed.contains) && !printed.contains("Erster Text") && !printed.contains("\"type\"") && !printed.contains("<svg"),
               "an answer as PDF: its tables as text, its drawings as pictures, the draft as it was corrected")
-        check(word?.starts(with: Data("PK".utf8)) == true && single.values.allSatisfy { !$0.isEmpty } && single.count == 4 && sheet.flatMap { NSBitmapImageRep(data: $0) } != nil,
-              "and as Word, as a picture, and a page alone in each of its formats")
+        check(word?.starts(with: Data("PK".utf8)) == true && single.values.allSatisfy { !$0.isEmpty } && single.count == 4 && sheet.flatMap { NSBitmapImageRep(data: $0) } != nil && refused == nil,
+              "and as Word, as a picture, and a page alone in each of its formats; one with addresses in its styles not as a page")
         let bright = single["png"].flatMap { NSBitmapImageRep(data: $0) }
         check(bright?.pixelsWide == 1440 && bright?.colorAt(x: 4, y: 4).map(light).map { $0 > 0.98 } == true, "a picture for a document is light, also from a dark window")
 

@@ -14,7 +14,13 @@ extension SnapshotArea {
                 chat.showSample(Snapshots.sampleTables(), current: "tables", answering: false)
                 Snapshots.sort("tables", column: 2, ascending: false)
             },
-            // A row that already adds up the others, and a column of numbers with two readings.
+            // A sum with the rows that are in it, and a table whose arithmetic leaves a doubt.
+            .chat("artifacts-table-sum", height: 900) {
+                let bill = "Die Rechnung im Überblick:\n\n| Posten | Betrag |\n|---|---:|\n| Transport | 1.240,00 € |\n| Kartons | 80,50 € |\n| Netto | 1.320,50 € |\n| MwSt. 19 % | 250,90 € |\n| **Gesamt** | **1.571,40 €** |"
+                chat.showSample([Conversation(id: "tables", title: "Rechnung", updated: Date(), messages: [ChatMessage(role: .user, text: "Was kostet der Umzug?"), ChatMessage(role: .assistant, text: bill)])],
+                                current: "tables", answering: false)
+                Snapshots.version("tables", 1, 1).map(ArtifactLibrary.shared.table)?.column = 1
+            },
             .chat("artifacts-table-total", height: 900) {
                 let bill = "Die Rechnung im Überblick:\n\n| Posten | Betrag |\n|---|---:|\n| Transport | 1.240,00 € |\n| Kartons | 80,50 € |\n| Gesamtkosten netto | 1.320,50 € |\n| Trinkgeld | 40,00 € |"
                 chat.showSample([Conversation(id: "tables", title: "Rechnung", updated: Date(), messages: [ChatMessage(role: .user, text: "Was kostet der Umzug?"), ChatMessage(role: .assistant, text: bill)])],

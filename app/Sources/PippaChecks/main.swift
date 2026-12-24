@@ -68,7 +68,7 @@ await focused("PIPPA_DOWNLOAD_CHECKS", "Download") { await runDownloadChecks() }
 await focused("PIPPA_LIVE_DOWNLOAD_CHECKS", "Live download") { await runLiveDownloadChecks() }
 await focused("PIPPA_MARKDOWN_CHECKS", "Markdown") { runMarkdownChecks() }
 // Tables, checklists, drafts and versions in an answer, and the documents made from it.
-await focused("PIPPA_LIVE_ARTIFACT_CHECKS", "Live artifact") { runLiveArtifactChecks() }
+await focused("PIPPA_LIVE_ARTIFACT_CHECKS", "Live artifact") { runLiveArtifactChecks(); runTableSumChecks() }
 await focused("PIPPA_SHUT_PAGE_CHECKS", "Shut page") { await runShutPageChecks() }
 // Pippa Island's geometry, spring and choreography; no windows.
 await focused("PIPPA_ISLAND_CHECKS", "Island") {
@@ -464,6 +464,7 @@ runAmountHintChecks()
 runErrorMessageChecks()
 runMarkdownChecks()
 runLiveArtifactChecks()
+runTableSumChecks()
 await runShutPageChecks()
 runLocalizationChecks()
 runSkillChecks()

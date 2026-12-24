@@ -1,59 +1,79 @@
 import Foundation
 import NaturalLanguage
 
-/// The one reader for a table's column, for the table on screen and for the Excel file made from it. The numbers are
-/// `CellValue.column`'s; around them it reads a unit that every cell carries ("12 kg") and dates with a written month.
-public enum ColumnReader {
-    /// `decimalComma`: what the column leaves open (`NumberConvention`); `nil` where nobody can say.
-    public static func read(_ cells: [String], decimalComma: Bool?) -> [CellValue] {
-        var values = CellValue.column(cells, decimalComma: decimalComma)
-        let open = cells.indices.filter { if case .text = values[$0] { !isBlank(cells[$0]) } else { false } }
-        guard !open.isEmpty else { return values }
-        for index in open { if let day = TableDates.day(cells[index]) { values[index] = .date(day) } }
-        return measures(cells, decimalComma: decimalComma) ?? values
-    }
+/// A table's column, read once for the screen and for the Excel file made from it.
+public struct ColumnReader: Equatable, Sendable {
+    public let raws: [String]
+    /// Each cell for itself: enough to sort by.
+    public let cells: [CellValue]
+    /// The column's one way to write numbers. `nil`: they read the same in both, or nobody can say.
+    public let comma: Bool?
+    /// Every filled cell is a number in the same currency or unit. Only then they add up, and are numbers in Excel.
+    public let isNumeric: Bool
 
-    /// A number on its own, whatever stands around it and whichever way it is written.
-    public static func isNumber(_ cell: String) -> Bool { [true, false].contains { read([cell], decimalComma: $0)[0].isNumber } }
-
-    /// Amounts that all stand with the same words around them.
-    private static func measures(_ cells: [String], decimalComma: Bool?) -> [CellValue]? {
-        let filled = cells.indices.filter { !isBlank(cells[$0]) }, all = filled.compactMap { parts(cells[$0]) }
-        guard let first = all.first, all.count == filled.count, all.allSatisfy({ $0.before == first.before && trimmed($0.after) == trimmed(first.after) }) else { return nil }
-        // "1.30 h" in a German answer is a time on the clock.
-        let isTime = ["h", "std", "std.", "stunde", "stunden", "hr", "hrs", "hour", "hours"].contains(trimmed(first.after).lowercased())
-        if isTime, all.contains(where: { $0.number.suffix(3).first.map { ".,".contains($0) && ($0 == ",") != decimalComma } == true }) { return nil }
-        var values = cells.map { CellValue.text($0) }
-        for (index, value) in zip(filled, CellValue.column(all.map(\.number), decimalComma: decimalComma, hasUnit: true)) {
-            if case .number(let amount, .plain(let decimals, let grouped)) = value { values[index] = .number(amount, .measure(before: first.before, after: first.after, decimals: decimals, grouped: grouped)) }
+    /// `language`: whether the answer around the table writes a decimal comma (`NumberConvention`). The other way counts only
+    /// where a cell is impossible in this one and every cell is possible in the other.
+    public init(_ raws: [String], decimalComma language: Bool?) {
+        var cells = raws.map { raw in (CellValue.day(raw) ?? TableDates.day(raw)).map(CellValue.date) ?? .text(raw) }
+        let filled = raws.indices.filter { !Self.isBlank(raws[$0]) }, open = filled.filter { if case .text = cells[$0] { true } else { false } }
+        let german = open.map { CellValue.number(raws[$0], comma: true) }
+        // "8.30" is a time wherever numbers have a comma.
+        let english = open.map { index in CellValue.number(raws[index], comma: false).flatMap { language != false && Self.isClock($0) ? nil : $0 } }
+        /// "1.000" beside "99.90" is a thousand, however the other language would read it.
+        func explains(_ numbers: [CellValue?], isOwn: Bool) -> Bool {
+            let digits = Set(numbers.map { if case .number(_, let style)? = $0 { style.decimals } else { 0 } })
+            return !numbers.contains(nil) && (isOwn || !digits.contains(3) || digits.isDisjoint(with: [1, 2]))
         }
-        return values
+        let isGerman = explains(german, isOwn: language == true), isEnglish = explains(english, isOwn: language == false)
+        comma = switch language {
+        case true?: isGerman || !isEnglish
+        case false?: isGerman && !isEnglish
+        case nil: isGerman == isEnglish ? nil : isGerman
+        }
+        var numbers = switch comma { case true?: german; case false?: english; case nil: zip(german, english).map { $0 == $1 ? $0 : nil } }
+        // "1.200 €" quoted in an English answer is hardly a little more than one euro. Three digits are decimals only where
+        // another cell of the column shows that this mark is the decimal one.
+        let styles = numbers.compactMap { if case .number(let value, let style)? = $0 { (value: value, style: style) } else { nil } }
+        if !styles.contains(where: { $0.style.grouped || [1, 2].contains($0.style.decimals) || $0.style.decimals > 3 || ($0.style.decimals == 3 && !Self.couldBeThousands($0.value)) }) {
+            numbers = numbers.map { if case .number(let value, let style)? = $0, style.decimals == 3, Self.couldBeThousands(value) { nil } else { $0 } }
+        }
+        if !Self.couldBeDates(open.map { raws[$0].trimmingCharacters(in: .whitespaces) }) { for (index, number) in zip(open, numbers) { if let number { cells[index] = number } } }
+        let units = Set(filled.map { if case .number(_, let style) = cells[$0] { style.unit } else { nil as String? } })
+        isNumeric = units.count == 1 && units.first != .some(nil)
+        (self.raws, self.cells) = (raws, cells)
     }
 
-    /// Whether a cell that reads only one way has a decimal comma.
-    static func decimalComma(of cell: String) -> Bool? { CellValue.decimalComma(of: cell) ?? parts(cell).flatMap { CellValue.decimalComma(of: $0.number, hasUnit: true) } }
-
-    /// "ca." and the like change what a number means; a currency before it does not.
-    private static let before: Set<String> = ["", "€", "$", "£", "CHF", "EUR", "USD", "GBP"]
-
-    /// "−1.250,5 kg" as its number and what stands around it. `nil`: no words behind it that could be a unit.
-    static func parts(_ cell: String) -> (before: String, number: String, after: String)? {
-        let cell = trimmed(cell.replacingOccurrences(of: "\u{00A0}", with: " ").replacingOccurrences(of: "\u{202F}", with: " "))
-        func isDigit(_ character: Character) -> Bool { ("0"..."9").contains(character) }
-        guard let first = cell.firstIndex(where: isDigit) else { return nil }
-        let head = cell[..<first], sign = head.contains { "-−".contains($0) } ? "-" : "", before = trimmed(head.filter { !"-−+".contains($0) })
-        var end = cell[first...].firstIndex { !isDigit($0) && !".,' ".contains($0) } ?? cell.endIndex
-        while end > first, !isDigit(cell[cell.index(before: end)]) { end = cell.index(before: end) }
-        let after = String(cell[end...]), unit = trimmed(after)
-        guard Self.before.contains(before), let letter = unit.first, letter.isLetter || "°€$£".contains(letter), unit.count <= 40,
-              // "3 von 5" and "2 pm" are no amounts of anything; "CO2" and "m2" are units.
-              !zip(" " + unit, unit).contains(where: { isDigit($1) && !$0.isLetter && !isDigit($0) }),
-              let word = unit.lowercased().split(whereSeparator: { !$0.isLetter }).first.map(String.init) ?? "" as String?,
-              !["uhr", "am", "pm", "von", "of", "bis", "to", "oder", "or"].contains(word), TableDates.months[word] == nil else { return nil }
-        return (before, sign + cell[first..<end], after)
+    /// The numbers with their rows, where they add up.
+    var amounts: [(row: Int, value: Decimal)] {
+        isNumeric ? cells.enumerated().compactMap { if case .number(let value, _) = $1 { ($0, value) } else { nil } } : []
     }
 
-    private static func trimmed(_ text: some StringProtocol) -> String { text.trimmingCharacters(in: .whitespaces) }
+    /// The first cell that keeps a column of amounts from being added up.
+    var odd: String? {
+        let filled = raws.indices.filter { !Self.isBlank(raws[$0]) }
+        let amounts = filled.filter { index in CellValue.isNumber(raws[index]) || (raws[index].contains { "€$£".contains($0) } && raws[index].contains(where: \.isNumber)) }
+        guard !isNumeric, amounts.count * 2 >= filled.count else { return nil }
+        var unit: String?
+        return filled.first { index in
+            guard case .number(_, let style) = cells[index] else { return true }
+            defer { unit = unit ?? style.unit }
+            return unit != nil && unit != style.unit
+        }.map { raws[$0].split(whereSeparator: \.isNewline).joined(separator: " ") }
+    }
+
+    private static func couldBeThousands(_ value: Decimal) -> Bool { (1..<1000).contains(abs(value)) }
+
+    private static func isClock(_ value: CellValue) -> Bool {
+        if case .number(let number, let style) = value { style.decimals == 2 && abs(number) < 100 && !style.isMoney && style.unit != "%" } else { false }
+    }
+
+    /// Days ("24.12"), months ("3.2026") and chapters ("1.9" beside "1.10") are written like numbers.
+    private static func couldBeDates(_ raws: [String]) -> Bool {
+        func all(_ pattern: String) -> Bool { raws.allSatisfy { $0.range(of: "^(\(pattern))$", options: .regularExpression) != nil } }
+        guard !raws.isEmpty, all(#"\d{1,2}[.,]\d{1,4}"#) else { return false }
+        return all(#"(0?[1-9]|[12]\d|3[01])\.(0[1-9]|1[0-2])"#) || all(#"(0?[1-9]|1[0-2])[.,](19|20)\d\d"#)
+            || (all(#"\d{1,2}\.\d{1,2}"#) && Set(raws.map { $0.split(separator: ".").last?.count }).count > 1)
+    }
 
     /// The cell says that there is nothing.
     public static func isBlank(_ cell: String) -> Bool {
@@ -64,32 +84,8 @@ public enum ColumnReader {
 
 /// How an answer writes its numbers. "1,200 kg" alone does not say whether that is a thousand or little more than one.
 public enum NumberConvention {
-    /// Whether the comma is the decimal mark: the way of the answer's language, unless one of its numbers is plainly written
-    /// the other way. `nil`: nobody can say.
+    /// Whether the answer's language writes a decimal comma. `nil`: too little text to tell its language.
     public static func decimalComma(in blocks: [MarkdownBlock]) -> Bool? {
-        guard let language = languageUsesComma(blocks) else { return nil }
-        let says = blocks.contains { block in
-            switch block {
-            case .table(_, let rows): rows.joined().contains { $0.contains(where: \.isNumber) && ColumnReader.decimalComma(of: InlineText.plain($0)) == !language }
-            case .paragraph(let text), .heading(_, let text), .quote(let text): amounts(text).contains(!language)
-            case .list(let items, _): items.contains { amounts($0.text).contains(!language) }
-            case .code, .artifact, .rule: false
-            }
-        }
-        return says ? nil : language
-    }
-
-    public static func decimalComma(in markdown: String) -> Bool? { decimalComma(in: MarkdownBlock.parse(markdown)) }
-
-    /// The amounts in a sentence: numbers with a currency or a per cent sign beside them.
-    private static let amount = try! NSRegularExpression(pattern: #"(?:€|\$|£|EUR|USD|GBP|CHF) ?\d[\d.,']*\d|(?<![\d.,])\d[\d.,']*\d ?(?:€|\$|£|EUR|USD|GBP|CHF|%)"#)
-    private static func amounts(_ text: String) -> [Bool] {
-        guard text.contains(where: \.isNumber) else { return [] }
-        let plain = InlineText.plain(text).replacingOccurrences(of: "\u{00A0}", with: " ")
-        return amount.matches(in: plain, range: NSRange(plain.startIndex..., in: plain)).compactMap { Range($0.range, in: plain).flatMap { CellValue.decimalComma(of: String(plain[$0])) } }
-    }
-
-    private static func languageUsesComma(_ blocks: [MarkdownBlock]) -> Bool? {
         var words = ""
         for block in blocks where words.count < 3_000 {
             switch block {
@@ -107,4 +103,6 @@ public enum NumberConvention {
         guard let (language, certainty) = recognizer.languageHypotheses(withMaximum: 1).first, certainty >= 0.6 else { return nil }
         return Locale(identifier: language.rawValue).decimalSeparator == ","
     }
+
+    public static func decimalComma(in markdown: String) -> Bool? { decimalComma(in: MarkdownBlock.parse(markdown)) }
 }
