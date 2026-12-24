@@ -21,6 +21,8 @@ final class TextApp: SelectionAccess, @unchecked Sendable {
     var element = SelectionHandle("field")
     /// Another element has the keyboard now, as after a click into a second window.
     var front: SelectionHandle?
+    /// So many questions about the keyboard stay without an answer, as with a web page nobody asked about before.
+    var wakes = 0
     /// What was asked too long ago to be waited for happens now.
     func catchUp() { lock.withLock { if let late = due { put(late.text, late.range); due = nil } } }
     /// The person goes there once Pippa has looked at the selection; or comes back from there after so many pauses.
@@ -44,7 +46,7 @@ final class TextApp: SelectionAccess, @unchecked Sendable {
     func isRunning(_ app: FrontApp) -> Bool { running && app.pid == Self.editor.pid }
     func declares(_ app: FrontApp) -> SelectionRules.Block? { says }
     func signer(_ app: FrontApp) -> String? { team }
-    func focused(in app: FrontApp) -> SelectionHandle? { front ?? element }
+    func focused(in app: FrontApp) -> SelectionHandle? { wakes -= 1; return wakes >= 0 ? nil : front ?? element }
     func field(_ element: SelectionHandle) -> SelectionField? { element == self.element ? kind : nil }
     func length(of element: SelectionHandle) -> Int? { habit == .hidesLength ? nil : lock.withLock { content.length } }
     func selectedRange(in element: SelectionHandle) -> NSRange? { habit == .hidesPlace ? nil : lock.withLock { range } }
@@ -111,6 +113,11 @@ func runSelectionChecks() {
         let blank = TextApp("a   b", selecting: "   "), none = TextApp(page, selecting: "")
         return SelectionDesk(app).read(editor) == .needsAccess && app.contentReads == 0
             && SelectionDesk(blank).read(editor) == .nothing && SelectionDesk(none).read(editor) == .nothing
+    }
+    check("Selection: a web page that answers only after a moment is read, and one that says no place offers no Replace") {
+        let app = TextApp(page, selecting: sentence), silent = TextApp(page, selecting: sentence)
+        app.kind = SelectionField(role: "AXWebArea"); app.habit = .hidesPlace; app.wakes = 3; silent.wakes = 99
+        return found(app)?.text == sentence && found(app)?.placing == .notAllowed && SelectionDesk(silent).read(editor) == .nothing && silent.contentReads == 0
     }
     check("Selection: a password field's text is never asked for, however the app shows it") {
         let fields = [SelectionField(role: "AXTextField", subrole: "AXSecureTextField"), SelectionField(role: "AXSecureTextField"),
