@@ -7,7 +7,8 @@ import SwiftUI
 struct ChatView: View {
     @ObservedObject var chat: ChatModel
     @ObservedObject var setup: SetupModel
-    private let searchState = State(initialValue: "")
+    @ObservedObject private var palette = PaletteModel.shared
+    @ObservedObject private var sidebar = SidebarModel.shared
     @ObservedObject private var dropFeedback = DropFeedback.chat
     @ObservedObject private var panel = SidePanelModel.shared
     /// Hidden on a brand-new first run, so Setup feels spacious and calm, and while the open panel needs its room.
@@ -45,7 +46,7 @@ struct ChatView: View {
     var body: some View {
         let _ = Self.redrawnForCheck?()
         NavigationSplitView(columnVisibility: columnVisibilityState.projectedValue) {
-            Sidebar(chat: chat, setup: setup, search: searchState.projectedValue, showingForYou: forYouState.projectedValue)
+            Sidebar(chat: chat, setup: setup, showingForYou: forYouState.projectedValue)
                 .navigationSplitViewColumnWidth(min: 200, ideal: Layout.sidebarIdeal, max: 340)
         } detail: {
             Group {
@@ -129,6 +130,15 @@ struct ChatView: View {
         .onChange(of: setup.needsAttention) { _, _ in syncSidebar() }
         .onChange(of: chat.conversations.isEmpty) { _, _ in syncSidebar() }
         .onChange(of: proactivity.openChatToken) { _, _ in forYouState.wrappedValue = false }
+        // Renaming and searching need the list, also when it was hidden.
+        .onChange(of: sidebar.revealed) { _, _ in
+            if columnVisibilityState.wrappedValue == .detailOnly { withAnimation(Theme.arrive) { columnVisibilityState.wrappedValue = .automatic } }
+        }
+        .overlay {
+            if palette.isOpen { PaletteView(model: palette).transition(.opacity) }
+        }
+        .animation(palette.isOpen ? Theme.press : Theme.leave, value: palette.isOpen)
+        .onAppear { [weak editorPresenter] in palette.openRoutine = { editorPresenter?.open($0) } }
     }
 
     private var panelButton: some View {

@@ -60,6 +60,7 @@ enum Snapshots {
         .artifacts,
         .composer,
         .files,
+        .keyboard,
         .panel,
         .settings,
         .setup,
@@ -127,6 +128,14 @@ enum Snapshots {
         for item in ArtifactRegistry.shared.items { ArtifactRegistry.shared.remove(item.id) }
         for tab in WKBrowserSession.shared.tabs.keys { WKBrowserSession.shared.forgetConversation(tab) }
         SidePanelModel.shared.showForSnapshot(nil)
+        PaletteModel.shared.close(focus: false)
+        ComposerMenu.shared.closeForSnapshot()
+        ComposerMenu.shared.sources.showForSnapshot([:])
+        SidebarModel.shared.search = ""
+        SidebarModel.shared.selection = []
+        SidebarModel.shared.renaming = nil
+        SavedFacts.shared.showForSnapshot([])
+        chat.deletions = []
     }
 
     /// A made-up file for a scene: `IMG-2041.png` or `Rechnung-Oktober.pdf`.

@@ -59,6 +59,8 @@ struct MessageView: View, Equatable {
                 }
                 .padding(.leading, 64)
             }
+            // Shared parts are named below the question already.
+            if let along = message.along, message.shared == nil { SentContext(along: along) }
             HStack(alignment: .bottom, spacing: Space.xs) {
                 // Quiet actions beside the bubble, shown on hover: no space taken below it.
                 HStack(spacing: Space.xxs) {

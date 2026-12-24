@@ -3,3 +3,148 @@
   Module Pippa, looked up with T("…", table: "Composer"): the question field, the command palette, @ and /.
   Key = the English text itself. Format: "English key" = "Translation";
 */
+
+/* The command palette (⌘K) and the menus. */
+"Go to Anything" = "Gehe zu";
+"Go to Anything…" = "Gehe zu …";
+"Conversations, actions, files, settings…" = "Gespräche, Aktionen, Dateien, Einstellungen …";
+"Conversations" = "Gespräche";
+"Actions" = "Aktionen";
+"Routines" = "Routinen";
+"Settings" = "Einstellungen";
+"Files" = "Dateien";
+"Recent Conversations" = "Letzte Gespräche";
+"Recent Files" = "Letzte Dateien";
+"Show all %lld in the list" = "Alle %lld in der Liste zeigen";
+"Nothing here matches “%@”." = "Hier passt nichts zu „%@“.";
+"Choose" = "Auswählen";
+"Ask about it" = "Dazu fragen";
+"Run now" = "Jetzt ausführen";
+"Paused" = "Angehalten";
+"Shortcut %@" = "Kurzbefehl %@";
+"View" = "Darstellung";
+"Add Files…" = "Dateien hinzufügen …";
+"Export as PDF…" = "Als PDF exportieren …";
+"Export as Markdown…" = "Als Markdown exportieren …";
+"Rename Conversation…" = "Gespräch umbenennen …";
+"Pin Conversation" = "Gespräch anheften";
+"Unpin Conversation" = "Gespräch nicht mehr anheften";
+"Delete Conversation" = "Gespräch löschen";
+"Bring Back Deleted Conversations" = "Gelöschte Gespräche zurückholen";
+"Search Conversations" = "Gespräche durchsuchen";
+"Go to the Question Field" = "Zum Fragefeld";
+"Previous Conversation" = "Vorheriges Gespräch";
+"Next Conversation" = "Nächstes Gespräch";
+"Show or Hide the Side Panel" = "Seitenbereich ein- oder ausblenden";
+"Details of This Conversation" = "Details zu diesem Gespräch";
+"Pippa’s Browser" = "Pippas Browser";
+
+/* Other words an action or a settings page is found by; never shown. */
+"chat start ask" = "chat beginnen starten fragen";
+"attach document photo open" = "anhängen dokument foto öffnen";
+"save share conversation" = "sichern speichern teilen gespräch";
+"title name" = "titel name";
+"keep top favorite" = "oben halten favorit anpinnen";
+"remove" = "entfernen weg";
+"undo restore" = "widerrufen rückgängig wiederherstellen";
+"find text" = "finden suchen text";
+"write type composer" = "schreiben tippen eingabe";
+"prepared routines desk" = "vorbereitet routinen heute";
+"sources facts read context" = "quellen angaben gelesen kontext info";
+"web page internet" = "webseite internet netz";
+"cancel answer" = "abbrechen anhalten antwort";
+"settings island shortcut hotkey dock login start notices remember facts memory" = "einstellungen insel kurzbefehl tastenkürzel dock anmeldung start hinweise merken angaben gedächtnis";
+"settings model online provider key sign in chatgpt claude gemini download web search sharing" = "einstellungen ki modell online anbieter schlüssel anmelden chatgpt claude gemini laden websuche teilen";
+"settings allow access privacy mail calendar reminders photos contacts microphone files" = "einstellungen erlauben zugriff datenschutz mail kalender erinnerungen fotos kontakte mikrofon dateien berechtigungen";
+"settings version new release" = "einstellungen version neu aktualisieren";
+
+/* @: things on this Mac. */
+"Something on This Mac…" = "Etwas auf diesem Mac …";
+"From this Mac" = "Von diesem Mac";
+"Looking on this Mac…" = "Schaut auf diesem Mac nach …";
+"People" = "Personen";
+"Contacts" = "Kontakte";
+"Appointments" = "Termine";
+"Calendar" = "Kalender";
+"Reminders" = "Erinnerungen";
+"Mails" = "E-Mails";
+"Mail" = "Mail";
+"Safari" = "Safari";
+"Safari Tabs" = "Safari-Tabs";
+"No subject" = "Ohne Betreff";
+"Not Available Yet" = "Noch nicht verfügbar";
+"Not allowed yet. Choose it and macOS asks you." = "Noch nicht erlaubt. Wähl es aus, dann fragt macOS dich.";
+"Switched off. Choose it to open System Settings." = "Ausgeschaltet. Wähl es aus, um die Systemeinstellungen zu öffnen.";
+"Mail isn’t open. Choose it to open Mail." = "Mail ist nicht offen. Wähl es aus, um Mail zu öffnen.";
+"Couldn’t be read. Choose it to try again." = "Ließ sich nicht lesen. Wähl es aus, um es noch einmal zu versuchen.";
+"With this online AI only files go along, after your check. Everything else stays on this Mac." = "Bei dieser Online-KI gehen nur Dateien mit, und erst nach deiner Prüfung. Alles andere bleibt auf diesem Mac.";
+"Quoted passage" = "Zitierte Stelle";
+"Pasted Picture" = "Eingesetztes Bild";
+
+/* /: what Pippa can do. */
+"What Pippa Can Do" = "Was Pippa kann";
+"What Pippa Can Do…" = "Was Pippa kann …";
+"Every Day" = "Jeden Tag";
+"Skill" = "Fähigkeit";
+"The web search is switched off in Settings." = "Die Websuche ist in den Einstellungen ausgeschaltet.";
+"Reads Calendar and Reminders" = "Liest Kalender und Erinnerungen";
+"Reads Mail" = "Liest Mail";
+"Set a Reminder" = "Erinnerung anlegen";
+"Adds it to Reminders, with Undo" = "Trägt sie in Erinnerungen ein, lässt sich rückgängig machen";
+"Remind me to" = "Erinnere mich an";
+"Add an Appointment" = "Termin eintragen";
+"Adds it to Calendar, with Undo" = "Trägt ihn in den Kalender ein, lässt sich rückgängig machen";
+"Add to my calendar:" = "Trag in meinen Kalender ein:";
+"Write an Email" = "E-Mail schreiben";
+"Saves a draft in Mail, nothing is sent" = "Legt einen Entwurf in Mail an, verschickt wird nichts";
+"Write an email to" = "Schreib eine E-Mail an";
+"Needs photos or PDFs, works without AI" = "Braucht Fotos oder PDFs, geht ohne KI";
+
+/* The conversation list. */
+"%lld selected" = "%lld ausgewählt";
+"Export" = "Exportieren";
+"Delete %lld Conversations" = "%lld Gespräche löschen";
+"Conversation deleted" = "Gespräch gelöscht";
+"%lld conversations deleted" = "%lld Gespräche gelöscht";
+"%lld more. Type another word to narrow it down." = "%lld weitere. Ein Wort mehr grenzt es ein.";
+
+/* A conversation as a document. */
+"Conversation" = "Gespräch";
+"Conversation with Pippa, %@" = "Gespräch mit Pippa, %@";
+"You" = "Du";
+"With: %@" = "Dabei: %@";
+"Read: %@" = "Gelesen: %@";
+"Web pages" = "Webseiten";
+"Photos" = "Fotos";
+"Export Here" = "Hierhin exportieren";
+"Pippa couldn’t save the export." = "Pippa konnte den Export nicht sichern.";
+"Choose another folder and try again." = "Wähl einen anderen Ordner und versuch es noch einmal.";
+
+/* Details. */
+"Goes along with your next question" = "Geht mit deiner nächsten Frage mit";
+"You check each part before it leaves this Mac." = "Du prüfst jeden Teil, bevor er diesen Mac verlässt.";
+"In this conversation" = "In diesem Gespräch";
+"Read and added earlier" = "Vorher gelesen und hinzugefügt";
+"You added it" = "Von dir hinzugefügt";
+"Sent to %@ with one question" = "Mit einer Frage an %@ gesendet";
+"Show all %lld" = "Alle %lld zeigen";
+"What Pippa has read here stays part of this conversation and can’t be taken back from it. A new conversation starts without it." = "Was Pippa hier gelesen hat, bleibt Teil dieses Gesprächs und lässt sich nicht zurücknehmen. Ein neues Gespräch beginnt ohne es.";
+"What Pippa remembers about you" = "Was Pippa sich über dich merkt";
+"Saved facts stay on this Mac: this online AI never gets them." = "Gemerktes bleibt auf diesem Mac: Diese Online-KI bekommt es nie.";
+"Switched off in Settings, so no saved fact goes along." = "In den Einstellungen ausgeschaltet, also geht nichts davon mit.";
+"Went along with this answer" = "Ging bei dieser Antwort mit";
+"Saved since, goes along later" = "Seitdem gemerkt, geht später mit";
+"Left out here, still saved" = "Hier weggelassen, weiter gemerkt";
+"Leave out of this conversation" = "In diesem Gespräch weglassen";
+"Take along again" = "Wieder mitnehmen";
+"Forget for good" = "Ganz vergessen";
+"What you leave out no longer goes along from the next question on. Earlier answers here may have used it." = "Was du weglässt, geht ab der nächsten Frage nicht mehr mit. Frühere Antworten hier können es genutzt haben.";
+"Room in this conversation" = "Platz in diesem Gespräch";
+"%@ full" = "%@ voll";
+"%@ answers your next question" = "%@ beantwortet deine nächste Frage";
+"The AI on this Mac answers your next question" = "Die KI auf diesem Mac beantwortet deine nächste Frage";
+"Nothing leaves this Mac." = "Nichts verlässt diesen Mac.";
+"Nothing leaves this Mac except the words of a web search." = "Nichts verlässt diesen Mac, außer den Wörtern einer Websuche.";
+"Your words and what Pippa reads for an answer go to %@." = "Deine Worte und was Pippa für eine Antwort liest, gehen an %@.";
+"Only the words you type go to %@. Files, quotes and anything from this Mac go only after you check them." = "Nur was du tippst, geht an %@. Dateien, Zitate und alles von diesem Mac gehen erst mit, wenn du sie geprüft hast.";
+"Change…" = "Ändern …";

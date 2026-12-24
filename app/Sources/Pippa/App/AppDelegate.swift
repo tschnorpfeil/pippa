@@ -22,6 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         SingleInstance.listen { ChatWindow.shared.show() }
         DiagnosticsLog.shared.event("start", ["version": AppVersion.label, "macos": ProcessInfo.processInfo.operatingSystemVersionString])
+        ChatModel.shared.store.discardEarlier()
         NSApp.mainMenu = mainMenu()
         statusItem = makeStatusItem()
         unreadWatch = Publishers.CombineLatest3(ChatModel.shared.$unseen, ChatModel.shared.$unseenIDs,
@@ -174,8 +175,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             updateItem.title = Updates.shared.readyVersion.map { T("Restart to Update (%@)", table: "App", $0) }
                 ?? T("Check for Updates…", table: "App")
         }
-        submenu(T("File", table: "App"), [
-            MenuAction.newConversation(key: "n", modifiers: [.command]),
+        submenu(T("File", table: "App"), AppCommands.menu(.file) + [
+            .separator(),
             edit(T("Close Window", table: "App"), #selector(NSWindow.performClose(_:)), "w"),
         ])
         submenu(T("Edit", table: "App"), [
@@ -184,9 +185,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .separator(),
             edit(T("Cut", table: "App"), #selector(NSText.cut(_:)), "x"),
             edit(T("Copy", table: "App"), #selector(NSText.copy(_:)), "c"),
-            edit(T("Paste", table: "App"), #selector(NSText.paste(_:)), "v"),
+            PasteAction.menuItem(),
             edit(T("Select All", table: "App"), #selector(NSText.selectAll(_:)), "a"),
-        ])
+        ] + AppCommands.menu(.edit))
+        submenu(T("View", table: "Composer"), AppCommands.menu(.view))
         submenu(T("Window", table: "App"), [
             MenuAction.item(T("Show Pippa", table: "App")) { ChatWindow.shared.show() },
             .separator(),
@@ -236,10 +238,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 /// Menu items with closures.
 @MainActor
 enum MenuAction {
-    private final class Target: NSObject {
+    private final class Target: NSObject, NSMenuItemValidation {
         let action: () -> Void
-        init(_ action: @escaping () -> Void) { self.action = action }
+        let validate: ((NSMenuItem) -> Bool)?
+        init(_ action: @escaping () -> Void, validate: ((NSMenuItem) -> Bool)?) { self.action = action; self.validate = validate }
         @objc func run() { action() }
+        func validateMenuItem(_ item: NSMenuItem) -> Bool { validate?(item) ?? true }
     }
     private final class Updater: NSObject, NSMenuDelegate {
         let update: () -> Void
@@ -257,8 +261,10 @@ enum MenuAction {
         }
     }
 
-    static func item(_ title: String, key: String = "", modifiers: NSEvent.ModifierFlags = [], _ action: @escaping () -> Void) -> NSMenuItem {
-        let target = Target(action)
+    /// `validate`: whether it can be chosen now; it may change the title.
+    static func item(_ title: String, key: String = "", modifiers: NSEvent.ModifierFlags = [], validate: ((NSMenuItem) -> Bool)? = nil,
+                     _ action: @escaping () -> Void) -> NSMenuItem {
+        let target = Target(action, validate: validate)
         retained.append(target)
         let item = NSMenuItem(title: title, action: #selector(Target.run), keyEquivalent: key)
         item.keyEquivalentModifierMask = modifiers

@@ -19,21 +19,21 @@ extension ChatModel {
         guard messages.count >= 2, messages[messages.count - 1].role == .assistant, messages[messages.count - 2].role == .user else { return }
         let question = messages[messages.count - 2]
         let files = question.files.map { URL(fileURLWithPath: $0) }
+        let original = ShareComposer(text: question.text, files: files, context: question.along ?? QuestionContext())
         if question.shared != nil, let route = reviewRoute {
             // Back through the review, with the edits of the one that failed when it is parked here. The composer keeps
             // whatever was typed since.
             conversations[index].removeTurnForRetry()
             save(id)
             let parked = desk.parked(in: id, handoff: route.handoff) != nil
-            startReview(route.destination, handoff: route.handoff, composer: ShareComposer(text: question.text, files: files), explicit: parked)
+            startReview(route.destination, handoff: route.handoff, composer: original, explicit: parked)
             return
         }
         guard question.shared == nil else {
             // No online AI to check it for any more: the words go back into an empty composer, nothing is sent.
-            if draft.isEmpty && attachments.isEmpty { draft = question.text; attachments = files }
+            if composer.isEmpty { composer = original }
             return
         }
-        let original = ShareComposer(text: question.text, files: files)
         guard !original.isEmpty else { return }
         conversations[index].removeTurnForRetry()
         submit(original)

@@ -87,9 +87,11 @@ extension ChatModel {
             startConversation(id, title: title)
         }
         let rules = SettingsModel.shared.inferenceSettings.sharing
-        let fresh = handoff ? lastAnswerHere().map { [$0] } ?? [] : []
-        let unread = desk.open(in: currentID, destination: destination, handoff: handoff,
-                               composer: composer ?? self.composer, fresh: fresh, rules: rules, explicit: explicit)
+        let composer = composer ?? self.composer
+        let along = contextPieces(composer.context)
+        let fresh = (handoff ? lastAnswerHere().map { [$0] } ?? [] : []) + along.map(\.piece)
+        let unread = desk.open(in: currentID, destination: destination, handoff: handoff, composer: composer, fresh: fresh,
+                               context: Dictionary(uniqueKeysWithValues: along.map { ($0.piece.id, $0.key) }), rules: rules, explicit: explicit)
         problem = nil
         ChatWindow.shared.show()
         guard !unread.isEmpty, let reviewID = review?.id else { return }
@@ -143,6 +145,20 @@ extension ChatModel {
         return SharePiece(sources: sources, title: T("Pippa’s answer on this Mac", table: "App"), text: text)
     }
 
+    /// Quotes and what was picked with @, as parts the person checks like any other. A quoted passage may rest on anything
+    /// this conversation read; a picked thing shares only what its chip says, never its content.
+    func contextPieces(_ context: QuestionContext) -> [(key: String, piece: SharePiece)] {
+        let quotes = context.quotes.map { quote in
+            let sources = current.map { $0.messages.isEmpty ? Set($0.retriedSources ?? []) : $0.localSources(through: $0.messages.count - 1) }
+            return (QuestionContext.key(quote: quote),
+                    SharePiece(sources: sources ?? Set(SharingSource.allCases), title: T("Quoted passage", table: "Composer"), text: SharePiece.bounded(quote)))
+        }
+        return quotes + context.mentions.map { mention in
+            (mention.id, SharePiece(sources: mention.source.map { [$0] } ?? Set(SharingSource.allCases), title: mention.title,
+                                    text: [mention.title, mention.detail, mention.kind == .tab ? mention.key : ""].filter { !$0.isEmpty }.joined(separator: "\n")))
+        }
+    }
+
     static func localHistorySources(in history: ArraySlice<ChatMessage>) -> Set<SharingSource> {
         var sources = Set<SharingSource>()
         for message in history where message.destination == nil {
@@ -178,7 +194,7 @@ extension ChatModel {
         switch desk.approve(current: currentID, destination: now, composer: composer, rules: settings.sharing) {
         case .send(let approval, let sent, let clearComposer):
             if clearComposer { composer = ShareComposer(); frontApp = nil }
-            ask(approval.question, files: sent.files.map(\.path), outgoing: .approved(approval), in: sent.conversation, handoff: sent.handoff,
+            ask(approval.question, files: sent.files.map(\.path), along: sent.composer.context, outgoing: .approved(approval), in: sent.conversation, handoff: sent.handoff,
                 destination: approval.destination.label, shared: approval.parts.map(\.title), review: sent)
         case .destinationChanged:
             desk.setProblem(PiSession.Failure.destinationChanged.localizedDescription)

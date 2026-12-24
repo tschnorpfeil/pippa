@@ -13,6 +13,12 @@ struct Composer: View {
     /// Incrementing this from a parent view (e.g. Welcome task cards) focuses the text field.
     var focusTrigger: Int = 0
     @ObservedObject private var settingsModel = SettingsModel.shared
+    /// The list for "@" and "/".
+    @ObservedObject private var menu = ComposerMenu.shared
+    /// Where the field stands in the window: the list opens where there is room.
+    private let topState = State<CGFloat>(initialValue: 0)
+    /// The height the question needs; the field follows it calmly.
+    private let fieldHeightState = State<CGFloat?>(initialValue: nil)
     @FocusState private var focused: Bool
     @Environment(\.openRoutineEditor) private var openRoutineEditor
     /// The Photos picker for one picture (attached locally in local/Mac-access mode, or OCR-reviewed in restricted online mode).
@@ -26,7 +32,12 @@ struct Composer: View {
     /// How far the drawer reaches under the body.
     private let tuck: CGFloat = 16
 
-    private var hasContent: Bool { !chat.composer.isEmpty }
+    private var hasContent: Bool {
+        var input = chat.composer
+        // Not shown there and not sent (`ComposerChips`).
+        if settingsModel.isRestrictedOnline { input.context.skill = nil }
+        return !input.isEmpty
+    }
     private var canSend: Bool { setup.canAnswer && !chat.isAnswering && hasContent }
     /// Another conversation answers: Send lets this message wait and go out afterwards (`ChatModel.canQueueHere`).
     private var canQueue: Bool { setup.canAnswer && chat.canQueueHere }
@@ -58,6 +69,8 @@ struct Composer: View {
         }
         .animation(Theme.arrive, value: chat.attachments.isEmpty)
         .animation(Theme.arrive, value: showsRoutineBar)
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { topState.wrappedValue = $0 }
+        .overlay(alignment: opensUp ? .top : .bottom) { menuList }
         .frame(maxWidth: Layout.column)
         .padding(.horizontal, Layout.gutter).padding(.top, Space.s).padding(.bottom, Space.xl)
         .frame(maxWidth: .infinity)
@@ -66,6 +79,9 @@ struct Composer: View {
             updateOffersRoutine()
         }
         .onChange(of: chat.composerFocus) { focused = true }
+        .onChange(of: focused) { _, on in if !on { menu.close() } }
+        .onChange(of: menu.cursor) { _, cursor in if let cursor { place(cursor) } }
+        .onDisappear { menu.close() }
         .onChange(of: focusTrigger) { _, _ in focused = true }
         .onChange(of: chat.isAnswering) { _, _ in updateOffersRoutine() }
         .photosPicker(isPresented: pickingPhoto.projectedValue, selection: pickedPhoto.projectedValue, matching: .images,
@@ -158,12 +174,20 @@ struct Composer: View {
         VStack(alignment: .leading, spacing: Space.ml) {
             if chat.review == nil, let parked = chat.parkedReview { parkedRow(parked) }
             if let queued = chat.queuedHere { queuedRow(queued).transition(.opacity) }
-            if let frontApp = visibleFrontApp { frontAppChip(frontApp).transition(.opacity) }
+            ComposerChips(chat: chat, frontApp: visibleFrontApp, showsSkill: !settingsModel.isRestrictedOnline).transition(.opacity)
             TextField(setup.canAnswer ? T("Ask Pippa…", table: "App") : T("Drop photos or PDFs for One PDF, or set up an AI above…", table: "App"),
                       text: $chat.draft, axis: .vertical)
                 .textFieldStyle(.plain).font(Typo.body).lineSpacing(4).lineLimit(1...10)
                 .focused($focused)
+                .pickKeys(active: menu.isOpen, step: menu.step, run: { _ in menu.run() }, close: menu.dismiss)
+                .onKeyPress(.upArrow) { recallLastQuestion() }
+                .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                    withAnimation(fieldHeightState.wrappedValue == nil ? nil : Theme.press) { fieldHeightState.wrappedValue = height }
+                }
+                .frame(height: fieldHeightState.wrappedValue, alignment: .top).clipped()
                 .onChange(of: chat.draft) { _, text in
+                    if focused { menu.update(text, cursor: Self.typing(in: text)) } else { menu.close() }
                     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
                     if !trimmed.isEmpty {
                         PiSession.shared.prewarmForInput()
@@ -198,37 +222,48 @@ struct Composer: View {
         .animation(Theme.quick, value: focused)
         .animation(Theme.quick, value: canSteer)
         .animation(Theme.quick, value: visibleFrontApp)
+        .animation(Theme.arrive, value: chat.along)
         .animation(Theme.quick, value: chat.queuedHere)
         .animation(Theme.quick, value: voice.state)
     }
 
-    private func frontAppChip(_ app: String) -> some View {
-        HStack(spacing: Space.xs) {
-            Image(systemName: "macwindow")
-                .font(Typo.caption)
-                .foregroundStyle(Theme.ink3)
-                .accessibilityHidden(true)
-            Text(T("Looking at %@", table: "App", app))
-                .font(Typo.caption.weight(.medium))
-                .foregroundStyle(Theme.ink2)
-                .lineLimit(1)
-            Button {
-                withAnimation(Theme.leave) { chat.frontApp = nil }
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(Theme.ink3)
-                    .frame(width: 16, height: 16)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help(T("Remove", table: "App"))
-            .accessibilityLabel(T("Remove", table: "App"))
+    // MARK: The list for "@" and "/"
+
+    /// Room above the field, under the window's bar.
+    private var room: CGFloat { topState.wrappedValue - 60 }
+    private var opensUp: Bool { room >= 200 }
+
+    @ViewBuilder private var menuList: some View {
+        if menu.isOpen {
+            // Without a height of its own it grows away from the field, up or down.
+            ComposerMenuView(menu: menu, room: opensUp ? room : 280)
+                .frame(height: 0, alignment: opensUp ? .bottom : .top)
+                .offset(y: opensUp ? -Space.m : Space.m)
+                .transition(.opacity)
         }
-        .padding(.leading, Space.m).padding(.trailing, Space.xs)
-        .frame(height: 22)
-        .background(Theme.fill2, in: Capsule())
-        .padding(.horizontal, Space.xs)
+    }
+
+    /// The field's text view while it has the keyboard: it knows where in the text the person types.
+    private static func typing(in text: String) -> Int? {
+        guard let view = NSApp.keyWindow?.firstResponder as? NSTextView, view.string == text else { return nil }
+        return view.selectedRange().location
+    }
+
+    private func place(_ cursor: Int) {
+        menu.tookCursor()
+        Task {
+            // The field has the new text after this update.
+            try? await Task.sleep(for: .milliseconds(30))
+            guard let view = NSApp.keyWindow?.firstResponder as? NSTextView, view.string == chat.draft else { return }
+            view.setSelectedRange(NSRange(location: min(cursor, view.string.utf16.count), length: 0))
+        }
+    }
+
+    /// ↑ in the empty field: the last question here comes back, with what went along.
+    private func recallLastQuestion() -> KeyPress.Result {
+        guard chat.composer.isEmpty, !chat.isAnswering, let last = chat.current?.messages.last(where: { $0.role == .user }) else { return .ignored }
+        chat.edit(last)
+        return .handled
     }
 
     /// A quiet 28 pt circle: a click starts dictating after what is typed, the next one keeps the words and stops.
@@ -381,7 +416,10 @@ struct Composer: View {
         let photoTitle = T("Photo from Photos…", table: "App")
         let photoBlocked = settingsModel.isRestrictedOnline && rules.photos != .ask
         return Menu {
-            Button(T("Files from Finder…", table: "App")) { addFiles() }
+            Button(T("Something on This Mac…", table: "Composer") + "  @") { type("@") }
+            Button(T("What Pippa Can Do…", table: "Composer") + "  /") { type("/") }.disabled(!chat.draft.isEmpty)
+            Divider()
+            Button(T("Files from Finder…", table: "App")) { AppCommands.addFiles(to: chat) }
             Button(photoBlocked ? T("%@ (only on this Mac)", table: "App", photoTitle) : photoTitle) {
                 pickingPhoto.wrappedValue = true
             }
@@ -488,12 +526,10 @@ struct Composer: View {
         .accessibilityLabel(T("Send while Pippa works", table: "App"))
     }
 
-    private func addFiles() {
-        let panel = NSOpenPanel()
-        panel.allowsMultipleSelection = true
-        panel.canChooseDirectories = true
-        guard panel.runModal() == .OK else { return }
-        for url in panel.urls where !chat.attachments.contains(url) { chat.attachments.append(url) }
+    /// The + menu shows the two signs; choosing one types it.
+    private func type(_ sign: String) {
+        focused = true
+        chat.draft += (chat.draft.isEmpty || chat.draft.last?.isWhitespace == true ? "" : " ") + sign
     }
 }
 

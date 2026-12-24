@@ -27,6 +27,8 @@ struct ChatMessage: Codable, Identifiable, Equatable {
     var role: Role
     var text: String
     var files: [String] = []
+    /// Question: what went along beside the words (picked with @, quoted, a skill).
+    var along: QuestionContext?
     var steps: [ChatStep] = []
     var cards: [ResultCard] = []
     var receipts: [PippaMCPWriteReceipt] = []
@@ -63,6 +65,8 @@ struct ChatMessage: Codable, Identifiable, Equatable {
     var resumeAfter: Date?
     /// The Pi session that answer ran in (`PiSession.resumeScope`): Continue only while typed words still go there.
     var resumeScope: String?
+    /// Answer: the saved facts that went along, by digest (`PersonalMemoryStore.digest`); `nil`: not reported.
+    var facts: [String]?
     /// Read-only records of Pi questions answered or cancelled during this assistant message.
     var answeredQuestions: [AnsweredQuestion]?
 }
@@ -90,6 +94,8 @@ struct Conversation: Codable, Identifiable, Equatable {
     var pinned: Bool?
     /// Sources still in the local Pi history after Retry replaces a visible turn.
     var retriedSources: [SharingSource]?
+    /// Saved facts the person left out of this conversation, by digest.
+    var withoutFacts: [String]?
 
     @MainActor mutating func removeTurnForRetry() {
         let prior = ChatModel.localHistorySources(in: messages.suffix(2))
@@ -111,22 +117,26 @@ final class ChatModel: ObservableObject {
 
     @Published var conversations: [Conversation] = []
     @Published var currentID: String?
-    private struct SavedDraft {
+    struct SavedDraft {
         var input: ShareComposer
         var problem: String?
     }
-    private var drafts: [String: SavedDraft] = [:]
+    var drafts: [String: SavedDraft] = [:]
     /// Sidebar rows that exist only to reopen a draft before its first send.
-    private var draftRows: Set<String> = []
+    var draftRows: Set<String> = []
     var composer: ShareComposer {
-        get { ShareComposer(text: draft, files: attachments) }
-        set { draft = newValue.text; attachments = newValue.files }
+        get { ShareComposer(text: draft, files: attachments, context: along) }
+        set { draft = newValue.text; attachments = newValue.files; along = newValue.context }
     }
     var hasReviewHere: Bool {
         review != nil || desk.parked(in: currentID, handoff: false) != nil || desk.parked(in: currentID, handoff: true) != nil
     }
     @Published var draft = ""
     @Published var attachments: [URL] = []
+    /// What goes along with the next question beside words and files: picked with @, quoted, a skill.
+    @Published var along = QuestionContext()
+    /// The place in a conversation the person opened from a search (`Transcript` goes there once).
+    @Published var passage: PassageTarget?
     /// The app that was in front when Pippa was called ("Mail"), told to Pi with the next question so "this mail"
     /// works; Pi reads it with `front_read`. Shown as a dismissible chip in the composer when set.
     @Published var frontApp: String?
@@ -197,6 +207,7 @@ final class ChatModel: ObservableObject {
         var conversationID: String
         var text: String
         var files: [String]
+        var along = QuestionContext()
         var frontApp: String?
         var settings: InferenceSettings
         var settingsRevision: Int
@@ -219,15 +230,18 @@ final class ChatModel: ObservableObject {
         set { desk.present(newValue) }
     }
 
-    private static var folder: URL { Pippa.supportDirectory.appendingPathComponent("conversations", isDirectory: true) }
     /// Reading and writing conversation files, away from the window.
-    private let store = ConversationStore(folder: ChatModel.folder)
+    let store: ConversationStore
+    /// Deleted conversations Undo can still bring back, the latest last (`ChatModel+Deleting.swift`).
+    @Published var deletions: [Deletion] = []
+    /// Undo moves files back: a question waits for it, or Pi would begin a new session beside the old one.
+    var restoring: Task<Void, Never>?
     /// The saved conversations have been read (the sidebar says "nothing here" only after that).
     @Published private(set) var isLoaded = false
     /// Saved conversation files (or their folder) that could not be read: the sidebar says so instead of "nothing here".
     @Published private(set) var unreadable = 0
     /// Snapshots show sample conversations: the saved ones, read later, must not join them.
-    private var showsSample = false
+    private(set) var showsSample = false
     private var terminateWatch: NSObjectProtocol?
 
     var current: Conversation? { conversations.first { $0.id == currentID } }
@@ -245,7 +259,10 @@ final class ChatModel: ObservableObject {
             && !composer.isEmpty
     }
 
-    init() {
+    /// `store`: checks use one in a folder of their own.
+    init(store: ConversationStore? = nil) {
+        self.store = store ?? ConversationStore(folder: Pippa.supportDirectory.appendingPathComponent("conversations", isDirectory: true),
+                                                sessions: PiSession.sessionDirectory)
         load()
         // Quitting waits for the last writes, so an answer that just ended is on disk.
         let store = self.store
@@ -294,7 +311,8 @@ final class ChatModel: ObservableObject {
         if currentID != id {
             if VoiceInputModel.shared.isActive { VoiceInputModel.shared.stopForImmediateAction() }
             let saved = drafts.removeValue(forKey: id)
-            let carry = carryingIslandDraft && saved == nil && !hasReviewHere && problem == nil
+            // A quote belongs to the conversation it is from.
+            let carry = carryingIslandDraft && saved == nil && !hasReviewHere && problem == nil && along.quotes.isEmpty
             saveComposer(carrying: carry)
             if !carry {
                 composer = saved?.input ?? ShareComposer()
@@ -307,29 +325,10 @@ final class ChatModel: ObservableObject {
         unseenIDs.remove(id)
     }
 
-    func delete(_ id: String) {
-        guard !isAnswering || id != answeringID else { return }
-        // A deleted conversation never sends what waited in it, and its PDF never writes into it.
-        queuedSends[id] = nil
-        queuedOrder.removeAll { $0 == id }
-        drafts[id] = nil
-        draftRows.remove(id)
-        if pdfConversationID == id { pdfTask?.cancel(); finishPDF() }
-        if lastCompletedPDF?.conversationID == id { lastCompletedPDF = nil }
-        cancelTitleRefinement(for: id)
-        unseenIDs.remove(id)
-        conversations.removeAll { $0.id == id }
-        if currentID == id {
-            if VoiceInputModel.shared.isActive { VoiceInputModel.shared.stopForImmediateAction() }
-            currentID = nil; composer = ShareComposer(); frontApp = nil; problem = nil
-        }
-        undoneNotes[id] = nil
-        desk.forget(id)
-        WKBrowserSession.shared.forgetConversation(id)
-        ArtifactRegistry.shared.forgetConversation(id)
-        store.trash(id)
-        Task { await PiSession.shared.forget(id) }
-    }
+    /// The deleting methods (`ChatModel+Deleting.swift`) change what only this file may set.
+    func markSeen(_ id: String) { unseenIDs.remove(id) }
+    func markUnseen(_ ids: [String]) { unseenIDs.formUnion(ids) }
+    func forgetCompletedPDF() { lastCompletedPDF = nil }
 
     func rename(_ id: String, to title: String) {
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -366,8 +365,11 @@ final class ChatModel: ObservableObject {
         guard !isAnswering, !composer.isEmpty else { return }
         guard id != currentID else { send(); return }
         guard !hasReviewHere else { return }
-        let input = composer, front = frontApp
-        composer = ShareComposer(); frontApp = nil; problem = nil
+        var input = composer
+        let front = frontApp
+        // A quote belongs to the conversation it is from and waits there.
+        composer = ShareComposer(context: QuestionContext(quotes: along.quotes)); frontApp = nil; problem = nil
+        input.context.quotes = []
         if let id { select(id) } else { newConversation() }
         submit(input, front: front)
     }
@@ -377,11 +379,17 @@ final class ChatModel: ObservableObject {
     func submit(_ input: ShareComposer, front: String? = nil, clearComposer: Bool = false) {
         let settings = SettingsModel.shared.inferenceSettings
         let destination = ShareDestination.active(settings)
-        let text = input.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let limited = settings.isRestrictedOnline(destination)
+        var input = input
+        if limited { input.context.skill = nil }
+        guard !input.isEmpty else { return }
+        var text = input.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // A skill alone asks its own question.
+        if text.isEmpty, let skill = input.context.skill { text = PippaSkill.bundled.first { $0.name == skill.name }?.prompt ?? skill.title }
         let files = input.files.map(\.path)
         let id = currentID ?? UUID().uuidString.lowercased()
-        let limited = settings.isRestrictedOnline(destination)
-        if limited, !files.isEmpty {
+        // Files, quotes and what was picked with @ reach an online AI without Mac access only through the review.
+        if limited, !files.isEmpty || input.context.hasMacContent {
             if isAnswering {
                 problem = T("Files for the online AI need a check first. Send them once Pippa has finished the other answer.", table: "App")
             } else if let destination {
@@ -391,19 +399,20 @@ final class ChatModel: ObservableObject {
         }
         if clearComposer { composer = ShareComposer(); frontApp = nil; problem = nil }
         if isAnswering {
-            ensureConversation(id, text: text, files: files)
-            queuedSends[id] = QueuedSend(conversationID: id, text: text, files: files, frontApp: front,
+            ensureConversation(id, text: text, files: files, fallback: Self.name(input.context))
+            queuedSends[id] = QueuedSend(conversationID: id, text: text, files: files, along: input.context, frontApp: front,
                                          settings: settings, settingsRevision: PiSession.shared.settingsRevision, destination: destination)
             queuedOrder.append(id)
         } else {
-            sendNow(text, files: files, front: front, in: id, destination: destination, limited: limited)
+            sendNow(text, files: files, along: input.context, front: front, in: id, destination: destination, limited: limited)
         }
     }
 
-    private func sendNow(_ text: String, files: [String], front: String?, in id: String, destination: ShareDestination?, limited: Bool) {
-        guard let outgoing = Self.outgoing(text, files: files, frontApp: front, undone: undoneNotes[id] ?? [], online: limited) else { return }
+    private func sendNow(_ text: String, files: [String], along: QuestionContext, front: String?, in id: String,
+                         destination: ShareDestination?, limited: Bool) {
+        guard let outgoing = Self.outgoing(text, files: files, along: along, frontApp: front, undone: undoneNotes[id] ?? [], online: limited) else { return }
         if !limited { undoneNotes[id] = nil }
-        ask(text, files: files, outgoing: outgoing, in: id, destination: destination?.label)
+        ask(text, files: files, along: along, outgoing: outgoing, in: id, destination: destination?.label)
     }
 
     /// The person takes a waiting message back: its words and files return to its composer.
@@ -427,7 +436,7 @@ final class ChatModel: ObservableObject {
                 restoreQueued(queued, problem: T("The AI settings changed while your message waited. Check it and send it again.", table: "App"))
                 continue
             }
-            sendNow(queued.text, files: queued.files, front: queued.frontApp, in: id,
+            sendNow(queued.text, files: queued.files, along: queued.along, front: queued.frontApp, in: id,
                     destination: destination, limited: settings.isRestrictedOnline(destination))
             return
         }
@@ -436,7 +445,7 @@ final class ChatModel: ObservableObject {
     /// Puts a waiting message back into its conversation's composer, before anything typed there since.
     private func restoreQueued(_ queued: QueuedSend, problem: String?) {
         let id = queued.conversationID
-        restoreDraft(queued.text, files: queued.files.map { URL(fileURLWithPath: $0) }, to: id)
+        restoreDraft(queued.text, files: queued.files.map { URL(fileURLWithPath: $0) }, along: queued.along, to: id)
         if let problem {
             if currentID == id { self.problem = problem } else { drafts[id]?.problem = problem }
         }
@@ -446,7 +455,7 @@ final class ChatModel: ObservableObject {
     /// only while Pi's turn takes one (`PiSession.canSteer`: not a single question, an approved message or a turn after
     /// the settings changed). Follow-ups in quick succession go as one (`steer`).
     var canSteerHere: Bool {
-        isAnsweringHere && review == nil && attachments.isEmpty && PiSession.shared.canSteer
+        isAnsweringHere && review == nil && attachments.isEmpty && along.isEmpty && PiSession.shared.canSteer
     }
 
     /// Sends the draft into the running answer; Pi reads it after its current step and it shows as the person's message
@@ -524,22 +533,32 @@ final class ChatModel: ObservableObject {
     }
 
     /// Return a cancelled queue entry or an undelivered follow-up before anything typed since.
-    func restoreDraft(_ text: String, files: [URL] = [], to id: String?) {
+    func restoreDraft(_ text: String, files: [URL] = [], along: QuestionContext = QuestionContext(), to id: String?) {
         let cleaned = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !cleaned.isEmpty || !files.isEmpty else { return }
+        guard !cleaned.isEmpty || !files.isEmpty || !along.isEmpty else { return }
         var saved = currentID == id ? composer : id.flatMap { drafts[$0]?.input } ?? ShareComposer()
         if !cleaned.isEmpty {
             saved.text = saved.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? cleaned : cleaned + "\n\n" + saved.text
         }
         saved.files = files + saved.files.filter { !files.contains($0) }
+        saved.context.mentions = along.mentions + saved.context.mentions.filter { !along.mentions.contains($0) }
+        saved.context.quotes = along.quotes + saved.context.quotes.filter { !along.quotes.contains($0) }
+        saved.context.skill = saved.context.skill ?? along.skill
         if currentID == id { composer = saved } else if let id { drafts[id] = SavedDraft(input: saved, problem: drafts[id]?.problem) }
     }
 
     /// What goes to Pi for the composer's content: everything for the AI on this Mac; for an online AI only typed words,
-    /// and `nil` (review first) as soon as files are attached. The app in front and undo notes never go online.
-    static func outgoing(_ text: String, files: [String], frontApp: String?, undone: [String], online: Bool) -> PiSession.Outgoing? {
-        guard online else { return .local(prompt(text, files: files, frontApp: frontApp, undone: undone)) }
-        return files.isEmpty ? .typed(text) : nil
+    /// and `nil` (review first) as soon as a file, a quote or something picked with @ is there. The app in front, undo
+    /// notes and a skill (an online Pi has none) never go online.
+    static func outgoing(_ text: String, files: [String], along: QuestionContext = QuestionContext(), frontApp: String?, undone: [String],
+                         online: Bool) -> PiSession.Outgoing? {
+        guard online else { return .local(prompt(text, files: files, along: along, frontApp: frontApp, undone: undone)) }
+        return files.isEmpty && !along.hasMacContent ? .typed(text) : nil
+    }
+
+    /// Names a conversation that began without words or files.
+    private static func name(_ along: QuestionContext) -> String {
+        along.mentions.first?.title ?? along.quotes.first.map { Mention.line($0) } ?? along.skill?.title ?? ""
     }
 
     private func ensureConversation(_ id: String, text: String, files: [String], fallback: String = "") {
@@ -554,12 +573,12 @@ final class ChatModel: ObservableObject {
     /// One question and its answer, in `conversation` (the one shown when `nil`). `destination`: the online AI it goes to
     /// (shown on both). `review`: the approved review it came from; if the answer fails, refused or mid-way, the review is
     /// parked there with its edits and its words go back only into an empty composer (`ShareDesk.failed`), never resent.
-    func ask(_ text: String, files: [String], outgoing: PiSession.Outgoing, in conversation: String? = nil, handoff: Bool = false,
+    func ask(_ text: String, files: [String], along: QuestionContext = QuestionContext(), outgoing: PiSession.Outgoing, in conversation: String? = nil, handoff: Bool = false,
              destination: String? = nil, shared: [String]? = nil, review: ShareReview? = nil) {
         let id = conversation ?? currentID ?? UUID().uuidString.lowercased()
-        ensureConversation(id, text: text, files: files, fallback: shared?.first ?? "")
+        ensureConversation(id, text: text, files: files, fallback: shared?.first ?? Self.name(along))
         if let startForCheck { startForCheck(id, text, outgoing); return }
-        let question = ChatMessage(role: .user, text: text, files: files, destination: destination, shared: shared)
+        let question = ChatMessage(role: .user, text: text, files: files, along: along.isEmpty ? nil : along, destination: destination, shared: shared)
         append(question, to: id)
         // The question is on disk before the answer starts: a crash or quit mid-answer never loses it.
         save(id)
@@ -572,7 +591,9 @@ final class ChatModel: ObservableObject {
         searchResults = [:]
         evidence = DateEvidence(); pendingSources = [:]; stepLabels = [:]; pendingNotes = [:]
         switch outgoing {
-        case .local(let prompt), .typed(let prompt): evidence.add(prompt: prompt)
+        case .local(let prompt), .typed(let prompt):
+            // A date in a quoted answer is still the answer's: it proves nothing about itself.
+            evidence.add(prompt: QuestionContext.prompt(quotes: along.quotes).map { prompt.replacingOccurrences(of: $0, with: "") } ?? prompt)
         case .approved(let approval): evidence.add(prompt: approval.message)
         }
         let turn = generation
@@ -580,6 +601,7 @@ final class ChatModel: ObservableObject {
         answer = Task {
             var refused = false
             var mcpTurnID: UUID?
+            await restoring?.value
             do {
                 try await PippaMCPService.$onBeginTurn.withValue({ turnID in
                     mcpTurnID = turnID
@@ -587,20 +609,21 @@ final class ChatModel: ObservableObject {
                     self.update(self.activeReplyID ?? reply.id, in: id) { $0.run = RunSummary(run: turnID) }
                     self.save(id)
                 }) {
-                    try await PiSession.shared.ask(outgoing, conversation: id, handoff: handoff, onStarting: { self.starting($0) }) {
+                    try await PiSession.shared.ask(outgoing, conversation: id, handoff: handoff, without: conversations.first { $0.id == id }?.withoutFacts ?? [],
+                                                   onStarting: { self.starting($0) }) {
                         self.apply($0, in: id)
                     }
                 }
             } catch is CancellationError {
             } catch let failure as PiSession.Failure where failure == .needsReview || failure == .destinationChanged || failure == .settingsChanged {
                 refused = true
-                let canRestore = currentID == id && draft.isEmpty && attachments.isEmpty
+                let canRestore = currentID == id && composer.isEmpty
                 if review != nil || canRestore {
                     if let index = conversations.firstIndex(where: { $0.id == id }) {
                         conversations[index].messages.removeAll { $0.id == question.id || $0.id == reply.id }
                     }
                     if let review { parkFailed(review, in: id, problem: failure.localizedDescription) }
-                    else { draft = text; attachments = files.map { URL(fileURLWithPath: $0) } }
+                    else { composer = ShareComposer(text: text, files: files.map { URL(fileURLWithPath: $0) }, context: along) }
                     if currentID == id { problem = failure.localizedDescription }
                 } else {
                     // Keep both drafts: the refused question in its own conversation and the new text in the composer.
@@ -665,8 +688,8 @@ final class ChatModel: ObservableObject {
     /// The person picks up their question again: its words and files go back into the composer.
     func edit(_ message: ChatMessage) {
         guard !isAnswering, message.role == .user else { return }
-        draft = message.text
-        attachments = message.files.map { URL(fileURLWithPath: $0) }
+        composer = ShareComposer(text: message.text, files: message.files.map { URL(fileURLWithPath: $0) }, context: message.along ?? QuestionContext())
+        composerFocus += 1
     }
 
     /// Stages a picked Photos image into Pippa's Inbox off the main actor and attaches its URL (used in local & Mac-access modes).
@@ -885,8 +908,9 @@ final class ChatModel: ObservableObject {
     }
 
     /// What Pi receives: the person's words, then the files they added and the app they called Pippa from.
-    static func prompt(_ text: String, files: [String], frontApp: String?, undone: [String] = []) -> String {
+    static func prompt(_ text: String, files: [String], along: QuestionContext = QuestionContext(), frontApp: String?, undone: [String] = []) -> String {
         var parts = [text]
+        parts += along.prompt
         if !files.isEmpty { parts.append("Files:\n" + files.map { "- \($0)" }.joined(separator: "\n")) }
         // Pi still believes what it added is there; the person undid it from the receipt row since.
         if !undone.isEmpty {
@@ -894,7 +918,9 @@ final class ChatModel: ObservableObject {
                          + undone.joined(separator: "; ") + ".]")
         }
         if let frontApp { parts.append("[Background context only: \(frontApp) was in front when Pippa opened. This is not a request to read that app. Use it only if the person asks about its content.]") }
-        return parts.filter { !$0.isEmpty }.joined(separator: "\n\n")
+        let prompt = parts.filter { !$0.isEmpty }.joined(separator: "\n\n")
+        // Pi looks for the command at the very beginning only.
+        return along.skill?.prompt(prompt) ?? prompt
     }
 
     /// Whether words of the answer are coming in after `event`: text with more than line breaks (models open with
@@ -1016,6 +1042,9 @@ final class ChatModel: ObservableObject {
         case .notice(let text, "pippa-change"):
             // Under the running answer's own turn id (set when it began), never whichever turn is active now.
             PippaMCPService.recordFileChanges(text, run: conversations.first(where: { $0.id == id })?.messages.last?.run?.run)
+        case .notice(let text, "pippa-memory"):
+            let report = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any]
+            if let facts = report?["facts"] as? [String] { updateLast(in: id) { $0.facts = facts } }
         default:
             break
         }
