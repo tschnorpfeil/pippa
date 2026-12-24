@@ -215,7 +215,7 @@ check("Catalog: Ornith 1.5 9B (16–24 GB), Inkling 2 Mini and Qwen 4 35B (32 GB
             && Set(paths).count == paths.count && paths.contains("config.json")
             && paths.contains(where: { $0.hasSuffix(".safetensors") })
             && model.approxBytes == pinned.files.reduce(0) { $0 + $1.size }
-            && model.thinking == (model.key == qwenKey ? "low" : "medium")
+            && model.thinking == (model.key == qwenKey ? "high" : "medium")
     }
 }
 check("Model: 8 GB → no local AI (online AI instead); Intel → not supported") {

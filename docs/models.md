@@ -14,7 +14,7 @@ The [README](../README.md#will-it-run-on-my-mac) has the short version.
 
 | Mac | Local AI | Context | Thinking | Download | Memory in use |
 |---|---|---|---|---|---|
-| Apple silicon, 32 GB or more | Qwen 4 35B (oQ3h, vision) | 32K tokens | Low (`reasoning_effort`) | ~31.3 GB | ~17.8 GB |
+| Apple silicon, 32 GB or more | Qwen 4 35B (oQ3h, vision) | 32K tokens | High (`reasoning_effort`) | ~31.3 GB | ~17.8 GB |
 | Apple silicon, 24 GB | Ornith 1.5 9B (MLX 4-bit) | 32K tokens | Medium | ~5.4 GB | ~6.5 GB |
 | Apple silicon, 16 or 18 GB | Ornith 1.5 9B (MLX 4-bit) | 16K tokens | Medium | ~5.4 GB | ~6.5 GB |
 | Less than 16 GB | None; use an online AI | | | | |
@@ -39,6 +39,10 @@ the new one is verified.
   of 0.1 nor thinking off or high helped. Some garbled words remain at every setting. Inkling 2 Mini, the model before,
   had 9 at 0.6 in the same test, with shorter and plainer answers. On 14 everyday tasks in the app Qwen 4 at 0.3 wrote
   clean German, called tools more directly and answered in 8 to 84 seconds, Inkling in 23 to 175.
+- **Qwen 4 thinks at high, not low** (it knows no medium). Asked for the last day to give notice under a 21-page lease, it
+  was right in three of three runs at high; at low in four of five, and once it argued with itself in the answer and
+  ended on a wrong date. At low it also put a gross price in a net row in two of three comparisons, at high in none.
+  Everyday tasks took a few seconds longer, hard ones about a third.
 - **oMLX instead of llama.cpp.** MLX is built for Apple silicon; oMLX serves an OpenAI-compatible API, keeps its own
   prompt cache on disk and unloads the model when idle. Pippa no longer builds or bundles an engine of her own.
 

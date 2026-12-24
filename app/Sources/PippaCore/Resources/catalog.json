@@ -76,7 +76,7 @@
       "memGiB": 19.5,
       "ctx": 32768,
       "maxTokens": 16384,
-      "thinking": "low",
+      "thinking": "high",
       "reasoningStyle": "qwenEffort",
       "input": [
         "text",

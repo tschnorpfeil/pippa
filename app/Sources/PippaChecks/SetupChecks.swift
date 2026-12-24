@@ -381,7 +381,7 @@ func runSetupChecks() async {
             && levels?["pippa-local/\(ornith)"] == "medium" && levels?["pippa-local/\(inkling)"] == "medium"
             && levels?["pippa-local/other-model"] == "high"
             && kept?["pippa-local/\(ornith)"] == "off"
-            && qwenLevels?["pippa-local/\(qwen)"] == "low"
+            && qwenLevels?["pippa-local/\(qwen)"] == "high"
             && PiReasoningStyle.of(modelKey: ornith) == .enableThinking
             && PiReasoningStyle.of(modelKey: inkling) == .reasoningEffort
             && PiReasoningStyle.of(modelKey: "other-model") == nil
