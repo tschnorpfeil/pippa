@@ -162,9 +162,17 @@ public final class Vault: @unchecked Sendable {
 
     /// Texts that belong together, in this order.
     public func clean(_ texts: [String], named: Bool = true) -> [String] {
-        guard let filter = current() else { return texts.map { $0.contains(where: \.isNumber) && VaultFilter.plain($0).count >= 8 ? Self.withheld : $0 } }
+        guard let filter = current() else { return withheld(texts) }
         return filter.numbers.isEmpty ? texts : filter.clean(texts, named: named)
     }
+
+    /// The same for texts of a website, which must not learn anything from what is missing (`VaultFilter.page`).
+    func cleanPage(_ texts: [String]) -> [String] {
+        guard let filter = current() else { return withheld(texts) }
+        return filter.page(texts)
+    }
+
+    private func withheld(_ texts: [String]) -> [String] { texts.map { $0.contains(where: \.isNumber) && VaultFilter.plain($0).count >= 8 ? Self.withheld : $0 } }
 
     /// Every text and number in a JSON value, the names of its fields included.
     func clean(json value: Any, named: Bool = true) -> Any {
@@ -188,12 +196,14 @@ public final class Vault: @unchecked Sendable {
         lock.withLock {
             if let filter { return filter }
             guard let entries = try? store.entries() else { return nil }
-            var numbers: [VaultFilter.Number] = []
+            var numbers: [VaultFilter.Number] = [], looks: [VaultFilter.Look] = []
             for entry in entries {
                 guard let value = try? store.value(entry.id) else { return nil }
-                if entry.kind.isKeptFromAI(value) { numbers.append(.init(label: entry.label, plain: VaultFilter.plain(value))) }
+                guard entry.kind.isFiltered(value) else { continue }
+                numbers.append(.init(label: entry.label, plain: VaultFilter.plain(value)))
+                for text in [value] + entry.kind.numbers(in: value) where !looks.contains(.init(text)) { looks.append(.init(text)) }
             }
-            filter = VaultFilter(numbers: numbers)
+            filter = VaultFilter(numbers: numbers, looks: looks)
             return filter
         }
     }

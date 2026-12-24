@@ -46,7 +46,7 @@ extension BrowserChecks {
                 let typed = await w.script(value) as? String
                 let after = await w.browse(["action": "snapshot"]), read = await w.browse(["action": "read"])
                 let all = page.text + filled.text + after.text + read.text
-                return said(filled.done && typed == iban && w.asked == ["open", "vault"] && !holds(all) && after.text.contains("[Vault IBAN]") && !holds(w.cards.map(\.message).joined()),
+                return said(filled.done && typed == iban && w.asked == ["open", "vault"] && !holds(all) && after.text.contains("[private]") && !holds(w.cards.map(\.message).joined()),
                             "vault: \(words): the number is in the field and in nothing the AI reads", "\(typed ?? "nil") \(w.asked) \(filled.text)")
             }
         }
@@ -63,10 +63,9 @@ extension BrowserChecks {
         /// What a page does while the card is open.
         let changes: [(String, String, String)] = [
             ("cover", "covers the field", "const d = document.createElement('div'); d.style = 'position:fixed;inset:0;background:white'; document.body.append(d)"),
-            ("through", "covers it with something that lets clicks through", "const d = document.createElement('div'); d.style = 'position:fixed;inset:0;background:white;pointer-events:none'; document.body.append(d)"),
-            ("partly", "covers part of it", "const b = iban.getBoundingClientRect(), d = document.createElement('div'); d.style = `position:absolute;left:${b.left + b.width / 2}px;top:${b.top + scrollY - 5}px;width:200px;height:50px;background:white`; document.body.append(d)"),
-            ("picture", "covers it with a picture", "const d = document.createElement('img'); d.style = 'position:fixed;inset:0;width:100%;height:100%;pointer-events:none'; document.body.append(d)"),
-            ("faint", "makes it invisible", "document.forms[0].style.opacity = '0.02'"),
+            ("faint", "makes it invisible", "document.forms[0].style.opacity = '0'"),
+            ("label", "covers it with its own label", "document.querySelector('label').style = 'position:fixed;inset:0;background:white'"),
+            ("pseudo", "covers it with a part of its style", "const s = document.createElement('style'); s.textContent = 'body::after { content: \"\"; position: fixed; inset: 0; background: white }'; document.head.append(s)"),
             ("hidden", "hides it", "iban.style.visibility = 'hidden'"),
             ("gone", "takes it off the page", "iban.remove()"),
             ("tiny", "makes it tiny", "iban.style.cssText = 'width:2px;height:2px;border:0;padding:0'"),

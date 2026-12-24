@@ -95,7 +95,7 @@ extension PippaMCPBrowserTool {
             message += "\n\n" + L("Then: %@", table: "Tools", Self.clickPrompt(page: Self.shortHost(site), element: submit).message)
         }
         if page.scheme?.lowercased() != "https" { message += "\n\n" + L("This site isn’t encrypted. Others on the network could read along.", table: "Vault") }
-        message += "\n\n" + Self.whatTheAIReads(used.map { entry in (entry.label, (try? host.vault.value(entry.id)).map(entry.kind.isKeptFromAI) ?? true) })
+        message += "\n\n" + Self.whatTheAIReads(used.map { entry in (entry.label, (try? host.vault.value(entry.id)).map(entry.kind.isKeptFromAI) ?? false) })
         return VaultFill(fields: fields.map(\.field), entries: used, submit: submit?.ref, site: site, title: L("May Pippa fill this in?", table: "Vault"),
                          message: message, record: L("On %@: %@", table: "Vault", site, records.joined(separator: "; ")))
     }
@@ -103,9 +103,9 @@ extension PippaMCPBrowserTool {
     /// The one sentence before the yes.
     static func whatTheAIReads(_ entries: [(label: String, isKept: Bool)]) -> String {
         func names(_ isKept: Bool) -> String { entries.filter { $0.isKept == isKept }.map { L("“%@”", table: "Vault", $0.label) }.joined(separator: ", ") }
-        if entries.allSatisfy(\.isKept) { return L("The AI never reads the complete number, only what the website shows of it, such as the last digits.", table: "Vault") }
+        if entries.allSatisfy(\.isKept) { return L("If the website shows the complete number, Pippa hides it from the AI, but not parts of it such as the last digits.", table: "Vault") }
         if !entries.contains(where: \.isKept) { return L("Once the website shows it, the AI may read it.", table: "Vault") }
-        return L("The AI never reads %@ in full. It may read %@ once the website shows it.", table: "Vault", names(true), names(false))
+        return L("Pippa hides the complete number of %@ from the AI. It may read %@ once the website shows it.", table: "Vault", names(true), names(false))
     }
 
     /// After the yes: Touch ID or the password, once per answer, and then the step with the values in it.

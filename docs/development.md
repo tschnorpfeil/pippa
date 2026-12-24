@@ -264,18 +264,21 @@ per tool (`PippaMCPCalendarAdd`, `PippaMCPReminderAdd`, `PippaMCPMailDraft`; onl
 **Vault (`app/Sources/PippaCore/Vault`).** Private details in the Keychain (service `de.pippa.vault`; name and kind are attributes,
 so listing reads no value). Two rules, each in one place:
 
-- *No AI reads a complete number.* `VaultFilter` replaces every complete number of an entry with `VaultKind.isKeptFromAI`, whatever
-  spaces, marks, case, width, invisible characters, percent signs, JSON or HTML escapes or tags stand in between, with
-  `[Vault <name>]` (`[private]` for an online AI without Mac access). Nothing partial is touched. It stands at the doors: every reply of
-  the MCP server (`PippaMCPTools.clean`); `browse` once more for the whole page before it is cut into parts (`seen`); every request
-  Pi sends to an AI (`vault.ts`, which hands the texts to the app over the MCP method `pippa/clean`, hence requests of up to 8 MB);
-  Apple's on-device model; `DiagnosticsLog`; the labels of the run journal; names of downloads. Pi has two ways out, so
-  `vault.ts` has two doors: `before_provider_request`, and the guarded `fetch` for summaries of a long conversation, which Pi
-  sends without that event. When the Keychain or the app does not answer, texts that could hold a number are held back.
+- *Pages must not teach anyone a number.* `VaultFilter.page` (text in, text out) stands in `browse` for the whole page before it is cut into
+  parts (`seen`), and for names of downloads. It replaces every number that has the length of one in the Vault, letters and digits in
+  the same places and the same first half (without the check digits of an IBAN) with `[private]`. The second half never decides
+  anything. Counting equal places wherever they are would let a page set known digits wrong and try the others one at a time;
+  `VaultChecks` does exactly that. `VaultKind.numbers(in:)` leaves out words and a phone number's country code and zero.
+- *Everywhere else the very number goes.* `VaultFilter.clean` replaces it with `[Vault <name>]` (`[private]` for an online AI without
+  Mac access), whatever spaces, marks, case, width, invisible characters, percent signs, JSON or HTML escapes or tags stand in
+  between: every reply of the MCP server (`PippaMCPTools.clean`); requests Pi sends to an AI (`vault.ts`, which hands the texts to
+  the app over the MCP method `pippa/clean`, hence requests of up to 8 MB); Apple's on-device model; `DiagnosticsLog`; the labels of the
+  run journal. For Pi, `vault.ts` stands in `before_provider_request` and in the guarded `fetch`. When the Keychain or the app does
+  not answer, texts that could hold a number are held back.
 - *A value leaves only through a field.* The AI writes `{{vault:Name}}` as the text of a field in `browse` (`fill` or `form`);
   anywhere else it is refused. `Vault+Browse.swift` shows one card and unlocks once per answer (`VaultUnlocking`). Only then does it read
-  the value. Right before typing, the page script checks that the field is the one on the card, in view and not covered
-  (`BrowserFormField.isPrivate`, `isClear` in `WKBrowserSession.actionScript`). The names come with a page that has fields (`vault`),
+  the value. Right before typing, the page script checks that the field is the one on the card and in sight
+  (`BrowserFormField.isPrivate`, `isInSight` in `WKBrowserSession.actionScript`). The names come with a page that has fields (`vault`),
   so the tool list did not grow.
 
 Checks, picture runs and `PIPPA_DEMO=1` use a Vault in memory and never reach the Keychain or Touch ID (`Vault.shared`).

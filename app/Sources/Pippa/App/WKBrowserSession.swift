@@ -1327,39 +1327,18 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
       return el;
     };
     const optionFor = (el, wanted) => Array.from(el.options).find((o) => o.value === wanted || o.text.trim() === wanted.trim());
-    // Something from the Vault only goes into a field the person can see. Whatever lies over it counts, also when it lets
-    // clicks through; the field's own label may stand in it.
-    const isClear = (el) => {
+    // Something from the Vault goes into a field that is in sight. Against mistakes, not against a hostile site: it gets the value anyway.
+    const isInSight = (el) => {
       el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
-      if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
-      for (let node = el; node; node = node.parentElement) if (Number(getComputedStyle(node).opacity) < 0.3) return false;
       const box = el.getBoundingClientRect();
-      if (box.width < 20 || box.height < 8) return false;
-      const all = new CSSStyleSheet();
-      all.replaceSync('*, *::before, *::after { pointer-events: auto !important; }');
-      const root = el.getRootNode();
-      const before = [document.adoptedStyleSheets, root.adoptedStyleSheets];
-      document.adoptedStyleSheets = [...before[0], all];
-      if (root !== document) root.adoptedStyleSheets = [...before[1], all];
-      const covers = (hit) => {
-        const style = getComputedStyle(hit);
-        return ['IMG', 'CANVAS', 'VIDEO', 'IFRAME', 'OBJECT', 'EMBED', 'INPUT', 'TEXTAREA'].includes(hit.tagName) || hit instanceof SVGElement
-          || style.backgroundImage !== 'none' || !/^(transparent|rgba\(.*, 0\))$/.test(style.backgroundColor);
-      };
-      const isFree = [0.25, 0.5, 0.75].every((part) => {
-        const x = box.left + box.width * part, y = box.top + box.height / 2;
-        const hits = root.elementsFromPoint(x, y);
-        const at = hits.findIndex((hit) => hit === el || el.contains(hit));
-        return at >= 0 && hits.slice(0, at).every((hit) => !covers(hit) || Array.from(el.labels || []).some((label) => label.contains(hit)));
-      });
-      if (root !== document) root.adoptedStyleSheets = before[1];
-      document.adoptedStyleSheets = before[0];
-      return isFree;
+      if (box.width < 20 || box.height < 8 || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
+      const hit = el.getRootNode().elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      return hit === el || el.contains(hit);
     };
     const problem = (el, step) => {
       if (step.kind === 'fill') {
         if (isSensitive(el)) return 'password';
-        if (step.isPrivate && !isClear(el)) return 'stale';
+        if (step.isPrivate && !isInSight(el)) return 'stale';
         if (el.isContentEditable) return null;
         const setter = Object.getOwnPropertyDescriptor(el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype, 'value')?.set;
         return setter && (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) ? null : 'failed';

@@ -10,10 +10,10 @@
 "Cancel" = "Cancel";
 "Pippa can’t fill it in anymore, and where it’s shown the AI may read it from then on. You can’t undo this." = "Pippa can’t fill it in anymore, and where it’s shown the AI may read it from then on. You can’t undo this.";
 "Fill in forms without typing" = "Fill in forms without typing";
-"Keep your address, your IBAN or a customer number here. Then say “Fill in my IBAN on this page”. The AI gets only the name of the entry." = "Keep your address, your IBAN or a customer number here. Then say “Fill in my IBAN on this page”. The AI gets only the name of the entry.";
+"Keep your address, your IBAN or a customer number here. Then say “Fill in my IBAN on this page”. To fill something in, the AI needs only its name; once a website shows your address, it may read that." = "Keep your address, your IBAN or a customer number here. Then say “Fill in my IBAN on this page”. To fill something in, the AI needs only its name; once a website shows your address, it may read that.";
 "Add an Entry…" = "Add an Entry…";
 "Your private details" = "Your private details";
-"In your macOS Keychain. Before Pippa fills something in, she asks you, and your Mac asks for Touch ID or your password. The AI never reads a complete IBAN, card, ID or other long number. It can read names, addresses, birthdays, short numbers and last digits once a website shows them." = "In your macOS Keychain. Before Pippa fills something in, she asks you, and your Mac asks for Touch ID or your password. The AI never reads a complete IBAN, card, ID or other long number. It can read names, addresses, birthdays, short numbers and last digits once a website shows them.";
+"In your macOS Keychain. Before Pippa fills something in, she asks you, and your Mac asks for Touch ID or your password. On websites, Pippa hides complete IBANs, card, ID and other long numbers from the AI. It can read names, home and email addresses, birthdays, short numbers and last digits there." = "In your macOS Keychain. Before Pippa fills something in, she asks you, and your Mac asks for Touch ID or your password. On websites, Pippa hides complete IBANs, card, ID and other long numbers from the AI. It can read names, home and email addresses, birthdays, short numbers and last digits there.";
 "Show" = "Show";
 "Hide" = "Hide";
 "Show %@" = "Show %@";

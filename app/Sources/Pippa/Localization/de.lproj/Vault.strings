@@ -10,10 +10,10 @@
 "Cancel" = "Abbrechen";
 "Pippa can’t fill it in anymore, and where it’s shown the AI may read it from then on. You can’t undo this." = "Pippa kann den Eintrag dann nicht mehr einsetzen, und wo er angezeigt wird, kann die KI ihn ab dann lesen. Das lässt sich nicht rückgängig machen.";
 "Fill in forms without typing" = "Formulare ausfüllen, ohne zu tippen";
-"Keep your address, your IBAN or a customer number here. Then say “Fill in my IBAN on this page”. The AI gets only the name of the entry." = "Leg hier deine Adresse, deine IBAN oder eine Kundennummer ab. Dann sag „Setz meine IBAN auf dieser Seite ein“. Die KI bekommt nur den Namen des Eintrags.";
+"Keep your address, your IBAN or a customer number here. Then say “Fill in my IBAN on this page”. To fill something in, the AI needs only its name; once a website shows your address, it may read that." = "Leg hier deine Adresse, deine IBAN oder eine Kundennummer ab. Dann sag „Setz meine IBAN auf dieser Seite ein“. Zum Einsetzen braucht die KI nur den Namen; zeigt eine Website deine Adresse an, kann sie die lesen.";
 "Add an Entry…" = "Eintrag hinzufügen …";
 "Your private details" = "Deine privaten Angaben";
-"In your macOS Keychain. Before Pippa fills something in, she asks you, and your Mac asks for Touch ID or your password. The AI never reads a complete IBAN, card, ID or other long number. It can read names, addresses, birthdays, short numbers and last digits once a website shows them." = "Im Schlüsselbund von macOS. Bevor Pippa etwas einsetzt, fragt sie dich, und dein Mac fragt nach Touch ID oder deinem Passwort. Eine ganze IBAN, Karten-, Ausweis- oder andere lange Nummer liest die KI nie. Namen, Adressen, Geburtstage, kurze Nummern und letzte Ziffern kann sie lesen, sobald eine Website sie zeigt.";
+"In your macOS Keychain. Before Pippa fills something in, she asks you, and your Mac asks for Touch ID or your password. On websites, Pippa hides complete IBANs, card, ID and other long numbers from the AI. It can read names, home and email addresses, birthdays, short numbers and last digits there." = "Im Schlüsselbund von macOS. Bevor Pippa etwas einsetzt, fragt sie dich, und dein Mac fragt nach Touch ID oder deinem Passwort. Ganze IBANs, Karten-, Ausweis- und andere lange Nummern verbirgt Pippa auf Websites vor der KI. Namen, Post- und E-Mail-Adressen, Geburtstage, kurze Nummern und letzte Ziffern kann sie dort lesen.";
 "Show" = "Anzeigen";
 "Hide" = "Ausblenden";
 "Show %@" = "%@ anzeigen";

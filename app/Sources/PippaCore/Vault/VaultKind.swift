@@ -26,15 +26,49 @@ public enum VaultKind: String, Sendable, CaseIterable, Codable, Identifiable {
     /// The label a new entry starts with; a free entry has no good one.
     public var suggestedLabel: String { self == .other ? "" : title }
 
-    /// Whether the complete value never reaches an AI (`VaultFilter`): numbers that identify or pay, and every other entry
-    /// with nine or more letters and digits, one of them a digit. The rest an AI may read once a website shows it.
-    public func isKeptFromAI(_ value: String) -> Bool {
+    /// Whether the filter takes the value out: numbers that identify or pay, and every other entry with nine or more letters
+    /// and digits, one of them a digit. The rest an AI may read once a website shows it.
+    func isFiltered(_ value: String) -> Bool {
         switch self {
         case .iban, .card, .insuranceNumber, .idNumber: return true
         case .name, .address, .birthday: return false
-        case .phone, .email, .customerNumber, .other:
-            return VaultFilter.plain(value).count >= 9 && value.contains(where: \.isNumber)
+        case .phone, .email, .customerNumber, .other: return VaultFilter.plain(value).count >= 9 && value.contains(where: \.isNumber)
         }
+    }
+
+    /// Whether the texts may say that an AI doesn't get to read it in full on a website. Not for an email address, which can be
+    /// written with "at", and not for a short number that is long only with the words kept beside it.
+    public func isKeptFromAI(_ value: String) -> Bool { self != .email && isFiltered(value) && !numbers(in: value).isEmpty }
+
+    /// The value as others may write it: without words ("Kd.-Nr."), a phone number without country code and leading zero.
+    func numbers(in value: String) -> [String] {
+        switch self {
+        case .iban, .card: return [value]
+        case .name, .address, .birthday, .email: return []
+        case .phone: return [Self.national(value)].filter { $0.count >= 7 }
+        case .insuranceNumber, .idNumber, .customerNumber, .other:
+            var parts = [""]
+            for token in value.split(whereSeparator: \.isWhitespace) {
+                let isWord = !token.contains(where: \.isNumber) && token.count(where: \.isLetter) >= (token.contains(where: \.isLowercase) ? 2 : 3)
+                if isWord { parts.append("") } else {
+                    parts[parts.count - 1] += " " + token.replacingOccurrences(of: #"^[\p{L}.\-]*\p{L}[.:#]+(?=.*[0-9])"#, with: "", options: .regularExpression)
+                }
+            }
+            let least = self == .insuranceNumber || self == .idNumber ? 8 : 9
+            return parts.filter { VaultFilter.plain($0).count >= least && $0.contains(where: \.isNumber) }
+        }
+    }
+
+    /// The digits every notation of a phone number has in common.
+    private static func national(_ value: String) -> String {
+        var digits = Substring(value.compactMap(\.wholeNumberValue).map(String.init).joined())
+        if value.contains("+") || digits.hasPrefix("00") {
+            digits = digits.drop { $0 == "0" }
+            let two = [20, 27, 36, 39, 98, 81, 82, 84, 86], start = Int(digits.prefix(2)) ?? 0
+            let isTwo = two.contains(start) || [30...34, 40...41, 43...49, 51...58, 60...66, 90...95].contains { $0.contains(start) }
+            digits = digits.dropFirst("17".contains(digits.first ?? "0") ? 1 : isTwo ? 2 : 3)
+        }
+        return String(digits.drop { $0 == "0" })
     }
 
     /// The value as the Vault keeps it, or why it can't be one.
@@ -58,7 +92,7 @@ public enum VaultKind: String, Sendable, CaseIterable, Codable, Identifiable {
             return digits
         case .insuranceNumber, .idNumber:
             // A page could simply list every shorter number and see which one is taken out.
-            guard VaultFilter.plain(text).count >= 8, text.contains(where: \.isNumber) else { throw VaultProblem.valueTooShort }
+            guard !numbers(in: text).isEmpty else { throw VaultProblem.valueTooShort }
         case .name, .address, .birthday, .customerNumber, .other: break
         }
         return text
@@ -124,7 +158,7 @@ public enum VaultProblem: LocalizedError, Sendable, Equatable {
 
     public var errorDescription: String? {
         switch self {
-        case .emptyLabel: L("Give the entry a name. The AI sees only this name.", table: "Vault")
+        case .emptyLabel: L("Give the entry a name. The AI sees this name.", table: "Vault")
         case .labelTooLong: L("Please choose a shorter name, up to 40 characters.", table: "Vault")
         case .labelCharacters: L("Please use a name without brackets, quotes or backslashes.", table: "Vault")
         case .labelTaken: L("There’s already an entry with this name.", table: "Vault")

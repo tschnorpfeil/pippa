@@ -9,9 +9,9 @@
 "This site isn’t encrypted. Others on the network could read along." = "This site isn’t encrypted. Others on the network could read along.";
 "May Pippa fill this in?" = "May Pippa fill this in?";
 "On %@: %@" = "On %@: %@";
-"The AI never reads the complete number, only what the website shows of it, such as the last digits." = "The AI never reads the complete number, only what the website shows of it, such as the last digits.";
+"If the website shows the complete number, Pippa hides it from the AI, but not parts of it such as the last digits." = "If the website shows the complete number, Pippa hides it from the AI, but not parts of it such as the last digits.";
 "Once the website shows it, the AI may read it." = "Once the website shows it, the AI may read it.";
-"The AI never reads %@ in full. It may read %@ once the website shows it." = "The AI never reads %@ in full. It may read %@ once the website shows it.";
+"Pippa hides the complete number of %@ from the AI. It may read %@ once the website shows it." = "Pippa hides the complete number of %@ from the AI. It may read %@ once the website shows it.";
 "fill in “%@” from your Vault" = "fill in “%@” from your Vault";
 "Nothing filled in: the Vault stayed locked." = "Nothing filled in: the Vault stayed locked.";
 "The Vault needs a password for your Mac. You can set one in System Settings." = "The Vault needs a password for your Mac. You can set one in System Settings.";
@@ -29,7 +29,7 @@
 "Customer number" = "Customer number";
 "ID, passport or tax number" = "ID, passport or tax number";
 "Something else" = "Something else";
-"Give the entry a name. The AI sees only this name." = "Give the entry a name. The AI sees only this name.";
+"Give the entry a name. The AI sees this name." = "Give the entry a name. The AI sees this name.";
 "Please choose a shorter name, up to 40 characters." = "Please choose a shorter name, up to 40 characters.";
 "Please use a name without brackets, quotes or backslashes." = "Please use a name without brackets, quotes or backslashes.";
 "There’s already an entry with this name." = "There’s already an entry with this name.";

@@ -13,7 +13,7 @@ public enum BrowserDownloads {
         func clean(_ raw: String) -> String {
             let last = raw.split(whereSeparator: { "/\\".contains($0) }).last.map(String.init) ?? ""
             // The AI gets the name to read the file with, and a bank writes the whole number into it.
-            var text = Vault.shared.clean(BrowserWords.plain(last)).replacingOccurrences(of: ":", with: "-")
+            var text = Vault.shared.cleanPage([BrowserWords.plain(last)])[0].replacingOccurrences(of: ":", with: "-")
             text = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
             text = text.replacingOccurrences(of: " +\\.", with: ".", options: .regularExpression)
             return text.trimmingCharacters(in: CharacterSet(charactersIn: " ."))

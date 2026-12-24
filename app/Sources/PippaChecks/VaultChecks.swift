@@ -179,7 +179,7 @@ func runVaultChecks() async {
         func problem(_ kind: VaultKind, _ value: String) -> VaultProblem? {
             do { try vault.save(label: "Probe", kind: kind, value: value); return .storage } catch { return error as? VaultProblem }
         }
-        guard problem(.iban, "DE89 3704 0044 0532 0130 01") == .wrongIBAN, problem(.iban, "DE89 3704") == .incompleteIBAN(nil), problem(.iban, "DE89 3704 0044 0532 0130 0") == .incompleteIBAN(22),
+        guard problem(.iban, "DE89 3704 0044 0532 0130 01") == .wrongIBAN, problem(.idNumber, "Steuernummer 1234") == .valueTooShort, problem(.iban, "DE89 3704") == .incompleteIBAN(nil), problem(.iban, "DE89 3704 0044 0532 0130 0") == .incompleteIBAN(22),
               problem(.card, "4111 1111 1111 1112") == .invalidCard, problem(.idNumber, "12345") == .valueTooShort, problem(.email, "erika") == .invalidEmail,
               problem(.phone, "abc") == .invalidPhone, problem(.other, "  \n ") == .emptyValue, problem(.other, String(repeating: "a", count: 501)) == .valueTooLong,
               try vault.entries().isEmpty else { return false }
@@ -209,6 +209,79 @@ func runVaultChecks() async {
         return try vault.clean("GB82WEST12345698765432") == "GB82WEST12345698765432" && vault.entries().isEmpty
     }
 
+    // MARK: What a page can find out
+
+    /// What the AI reads of a page that shows these texts, one for each.
+    func shown(_ texts: [String], filling: (Vault) throws -> Void = filled) async -> [String] {
+        let w = VaultWorld(isFilled: false, page: page([], text: texts.map { "<<\($0)>>" }.joined(separator: "\nq ")))
+        try? filling(w.vault)
+        var seen = await w.browse(["action": "open", "url": address]), whole = "", calls = 1
+        while calls < 200 {
+            let part = seen.data["text"] as? String ?? ""
+            guard let from = seen.data["more_from"] as? Int else { whole += part; break }
+            whole += part.hasSuffix(" …") ? String(part.dropLast(2)) : part
+            seen = await w.browse(["action": "read", "from": from]); calls += 1
+        }
+        return whole.components(separatedBy: "<<").dropFirst().map { $0.components(separatedBy: ">>")[0] }
+    }
+
+    await checkAsync("Vault oracle: a page that knows a card's issuer and last four digits learns nothing about the rest from what is taken out") {
+        func isValid(_ digits: String) -> Bool { digits.reversed().compactMap(\.wholeNumberValue).enumerated().reduce(0) { $0 + ($1.offset % 2 == 0 ? $1.element : $1.element * 2 / 10 + $1.element * 2 % 10) } % 10 == 0 }
+        let all = (0..<10_000).map { "41111111" + String(format: "%04d", $0) + "1111" }.filter(isValid)
+        let seen = await shown(all)
+        return all.count == 1000 && all.contains(card) && seen.count == all.count && Set(seen) == ["[private]"]
+    }
+
+    await checkAsync("Vault oracle: known digits set wrong on purpose, and then one unknown digit after the other, tell nothing either") {
+        // With 0, 1, … 8 of the eight known digits right: whether a guess is taken out must not depend on an unknown digit.
+        for (number, known) in [(card, 8), (iban, 11)] {
+            var guesses: [String] = []
+            for right in 0...known {
+                for place in known..<number.count {
+                    for digit in "0123456789" {
+                        guesses.append(String(number.enumerated().map { index, character in
+                            index == place ? digit : index < right ? character : character.isNumber ? (character == "9" ? "8" : "9") : character
+                        }))
+                    }
+                }
+            }
+            let apart = String(repeating: "x", count: number.count)
+            let seen = await shown(guesses.map { apart + $0 + apart }).map { $0.contains("[private]") }
+            guard seen.count == guesses.count else { return false }
+            let step = 10 * (number.count - known)
+            for at in stride(from: 0, to: seen.count, by: step) where Set(seen[at..<(at + step)]).count != 1 { print("  \(number.prefix(2)): \(at / step) known digits right tell the others"); return false }
+        }
+        return true
+    }
+
+    await checkAsync("Vault oracle: the replacement on a page is the same for every entry, and other numbers stay") {
+        let kept = ["4111 2222 3333 4444", "DE02 1203 0000 0000 2020 51", "24.12.2026 10:30", "1.234,56 €", "4111 1111 1111 111", "3000", "Erika Beispiel"]
+        let seen = await shown([iban, ibanInGroups, card, "x" + card + "y"] + kept)
+        // The check digits of an IBAN would tell about its second half.
+        let checkDigits = await shown((0...99).map { "DE" + String(format: "%02d", $0) + iban.dropFirst(4) })
+        return seen == ["[private]", "[private]", "[private]", "x[private]y"] + kept && checkDigits.count == 100 && Set(checkDigits) == ["[private]"]
+    }
+
+    await checkAsync("Vault notations: a phone number with and without country code, and a number without the words it was saved with") {
+        let phones = ["0170 1234567", "+49 170 1234567", "0049 170 1234567", "+49 (0)170 1234567", "49170/1234567"]
+        for saved in phones.prefix(4) {
+            let seen = await shown(phones) { try $0.save(label: "Handy", kind: .phone, value: saved) }
+            guard seen.count == phones.count, seen.allSatisfy({ !holds($0, "1234567") }) else { print("  \(saved): \(seen)"); return false }
+        }
+        let numbers: [(String, VaultKind, String)] = [("Kd.-Nr. 1234567890", .customerNumber, "1234567890"), ("Kd.-Nr.1234567890", .customerNumber, "1234567890"), ("Vertrag: SW-4711-20931 (Strom)", .other, "SW 4711 20931"),
+                                                      ("Steuernummer 217/5950/0021", .idNumber, "217 5950 0021"), ("Ausweis L01X00T47 gültig bis 2030", .idNumber, "L01X00T47"), ("12 345678 M 012", .insuranceNumber, "12345678M012")]
+        for (saved, kind, there) in numbers {
+            let seen = await shown(["Nr. \(there) Ende"]) { try $0.save(label: "Eintrag", kind: kind, value: saved) }
+            guard seen == ["Nr. [private] Ende"], kind.isKeptFromAI(saved) else { print("  \(saved): \(seen)"); return false }
+        }
+        return true
+    }
+
+    check("Vault notations: the card promises nothing where a website can write an entry differently") {
+        !VaultKind.other.isKeptFromAI("Vertrag 123") && !VaultKind.customerNumber.isKeptFromAI("Kundennummer 4711") && !VaultKind.email.isKeptFromAI("erika1980@example.org")
+            && VaultKind.other.isKeptFromAI("Vertrag 12345-6789") && VaultKind.phone.isKeptFromAI("0170 1234567")
+    }
+
     // MARK: Every road to the AI
 
     await checkAsync("Vault roads: address, title, text, parts, names, values, what is on screen and what is new: no complete number in any reply of browse") {
@@ -234,8 +307,8 @@ func runVaultChecks() async {
                      ["action": "wait", "text": iban], ["action": "click", "ref": iban], ["action": iban], ["action": "open", "url": "https://example.org/" + iban], ["action": "open", "url": "ftp://" + iban]] { await w.browse(step) }
         // Cut into parts only after the filter: no piece of a number is left at a seam.
         let isWhole = !whole.contains("DE89") && !whole.contains("3704") && !whole.contains("0130") && !bare(whole).contains("41111111")
-        return first.json["done"] as? Bool == true && parts > 2 && isWhole && w.wire.value.contains("[Vault IBAN]")
-            && !holds(w.wire.value) && !holds(w.wire.value, card)
+        return first.json["done"] as? Bool == true && parts > 2 && isWhole && w.wire.value.contains("[private]")
+            && !holds(w.wire.value) && !holds(w.wire.value, card) && !w.wire.value.contains("[Vault")
     }
 
     await checkAsync("Vault roads: a saved file read back, every other tool, an unknown tool and method, and structured content") {
@@ -294,7 +367,7 @@ func runVaultChecks() async {
         return names == ["IBAN", "Karte", "Kurze Nummer", "Name"] && (opened.json["vault_use"] as? String)?.contains("{{vault:Name}}") == true
             && !opened.text.contains("4711") && !opened.text.contains("Erika") && w.cards.value.map(\.kind) == ["open", "vault"]
             && card.message.contains("shop.example.org") && card.message.contains("“IBAN”: IBAN (•••• 3000)") && !holds(card.message)
-            && card.message.contains(L("The AI never reads the complete number, only what the website shows of it, such as the last digits.", table: "Vault"))
+            && card.message.contains(L("If the website shows the complete number, Pippa hides it from the AI, but not parts of it such as the last digits.", table: "Vault"))
             && w.unlock.asked.value.count == 1 && !holds(w.unlock.asked.value[0]) && w.typed == [[iban]] && done.json["done"] as? Bool == true
             && !holds(w.wire.value) && !holds(w.notes.value.joined()) && !w.browser.askedAbout.contains { $0.map { holds("\($0)") } ?? false }
     }
@@ -316,7 +389,7 @@ func runVaultChecks() async {
         let message = w.vaultCards.first?.message ?? ""
         return w.typed == [["Erika Beispiel", "IBAN: " + iban, "Miete"]] && w.unlock.asked.value.count == 1
             && message.contains("E••• B•••") && !message.contains("Erika") && message.contains("Miete") && message.contains("“Weiter”")
-            && message.contains(L("The AI never reads %@ in full. It may read %@ once the website shows it.", table: "Vault", "“IBAN”", "“Name”"))
+            && message.contains(L("Pippa hides the complete number of %@ from the AI. It may read %@ once the website shows it.", table: "Vault", "“IBAN”", "“Name”"))
     }
 
     await checkAsync("Vault fill: a yes counts once. Every step has its card; macOS asks once per answer, and again in the next") {

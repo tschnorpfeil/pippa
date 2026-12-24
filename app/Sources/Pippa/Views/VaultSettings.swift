@@ -36,7 +36,7 @@ struct VaultSettings: View {
             VStack(spacing: Space.s) {
                 Text(T("Fill in forms without typing", table: "Vault")).font(Typo.headline).foregroundStyle(Theme.ink)
                     .accessibilityAddTraits(.isHeader)
-                Text(T("Keep your address, your IBAN or a customer number here. Then say “Fill in my IBAN on this page”. The AI gets only the name of the entry.", table: "Vault"))
+                Text(T("Keep your address, your IBAN or a customer number here. Then say “Fill in my IBAN on this page”. To fill something in, the AI needs only its name; once a website shows your address, it may read that.", table: "Vault"))
                     .font(Typo.callout).foregroundStyle(Theme.ink2).multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true).frame(maxWidth: 400)
             }
@@ -52,7 +52,7 @@ struct VaultSettings: View {
 
     @ViewBuilder private func list(_ entries: [VaultEntry]) -> some View {
         SettingsSection(title: T("Your private details", table: "Vault"),
-                        footer: T("In your macOS Keychain. Before Pippa fills something in, she asks you, and your Mac asks for Touch ID or your password. The AI never reads a complete IBAN, card, ID or other long number. It can read names, addresses, birthdays, short numbers and last digits once a website shows them.", table: "Vault")) {
+                        footer: T("In your macOS Keychain. Before Pippa fills something in, she asks you, and your Mac asks for Touch ID or your password. On websites, Pippa hides complete IBANs, card, ID and other long numbers from the AI. It can read names, home and email addresses, birthdays, short numbers and last digits there.", table: "Vault")) {
             ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
                 if index > 0 { SettingsDivider() }
                 VaultRow(entry: entry, value: page.shown[entry.id], page: page)

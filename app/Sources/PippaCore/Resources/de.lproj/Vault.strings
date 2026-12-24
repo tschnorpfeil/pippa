@@ -9,9 +9,9 @@
 "This site isn’t encrypted. Others on the network could read along." = "Diese Website ist nicht verschlüsselt. Andere im Netzwerk könnten mitlesen.";
 "May Pippa fill this in?" = "Darf Pippa das einsetzen?";
 "On %@: %@" = "Auf %@: %@";
-"The AI never reads the complete number, only what the website shows of it, such as the last digits." = "Die KI liest nie die ganze Nummer, nur was die Website davon zeigt, etwa die letzten Ziffern.";
+"If the website shows the complete number, Pippa hides it from the AI, but not parts of it such as the last digits." = "Zeigt die Website die ganze Nummer, verbirgt Pippa sie vor der KI, Teile davon wie die letzten Ziffern aber nicht.";
 "Once the website shows it, the AI may read it." = "Sobald die Website das anzeigt, kann die KI es lesen.";
-"The AI never reads %@ in full. It may read %@ once the website shows it." = "Die KI liest %@ nie ganz. %@ kann sie lesen, sobald die Website das anzeigt.";
+"Pippa hides the complete number of %@ from the AI. It may read %@ once the website shows it." = "Die ganze Nummer von %@ verbirgt Pippa vor der KI. %@ kann sie lesen, sobald die Website das anzeigt.";
 "fill in “%@” from your Vault" = "„%@“ aus deinem Tresor einzusetzen";
 "Nothing filled in: the Vault stayed locked." = "Nichts eingesetzt: Der Tresor blieb gesperrt.";
 "The Vault needs a password for your Mac. You can set one in System Settings." = "Der Tresor braucht ein Passwort für deinen Mac. Du kannst es in den Systemeinstellungen festlegen.";
@@ -29,7 +29,7 @@
 "Customer number" = "Kundennummer";
 "ID, passport or tax number" = "Ausweis-, Pass- oder Steuernummer";
 "Something else" = "Etwas anderes";
-"Give the entry a name. The AI sees only this name." = "Gib dem Eintrag einen Namen. Die KI sieht nur diesen Namen.";
+"Give the entry a name. The AI sees this name." = "Gib dem Eintrag einen Namen. Die KI sieht diesen Namen.";
 "Please choose a shorter name, up to 40 characters." = "Bitte wähle einen kürzeren Namen mit höchstens 40 Zeichen.";
 "Please use a name without brackets, quotes or backslashes." = "Bitte nimm einen Namen ohne Klammern, Anführungszeichen und Backslash.";
 "There’s already an entry with this name." = "Es gibt schon einen Eintrag mit diesem Namen.";

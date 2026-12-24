@@ -1,38 +1,76 @@
 import Foundation
 
-/// Takes the complete numbers of the Vault out of everything an AI is about to read. One rule: a complete number is
-/// replaced, whatever spaces, marks, case or invisible characters stand between or in its characters. Nothing else is
-/// touched, also not a part of a number, so whoever wants to learn a number from what is missing has to know it already.
+/// Takes the numbers of the Vault out of what an AI is about to read, whatever spaces, marks, case or invisible characters
+/// stand between or in their characters. Text in, text out; it knows nothing of who asks. Two rules:
 ///
-/// Used at the doors, not at the sources: every reply of Pippa's MCP server, every request Pi sends to an AI
-/// (`runtime/pippa-tools/vault.ts`), Apple's on-device model, the log and the labels of the run journal. `browse` asks a
-/// second time, for the whole page before it is cut into parts.
+/// - `page`, for everything a website wrote (`browse`, names of downloads). A website may be guessing, and must not learn from
+///   what is missing. So a number goes when it is as long as one of the Vault, has letters and digits in the same places, and
+///   begins like it. The second half never decides anything, and every replacement reads the same. "Alike in half of the places,
+///   wherever they are" would be no such rule: a page could set known digits wrong and try the others one at a time.
+///   The price: an AI doesn't read some numbers of other people either, such as an account at the same bank.
+/// - `clean`, for all other doors: only the very number, with the entry's name in its place.
 ///
-/// What it cannot see: a number in a picture, in words, backwards, or with other letters or digits between its characters.
+/// What neither sees: a number in a picture, in words, backwards, or with other letters or digits between its characters.
 struct VaultFilter: Sendable {
     /// `plain`: only letters and digits (`Stream.fold`).
     struct Number: Sendable {
         let label: String, plain: [UInt32]
     }
+    /// What `page` looks for: a letter or digit where there is one, any other of its kind elsewhere.
+    struct Look: Sendable, Equatable {
+        fileprivate let places: [(value: UInt32, isFixed: Bool)]
+        /// The first half counts, but not the check digits of an IBAN: they would tell about the second.
+        init(_ text: String) {
+            let isIBAN = (try? IBAN.canonical(text)) != nil, plain = VaultFilter.plain(text)
+            places = plain.enumerated().map { ($0.element, $0.offset < plain.count / 2 && !(isIBAN && (2...3).contains($0.offset))) }
+        }
+        static func == (a: Look, b: Look) -> Bool { a.places.elementsEqual(b.places, by: ==) }
+        fileprivate func fits(_ text: ArraySlice<UInt32>) -> Bool {
+            zip(places, text).allSatisfy { place, value in place.isFixed ? place.value == value : (48...57).contains(place.value) == (48...57).contains(value) }
+        }
+    }
     let numbers: [Number]
+    var looks: [Look] = []
 
     static func plain(_ text: String) -> [UInt32] { Stream([Array(text.unicodeScalars)], .asWritten).plain }
 
-    /// `texts` belong together, in this order: a number spread over several of them is found too. `named`: the replacement
-    /// says which entry it was.
+    /// `texts` belong together, in this order: a number spread over several of them is found too.
+    func page(_ texts: [String]) -> [String] {
+        looks.isEmpty ? texts : Self.replacing(texts) { plain in
+            looks.flatMap { look in
+                plain.indices.dropLast(look.places.count - 1).filter { look.fits(plain[$0..<($0 + look.places.count)]) }.map { ($0..<($0 + look.places.count), "[private]") }
+            }
+        }
+    }
+
+    /// `named`: the replacement says which entry it was.
     func clean(_ texts: [String], named: Bool) -> [String] {
+        Self.replacing(texts) { plain in
+            numbers.flatMap { number in Self.occurrences(of: number.plain, in: plain).map { ($0..<($0 + number.plain.count), named ? "[Vault \(number.label)]" : "[private]") } }
+        }
+    }
+
+    private static func occurrences(of wanted: [UInt32], in plain: [UInt32]) -> [Int] {
+        guard let first = wanted.first, plain.count >= wanted.count else { return [] }
+        var found: [Int] = [], at = 0
+        while at <= plain.count - wanted.count {
+            if plain[at] == first, plain[at..<(at + wanted.count)].elementsEqual(wanted) { found.append(at); at += wanted.count } else { at += 1 }
+        }
+        return found
+    }
+
+    /// `find` says which letters and digits go, and what stands there instead.
+    private static func replacing(_ texts: [String], _ find: ([UInt32]) -> [(Range<Int>, String)]) -> [String] {
         let scalars = texts.map { Array($0.unicodeScalars) }
         var found: [(text: Int, range: Range<Int>, mark: String)] = []
         for way in Stream.Way.allCases where way == .asWritten || texts.contains(where: { $0.utf8.contains(where: way.signs.contains) }) {
             let stream = Stream(scalars, way)
-            for number in numbers {
-                for start in stream.occurrences(of: number.plain) {
-                    var mark = named ? "[Vault \(number.label)]" : "[private]"
-                    // One place per text it stands in; only the first gets the words.
-                    for (text, places) in Dictionary(grouping: stream.places[start..<(start + number.plain.count)], by: \.text).sorted(by: { $0.key < $1.key }) {
-                        found.append((text, places[0].range.lowerBound..<places[places.count - 1].range.upperBound, mark))
-                        mark = ""
-                    }
+            for (range, words) in find(stream.plain) {
+                var mark = words
+                // One place per text it stands in; only the first gets the words.
+                for (text, places) in Dictionary(grouping: stream.places[range], by: \.text).sorted(by: { $0.key < $1.key }) {
+                    found.append((text, places[0].range.lowerBound..<places[places.count - 1].range.upperBound, mark))
+                    mark = ""
                 }
             }
         }
@@ -141,15 +179,6 @@ struct VaultFilter: Sendable {
                 return (end + 1, [])
             default: return nil
             }
-        }
-
-        func occurrences(of wanted: [UInt32]) -> [Int] {
-            guard let first = wanted.first, plain.count >= wanted.count else { return [] }
-            var found: [Int] = [], at = 0
-            while at <= plain.count - wanted.count {
-                if plain[at] == first, plain[at..<(at + wanted.count)].elementsEqual(wanted) { found.append(at); at += wanted.count } else { at += 1 }
-            }
-            return found
         }
     }
 }

@@ -235,27 +235,31 @@ Pippa fills them into a field of a website when you ask her to.
 
 - **Where they are.** In your macOS Keychain on this Mac, not in iCloud. Showing, changing and filling in an entry needs
   Touch ID or your Mac's password. While Pippa answers, macOS asks once per answer.
-- **What the AI gets.** The names of your entries, together with a page that has fields. It never gets the entry itself for
-  filling it in: it writes the name, and the app types the rest. Choose names that give nothing away. A name with a long
+- **What the AI gets.** The names of your entries, together with a page that has fields. To fill one in it writes the name, and
+  the app types the rest. Choose names that give nothing away. A name with a long
   number in it is refused.
 - **What you see first.** One card shows the entry's name, its last four characters or first letters, the website and the field.
   Nothing is typed before you say yes. Each yes counts once.
-- **When she refuses.** The field changed, moved out of sight or was covered while you read the card; the form sends to
-  another website; it is a search field. Entries of the Vault go into no address, search, file, mail or other tool.
-- **Numbers no AI reads in full.** IBANs, card, insurance, ID, passport and tax numbers, and every phone number, email address,
-  customer number or other entry with nine or more letters and digits, one of them a digit. Before anything goes to an AI, the
-  one on this Mac included, Pippa replaces such a number with its name. That covers web pages, files, mails, results of her
-  tools, earlier turns and your own question. It works with spaces, dashes, other groups or invisible characters in between.
-  Her log and the short lines in her record of actions are treated the same way. If the Keychain does not answer, longer texts with
-  numbers are held back.
+- **When she refuses.** The field changed or moved out of sight while you read the card; the form sends to another website; it is
+  a search field. This protects you from mistakes, not from a dishonest website: it gets what you say yes to. Entries of the Vault go into no address, search, file, mail or other tool.
+- **Numbers she hides on websites.** IBANs, card, insurance, ID, passport and tax numbers, and every phone number, customer number
+  or other entry with nine or more letters and digits, one of them a digit. When a website shows such a number in full, the AI
+  reads "[private]" instead, whatever spaces, dashes or invisible characters stand in between, with or without words such as
+  "Customer no.", and for a phone number with or without the country code (save it with its 0 or its +).
+- **Similar numbers go, too.** A website could show many guesses and see which one is missing. So Pippa hides every number that is as
+  long as yours, has letters and digits in the same places and begins with the same half. All of them look the same to the AI. It then can't read some
+  numbers of other people either, for example an account at the same bank. How your number begins, a website could find out.
+- **Outside websites.** In files, mails and earlier turns Pippa also takes out the exact number as you saved it. Don't rely on
+  this: some requests go past it, such as the summary of a long conversation with a ChatGPT sign-in.
 - **What an AI may read.** Names, addresses, birthdays and short entries, as soon as a website or file shows them. Parts of a
   long number, too, such as the last four digits many websites show. The card says which of the two applies.
 - **What this can't do.** Pippa finds a number as text. She doesn't find it in a picture that an AI looks at, spelled out in
-  words, backwards, or with other digits mixed in. A command the AI runs could rewrite a file that way. And the website gets the
+  words, backwards, or with other digits mixed in. An IBAN written the old way, as account number and bank code, counts as parts. An
+  email address is hidden only as you wrote it, not with "at" in it, so the card doesn't promise it. A command the AI runs could rewrite a file that way. And the website gets the
   complete entry: what it does with it is up to the website. The conversation on your Mac keeps what you typed yourself, and
   the copies for Undo stay as your files were.
-- **Online AI without Mac access.** It learns no names of entries and can't have anything filled in. Complete numbers are taken
-  out of what goes to it as well.
+- **Online AI without Mac access.** It learns no names of entries and can't have anything filled in. The same numbers are
+  hidden from it on websites.
 
 ## The start page
 

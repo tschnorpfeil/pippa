@@ -562,9 +562,9 @@ public struct PippaMCPBrowserTool: Sendable {
 
     /// The one place where a page becomes something the AI may read. Everything taken from a page for a result, a search
     /// (`wait`) or a comparison (`BrowserChange`) is taken from what this returns, never from the captured page.
-    /// The Vault's complete numbers are taken out here, before the page is cut into parts (`VaultFilter`).
+    /// The Vault's numbers are taken out here, before the page is cut into parts (`VaultFilter.page`).
     private func seen(_ captured: BrowserSnapshot) async -> BrowserSnapshot {
-        func clean(_ texts: [String]) -> [String] { host.vault.clean(texts, named: host.egress == nil) }
+        func clean(_ texts: [String]) -> [String] { host.vault.cleanPage(texts) }
         var page = captured
         page.url = clean([page.url])[0]
         let words = clean([page.title, page.text])
@@ -1072,7 +1072,7 @@ public struct PippaMCPBrowserTool: Sendable {
         }
         if !vault.isEmpty {
             said["vault"] = vault
-            said["vault_use"] = "Private details the person keeps with Pippa, by name. To fill one in, write {{vault:Name}} as the text of a field: Pippa asks the person and types it. You never need the value."
+            said["vault_use"] = "Private details the person keeps with Pippa, by name. To fill one in, write {{vault:Name}} as the text of a field: Pippa asks the person and types it. You never need the value. [private] in data is a number Pippa keeps from you."
         }
         return done(data, source: source(snapshot.url), said: said,
                     next: "Answer from data." + moreText + moreRefs + " To act, call browse with click, fill, select or form (several fields and the submit button, one OK), refs from refs and this snapshot_id.")
