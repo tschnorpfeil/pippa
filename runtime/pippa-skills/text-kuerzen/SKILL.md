@@ -8,6 +8,8 @@ pippa-prompt: Please make this text about half as long without leaving out anyth
 pippa-prompt-de: Mach diesen Text bitte etwa halb so lang, ohne dass etwas Wichtiges fehlt.
 pippa-suggest: text
 pippa-draft: true
+pippa-needs: Needs a text
+pippa-needs-de: Braucht einen Text
 ---
 
 Kürze den ausgewählten Text auf etwa die Hälfte. Die Bedeutung bleibt gleich; Namen, Zahlen, Daten und Bedingungen bleiben erhalten. Anrede (du oder Sie) wie im Original. Erfinde nichts. Gib nur den gekürzten Text aus, fertig zum Kopieren.

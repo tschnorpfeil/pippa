@@ -8,6 +8,8 @@ pippa-prompt: Please write me a draft – a reply, a cancellation or an objectio
 pippa-prompt-de: Schreib mir bitte einen Entwurf – eine Antwort, eine Kündigung oder einen Widerspruch.
 pippa-suggest: brief
 pippa-draft: true
+pippa-needs: Needs the letter or mail you want to answer
+pippa-needs-de: Braucht den Brief oder die Mail, auf die du antworten willst
 ---
 Schreibe einen Entwurf. Die Art ergibt sich aus der Bitte; im Zweifel eine Antwort.
 - Antwort auf einen Brief oder eine Mail: Bezug (Absender, Datum, Aktenzeichen), Anrede, kurzer Kern, Gruß. Höflich, sachlich, kurz.
