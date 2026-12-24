@@ -1,10 +1,13 @@
 import AppKit
 import PippaCore
 
-/// What Pippa Island says at a glance, from the same sources the pill used: the running answer, the setup, open
-/// questions (`Approvals`), a dragged file and a short "done" or "failed" after an answer.
+/// What Pippa Island says at a glance: one thing, chosen by `IslandActivity`, in a few words.
 struct IslandStatus: Equatable {
-    enum Tone: Equatable { case rest, working, needsYou, done, failed }
+    enum Tone: Equatable {
+        case rest, working, needsYou, done, failed
+        /// Something that can wait for a glance (an event, a finished file), with its symbol.
+        case notice(String)
+    }
 
     var tone: Tone
     var label: String
@@ -22,7 +25,7 @@ struct IslandStatus: Equatable {
 
     var markState: MarkState {
         switch tone {
-        case .rest, .done: .ruht
+        case .rest, .done, .notice: .ruht
         case .working: .arbeitet
         case .needsYou: .offen
         case .failed: .fehler
@@ -35,40 +38,80 @@ struct IslandStatus: Equatable {
         case .needsYou: "questionmark"
         case .done: "checkmark"
         case .failed: "exclamationmark"
+        case .notice(let symbol): symbol
         case .rest, .working: nil
         }
     }
 
+    /// What the island tells now (`IslandActivity`) in words. `names`: the closed island may name a file, a search or an
+    /// event; otherwise it only says what kind of thing happens, because anyone may be looking at the screen.
     @MainActor
-    static func current(chat: ChatModel, setup: SetupModel, questions: Int, flash: ChatModel.Unseen?, targeted: Bool) -> IslandStatus {
-        if targeted { return IslandStatus(tone: .working, label: T("Drop something on me!", table: "App"), targeted: true) }
-        if questions > 0 { return IslandStatus(tone: .needsYou, label: T("Pippa has a question", table: "Island")) }
-        if VoiceInputModel.shared.isListening { return IslandStatus(tone: .working, label: T("Listening…", table: "Island")) }
-        if chat.isAnswering {
-            if let wait = chat.retryWait { return IslandStatus(tone: .working, label: ChatModel.retryLabel(wait)) }
-            let last = chat.answering?.messages.last
-            if let step = last?.steps.last(where: { !$0.done }) { return IslandStatus(tone: .working, label: step.label) }
-            if chat.isWriting { return IslandStatus(tone: .working, label: T("Writing…", table: "App"), writing: true) }
-            return IslandStatus(tone: .working, label: chat.startingAI ? T("Starting my AI…", table: "App") : T("Thinking…", table: "App"))
-        }
-        if chat.isMakingPDF {
-            return IslandStatus(tone: .working, label: T("Making one PDF…", table: "App"))
-        }
+    static func current(chat: ChatModel, setup: SetupModel, questions: Int, flash: ChatModel.Unseen?, targeted: Bool,
+                        activities: IslandActivities = .shared, now: Date = Date()) -> IslandStatus {
+        words(for: IslandActivity.current(facts(chat: chat, setup: setup, questions: questions, flash: flash, targeted: targeted, activities: activities), now: now),
+              chat: chat, names: activities.namesWhenClosed)
+    }
+
+    @MainActor
+    static func facts(chat: ChatModel, setup: SetupModel, questions: Int, flash: ChatModel.Unseen?, targeted: Bool,
+                      activities: IslandActivities) -> IslandActivity.Facts {
+        var facts = IslandActivity.Facts()
+        facts.dragged = targeted
+        facts.questions = questions
+        facts.listening = VoiceInputModel.shared.isListening
+        facts.answering = chat.isAnswering
+        facts.ended = flash.map { $0 == .failed ? .failed : .well }
+        facts.converting = chat.isMakingPDF
         if !setup.usesOnlineAI {
-            switch setup.state {
-            case .preparing: return IslandStatus(tone: .working, label: T("Getting ready…", table: "App"))
-            case .downloading(let progress, _):
-                return IslandStatus(tone: .working, label: T("Loading my AI · %lld %%", table: "App", Int(progress * 100)), progress: progress)
-            case .askDownload, .failed: return IslandStatus(tone: .needsYou, label: T("Set up my AI", table: "App"))
-            case .ready: break
+            facts.setup = switch setup.state {
+            case .preparing: .preparing
+            case .downloading(let progress, _): .downloading(progress)
+            case .askDownload, .failed: .needed
+            case .ready: nil
             }
         }
-        switch flash {
-        case .answer: return IslandStatus(tone: .done, label: T("Your answer is ready", table: "App"))
-        case .failed: return IslandStatus(tone: .failed, label: T("That didn’t work", table: "App"))
-        case nil:
-            if setup.justBecameReady { return IslandStatus(tone: .done, label: T("Pippa is ready", table: "App")) }
-            return .rest
+        facts.ready = setup.justBecameReady
+        facts.events = activities.events
+        facts.settledEvents = activities.settledEvents
+        // Moved or deleted meanwhile: nothing to offer any more.
+        facts.file = activities.file.flatMap { FileManager.default.fileExists(atPath: $0.url.path) ? $0 : nil }
+        return facts
+    }
+
+    @MainActor
+    static func words(for activity: IslandActivity?, chat: ChatModel, names: Bool) -> IslandStatus {
+        switch activity {
+        case nil: return .rest
+        case .dragged: return IslandStatus(tone: .working, label: T("Drop something on me!", table: "App"), targeted: true)
+        case .question: return IslandStatus(tone: .needsYou, label: T("Pippa has a question", table: "Island"))
+        case .listening: return IslandStatus(tone: .working, label: T("Listening…", table: "Island"))
+        case .event(let event, let minutes):
+            let when = minutes == 0 ? T("now", table: "Island") : T("in %lld min", table: "Island", minutes)
+            let label = names && !event.title.isEmpty ? "\(event.title) · \(when)"
+                : minutes == 0 ? T("Your event has started", table: "Island") : T("Event in %lld min", table: "Island", minutes)
+            return IslandStatus(tone: .notice("calendar"), label: label)
+        case .answer:
+            // The whole sentence about the online AI's limit stands in the open island; the wing has room for the countdown.
+            if let wait = chat.retryWait {
+                return IslandStatus(tone: .working, label: wait.rateLimit ? T("Continuing in %lld s", table: "Island", wait.seconds)
+                                    : T("Trying again in %lld s", table: "Island", wait.seconds))
+            }
+            if let step = chat.answering?.messages.last?.steps.last(where: { !$0.done }) {
+                return IslandStatus(tone: .working, label: names ? step.label : T("Working on it…", table: "Island"))
+            }
+            if chat.isWriting { return IslandStatus(tone: .working, label: T("Writing…", table: "App"), writing: true) }
+            return IslandStatus(tone: .working, label: chat.startingAI ? T("Starting my AI…", table: "App") : T("Thinking…", table: "App"))
+        case .ended(let failed):
+            return failed ? IslandStatus(tone: .failed, label: T("That didn’t work", table: "App"))
+                : IslandStatus(tone: .done, label: T("Your answer is ready", table: "App"))
+        case .conversion: return IslandStatus(tone: .working, label: T("Making one PDF…", table: "App"))
+        case .download(let progress):
+            return IslandStatus(tone: .working, label: T("Loading my AI · %lld %%", table: "App", Int(progress * 100)), progress: progress)
+        case .preparing: return IslandStatus(tone: .working, label: T("Getting ready…", table: "App"))
+        case .setup: return IslandStatus(tone: .needsYou, label: T("Set up my AI", table: "App"))
+        case .file(let url):
+            return IslandStatus(tone: .notice("doc.fill"), label: names ? url.lastPathComponent : T("Your file is ready", table: "Island"))
+        case .ready: return IslandStatus(tone: .done, label: T("Pippa is ready", table: "App"))
         }
     }
 
@@ -118,6 +161,8 @@ enum IslandStyle {
     static let wellRadius: CGFloat = 12
     /// Capsule buttons and the field beside them.
     static let controlHeight: CGFloat = 28
+    /// The question field, with its buttons inside.
+    static let fieldHeight: CGFloat = 32
     /// At the notch, between the menu bar row (mark and name) and the panel's content.
     static let notchTop: CGFloat = 6
     /// How far a new step rises into place.

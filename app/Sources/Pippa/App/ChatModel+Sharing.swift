@@ -173,6 +173,7 @@ extension ChatModel {
             }
             // What was picked with @ names a mail or an event, also in an answer that opened nothing.
             for mention in message.along?.mentions ?? [] { sources.formUnion(Self.sources(of: mention)) }
+            sources.formUnion(message.selection?.sources ?? [])
         }
         return sources
     }

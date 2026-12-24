@@ -46,6 +46,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Updates.shared.start()
         // Does nothing unless calm notices are switched on in Settings.
         ProactivityCoordinator.shared.start()
+        // Before the window, so the start page has its layout from the first frame.
+        TodayModel.shared.start()
         // Ordinary launches show the chat; respect a hidden launch requested by macOS.
         if !NSApp.isHidden { ChatWindow.shared.show() }
     }

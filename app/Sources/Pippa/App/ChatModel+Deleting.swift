@@ -2,8 +2,9 @@ import AppKit
 import PippaCore
 
 /// Deleting conversations, one or several, and Undo: everything they had comes back, on disk (`ConversationStore`) and
-/// here (the draft, what waited to be sent, a parked review, notes for Pi, results in the panel). Only a page open in
-/// Pippa's browser closes for good. Each deletion has its own Undo and its own ten minutes, also across a restart.
+/// here (the draft, what waited to be sent, a parked review, notes for Pi, results in the panel). Two things go for good: a
+/// page open in Pippa's browser, and the text Pippa Island held from another app. Each deletion has its own Undo and its own
+/// ten minutes, also across a restart.
 extension ChatModel {
     struct Deletion: Identifiable {
         struct Kept {
@@ -69,6 +70,7 @@ extension ChatModel {
             markSeen(id)
             WKBrowserSession.shared.forgetConversation(id)
             ArtifactRegistry.shared.forgetConversation(id)
+            IslandSelection.shared.forget(id)
         }
         conversations.removeAll { ids.contains($0.id) }
         if !showsSample {

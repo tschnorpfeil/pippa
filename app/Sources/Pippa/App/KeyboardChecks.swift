@@ -337,8 +337,22 @@ enum KeyboardChecks {
         type("/")
         check(await stage.holds { menu.sections.count == 1 && menu.sections.rows.count >= 10 && menu.sections.rows.allSatisfy { $0.id.hasPrefix("skill|") } },
               "\"/\" lists her skills and nothing else: \(menu.sections.map(\.title)) \(menu.sections.rows.count)")
+        // The start page learns questions that come back. Pippa's own words and what leans on a chip are none.
+        let told = (chat.onSend, chat.onOwnWords)
+        var habits: [String] = [], own: [String] = []
+        (chat.onSend, chat.onOwnWords) = ({ text, along, _, _ in if !along { habits.append(text) } }, { own.append($0) })
         enter()
         check(await stage.holds { chat.along.skill != nil && !chat.draft.isEmpty && !chat.draft.hasPrefix("/") }, "Return takes the skill with its question: \(chat.draft)")
+        check(own == [chat.draft], "whose words are Pippa's, not the person's: \(own)")
+        for (name, context) in [("a skill", QuestionContext(skill: chat.along.skill)), ("something picked with @", QuestionContext(mentions: [mail])), ("a quote", QuestionContext(quotes: ["x"])), ("nothing", QuestionContext())] {
+            chat.showSample(shown, current: "k1", answering: false)
+            habits = []
+            chat.submit(ShareComposer(text: "Was heißt das?", context: context))
+            check(habits.isEmpty == !context.isEmpty, "a question with \(name) beside it is \(context.isEmpty ? "one" : "no") habit to learn from")
+        }
+        (chat.onSend, chat.onOwnWords) = told
+        sent = []
+        chat.showSample(shown, current: "k1", answering: false)
         chat.composer = ShareComposer()
 
         // ⌘K.
@@ -389,7 +403,7 @@ enum KeyboardChecks {
         check(await stage.holds { sent == ["Halb geschr"] }, "with ⌘K closed ⌘↩ sends again: \(sent)")
         chat.showSample(shown, current: "k1", answering: false)
         chat.composer = ShareComposer()
-        // A question from Pippa waits under ⌘K: Escape closes ⌘K, and is no answer. It must not bring up the real window.
+        // A question from Pippa waits under ⌘K: Escape closes ⌘K, and is no answer. Never the alert, also between two conversations.
         Approvals.shared.present("chat") {}
         defer { Approvals.shared.dismiss("chat") }
         chat.showSample(shown, current: "k1", answering: true)

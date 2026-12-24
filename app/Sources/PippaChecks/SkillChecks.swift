@@ -65,17 +65,16 @@ func runSkillChecks() {
             && PippaSkill.parse("kein Kopf", folder: "ein-skill") == nil
             && PippaSkill.parse("---\nname: ohne-knopf\ndescription: x\npippa-suggest: brief\n---\n", folder: "ohne-knopf")?.places == []
     }
-    check("Welcome: at most four suggestions, two beside prepared items, and the app in front comes first") {
-        func tasks(_ sharing: SourceSharing? = nil, _ app: String? = nil, ready: Bool = false) -> [WelcomeTask] {
-            WelcomeTask.suggestions(sharing: sharing, frontApp: app, hasPreparedItems: ready)
+    check("Welcome: at most four suggestions, fewer beside the day, and the app in front comes first") {
+        func tasks(_ sharing: SourceSharing? = nil, _ app: String? = nil, limit: Int = WelcomeTask.limit) -> [WelcomeTask] {
+            WelcomeTask.suggestions(sharing: sharing, frontApp: app, limit: limit)
         }
         let closed = SourceSharing(mail: .localOnly, documents: .localOnly, photos: .localOnly)
         return tasks() == [.unansweredEmails, .explainLetter, .week, .onePDF]
             && tasks(nil, "Notes") == tasks()
             && tasks(nil, "Mail") == [.openEmail, .explainLetter, .week, .onePDF]
             && tasks(nil, "Safari") == [.openPage, .unansweredEmails, .explainLetter, .week]
-            && tasks(ready: true) == [.unansweredEmails, .explainLetter]
-            && tasks(nil, "Safari", ready: true) == [.openPage, .unansweredEmails]
+            && tasks(limit: 2) == [.unansweredEmails, .explainLetter] && tasks(nil, "Safari", limit: 1) == [.openPage]
             // Without Mac access the app in front is never offered, and a source kept on this Mac isn't either.
             && tasks(SourceSharing(), "Mail") == [.politeReply, .explainLetter, .selectedEmail, .onePDF]
             && tasks(closed, "Safari") == [.politeReply, .onePDF]

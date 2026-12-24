@@ -219,7 +219,12 @@ final class ComposerMenu: ObservableObject {
                 })
             }
             return (skill.needs ?? "", PickRow(id: "skill|" + skill.name, icon: .symbol(Self.symbol(skill)), title: skill.title ?? skill.name, detail: skill.needs ?? "") { [self] in
-                accept { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? skill.prompt : $0 }
+                accept {
+                    guard $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return $0 }
+                    // Pippa's words, also when the person takes the skill off again.
+                    chat.onOwnWords?(skill.prompt)
+                    return skill.prompt
+                }
                 // Only the AI with Pippa's tools has her skills; a limited online AI gets the words alone.
                 if !limited { withAnimation(Theme.arrive) { chat.along.skill = SkillUse(name: skill.name, title: skill.title ?? skill.name) } }
             })

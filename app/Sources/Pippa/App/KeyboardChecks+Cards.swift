@@ -78,5 +78,6 @@ extension KeyboardChecks {
         type("Geheim"); enter()
         check(await stage.holds { answered("late").contains("Geheim") } && chat.draft.isEmpty, "then takes it from the empty question field, so a password is not typed into the chat: \(answered("late")) “\(chat.draft)”")
         await done("late")
+        check(!NSApp.windows.contains { $0.isVisible && $0.frameAutosaveName == "PippaChat" }, "none of these questions brought Pippa's own window in front of the person")
     }
 }

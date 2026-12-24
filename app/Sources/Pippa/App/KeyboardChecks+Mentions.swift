@@ -170,6 +170,26 @@ extension KeyboardChecks {
         chat.composer = ShareComposer(context: chips)
         chat.sendFromIsland(following: "k1")
         check(sent.isEmpty && !chat.hasIslandQuestion && chat.composer.context == chips, "chips alone are no question in Pippa Island, which does not show them")
+        // Text selected in another app is a chip the island does show: it goes along, the window's chips still do not.
+        SetupModel.shared.showForSnapshot(.ready(adoptedFrom: nil))
+        let shared = ChatModel.shared, selection = IslandSelection.shared
+        shared.startForCheck = { id, _, outgoing in sent.append((id, outgoing)) }
+        for (name, own) in [("Return", true), ("a button", false)] {
+            shared.showSample(sample, current: "k1", answering: false)
+            shared.composer = ShareComposer(text: "Bitte höflicher", context: chips)
+            selection.show(.text(IslandSnapshots.selected("Schick mir das sofort.")))
+            sent = []
+            if own { Island.shared.send() } else { selection.run(.shorten) }
+            let prompt = sent.first.map { if case .local(let text) = $0.outgoing { text } else { "" } } ?? ""
+            shared.select("k1")
+            check(sent.count == 1 && prompt.contains("Bitte höflicher") && prompt.contains("Schick mir das sofort."),
+                  "\(name) in Pippa Island takes the text selected in another app along, which the island shows")
+            check(!prompt.contains("31. Oktober") && !prompt.contains("SECRET-ID") && !prompt.contains("/skill") && shared.composer == ShareComposer(context: chips),
+                  "and leaves the chips it does not show in the window (\(name)): \(shared.composer.context.quotes)")
+        }
+        selection.show(.nothing)
+        shared.startForCheck = nil; shared.composer = ShareComposer()
+        shared.showSample([], current: nil, answering: false)
         for (name, along) in [("a quote", QuestionContext(quotes: ["Am 31. Oktober."])), ("something picked with @", QuestionContext(mentions: [mail]))] {
             chat.replaceForSnapshot(sample, current: "k1", answering: false)
             chat.composer = ShareComposer(text: "Passt das?", context: along)

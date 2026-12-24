@@ -155,6 +155,17 @@ elsewhere; on dequeue, Pippa re-verifies settings, sharing rules and destination
 coalesce rapid bursts (250 ms) and send immediately when an approval card is open, cancelling open approval cards once Pi
 accepts the follow-up.
 
+**The day (`PippaCore/Proactivity/Today`).** `DayModel` keeps the start page's day while the page is on screen. It reads
+through `DaySource` (which can't ask for a permission) off the main thread and turns the facts into at most five lines
+(`Day.make`, pure code). It looks again on EventKit's change notice, at midnight, after sleep and when the clock changes; in
+between it holds one wake-up, for the next moment a line changes. Clock, calendar, source and notification centers are
+injected, so `TodayChecks` runs it without a calendar. `TodayModel` wires it to the app and does nothing before `start()`,
+which only `AppDelegate` calls: snapshots, checks and `--ask` never read a day and never count a question. The day
+suggests one question, which never holds a word from an event; `MeetingLink` decides what **Join** may open, and `Agenda`
+which line gets the accent: never because of a stranger's link. `LearnedQuestions` counts repeated
+questions as keyed digests; `QuestionDigest.normalize` decides which wordings are the same question. `MorningDesk` holds For
+You's item in hand, its keys and Undo (`ProactiveMatterStore.applyUndoable` and `undo`).
+
 **Pippa's extensions (`runtime/pippa-tools`).**
 
 - Locked PDFs (`DocumentPasswords`): no tool takes a password. `read_document` and `prepare_files` find the lock, the app
@@ -322,9 +333,10 @@ PIPPA_PI_CLI=<pi>/dist/bundle/cli.js node --experimental-strip-types --test runt
 node --test runtime/pippa-auth/*.test.mjs                               # Provider/login bridge, turn preparation with the bundled Pi (no network)
 node --experimental-strip-types --test runtime/pippa-local-server/test/autostart.test.mjs   # terminal autostart, fake server
 scripts/check-downloads.sh                                              # downloader fixtures; build PippaChecks first
-app/.build/debug/Pippa --check-approvals                                # questions, conversation files, the side panel and the keyboard, no window on screen
+app/.build/debug/Pippa --check-approvals                                # questions, conversation files, the side panel, the keyboard, the start page and For You, no window on screen
 PIPPA_KEYBOARD_CHECKS=1 app/.build/debug/Pippa --check-approvals        # only ⌘K, @, /, what may leave the Mac, deleting with Undo
 app/.build/debug/Pippa --snapshot <folder>                              # sample windows as PNGs, no system glass
+PIPPA_TODAY_CHECKS=1 app/.build/debug/Pippa --check-approvals           # only the start page and For You; the same switch works for PippaChecks
 PIPPA_SNAPSHOT_LIVE=1 app/.build/debug/Pippa --snapshot <folder>        # the same, drawn by the window server with Liquid Glass
 PIPPA_SNAPSHOT_ONLY=answers,panel app/.build/debug/Pippa --snapshot <folder>  # only these areas, or scenes whose name starts like this
 node scripts/check-site.cjs                                             # website content and behavior
@@ -605,6 +617,25 @@ a person’s interaction and is not part of these offline checks.
 
 Pi 1.5 includes Anthropic, OpenAI/ChatGPT, OpenRouter, OpenCode, and xAI. Its separate `openai-codex` provider is marked
 legacy. Google Antigravity is not built in; Google Gemini and Vertex are listed with their actual Pi capabilities.
+
+### Pippa Island checks
+
+```sh
+PIPPA_ISLAND_CHECKS=1 app/.build/debug/PippaChecks   # geometry, selected text, Replace and Undo with an invented app, what the island tells
+app/.build/debug/Pippa --check-approvals             # among others: the same through the island's own models, and its words in both languages
+app/.build/debug/Pippa --check-island [folder]       # the real island: one movement, and every way out ends clean; the folder gets the film
+app/.build/debug/Pippa --snapshot-island <folder>    # every state as a picture; PIPPA_SNAPSHOT_ONLY=selection,event draws some
+scripts/check-selection.sh                           # through macOS itself: the real island (`Pippa --check-selection`) and two invented apps
+```
+
+`--check-island` steps the springs by hand and works while the screen is locked. `check-selection.sh` needs an unlocked
+screen and Accessibility for the app it runs in; it exits with 2 when it could not run or
+build.
+
+What the closed island tells is decided in one place, `IslandActivity` (`PippaCore`): what wins, when it appears and when
+it goes. Events are the start page's (`IslandEvent.next`): the same read, choice and `MeetingLink`, and none before the
+person said yes to showing their day. The apps whose selections are read at once, and those where they never are, are in
+`SelectionRules`.
 
 ### Mac app window checks
 

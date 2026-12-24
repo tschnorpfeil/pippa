@@ -24,10 +24,7 @@ enum SidePanelChecks {
     }
 
     private static func choices(_ check: (Bool, String) -> Void) {
-        let suite = "app.pippa.side-panel-checks"
-        guard let defaults = UserDefaults(suiteName: suite) else { return check(false, "separate settings for the checks") }
-        defer { defaults.removePersistentDomain(forName: suite) }
-        defaults.removePersistentDomain(forName: suite)
+        guard let defaults = CheckHome.defaults("side-panel-checks") else { return check(false, "separate settings for the checks") }
         let browser = WKBrowserSession.makeLocalPool(), artifacts = ArtifactRegistry()
         func panel() -> SidePanelModel { SidePanelModel(browser: browser, artifacts: artifacts, defaults: defaults) }
         func shown(_ panel: SidePanelModel, _ conversation: String = "a", transcript: Bool = true) -> SidePanelTab? {
@@ -101,6 +98,7 @@ enum SidePanelChecks {
             window = (keyboard ? KeyWindow.self : NSWindow.self).init(contentRect: NSRect(x: -4000, y: -4000, width: width, height: height),
                               styleMask: [.titled, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
+            ChatWindow.shared.staysClosed = true
             // Without animations: with the display off macOS never finishes one, and the columns would stay where they were.
             window.contentView = NSHostingView(rootView: ChatView(chat: .shared, setup: .shared).transaction {
                 $0.animation = nil

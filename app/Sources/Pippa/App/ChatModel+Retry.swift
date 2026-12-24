@@ -34,6 +34,11 @@ extension ChatModel {
             if composer.isEmpty { composer = original }
             return
         }
+        if let quote = question.selection {
+            conversations[index].removeTurnForRetry()
+            ask(question.text, about: quote, files: files, in: id)
+            return
+        }
         guard !original.isEmpty else { return }
         conversations[index].removeTurnForRetry()
         submit(original)
