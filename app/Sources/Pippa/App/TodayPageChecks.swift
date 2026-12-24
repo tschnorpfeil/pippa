@@ -1,0 +1,336 @@
+import AppKit
+import PippaCore
+import SwiftUI
+
+/// Also run by `Pippa --check-approvals`: the start page is there at once and nothing moves when the day arrives, For You
+/// answers to keys and takes things back, and a question that comes back is offered once. Made-up events and a folder of
+/// their own: no calendar, no Keychain, nothing of the person's.
+@MainActor
+enum TodayPageChecks {
+    private typealias Check = (Bool, String) -> Void
+
+    static func run() async -> Int32 {
+        var failures: Int32 = 0
+        func check(_ ok: Bool, _ name: String) {
+            print("\(ok ? "PASS" : "FAIL") today: \(name)")
+            if !ok { failures += 1 }
+        }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("pippa-today-checks-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        Snapshots.reset()
+        await speed(check, folder)
+        await stillness(check, folder)
+        await keys(check)
+        await desk(check, folder)
+        await offer(check, folder)
+        Snapshots.reset()
+        return failures == 0 ? 0 : 1
+    }
+
+    // MARK: Stand-ins
+
+    /// A full calendar: 500 events and 300 reminders, handed over when the check says so.
+    private final class FullCalendar: DaySource, @unchecked Sendable {
+        private let lock = NSLock()
+        private var open: Bool
+        private let made: ([CalendarEvent], [ReminderItem])
+
+        init(open: Bool = true, events: Int = 500, reminders: Int = 300) {
+            self.open = open
+            let start = Calendar.current.startOfDay(for: Date())
+            made = ((0..<events).map { index in
+                let begins = start.addingTimeInterval(Double(index % 192) * 900)
+                return CalendarEvent(id: "e\(index)", title: "Event number \(index) with an ordinary title", start: begins, end: begins.addingTimeInterval(1800), calendar: "Work",
+                                     location: "Room \(index % 9)", attendees: [.init(name: "Anna")],
+                                     notes: String(repeating: "Agenda and details of the invitation. ", count: 40) + "https://us02web.zoom.us/j/\(index)")
+            }, (0..<reminders).map { index in
+                ReminderItem(id: "r\(index)", title: "Reminder number \(index)", list: "Home", due: start.addingTimeInterval(Double(index % 40) * -86_400), priority: index % 7 == 0 ? "high" : nil)
+            })
+        }
+
+        func answer() { lock.withLock { open = true } }
+        func allows(_ integration: Integration) -> Bool { true }
+        private func wait() async { while !lock.withLock({ open }) { try? await Task.sleep(for: .milliseconds(2)) } }
+        func events(in interval: DateInterval) async throws -> [CalendarEvent] { await wait(); return made.0 }
+        func reminders(dueBefore: Date) async throws -> [ReminderItem] { await wait(); return made.1 }
+    }
+
+    private final class NoKeychain: LearnedQuestionKey, @unchecked Sendable {
+        private let lock = NSLock()
+        private var bytes: Data?
+        func read() throws -> Data? { lock.withLock { bytes } }
+        func save(_ key: Data) throws { lock.withLock { bytes = key } }
+        func delete() throws { lock.withLock { bytes = nil } }
+    }
+
+    private static func model(_ source: FullCalendar, _ folder: URL) -> TodayModel {
+        let day = DayModel(source: source, language: "en")
+        day.update(choice: true, calmNotices: false, matters: [])
+        day.start(notifications: NotificationCenter(), workspace: NotificationCenter())
+        return TodayModel(day: day, directory: folder, key: NoKeychain())
+    }
+
+    /// The real start page in a window off screen, without animations.
+    private static func window<V: View>(_ view: V, _ size: NSSize) -> NSWindow {
+        let window = NSWindow(contentRect: NSRect(origin: NSPoint(x: -4000, y: -4000), size: size), styleMask: [.titled, .resizable, .fullSizeContentView],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: view.transaction { $0.animation = nil; $0.disablesAnimations = true })
+        window.setContentSize(size)
+        window.orderFrontRegardless()
+        window.contentView?.layoutSubtreeIfNeeded()
+        return window
+    }
+
+    private static func views<V: NSView>(_ type: V.Type, in root: NSView?) -> [V] {
+        guard let root else { return [] }
+        return ((root as? V).map { [$0] } ?? []) + root.subviews.flatMap { views(type, in: $0) }
+    }
+
+    private static func holds(_ condition: () -> Bool) async -> Bool {
+        for _ in 0..<400 {
+            if condition() { return true }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        return condition()
+    }
+
+    // MARK: The start page
+
+    private static func mainThreadTime() -> Double {
+        var time = timespec()
+        clock_gettime(CLOCK_THREAD_CPUTIME_ID, &time)
+        return Double(time.tv_sec) * 1000 + Double(time.tv_nsec) / 1_000_000
+    }
+
+    private static func speed(_ check: Check, _ folder: URL) async {
+        var totals: [Double] = [], firsts: [Double] = []
+        for _ in 0..<5 {
+            let today = model(FullCalendar(), folder)
+            let begun = mainThreadTime()
+            let window = window(Welcome(chat: .shared, setup: .shared, today: today), NSSize(width: 1000, height: 760))
+            firsts.append(mainThreadTime() - begun)
+            let arrived = await holds { today.day.day?.lines.count == 3 }
+            window.contentView?.layoutSubtreeIfNeeded()
+            CATransaction.flush()
+            totals.append(mainThreadTime() - begun)
+            if !arrived { check(false, "the day arrives (\(today.day.day?.lines.count ?? 0) lines)") }
+            window.orderOut(nil); window.contentView = nil
+        }
+        // The first one also loads fonts and symbols for the whole process; it is printed, not judged.
+        let page = firsts.dropFirst().max() ?? .infinity, all = totals.dropFirst().max() ?? .infinity
+        print(String(format: "     start page with 500 events and 300 reminders, main thread: page %.0f ms, with its day %.0f ms (first of the process %.0f and %.0f ms)", page, all, firsts[0], totals[0]))
+        check(all < 200, "the start page and its day take less than 200 ms of the main thread")
+    }
+
+    private static func stillness(_ check: Check, _ folder: URL) async {
+        for size in [NSSize(width: 1000, height: 760), NSSize(width: 640, height: 480), NSSize(width: 1800, height: 1100)] {
+            for (events, reminders, name) in [(500, 300, "a full day"), (0, 0, "an empty day"), (0, 1, "one line")] {
+                let source = FullCalendar(open: false, events: events, reminders: reminders)
+                let today = model(source, folder)
+                let window = window(Welcome(chat: .shared, setup: .shared, today: today), size)
+                func places() -> [NSRect] {
+                    window.contentView?.layoutSubtreeIfNeeded()
+                    let marks = views(MarkNSView.self, in: window.contentView).map { $0.convert($0.bounds, to: nil) }
+                    let fields = (views(NSTextView.self, in: window.contentView) as [NSView] + views(NSTextField.self, in: window.contentView).filter(\.isEditable) as [NSView])
+                    return marks + fields.map { $0.convert($0.bounds, to: nil) }
+                }
+                try? await Task.sleep(for: .milliseconds(30))
+                let before = places(), hadDay = today.day.day != nil
+                // Past the page's patience, so the waiting state is one of the steps.
+                let waited = await holds { today.day.isSettled }
+                let waiting = places()
+                source.answer()
+                let arrived = await holds { today.day.day != nil }
+                try? await Task.sleep(for: .milliseconds(30))
+                let after = places()
+                check(!hadDay && waited && arrived && before.count >= 2 && before == waiting && before == after,
+                      "\(Int(size.width))×\(Int(size.height)): the greeting and the composer stay where they are when \(name) arrives")
+                window.orderOut(nil); window.contentView = nil
+            }
+        }
+    }
+
+    // MARK: For You
+
+    private static func matter(_ title: String, _ kind: ProactiveMatterKind, _ minutesAgo: Double = 5, state: ProactiveMatterState = .open, until: Date? = nil) -> ProactiveMatter {
+        let date = Date().addingTimeInterval(-minutesAgo * 60)
+        return ProactiveMatter(kind: kind, matterKey: title, sourceRef: "check", sourceVersion: "1", title: title, summary: "Two words", preparedPrompt: "Look.",
+                               state: state, snoozedUntil: until, createdAt: date, updatedAt: date)
+    }
+
+    /// Real key events through the real page.
+    private static func keys(_ check: Check) async {
+        let coordinator = ProactivityCoordinator.shared
+        coordinator.configureForSnapshot(enabled: true, openMatters: [matter("Brief", .morningBrief, 1), matter("Bill", .watchedFile, 2), matter("Moved", .calendarChange, 3)])
+        let window = window(ChatView(chat: .shared, setup: .shared, showingForYou: true), NSSize(width: 1240, height: 860))
+        defer { window.orderOut(nil); window.contentView = nil }
+        guard await holds({ views(KeyCatcher.Catcher.self, in: window.contentView).first?.handle != nil }),
+              let catcher = views(KeyCatcher.Catcher.self, in: window.contentView).first else { return check(false, "For You listens to keys") }
+        func press(_ characters: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = []) -> Bool {
+            guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                                               characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code) else { return false }
+            return catcher.take(event)
+        }
+        func open() -> Set<String> { Set(coordinator.openMatters.map(\.title)) }
+
+        window.makeFirstResponder(nil)
+        check(press("e", 14) && open() == ["Brief", "Moved"], "E marks the first item done, and what needs the person comes first")
+        check(press("l", 37) && open() == ["Brief"] && coordinator.snoozedMatters.map(\.title) == ["Moved"], "L puts the next one off")
+        check((coordinator.snoozedMatters.first?.snoozedUntil ?? .distantPast) > Date(), "until a moment that lies ahead")
+        check(press("z", 6, .command) && open() == ["Brief", "Moved"] && coordinator.snoozedMatters.isEmpty, "⌘Z brings it back")
+        check(press("z", 6, .command) && open() == ["Brief", "Bill", "Moved"], "and the one before that")
+        check(!press("z", 6, .command), "with nothing left to take back ⌘Z belongs to the rest of the app")
+        check(press("\u{F701}", 125) && press("\u{F701}", 125) && press("\u{7F}", 51) && open() == ["Bill", "Moved"], "the arrows choose the item and ⌫ marks it done")
+        check(!press("e", 14, .command) && !press("a", 0) && open().count == 2, "other keys pass through")
+
+        // While somebody types in the search field, its letters are letters.
+        let field = NSTextView(frame: NSRect(x: 0, y: 0, width: 80, height: 20))
+        window.contentView?.addSubview(field)
+        window.makeFirstResponder(field)
+        check(!press("e", 14) && !press("z", 6, .command) && open().count == 2, "typing in a field never answers an item")
+        field.removeFromSuperview()
+
+        // The trackpad's swipes, as the list itself reports them.
+        func swipes(_ edge: NSTableView.RowActionEdge) -> [[String]] {
+            views(NSTableView.self, in: window.contentView).flatMap { table in
+                (0..<table.numberOfRows).compactMap { table.delegate?.tableView?(table, rowActionsForRow: $0, edge: edge).map(\.title) }.filter { !$0.isEmpty }
+            }
+        }
+        let later = LaterChoice.choices(now: Date(), calendar: .autoupdatingCurrent).map { $0.title(language: RoutineUI.language) }
+        // The list catches up with the keys above first.
+        let settled = await holds { swipes(.leading) == [[T("Done", table: "Island")], [T("Done", table: "Island")]] }
+        let trailing = swipes(.trailing)
+        check(settled && trailing.count == 2 && trailing.allSatisfy { Set($0) == Set(later) },
+              "a swipe to one side is Done, to the other the times to come back")
+    }
+
+    /// The actions with a real store in a folder of their own.
+    private static func desk(_ check: Check, _ folder: URL) async {
+        let base = folder.appendingPathComponent("desk", isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+            var settings = PippaSettings.load(from: base)
+            var calm = settings.effectiveProactivity
+            calm.enabled = true
+            settings.proactivity = calm
+            try settings.save(to: base)
+            let store = try ProactiveMatterStore(baseDirectory: base)
+            func prepare(_ title: String) async throws {
+                _ = try await store.upsertPrepared(ProactiveMatterDraft(kind: .watchedFile, matterKey: title, sourceRef: "check", sourceVersion: "1", title: title, summary: "",
+                                                                        preparedPrompt: "Look."), now: Date().addingTimeInterval(-60))
+            }
+            try await prepare("Bill")
+            try await prepare("Letter")
+            let coordinator = ProactivityCoordinator(directory: base), desk = MorningDesk(coordinator: coordinator)
+            coordinator.readAgain()
+            guard await holds({ coordinator.openMatters.count == 2 }), let first = desk.current else { return check(false, "For You reads what is prepared") }
+            desk.done(first)
+            check(coordinator.openMatters.count == 1 && desk.receipt?.title == first.title && desk.current?.id != first.id, "Done leaves at once and offers Undo")
+            guard await holdsAsync({ try await store.matter(id: first.id)?.state == .resolved }) else { return check(false, "Done is written down") }
+            desk.undo()
+            check(coordinator.openMatters.count == 2 && desk.current?.id == first.id && desk.receipt == nil, "Undo brings it back at once, into the hand")
+            check(await holdsAsync { try await store.matter(id: first.id)?.state == .open }, "and in the store")
+
+            // Undo right after Done, before the store has written anything.
+            desk.done(first); desk.undo()
+            try await Task.sleep(for: .milliseconds(200))
+            let settled = try await store.matter(id: first.id)
+            check(settled?.state == .open && coordinator.openMatters.count == 2, "Undo in the same moment wins")
+
+            // Put off, and its time passes while nothing else happens.
+            _ = try await store.apply(.snooze(until: Date().addingTimeInterval(0.1)), to: first.id)
+            try await Task.sleep(for: .milliseconds(150))
+            coordinator.readAgain()
+            check(await holds { coordinator.openMatters.count == 2 && coordinator.snoozedMatters.isEmpty }, "what was put off is open again when its time has come")
+
+            // Somebody deleted the item under the page: the answer can't be saved, and the page says so.
+            let gone = matter("Gone", .watchedFile)
+            coordinator.show(coordinator.openMatters + [gone])
+            desk.done(gone)
+            check(await holds { desk.failed && desk.receipt == nil }, "an answer that couldn't be saved is not called done")
+
+            let broken = folder.appendingPathComponent("broken", isDirectory: true)
+            try FileManager.default.createDirectory(at: broken, withIntermediateDirectories: true)
+            try settings.save(to: broken)
+            try Data("no folder".utf8).write(to: broken.appendingPathComponent("Proactivity"))
+            let unreadable = ProactivityCoordinator(directory: broken)
+            unreadable.readAgain()
+            check(await holds { unreadable.couldNotRead }, "a store that can't be opened is not an empty day")
+        } catch { check(false, "For You with a store: \(error)") }
+    }
+
+    private static func holdsAsync(_ condition: () async throws -> Bool) async -> Bool {
+        for _ in 0..<200 {
+            if (try? await condition()) == true { return true }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        return false
+    }
+
+    // MARK: A question that comes back
+
+    private static func offer(_ check: Check, _ folder: URL) async {
+        let base = folder.appendingPathComponent("offer", isDirectory: true)
+        try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        let chat = ChatModel.shared, question = "Weather in Cologne tomorrow?"
+        final class Stand { var now = Date(), isInFront = false }
+        let stand = Stand()
+        let monday = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 7, hour: 8, minute: 10)) ?? Date()
+        func day(_ index: Int) -> Date { Calendar.current.date(byAdding: .day, value: index, to: monday) ?? monday }
+        let today = TodayModel(day: DayModel(source: FullCalendar(events: 0, reminders: 0)), directory: base, key: NoKeychain(),
+                               isInFront: { stand.isInFront }, now: { stand.now })
+        func conversation(_ id: String) {
+            chat.showSample([Conversation(id: id, title: id, updated: Date(), messages: [ChatMessage(role: .user, text: question), ChatMessage(role: .assistant, text: "Dry.")])],
+                            current: id, answering: false)
+        }
+        func ask(_ text: String, on index: Int, files: Bool = false, opens: Bool = true, in id: String = "a") async {
+            stand.now = day(index)
+            today.sent(text, withFiles: files, opensConversation: opens, in: id)
+            try? await Task.sleep(for: .milliseconds(60))
+        }
+        let file = base.appendingPathComponent("Proactivity/questions.json")
+
+        conversation("a")
+        for index in 0..<4 { await ask(question, on: index) }
+        check(!FileManager.default.fileExists(atPath: file.path), "nothing is counted before the app has started (snapshots, checks, --ask)")
+        today.start()
+
+        // None of these is a habit: a file, a later message, a question For You prepared, a routine in the person's own words.
+        today.prepared("What changes for my Friday?")
+        for index in 0..<4 {
+            await ask("Explain the numbers in here", on: index, files: true)
+            await ask("And the day after that", on: index, opens: false)
+            await ask("What changes for my Friday?", on: index)
+            await ask("Every morning at 8 check my unread mail", on: index)
+            await ask(T("Summarize the web page I have open in Safari.", table: "Island"), on: index)
+        }
+        check(!FileManager.default.fileExists(atPath: file.path) && today.offer == nil, "files, later messages, prepared questions and routines are not counted")
+
+        for index in 0..<2 { await ask(question, on: index) }
+        check(today.offer == nil && FileManager.default.fileExists(atPath: file.path), "two days are no habit")
+        await ask(question, on: 2)
+        check(today.offer == nil, "nothing is offered while the window is not in front")
+        stand.isInFront = true
+        conversation("b")
+        try? await Task.sleep(for: .milliseconds(60))
+        check(today.offer == nil, "or while another conversation is open")
+        conversation("a")
+        check(await holds { today.offer != nil }, "the third day offers in the conversation it was asked in")
+        check(today.offer?.question == question && today.offer?.schedule == .weekdays(hour: 8, minute: 15), "with the usual time filled in")
+        if let offer = today.offer {
+            let form = RoutineForm(seed: .learned(offer.question, offer.schedule))
+            check(form.trigger == .schedule(offer.schedule) && form.instruction == question && form.canSave, "and the editor opens ready to save")
+        }
+        await ask("Thanks, and on Sunday", on: 2, opens: false)
+        check(today.offer == nil, "it goes with the next message")
+        for index in 3..<8 { await ask(question, on: index) }
+        check(today.offer == nil, "and never comes back for this question")
+
+        await ask("Emails to answer today", on: 7)
+        today.setLearnsRoutines(false)
+        try? await Task.sleep(for: .milliseconds(60))
+        let left = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
+        check(!left.contains("2026-12") && PippaSettings.load(from: base).today?.learnsRoutines == false, "the switch deletes the counts and is remembered")
+    }
+}
