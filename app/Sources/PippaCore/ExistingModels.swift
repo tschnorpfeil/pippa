@@ -12,8 +12,10 @@ public struct ModelLocation: Sendable, Hashable {
 /// `~/.omlx/models/<name>`), LM Studio's MLX folder and the Hugging Face cache. Found only by folder name and file size,
 /// without reading anything; adoption happens only after the SHA-256 check (`PiInstaller.adopt`). Foreign files stay untouched.
 public enum ExistingModels {
-    /// Real user folder; in the sandbox `NSHomeDirectory()` points into the container.
+    /// Real user folder; in the sandbox `NSHomeDirectory()` points into the container. A check or picture run has its own, so that
+    /// a tool that saves to Downloads never saves to the person's.
     public static var realHome: URL {
+        if let home = CheckHome.folder { return home }
         if let pw = getpwuid(getuid()), let dir = pw.pointee.pw_dir {
             return URL(fileURLWithPath: String(cString: dir), isDirectory: true)
         }
