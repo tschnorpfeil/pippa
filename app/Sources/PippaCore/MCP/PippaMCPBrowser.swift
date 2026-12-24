@@ -977,7 +977,7 @@ public struct PippaMCPBrowserTool: Sendable {
         guard let longer, let ask = host.confirmBrowserClicks else { return (await confirm(action, title, message), nil) }
         let words = longer == .clicks
             ? (L("Allowing clicks on this site covers links, tabs, menus, further pages and refusing cookies. Everything else still asks.", table: "Tools"), L("Allow clicks on this site for this answer", table: "Tools"))
-            : (L("Allowed for this answer, Pippa types, chooses and clicks on this site without asking, and the page may load and send. Sending a form, buying, booking, deleting, signing out and the like still ask.", table: "Tools"), L("Allow on %@ for This Answer", table: "Tools", page))
+            : (L("For this answer: Pippa clicks and types here without asking, and the page may load and send. Forms, buying, booking, deleting and signing out still ask.", table: "Tools"), L("Allow on %@ for This Answer", table: "Tools", page))
         switch await ask(action, title, message + "\n" + words.0, words.1) {
         case .once: return (nil, nil)
         case .forThisAnswer: return (nil, longer)
@@ -1316,7 +1316,7 @@ public struct PippaMCPBrowserTool: Sendable {
         let wanted = unsent == .form ? L("The page then wanted to send something.", table: "Tools")
             : L("The page then wanted to load or send something. Pippa can’t tell which.", table: "Tools")
         return (unsent == .form ? L("May the page send something?", table: "Tools") : L("May the page load or send something?", table: "Tools"),
-                did + " " + wanted + "\n\n" + L("Pippa stopped it. If you allow it, she does this once more, and the page may load and send again.", table: "Tools"))
+                did + " " + wanted + "\n\n" + L("Pippa stopped it. With your yes, she does this step once more.", table: "Tools"))
     }
 
     static func shortHost(_ host: String) -> String {

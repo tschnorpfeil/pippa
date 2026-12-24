@@ -70,8 +70,8 @@ struct FileCardActions: View {
                 }
             }
             if undo != "removed" {
-                ActionPill(title: T("Show in Finder", table: "Files")) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
                 if preview { ActionPill(title: T("Open", table: "Files")) { NSWorkspace.shared.open(url) } }
+                ActionPill(title: T("Show in Finder", table: "Files")) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
             }
         }
         .padding(.horizontal, Space.card).padding(.vertical, Space.ml)

@@ -144,6 +144,11 @@ func runFilePreparationChecks() async {
         return output.files.count == 1 && !String(decoding: saved, as: UTF8.self).contains("ephemeral")
     }
 
+    check("One PDF: offered for photos and several PDFs, not for a single PDF or anything else") {
+        func offered(_ names: String...) -> Bool { OnePDF.isOffered(for: names.map { URL(fileURLWithPath: "/" + $0) }) }
+        return offered("a.jpg") && offered("a.pdf", "b.PDF") && offered("a.heic", "b.pdf") && !offered("a.pdf") && !offered() && !offered("a.jpg", "b.docx")
+    }
+
     await checkAsync("File preparation: smaller quality retains link annotations instead of dropping them") {
         let annotated = folder.appendingPathComponent("Annotated.pdf")
         makePDF(["A document with a useful link"], at: annotated)

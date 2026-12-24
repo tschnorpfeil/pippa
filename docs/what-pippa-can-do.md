@@ -12,7 +12,7 @@ version.
   </picture>
 </p>
 
-One job needs no AI at all: drop photos, scans or PDFs and press **One PDF**. Everything else uses her AI: the local AI
+One job needs no AI at all: drop photos, scans or PDFs and press **Make one PDF**. Everything else uses her AI: the local AI
 she downloads once for your Mac, or an online AI you switch on in Settings under **AI**. Each conversation is kept in
 the window's sidebar, so you can search for it and pick it up later.
 
@@ -45,7 +45,7 @@ explicit Mac access.
 | What you need | How Pippa helps |
 |---|---|
 | **A letter you can act on** | Ask what it says, what you need to do and by when. She quotes the passage her answer comes from, and flags full dates (with a year, including nearby ones) in her answer that do not appear in what she read; dates without a year and deadlines measured from receipt still need checking against the original. A PDF or a phone photo works. |
-| **A PDF ready to send** | Drop photos or scans and press **One PDF**, or ask for one PDF in your own words. Pippa keeps your order, checks every page and reports the real file size. Give a size limit, such as 10 MB, and she aims for it. Your originals stay unchanged. |
+| **A PDF ready to send** | Drop photos or scans and press **Make one PDF**, or ask for one PDF in your own words. Pippa keeps your order, checks every page and reports the real file size. Give a size limit, such as 10 MB, and she aims for it. Your originals stay unchanged. |
 | **An appointment or a reminder** | Ask Pippa to add it to Calendar or Reminders, or to add the deadline from a letter. She can span appointments across up to 31 days, such as a trip from Friday to Sunday, and with the local AI or an online AI that has Mac access she can put an appointment in the calendar you name (otherwise she uses your default calendar). If a named calendar does not exist, is read-only or its name is ambiguous, she adds nothing and says so. A card under her answer shows what was actually added. |
 | **What's coming up** | Ask about today, this week or a range of dates. She reads your calendar, including who organized a meeting, who accepted, your own answer, meeting links and notes, and your open reminders with their notes and priority. |
 | **A file you can't find** | Ask "Where is the invoice for my helmet?" Pippa searches your Mac's Spotlight index by content, file name and folder, optionally by year or kind, and lists the newest first. |

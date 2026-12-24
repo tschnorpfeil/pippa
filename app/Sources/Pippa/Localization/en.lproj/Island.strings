@@ -28,11 +28,11 @@
 
 "Listening…" = "Listening…";
 "Ask about this" = "Ask about this";
-"Draft a polite reply to this email." = "Draft a polite reply to this email.";
+"Draft a polite reply to this mail." = "Draft a polite reply to this mail.";
 "Draft a reply" = "Draft a reply";
 "Drag out to share" = "Drag out to share";
 "Drop %lld files for Pippa" = "Drop %lld files for Pippa";
-"Drop email for Pippa" = "Drop email for Pippa";
+"Drop mail for Pippa" = "Drop mail for Pippa";
 "Explain this" = "Explain this";
 "Explain what this is about in plain language." = "Explain what this is about in plain language.";
 "Find any deadlines, dates, or action items in this." = "Find any deadlines, dates, or action items in this.";
@@ -44,11 +44,11 @@
 "Quick question" = "Quick question";
 "Set up Pippa" = "Set up Pippa";
 "Summarize" = "Summarize";
-"Summarize the email I have open in Mail and tell me if anything needs a reply." = "Summarize the email I have open in Mail and tell me if anything needs a reply.";
+"Summarize the mail I have open in Mail and tell me if anything needs a reply." = "Summarize the mail I have open in Mail and tell me if anything needs a reply.";
 "Summarize the key points briefly." = "Summarize the key points briefly.";
 "Summarize the web page I have open in Safari." = "Summarize the web page I have open in Safari.";
 "Summarize, find deadlines, or draft a reply." = "Summarize, find deadlines, or draft a reply.";
-"This email" = "This email";
+"This mail" = "This mail";
 "This page" = "This page";
 "Morning overview" = "Morning overview";
 

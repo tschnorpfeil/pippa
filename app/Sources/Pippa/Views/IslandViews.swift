@@ -336,7 +336,7 @@ struct IslandPanelView: View {
             subtitle = T("Make One PDF, summarize, or ask anything.", table: "Island")
         case .mail:
             icon = "envelope.fill"
-            title = T("Drop email for Pippa", table: "Island")
+            title = T("Drop mail for Pippa", table: "Island")
             subtitle = T("Summarize, find deadlines, or draft a reply.", table: "Island")
         case .files, nil:
             icon = "arrow.down.doc.fill"
@@ -602,8 +602,8 @@ struct IslandPanelView: View {
     private var frontAppPill: some View {
         Group {
             if chat.frontApp == "Mail" {
-                IslandQuickPill(symbol: "envelope", title: T("This email", table: "Island")) {
-                    island.sendQuickPrompt(T("Summarize the email I have open in Mail and tell me if anything needs a reply.", table: "Island"))
+                IslandQuickPill(symbol: "envelope", title: T("This mail", table: "Island")) {
+                    island.sendQuickPrompt(T("Summarize the mail I have open in Mail and tell me if anything needs a reply.", table: "Island"))
                 }
             } else {
                 IslandQuickPill(symbol: "safari", title: T("This page", table: "Island")) {
@@ -652,7 +652,7 @@ struct IslandPanelView: View {
                 if !chat.attachments.isEmpty { filesShelf }
                 if hidesDeadInput {
                     HStack(spacing: IslandStyle.buttonGap) {
-                        IslandAIBadge(setup: setup)
+                        if setup.usesOnlineAI { IslandAIBadge(setup: setup) }
                         Spacer(minLength: 0)
                         IslandOpenButton(hint: true) { island.openChat(in: conversationToOpen) }
                     }
@@ -660,8 +660,8 @@ struct IslandPanelView: View {
                     if voice.state != .idle { voiceRow.transition(.opacity) }
                     HStack(spacing: IslandStyle.buttonGap) {
                         field
-                        IslandAIBadge(setup: setup)
-                        IslandOpenButton(hint: true, compact: true) { island.openChat(in: conversationToOpen) }
+                        if setup.usesOnlineAI { IslandAIBadge(setup: setup) }
+                        IslandOpenButton(hint: true) { island.openChat(in: conversationToOpen) }
                     }
                     .animation(reduceMotion ? nil : IslandStyle.fade, value: showsStopInIsland)
                     .animation(reduceMotion ? nil : IslandStyle.fade, value: showsSendInIsland)
@@ -994,7 +994,7 @@ struct IslandPanelView: View {
     @ViewBuilder private func fileActionPill(_ action: IslandFileActions.Action) -> some View {
         switch action {
         case .onePDF:
-            IslandQuickPill(symbol: "doc.richtext", title: T("One PDF", table: "App"), prominent: true) {
+            IslandQuickPill(symbol: "doc.richtext", title: T("Make one PDF", table: "App")) {
                 island.makePDF()
             }
             .help(T("Make one PDF from these files, right here on your Mac", table: "App"))
@@ -1012,7 +1012,7 @@ struct IslandPanelView: View {
             }
         case .draftReply:
             IslandQuickPill(title: T("Draft a reply", table: "Island")) {
-                island.sendQuickPrompt(T("Draft a polite reply to this email.", table: "Island"))
+                island.sendQuickPrompt(T("Draft a polite reply to this mail.", table: "Island"))
             }
         }
     }
@@ -1095,7 +1095,6 @@ enum IslandFileActions {
 struct IslandQuickPill: View {
     var symbol: String? = nil
     let title: String
-    var prominent: Bool = false
     let action: () -> Void
     private let hoverState = State(initialValue: false)
 
@@ -1110,16 +1109,10 @@ struct IslandQuickPill: View {
                     .font(.system(size: 12, weight: .medium, design: .rounded))
                     .lineLimit(1)
             }
-            .foregroundStyle(prominent ? Color.white : IslandStyle.white(IslandStyle.primary))
+            .foregroundStyle(IslandStyle.white(IslandStyle.primary))
             .padding(.horizontal, 10)
             .frame(height: 26)
-            .background(
-                Capsule().fill(
-                    prominent
-                        ? IslandStyle.accentFill.opacity(hoverState.wrappedValue ? 0.9 : 1)
-                        : IslandStyle.white(hoverState.wrappedValue ? 0.16 : 0.10)
-                )
-            )
+            .background(Capsule().fill(IslandStyle.white(hoverState.wrappedValue ? 0.16 : 0.10)))
             .contentShape(Capsule())
             .fixedSize()
         }

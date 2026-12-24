@@ -154,7 +154,7 @@ struct IslandSelectionResult: View {
                 .id(text)
                 .frame(maxHeight: 220)
                 .fixedSize(horizontal: false, vertical: true)
-                .overlay(alignment: .bottom) { if model.seen != text { IslandMoreBelow() } }
+                .overlay(alignment: .bottom) { if model.seen != text { MoreBelow(surface: .black, arrow: IslandStyle.white(IslandStyle.primary)) } }
                 .background(RoundedRectangle(cornerRadius: IslandStyle.wellRadius, style: .continuous).fill(IslandStyle.white(0.08)))
                 .accessibilityLabel(T("New text", table: "Island"))
             }

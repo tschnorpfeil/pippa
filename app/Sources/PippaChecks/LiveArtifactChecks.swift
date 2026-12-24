@@ -194,6 +194,10 @@ func runLiveArtifactChecks() {
     // MARK: Drafts
 
     let draft = "An: Anna Weber <anna@example.org>\nBetreff: Übergabe\n\nHallo Anna,\n\npasst 10:00?"
+    check("Draft: an email leads to Mail first, any other text is there to be copied") {
+        DraftText(draft).actions == [.openInMail, .copy] && DraftText("Betreff: Hallo\n\nText").actions == [.openInMail, .copy]
+            && DraftText("Alles Gute zum Geburtstag!").actions == [.copy] && DraftText(to: "Anna", subject: "", body: "").actions == [.openInMail]
+    }
     check("Draft: a correction is kept beside the first version and survives saving") {
         var edit = DraftEdit(block: 1, source: draft)
         guard !edit.isChanged, edit.written == draft else { return false }

@@ -464,7 +464,9 @@ public enum UpcomingMeetingPrepBuilder {
         let timeLine = next.end > next.start ? "\(startStr)–\(endStr)" : startStr
         let rawLocTrimmed = next.location?.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanedLoc = next.location.map { RoutineText.cleanLine($0, fallback: "", limit: 100) }
-        if let loc = cleanedLoc, !loc.isEmpty, rawLocTrimmed != joinURL, loc != joinURL {
+        if next.isUnanswered {
+            lines.append("• \(timeLine) · " + L("Invitation, not answered", table: "Today", language: de ? "de" : "en"))
+        } else if let loc = cleanedLoc, !loc.isEmpty, rawLocTrimmed != joinURL, loc != joinURL {
             lines.append("• \(timeLine) · \(loc)")
         } else {
             lines.append("• \(timeLine)")

@@ -2,8 +2,8 @@
 name: fristen-erkennen
 description: Findet Fristen und Termine in gezeigten Briefen und trägt sie auf Wunsch in den Kalender ein.
 disable-model-invocation: true
-pippa-label: Find Deadlines
-pippa-label-de: Fristen finden
+pippa-label: Add Deadlines to Calendar
+pippa-label-de: Fristen in den Kalender
 pippa-prompt: Which deadlines are in here? Please add them to my calendar.
 pippa-prompt-de: Welche Fristen stehen hier drin? Bitte trag sie in meinen Kalender ein.
 pippa-needs: Needs a letter or a mail; adds what it finds to Calendar

@@ -54,7 +54,7 @@
 "Undone: %@ removed" = "Rückgängig: %@ entfernt";
 "Reply draft created in Mail: %@ · not sent" = "Antwort-Entwurf in Mail angelegt: %@ · nicht gesendet";
 "Reply opened in Mail, text not confirmed: %@ · not sent" = "Antwort in Mail geöffnet, Text nicht bestätigt: %@ · nicht gesendet";
-"New email opened in Mail: %@ · not sent" = "Neue Mail in Mail geöffnet: %@ · nicht gesendet";
+"New mail opened in Mail: %@ · not sent" = "Neue Mail in Mail geöffnet: %@ · nicht gesendet";
 "Unclear whether a reply is open in Mail: %@ · nothing sent" = "Unklar, ob eine Antwort in Mail offen ist: %@ · nichts gesendet";
 "No draft created in Mail: %@" = "Kein Entwurf in Mail angelegt: %@";
 "Added to Calendar: %@" = "Termin eingetragen: %@";
@@ -63,7 +63,7 @@
 "Reminder not added: %@" = "Erinnerung nicht angelegt: %@";
 "%@ (that time is already taken)" = "%@ (zu der Zeit ist schon etwas)";
 "No draft in Mail yet" = "Noch kein Entwurf in Mail";
-"%@ (I can’t find the email in Mail anymore)" = "%@ (Die Mail finde ich nicht mehr in Mail)";
+"%@ (I can’t find the mail in Mail anymore)" = "%@ (Die Mail finde ich nicht mehr in Mail)";
 "%@ · you can put it back from the Trash" = "%@ · du kannst es aus dem Papierkorb zurücklegen";
 
 "Remembered: “%@” (instead of “%@”)" = "Gemerkt: „%@“ (statt „%@“)";

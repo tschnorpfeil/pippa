@@ -2,14 +2,13 @@ import Foundation
 
 /// One thing that could follow an answer, offered as a chip under it (and by Pippa Island).
 public struct NextStep: Equatable, Sendable, Identifiable {
-    public enum Kind: String, Sendable { case reminder, reply, openFile, askFile, chart, question }
+    public enum Kind: String, Sendable { case reminder, reply, askFile, chart, question }
 
     /// What a click does. Only a step that reads is sent at once; one that changes something goes into the composer,
     /// where the person reads it before they send it.
     public enum Action: Equatable, Sendable {
         case send(String)
         case fill(String)
-        case open(String)
         case attach(String)
     }
 
@@ -30,7 +29,6 @@ public struct NextStep: Equatable, Sendable, Identifiable {
         switch kind {
         case .reminder: "bell"
         case .reply: "arrowshape.turn.up.left"
-        case .openFile: "arrow.up.forward.square"
         case .askFile: "doc.text.magnifyingglass"
         case .chart: "chart.bar"
         case .question: "text.bubble"
@@ -185,23 +183,15 @@ public enum AnswerNextSteps {
         return nil
     }
 
+    /// Asking about the one file she found. Opening one is no step: the card of every file has that button.
     private static func file(_ answer: Answer) -> NextStep? {
-        for card in answer.cards {
-            switch card {
-            case .savedDocument(let saved) where saved.undo == nil: return open(saved.path)
-            case .preparedFiles(let prepared): if prepared.files.count == 1, let file = prepared.files.first { return open(file.path) }
-            // Several files nobody chose between: the card lists them.
-            case .fileSearch(let found) where found.items.count == 1 || found.named == 1:
-                guard answer.hasMacAccess, let path = found.items.first?.path else { continue }
-                return NextStep(kind: .askFile, title: L("Ask about %@", table: "Core", short((path as NSString).lastPathComponent)), action: .attach(path))
-            default: continue
-            }
+        guard answer.hasMacAccess else { return nil }
+        // Several files nobody chose between: the card lists them.
+        for case .fileSearch(let found) in answer.cards where found.items.count == 1 || found.named == 1 {
+            guard let path = found.items.first?.path else { continue }
+            return NextStep(kind: .askFile, title: L("Ask about %@", table: "Core", short((path as NSString).lastPathComponent)), action: .attach(path))
         }
         return nil
-    }
-
-    private static func open(_ path: String) -> NextStep {
-        NextStep(kind: .openFile, title: L("Open %@", table: "Core", short((path as NSString).lastPathComponent)), action: .open(path))
     }
 
     private static func chart(_ answer: Answer, language: String?) -> NextStep? {

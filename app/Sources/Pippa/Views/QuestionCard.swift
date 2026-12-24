@@ -52,18 +52,17 @@ struct QuestionCard: View {
             }
             // What exactly would happen (the search words, the address): right on the card, selectable to check.
             if let detail = text.detail {
-                let shown = Text(ApprovalPresentation.formatted(detail, baseFont: Typo.callout.weight(.medium),
-                                                                valueFont: Typo.callout.weight(.semibold),
-                                                                labelColor: Theme.ink2, valueColor: Theme.ink))
-                    .lineSpacing(2)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                // A long text (a whole mail) scrolls inside the card, so the buttons stay in reach; nothing is cut.
-                if detail.count > Self.scrollsAfter {
-                    ScrollView { shown.padding(.trailing, Space.m) }.frame(maxHeight: Self.detailHeight)
-                } else {
-                    shown
+                ReadToEnd(maxHeight: Self.detailHeight, surface: Theme.chatCard, arrow: Theme.ink2) {
+                    Text(ApprovalPresentation.formatted(detail, baseFont: Typo.callout, valueFont: Typo.callout.weight(.semibold),
+                                                        labelColor: Theme.ink2, valueColor: Theme.ink))
+                        .lineSpacing(2)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            if let command = text.command {
+                ReadToEnd(maxHeight: Self.detailHeight, surface: Theme.chatCard, arrow: Theme.ink2) {
+                    CommandFold(command: command, ink: Theme.ink2, quiet: Theme.ink3)
                 }
             }
             answers
@@ -74,7 +73,6 @@ struct QuestionCard: View {
         .accessibilityElement(children: .contain)
     }
 
-    static let scrollsAfter = 700
     static let detailHeight: CGFloat = 280
 
     @ViewBuilder private var answers: some View {

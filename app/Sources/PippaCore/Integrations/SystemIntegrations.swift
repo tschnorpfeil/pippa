@@ -13,7 +13,7 @@ public final class SystemIntegrations: AppIntegrations, @unchecked Sendable {
         case .reminders, .calendar: return eventKit.access(integration)
         case .mail:
             guard AppleEvents.isRunning(integration) else {
-                return .unavailable(L("First open Mail and select an email there. Then try again.", table: "Core"))
+                return .unavailable(L("First open Mail and select a mail there. Then try again.", table: "Core"))
             }
             return await AppleEvents.permission(integration, ask: false)
         }

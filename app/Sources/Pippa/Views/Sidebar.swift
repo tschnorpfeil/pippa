@@ -446,12 +446,14 @@ private struct ConversationRow<MenuItems: View>: View {
 
     private var hover: Bool { hoverState.wrappedValue }
     private var active: Bool { hover || selected }
+    private var showsEnd: Bool { hover || answering || queued || unseen || conversation.pinned == true }
     private var title: String { conversation.title.isEmpty ? T("New conversation", table: "App") : conversation.title }
 
     var body: some View {
         HStack(spacing: Space.xs) {
             label
-            trailing.frame(width: 20, height: 20).opacity(renaming ? 0 : 1).allowsHitTesting(!renaming)
+            // Room only for what shows; the menu stays there for VoiceOver.
+            trailing.frame(width: showsEnd ? 20 : 0, height: 20).opacity(renaming ? 0 : 1).allowsHitTesting(!renaming)
         }
         .padding(.leading, Space.m).padding(.trailing, Space.xs).padding(.vertical, passage == nil ? 0 : Space.s)
         .frame(minHeight: Space.x4)
@@ -588,16 +590,8 @@ private struct SidebarFooter: View {
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: Space.s) {
-                settingsButton(compact: false)
-                Spacer(minLength: Space.xs)
-                aiPill
-            }
-            HStack(spacing: Space.s) {
-                settingsButton(compact: true)
-                Spacer(minLength: Space.xs)
-                aiPill
-            }
+            row(compactAI: false)
+            row(compactAI: true)
         }
         .padding(.horizontal, Space.l)
         .padding(.vertical, Space.ml)
@@ -612,19 +606,26 @@ private struct SidebarFooter: View {
         .overlay(alignment: .top) { Rectangle().fill(Theme.hairline).frame(height: 1) }
     }
 
-    private func settingsButton(compact: Bool) -> some View {
+    /// When it gets tight the AI keeps its symbol only: "Settings…" stays a word.
+    private func row(compactAI: Bool) -> some View {
+        HStack(spacing: Space.s) {
+            settingsButton
+            Spacer(minLength: Space.xs)
+            aiPill(compact: compactAI)
+        }
+    }
+
+    private var settingsButton: some View {
         Button { SettingsWindow.shared.show(.general) } label: {
             HStack(spacing: Space.s) {
                 Image(systemName: "gearshape")
                     .font(Typo.footnote.weight(.medium))
-                if !compact {
-                    Text(T("Settings…", table: "App"))
-                        .font(Typo.footnote.weight(.medium))
-                        .lineLimit(1)
-                }
+                Text(T("Settings…", table: "App"))
+                    .font(Typo.footnote.weight(.medium))
+                    .lineLimit(1)
             }
             .foregroundStyle(settingsHoverState.wrappedValue ? Theme.ink : Theme.ink2)
-            .padding(.horizontal, compact ? Space.s : Space.m)
+            .padding(.horizontal, Space.m)
             .frame(height: 26)
             .background(settingsHoverState.wrappedValue ? Theme.rowHover : .clear,
                         in: RoundedRectangle(cornerRadius: Radius.row, style: .continuous))
@@ -637,7 +638,7 @@ private struct SidebarFooter: View {
         .accessibilityLabel(T("Settings…", table: "App"))
     }
 
-    private var aiPill: some View {
+    private func aiPill(compact: Bool) -> some View {
         Button { SettingsWindow.shared.show(.ai) } label: {
             HStack(spacing: Space.xs) {
                 if case .preparing = setup.state, !setup.usesOnlineAI {
@@ -646,10 +647,11 @@ private struct SidebarFooter: View {
                     Image(systemName: AIBadge.symbol(setup))
                         .font(Typo.caption.weight(.medium))
                 }
-                Text(AIBadge.label(setup))
-                    .font(Typo.caption.weight(.medium))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+                if !compact {
+                    Text(AIBadge.label(setup))
+                        .font(Typo.caption.weight(.medium))
+                        .lineLimit(1)
+                }
             }
             .foregroundStyle(aiHoverState.wrappedValue ? Theme.ink : Theme.ink2)
             .padding(.horizontal, Space.m)
@@ -660,7 +662,7 @@ private struct SidebarFooter: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering in withAnimation(Theme.quick) { aiHoverState.wrappedValue = hovering } }
-        .help(T("Change in Settings", table: "App"))
+        .help(AIBadge.label(setup) + "\n" + T("Change in Settings", table: "App"))
         .accessibilityLabel(AIBadge.label(setup))
         .accessibilityHint(T("Change in Settings", table: "App"))
     }

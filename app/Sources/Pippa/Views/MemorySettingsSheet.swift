@@ -36,10 +36,10 @@ struct MemorySettingsSheet: View {
     private var subtitle: String {
         let current = settings.inferenceSettings
         if current.capabilities.local.memory, settings.hasMacAccess {
-            return T("Details Pippa saved across your chats. Shared with %@ while Mac access is on.",
+            return T("Facts Pippa saved across your chats. Shared with %@ while Mac access is on.",
                      table: "Settings", OnlineServiceNames.activeLabel(for: current))
         }
-        return T("Details Pippa saved across your chats. Everything stays on this Mac.", table: "Settings")
+        return T("Facts Pippa saved across your chats. They stay on this Mac.", table: "Settings")
     }
 
     var body: some View {
@@ -58,7 +58,7 @@ struct MemorySettingsSheet: View {
             }
 
             if busy {
-                SettingsNote(T("Wait for Pippa to finish answering before changing saved details.", table: "Settings"))
+                SettingsNote(T("Wait for Pippa to finish answering before changing saved facts.", table: "Settings"))
             }
 
             if let errorMessage {
@@ -103,8 +103,8 @@ struct MemorySettingsSheet: View {
             Button(T("Cancel", table: "Settings"), role: .cancel) {}
         } message: {
             Text(facts.count == 1
-                 ? T("Pippa will forget this saved detail. You can always tell her again in chat.", table: "Settings")
-                 : T("Pippa will forget all %lld saved details. You can always tell her again in chat.", table: "Settings", facts.count))
+                 ? T("Pippa will forget this saved fact. You can always tell her again in chat.", table: "Settings")
+                 : T("Pippa will forget all %lld saved facts. You can always tell her again in chat.", table: "Settings", facts.count))
         }
     }
 
@@ -114,7 +114,7 @@ struct MemorySettingsSheet: View {
                 .font(Typo.body)
                 .foregroundStyle(Theme.ink3)
                 .accessibilityHidden(true)
-            Text(T("Pippa hasn’t saved any details about you yet. You can tell her things in chat, like “Remember I prefer short answers”.", table: "Settings"))
+            Text(T("Pippa hasn’t saved any facts about you yet. You can tell her things in chat, like “Remember I prefer short answers”.", table: "Settings"))
                 .font(Typo.callout)
                 .foregroundStyle(Theme.ink2)
                 .fixedSize(horizontal: false, vertical: true)
@@ -181,7 +181,7 @@ struct MemorySettingsSheet: View {
             PiSession.shared.settingsChanged()
             onChange?()
         } catch {
-            errorMessage = T("Couldn’t update saved details. Please try again.", table: "Settings")
+            errorMessage = T("Couldn’t update the saved facts. Please try again.", table: "Settings")
         }
     }
 
@@ -194,7 +194,7 @@ struct MemorySettingsSheet: View {
             PiSession.shared.settingsChanged()
             onChange?()
         } catch {
-            errorMessage = T("Couldn’t update saved details. Please try again.", table: "Settings")
+            errorMessage = T("Couldn’t update the saved facts. Please try again.", table: "Settings")
         }
     }
 }

@@ -3,7 +3,7 @@
 "Looked up on %lld sites" = "Auf %lld Websites nachgesehen";
 "Newest in Mail" = "Neueste in Mail";
 "Newest in Photos" = "Neueste in Fotos";
-"Find this email in Mail in the account shown. Pippa can’t open this exact copy for you." = "Such diese E-Mail in Mail im angezeigten Konto. Genau diese Kopie kann Pippa nicht für dich öffnen.";
+"Find this mail in Mail in the account shown. Pippa can’t open this exact copy for you." = "Such diese Mail in Mail im angezeigten Konto. Genau diese Kopie kann Pippa nicht für dich öffnen.";
 "Open in Mail" = "In Mail öffnen";
 "Open in Photos" = "In Fotos öffnen";
 "Open in Reminders" = "In Erinnerungen öffnen";
@@ -147,7 +147,7 @@
 
 /* Mail draft preview card (MailCardView.swift) */
 "Draft in Mail, not sent" = "Entwurf in Mail, nicht gesendet";
-"Email open in Mail, not sent" = "E-Mail in Mail offen, nicht gesendet";
+"New mail open in Mail, not sent" = "Neue Mail in Mail offen, nicht gesendet";
 "Reply open in Mail — paste text" = "Antwort in Mail offen – Text einfügen";
 "Not sent" = "Nicht gesendet";
 "Paste in Mail" = "In Mail einfügen";
@@ -174,7 +174,7 @@
 "Find any dates, deadlines, amounts due, or notice periods in this document." = "Finde alle Daten, Fristen, fälligen Beträge oder Kündigungsfristen in diesem Dokument.";
 "Find deadlines" = "Fristen finden";
 "For You only" = "Nur in „Für dich“";
-"For example: Check my unread emails for invoices" = "Zum Beispiel: Meine ungelesenen E-Mails nach Rechnungen durchsehen";
+"For example: Check my unread mails for invoices" = "Zum Beispiel: Meine ungelesenen Mails nach Rechnungen durchsehen";
 "Invoice & Letter Catcher" = "Briefe & Rechnungen";
 "More options" = "Weitere Optionen";
 "Morning Overview" = "Morgenüberblick";
@@ -200,3 +200,5 @@
 "Custom check" = "Eigene Prüfung";
 "Waiting for your reply" = "Wartet auf deine Antwort";
 "Entered" = "Eingegeben";
+"Show the command" = "Den Befehl zeigen";
+"Hide the command" = "Den Befehl ausblenden";

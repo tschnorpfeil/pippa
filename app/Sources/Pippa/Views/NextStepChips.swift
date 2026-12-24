@@ -1,20 +1,36 @@
 import PippaCore
 import SwiftUI
 
-/// Up to three steps under the latest answer, on one line. Its room is there from the start, so nothing moves when
+/// Up to three steps under the latest answer, on one line; in a narrow window the line moves sideways. Its room is there from the start, so nothing moves when
 /// they come; they leave when the person writes.
 struct NextStepChips: View {
     static let height: CGFloat = 30
 
     var steps: [NextStep]
     var take: (NextStep) -> Void
+    private let hiddenState = State(initialValue: Hidden())
+
+    /// What lies past an edge.
+    private struct Hidden: Equatable { var before = false, after = false }
 
     var body: some View {
         ZStack(alignment: .leading) {
             if !steps.isEmpty {
-                // In a narrow window fewer, never two lines.
-                ViewThatFits(in: .horizontal) {
-                    ForEach((1...steps.count).reversed(), id: \.self) { count in row(steps.prefix(count), shrinks: count == 1) }
+                ScrollView(.horizontal) {
+                    HStack(spacing: Space.s) { ForEach(steps) { step in NextStepChip(step: step) { take(step) }.fixedSize() } }
+                }
+                .scrollIndicators(.never)
+                .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+                .onScrollGeometryChange(for: Hidden.self) {
+                    Hidden(before: $0.visibleRect.minX > 1, after: $0.contentSize.width - $0.visibleRect.maxX > 1)
+                } action: { _, hidden in hiddenState.wrappedValue = hidden }
+                // A chip that fades out at the edge says that there are more.
+                .mask {
+                    HStack(spacing: 0) {
+                        LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing).frame(width: hiddenState.wrappedValue.before ? 32 : 0)
+                        Color.black
+                        LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: hiddenState.wrappedValue.after ? 32 : 0)
+                    }
                 }
                 .transition(.opacity)
             }
@@ -25,11 +41,6 @@ struct NextStepChips: View {
         .accessibilityLabel(steps.isEmpty ? "" : T("What you could do next", table: "Answers"))
     }
 
-    private func row(_ steps: ArraySlice<NextStep>, shrinks: Bool) -> some View {
-        HStack(spacing: Space.s) {
-            ForEach(steps) { step in NextStepChip(step: step) { take(step) }.fixedSize(horizontal: !shrinks, vertical: true) }
-        }
-    }
 }
 
 private struct NextStepChip: View {
@@ -41,7 +52,6 @@ private struct NextStepChip: View {
         switch step.action {
         case .send: T("Asks Pippa this right away", table: "Answers")
         case .fill: T("Puts this into the message field; you send it", table: "Answers")
-        case .open: T("Opens the file", table: "Answers")
         case .attach: T("Adds the file to your next question", table: "Answers")
         }
     }

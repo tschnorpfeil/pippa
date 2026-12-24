@@ -31,7 +31,7 @@ enum MacPermission: CaseIterable {
     var why: String {
         switch self {
         case .mail:
-            T("Reads emails you ask about and saves drafts. Never sends without asking.", table: "Settings")
+            T("Reads mails you ask about and saves drafts. Never sends without asking.", table: "Settings")
         case .calendar:
             T("Checks your schedule and adds or updates events when you ask.", table: "Settings")
         case .reminders:

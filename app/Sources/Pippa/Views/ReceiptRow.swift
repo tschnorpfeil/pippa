@@ -44,7 +44,7 @@ struct ReceiptRow: View {
         let name = Text(receipt.name).foregroundStyle(Theme.ink2).strikethrough(removed, color: Theme.ink3)
         // A tool without a title of its own is called by its name alone.
         let titleOnly = receipt.name.isEmpty || receipt.name == Self.title(receipt)
-        return ReceiptLine(symbol: removed ? "arrow.uturn.backward" : Self.symbol(receipt), tint: removed ? Theme.ink2 : done ? Theme.ok : Theme.need) {
+        return ReceiptLine(symbol: Self.symbol(receipt), tint: removed ? Theme.ink2 : done ? Theme.ok : Theme.need) {
             titleOnly ? title : Text("\(title)\(Text(verbatim: " · ").foregroundStyle(Theme.ink3))\(name)")
             if let note = Self.undoNote(receipt) { Text(note).foregroundStyle(Theme.need) }
         }
@@ -82,6 +82,7 @@ struct ReceiptRow: View {
     }
 
     static func symbol(_ receipt: PippaMCPWriteReceipt) -> String {
+        if receipt.undo == "removed" { return "arrow.uturn.backward" }
         switch receipt.action {
         case "calendarAdd": return "calendar.badge.plus"
         case "reminderAdd": return "checklist"
@@ -256,13 +257,13 @@ struct RunReceiptRow: View {
             if s.unclear > 0 {
                 let moved = s.checked
                 if moved == 0 {
-                    let unclear = s.unclear == 1 ? T("1 email needs checking", table: "App") : T("%lld emails need checking", table: "App", s.unclear)
+                    let unclear = s.unclear == 1 ? T("1 mail needs checking", table: "App") : T("%lld mails need checking", table: "App", s.unclear)
                     return (undoParts.joined(separator: ", "), unclear)
                 }
-                let base = moved == 1 ? T("1 email moved", table: "App") : T("%lld emails moved", table: "App", moved)
+                let base = moved == 1 ? T("1 mail moved", table: "App") : T("%lld mails moved", table: "App", moved)
                 return (([base] + undoParts).joined(separator: ", "), needsCheckingLabel(s.unclear))
             }
-            let base = s.changes == 1 ? T("1 email moved", table: "App") : T("%lld emails moved", table: "App", s.changes)
+            let base = s.changes == 1 ? T("1 mail moved", table: "App") : T("%lld mails moved", table: "App", s.changes)
             return (([base] + undoParts).joined(separator: ", "), nil)
         }
         if s.unclear > 0 {
