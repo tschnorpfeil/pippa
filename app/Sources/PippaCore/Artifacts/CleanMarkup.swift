@@ -2,12 +2,17 @@ import Foundation
 
 /// A drawing or page from an answer, written anew for a file of its own. Outside Pippa nothing guards it, so it is read as
 /// a tree and only what stands in the lists below goes into the file: elements, attributes and CSS properties that draw.
-/// Nothing that runs, loads, links or moves has a place in them.
-public enum CleanMarkup {
-    /// The drawing as an SVG file. `nil`: it is not well-formed XML, brings definitions of its own, or holds a page
-    /// (`foreignObject`), whose text would be missing.
+/// Nothing that runs, loads or links has a place in them.
+public struct CleanMarkup {
+    /// Something a person could see had no place in the file. What Pippa does not show either (a script, a picture from the
+    /// network, a pointer) is no loss.
+    private var isLess = false
+
+    /// The drawing as an SVG file. `nil`: it is not well-formed XML, brings definitions of its own, or the file would show
+    /// less than Pippa does: then it leaves as a document or a picture.
     public static func svg(_ source: String) -> String? {
-        guard let root = Reader.read(source), root.name.lowercased() == "svg", root.isSVG, case .element(let clean)? = try? clean(root) else { return nil }
+        var work = CleanMarkup()
+        guard let root = Reader.read(source), root.name.lowercased() == "svg", root.isSVG, case .element(let clean)? = try? work.clean(root), !work.isLess else { return nil }
         return write(clean, xml: true, isRoot: true)
     }
 
@@ -19,8 +24,9 @@ public enum CleanMarkup {
             return Element(name: name, isSVG: isSVG, attributes: attributes,
                            children: children.compactMap { ($0 as? String).map(Node.text) ?? element($0).map(Node.element) })
         }
+        var work = CleanMarkup()
         guard let value = try? JSONSerialization.jsonObject(with: tree), let body = element(value), body.name == "body",
-              case .element(let clean)? = try? clean(body) else { return nil }
+              case .element(let clean)? = try? work.clean(body) else { return nil }
         return write(clean, xml: false)
     }
 
@@ -30,11 +36,17 @@ public enum CleanMarkup {
 
     /// By their name in small letters: a drawing in an answer may spell them any way.
     private static let drawn = Dictionary(uniqueKeysWithValues: words("""
-        svg g defs symbol use title desc path rect circle ellipse line polyline polygon text tspan textPath linearGradient radialGradient stop marker
+        svg g defs symbol use switch title desc path rect circle ellipse line polyline polygon text tspan textPath linearGradient radialGradient stop marker
         clipPath mask pattern image style a filter feBlend feColorMatrix feComponentTransfer feComposite feConvolveMatrix feDiffuseLighting
         feDisplacementMap feDistantLight feDropShadow feFlood feFuncA feFuncB feFuncG feFuncR feGaussianBlur feMerge feMergeNode feMorphology feOffset
         fePointLight feSpecularLighting feSpotLight feTile feTurbulence
         """).map { ($0.lowercased(), $0) })
+
+    /// What draws or moves and has no place above: without it the file shows less.
+    private static let shown = words("""
+        feimage animate animatetransform animatemotion animatecolor set discard tref altglyph glyph font solidcolor hatch meshgradient mesh video audio
+        canvas iframe
+        """)
 
     private static let drawnAttributes = Dictionary(uniqueKeysWithValues: words("""
         id class lang role x y z x1 y1 x2 y2 cx cy r rx ry fx fy fr dx dy width height viewBox preserveAspectRatio d points pathLength transform rotate
@@ -42,14 +54,14 @@ public enum CleanMarkup {
         markerWidth markerHeight markerUnits refX refY orient textLength lengthAdjust startOffset method spacing side in in2 result stdDeviation mode
         operator k1 k2 k3 k4 type values tableValues slope intercept amplitude exponent surfaceScale specularConstant specularExponent diffuseConstant
         kernelMatrix order divisor bias targetX targetY edgeMode preserveAlpha scale xChannelSelector yChannelSelector baseFrequency numOctaves seed
-        stitchTiles azimuth elevation pointsAtX pointsAtY pointsAtZ limitingConeAngle radius filterUnits primitiveUnits xml:space
+        stitchTiles azimuth elevation pointsAtX pointsAtY pointsAtZ limitingConeAngle radius filterUnits primitiveUnits systemLanguage requiredFeatures requiredExtensions xml:space
         """).map { ($0.lowercased(), $0) })
 
     /// Properties a drawing may also have as attributes.
     private static let paint = words("""
         fill fill-opacity fill-rule stroke stroke-width stroke-opacity stroke-dasharray stroke-dashoffset stroke-linecap stroke-linejoin stroke-miterlimit
         opacity color font-family font-size font-size-adjust font-weight font-style font-variant font-stretch letter-spacing word-spacing text-anchor
-        text-decoration dominant-baseline alignment-baseline baseline-shift clip-path clip-rule mask filter marker marker-start marker-mid marker-end
+        text-decoration dominant-baseline alignment-baseline baseline-shift clip-path clip-rule mask mask-type filter marker marker-start marker-mid marker-end
         stop-color stop-opacity flood-color flood-opacity lighting-color color-interpolation color-interpolation-filters shape-rendering text-rendering
         image-rendering visibility display overflow paint-order vector-effect mix-blend-mode isolation writing-mode direction unicode-bidi pointer-events
         transform-origin transform-box
@@ -61,7 +73,7 @@ public enum CleanMarkup {
         img label input button select option optgroup textarea fieldset legend progress meter ruby rt rp bdi bdo wbr del ins dfn data center style
         """)
     /// Nobody saw what is in these. Any other element without a place here gives its content to the one around it.
-    private static let unseen = words("script x-script template noscript noembed noframes title video audio canvas object embed iframe frame frameset portal applet head xmp")
+    private static let unseen = words("script x-script template x-template noscript noembed noframes title video audio canvas object embed iframe frame frameset portal applet head xmp")
     private static let empty = words("br hr img input col wbr")
     private static let writtenAttributes = words("""
         id class title lang dir role colspan rowspan headers scope span width height alt align valign border cellpadding cellspacing bgcolor start reversed
@@ -75,12 +87,14 @@ public enum CleanMarkup {
         min-block-size min-height min-inline-size min-width block-size inline-size object-fit object-position order orphans overflow-wrap overflow-x
         overflow-y perspective perspective-origin place-content place-items place-self position quotes right rotate row-gap scale tab-size table-layout top
         transform transform-style translate user-select vertical-align white-space widows width will-change word-break word-wrap z-index zoom
-        accent-color text-align text-align-last text-indent text-overflow text-shadow text-transform text-wrap line-clamp print-color-adjust
+        x y cx cy r rx ry d accent-color text-align text-align-last text-indent text-overflow text-shadow text-transform text-wrap line-clamp print-color-adjust
         -webkit-line-clamp -webkit-box-orient -webkit-background-clip -webkit-text-fill-color -webkit-print-color-adjust
         """))
     /// With everything that starts so ("border-top-color").
     private static let families = ["animation", "background", "border", "column", "flex", "font", "grid", "inset", "justify", "margin", "outline", "padding",
                                    "text-decoration", "text-underline", "transition"]
+    /// Not seen in a file, or not known to the web view that shows the drawing.
+    private static let quiet = ["cursor", "speak", "-moz-", "-ms-", "-o-", "-khtml-", "-webkit-tap-highlight-color", "-webkit-font-smoothing", "-webkit-touch-callout", "-webkit-user-select"]
     private static let functions = words("""
         rgb rgba hsl hsla hwb lab lch oklab oklch color color-mix var calc min max clamp linear-gradient radial-gradient conic-gradient
         repeating-linear-gradient repeating-radial-gradient repeating-conic-gradient -webkit-linear-gradient translate translatex translatey translatez
@@ -102,36 +116,39 @@ public enum CleanMarkup {
     /// `inner`: an element without a place in the file; what it holds has one.
     private enum Kept { case element(Element), inner([Node]) }
 
-    private static func clean(_ element: Element) throws -> Kept? {
+    private mutating func clean(_ element: Element) throws -> Kept? {
         let name = element.name.lowercased()
         if element.isSVG {
             if name == "foreignobject" { throw Refused() }
-            guard let own = drawn[name] else { return nil }
+            guard let own = Self.drawn[name] else {
+                if Self.shown.contains(name) { isLess = true }
+                return nil
+            }
             var clean = Element(name: own, isSVG: true, attributes: [:], children: [])
             for (key, value) in element.attributes {
                 let key = key.lowercased()
                 if key == "href" { if let address = address(value, of: name) { clean.attributes["href"] = address } }
                 else if key == "style" { clean.attributes["style"] = css(attribute: value) }
-                else if paint.contains(key) { clean.attributes[key] = CSS.value(CSS.tokens(value), functions) }
-                else if let own = drawnAttributes[key] { clean.attributes[own] = value }
+                else if Self.paint.contains(key) { clean.attributes[key] = self.value(CSS.tokens(value)) }
+                else if let own = Self.drawnAttributes[key] { clean.attributes[own] = value }
                 else if key.hasPrefix("aria-"), CSS.isName(key) { clean.attributes[key] = value }
             }
             clean.children = try name == "style" ? sheet(element) : children(element)
             return .element(clean)
         }
-        if unseen.contains(name) { return nil }
-        guard written.contains(name) else { return .inner(try children(element)) }
+        if Self.unseen.contains(name) { return nil }
+        guard Self.written.contains(name) else { return .inner(try children(element)) }
         var clean = Element(name: name, isSVG: false, attributes: [:], children: [])
         for (key, value) in element.attributes {
-            if key == "src" { if name == "img", isPicture(value) { clean.attributes["src"] = value } }
+            if key == "src" { if name == "img", Self.isPicture(value) { clean.attributes["src"] = value } }
             else if key == "style" { clean.attributes["style"] = css(attribute: value) }
-            else if writtenAttributes.contains(key) || (key.hasPrefix("aria-") && CSS.isName(key)) { clean.attributes[key] = value }
+            else if Self.writtenAttributes.contains(key) || (key.hasPrefix("aria-") && CSS.isName(key)) { clean.attributes[key] = value }
         }
         clean.children = try name == "style" ? sheet(element) : children(element)
         return .element(clean)
     }
 
-    private static func children(_ element: Element) throws -> [Node] {
+    private mutating func children(_ element: Element) throws -> [Node] {
         try element.children.flatMap { child -> [Node] in
             guard case .element(let inner) = child else { return [child] }
             switch try clean(inner) {
@@ -142,15 +159,18 @@ public enum CleanMarkup {
         }
     }
 
-    private static func sheet(_ element: Element) -> [Node] {
+    private mutating func sheet(_ element: Element) -> [Node] {
         [.text(css(sheet: element.children.map { if case .text(let text) = $0 { text } else { "" } }.joined()))]
     }
 
     /// A part of the same drawing, or for a picture the picture itself.
-    private static func address(_ value: String, of name: String) -> String? {
+    private mutating func address(_ value: String, of name: String) -> String? {
         let value = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        if name == "image" { return isPicture(value) ? value : nil }
-        return name != "a" && value.hasPrefix("#") && CSS.isName(String(value.dropFirst())) ? value : nil
+        // Links lead out of the file, and what is on the network Pippa does not show either.
+        guard name != "a", value.hasPrefix("#") || value.lowercased().hasPrefix("data:") else { return nil }
+        if name == "image" ? Self.isPicture(value) : value.hasPrefix("#") && CSS.isPart(value.dropFirst()) { return value }
+        isLess = true
+        return nil
     }
 
     /// The bytes of a picture without anything else in them.
@@ -167,26 +187,37 @@ public enum CleanMarkup {
             || (families.contains { property == $0 || property.hasPrefix($0 + "-") } && CSS.isName(property))
     }
 
-    static func css(attribute text: String) -> String? {
+    /// `nil`: nothing that may stay.
+    private mutating func value(_ tokens: [CSS.Token]) -> String? {
+        guard tokens.contains(where: { $0 != .space }) else { return nil }
+        let value = CSS.value(tokens, Self.functions)
+        if value == nil { isLess = true }
+        return value
+    }
+
+    private mutating func css(attribute text: String) -> String? {
         let clean = declarations(CSS.tokens(text)[...])
         return clean.isEmpty ? nil : clean
     }
 
-    private static func declarations(_ tokens: ArraySlice<CSS.Token>) -> String {
-        CSS.split(tokens).compactMap { part -> String? in
+    private mutating func declarations(_ tokens: ArraySlice<CSS.Token>) -> String {
+        let (parts, hasBlocks) = CSS.split(tokens)
+        if hasBlocks { isLess = true }
+        return parts.compactMap { part -> String? in
             let part = part.drop { $0 == .space }
             guard case .name(let name)? = part.first else { return nil }
             let rest = part.dropFirst().drop { $0 == .space }
             let property = name.hasPrefix("--") ? name : name.lowercased()
-            guard rest.first == .mark(":"), allows(property), let value = CSS.value(Array(rest.dropFirst()), functions) else { return nil }
-            return property + ":" + value
+            guard rest.first == .mark(":"), !Self.quiet.contains(where: { property == $0 || ($0.hasSuffix("-") && property.hasPrefix($0)) }) else { return nil }
+            guard Self.allows(property) else { isLess = true; return nil }
+            return value(Array(rest.dropFirst())).map { property + ":" + $0 }
         }.joined(separator: ";")
     }
 
-    static func css(sheet text: String) -> String { rules(CSS.tokens(text)[...]) }
+    private mutating func css(sheet text: String) -> String { rules(CSS.tokens(text)[...]) }
 
     /// `steps`: the inside of `@keyframes`, where "from" and "50%" stand for selectors.
-    private static func rules(_ tokens: ArraySlice<CSS.Token>, steps: Bool = false) -> String {
+    private mutating func rules(_ tokens: ArraySlice<CSS.Token>, steps: Bool = false) -> String {
         var rest = tokens, found = ""
         while !rest.isEmpty {
             rest = rest.drop { $0 == .space || $0 == .mark(";") || $0 == .mark("}") }
@@ -202,14 +233,17 @@ public enum CleanMarkup {
                 let condition = Array(head.dropFirst())
                 switch name.lowercased() {
                 case "media", "supports":
-                    if let text = CSS.selector(condition, functions: []) { found += "@\(name.lowercased()) \(text){\(rules(block))}" }
+                    if let text = CSS.selector(condition, functions: []) { found += "@\(name.lowercased()) \(text){\(rules(block))}" } else { isLess = true }
                 case "keyframes", "-webkit-keyframes":
-                    if let text = CSS.selector(condition, functions: []) { found += "@keyframes \(text){\(rules(block, steps: true))}" }
-                default: break
+                    if let text = CSS.selector(condition, functions: []) { found += "@keyframes \(text){\(rules(block, steps: true))}" } else { isLess = true }
+                // Its own font counts only where the font is in the drawing or on the Mac.
+                case "font-face": if block.contains(where: \.isOwnFont) { isLess = true }
+                case "page": break
+                default: isLess = true
                 }
-            } else if let selector = CSS.selector(Array(head), functions: steps ? [] : selectors) {
+            } else if let selector = CSS.selector(Array(head), functions: steps ? [] : Self.selectors) {
                 found += selector + "{" + declarations(block) + "}"
-            }
+            } else { isLess = true }
         }
         return found
     }
@@ -315,9 +349,26 @@ public enum CleanMarkup {
 
 /// Style sheets as the words a browser reads, with every escape undone, and back into text from words that are allowed.
 private enum CSS {
-    enum Token: Equatable { case space, name(String), function(String), at(String), hash(String), text(String), address(String), number(String), mark(Character) }
+    enum Token: Equatable { case space, name(String), function(String), at(String), hash(String), text(String), address(String), number(String), mark(Character)
+        /// Where a font comes from: its bytes, or its name on this Mac.
+        var isOwnFont: Bool {
+            switch self {
+            case .address(let place), .text(let place): place.lowercased().hasPrefix("data:")
+            case .function(let name): name.lowercased() == "local"
+            default: false
+            }
+        }
+    }
 
     static func isName(_ text: String) -> Bool { !text.isEmpty && text.unicodeScalars.allSatisfy(isNamed) }
+    /// The name of a part of the drawing as it stands behind "#": also "a.b" and "a:b".
+    static func isPart(_ text: some StringProtocol) -> Bool { !text.isEmpty && text.unicodeScalars.allSatisfy { isNamed($0) || ".:%+,/@!$*=~|".unicodeScalars.contains($0) } }
+
+    /// In a selector a dot or a colon in a name needs its backslash.
+    private static func selected(_ name: String) -> String? {
+        guard isPart(name) else { return nil }
+        return name.unicodeScalars.map { isNamed($0) ? String($0) : "\\" + String($0) }.joined()
+    }
 
     private static func isNamed(_ scalar: Unicode.Scalar) -> Bool {
         scalar == "-" || scalar == "_" || (scalar.isASCII ? scalar.properties.isAlphabetic || ("0"..."9").contains(scalar) : scalar.properties.isAlphabetic)
@@ -411,14 +462,15 @@ private enum CSS {
         return tokens.endIndex
     }
 
-    /// The declarations of a block. One with a block of its own inside is left out.
-    static func split(_ tokens: ArraySlice<Token>) -> [ArraySlice<Token>] {
-        var parts: [ArraySlice<Token>] = [], start = tokens.startIndex, index = start, depth = 0
+    /// The declarations of a block. One with a block of its own inside is left out: `hasBlocks`.
+    static func split(_ tokens: ArraySlice<Token>) -> (parts: [ArraySlice<Token>], hasBlocks: Bool) {
+        var parts: [ArraySlice<Token>] = [], start = tokens.startIndex, index = start, depth = 0, hasBlocks = false
         while index < tokens.endIndex {
             switch tokens[index] {
             case .function, .mark("("): depth += 1
             case .mark(")"): depth -= 1
             case .mark("{"):
+                hasBlocks = true
                 index = end(of: index, in: tokens)
                 start = min(index + 1, tokens.endIndex)
             case .mark(";") where depth <= 0:
@@ -428,7 +480,7 @@ private enum CSS {
             }
             index += 1
         }
-        return start < tokens.endIndex ? parts + [tokens[start...]] : parts
+        return (start < tokens.endIndex ? parts + [tokens[start...]] : parts, hasBlocks)
     }
 
     /// `nil`: something in it is not allowed; a browser would throw the declaration away for less.
@@ -440,8 +492,8 @@ private enum CSS {
         while index < tokens.count {
             switch tokens[index] {
             case .space: text += " "
-            case .name(let name): guard isName(name) else { return nil }; text += name
-            case .hash(let name): guard isName(name) else { return nil }; text += "#" + name
+            case .name(let name): guard let name = loads ? (isName(name) ? name : nil) : selected(name) else { return nil }; text += name
+            case .hash(let name): guard let name = loads ? (isName(name) ? name : nil) : selected(name) else { return nil }; text += "#" + name
             case .number(let number): guard number.unicodeScalars.allSatisfy({ isNamed($0) || ".%+".unicodeScalars.contains($0) }) else { return nil }; text += number
             case .text(let words): text += quoted(words)
             case .function("url"):
@@ -466,7 +518,7 @@ private enum CSS {
 
     /// A part of the same drawing, or a picture's own bytes.
     private static func address(_ place: String) -> String? {
-        if place.hasPrefix("#"), isName(String(place.dropFirst())) { return "url(\(place))" }
+        if place.hasPrefix("#"), isPart(place.dropFirst()) { return "url(\(place))" }
         return CleanMarkup.isPicture(place) ? "url(\(quoted(place)))" : nil
     }
 

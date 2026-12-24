@@ -28,7 +28,7 @@ public enum ArtifactPage {
         svg, img { max-width: 100%; height: auto; }
         #\(rootID) > svg { display: block; margin: 0 auto; }
         table { border-collapse: collapse; } th, td { padding: 6px 10px; border-bottom: 1px solid var(--pippa-line); text-align: left; }
-        x-script { display: none; }
+        x-script, x-template { display: none; }
         \(large ? largeDrawing : "")
         </style></head>\(body)</html>
         """
@@ -41,9 +41,10 @@ public enum ArtifactPage {
     """
 
     /// Tags that load, embed, redirect or run something, renamed so the parser sees unknown elements. `<link>` matters
-    /// most: a content security policy does not stop its DNS lookups and early connections.
+    /// most: a content security policy does not stop its DNS lookups and early connections. A `<template>` could open a tree of
+    /// its own (`shadowrootmode`), where `dress` finds no link.
     static func inert(_ source: String) -> String {
-        source.replacingOccurrences(of: #"<(/?)(?=(?:link|meta|base|script|iframe|frame|frameset|object|embed|portal)(?![a-z0-9-]))"#,
+        source.replacingOccurrences(of: #"<(/?)(?=(?:link|meta|base|script|template|iframe|frame|frameset|object|embed|portal)(?![a-z0-9-]))"#,
                                     with: "<$1x-", options: [.regularExpression, .caseInsensitive])
     }
 
