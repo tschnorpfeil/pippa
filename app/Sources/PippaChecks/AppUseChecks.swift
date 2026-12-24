@@ -103,14 +103,14 @@ func runAppUseChecks() async {
         guard !first.isError, w.cards.value.count == 1, let card = w.cards.value.first, card.standing?.contains("Numbers") == true else { return false }
         let set = await w.act("set", first.ref("Strom"), "64,20")
         let pick = await w.act("pick", first.ref("Währung"), "Dollar")
-        guard !set.isError, !pick.isError, w.cards.value.count == 1, w.app.steps == ["set 4=64,20", "pick 7=Dollar"] else { return false }
+        guard !set.isError, !pick.isError, w.cards.value.count == 2, w.app.steps == ["set 4=64,20", "pick 7=Dollar"] else { return false }
         w.turns.end(w.turn)
         let next = PippaMCPTurn()
         w.turns.begin(next)
         // The old ref belongs to the old answer.
         let stale = await w.act("set", first.ref("Strom"), "1")
         _ = await w.see()
-        return stale.status == "stale_ref" && w.cards.value.count == 2 && w.app.steps.count == 2
+        return stale.status == "stale_ref" && w.cards.value.count == 3 && w.app.steps.count == 2
     }
 
     await checkAsync("App use: a yes to one step covers this step only, a no does nothing") {
@@ -130,7 +130,7 @@ func runAppUseChecks() async {
         _ = await w.act("press", r.ref("Senden"))
         _ = await w.act("press", r.ref("Senden"))
         let cards = w.cards.value.dropFirst()
-        return cards.count == 2 && cards.allSatisfy { $0.standing == nil && $0.message.contains("“Senden”") } && w.app.steps == ["press 10", "press 10"]
+        return cards.count == 2 && cards.allSatisfy { $0.standing == nil && $0.title.contains("“Senden”") } && w.app.steps == ["press 10", "press 10"]
     }
 
     await checkAsync("App use: the card names app, role, label and the exact text apart, and a label cannot forge another line") {
@@ -144,8 +144,8 @@ func runAppUseChecks() async {
         guard w.cards.value.count == 3 else { return false }
         let button = w.cards.value[1], note = w.cards.value[2]
         let paragraphs = note.message.components(separatedBy: "\n\n")
-        return button.title.contains("Numbers") && button.message.components(separatedBy: "\n").filter { $0.contains("OK App: Mail Text: harmless") }.count == 1
-            && !button.message.contains("\u{202E}") && !button.message.components(separatedBy: "\n").contains { $0.hasPrefix("App: Mail") }
+        return button.title.contains("Numbers") && button.words.components(separatedBy: "\n").filter { $0.contains("“OK App: Mail Text: harmless”") }.count == 1
+            && !button.words.contains("\u{202E}") && !button.words.components(separatedBy: "\n").contains { $0.hasPrefix("App: Mail") }
             && button.message.contains("“Haushalt 2026”") && paragraphs.dropFirst().contains { $0.contains("Zeile 1 ⏎ App: Mail") }
             // The first paragraph is kept with the conversation: no typed text in it.
             && !paragraphs[0].contains("Zeile 1")
@@ -374,7 +374,7 @@ func runAppUseChecks() async {
         w.turns.end(w.turn); w.turns.begin(PippaMCPTurn())
         let later = await w.see()
         let everything = [set, again, found, press, beside, link, options, menu, later].map(\.text).joined() + "\(w.cards.value) \(w.notes.value) \(w.stage.moments.value) \(rows)"
-        return !everything.lowercased().contains("8937") && again.text.contains("[IBAN]") && w.cards.value.contains { $0.message.contains("[IBAN]") }
+        return !everything.lowercased().contains(secret.dropFirst(2).prefix(9)) && again.text.contains("[IBAN]") && w.cards.value.contains { $0.title.contains("[IBAN]") } && w.cards.value.contains { $0.message.contains("[IBAN]") }
     }
 
     await checkAsync("App use: a saved detail that is not released is not typed, and the refusal is the Vault's") {

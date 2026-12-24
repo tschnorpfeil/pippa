@@ -149,6 +149,11 @@ public struct AppElement: Sendable, Equatable {
         self.place = place; self.opens = opens; self.can = can; self.enabled = enabled; self.focused = focused
         self.selected = selected; self.inDialog = inDialog; self.isDefault = isDefault; self.selects = selects; self.frame = frame
     }
+
+    /// Its name, or for a cell and the field in it the place in the table: that tells the person as much. Empty: neither.
+    var called: String {
+        name.isEmpty && place?.column != nil && (role == .cell || role.isText) ? place?.title ?? "" : name
+    }
 }
 
 /// One window (or the sheet in front of it) in reading order: elements, and the plain texts between them.

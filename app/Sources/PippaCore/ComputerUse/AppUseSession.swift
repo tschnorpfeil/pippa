@@ -9,6 +9,8 @@ public final class AppUseSession: @unchecked Sendable {
     private let lock = NSLock()
     private var turn: UUID?
     private var grants: [String: Grant] = [:]
+    /// Steps of hers per app that Undo has not taken back yet.
+    private var own: [String: Int] = [:]
     /// The window as it was read, for comparing, and as anyone else may see it (`AppUseTextResolving.clean`).
     private var view: (read: AppWindowView, shown: AppWindowView)?
     private var refs: [(ref: String, handle: AppHandle)] = []
@@ -31,7 +33,7 @@ public final class AppUseSession: @unchecked Sendable {
     func begin(_ turn: UUID?) {
         lock.withLock {
             guard turn == nil || self.turn != turn else { return }
-            self.turn = turn; grants = [:]; view = nil; refs = []; app = nil
+            self.turn = turn; grants = [:]; own = [:]; view = nil; refs = []; app = nil
         }
     }
 
@@ -39,6 +41,14 @@ public final class AppUseSession: @unchecked Sendable {
 
     func allow(_ app: AppUseApp, _ grant: Grant) {
         lock.withLock { if turn != nil, grants[app.identity] != .steps { grants[app.identity] = grant } }
+    }
+
+    /// How often Undo in this app can only take back what she did in this answer. More would be the person's own work.
+    func undos(_ app: AppUseApp) -> Int { lock.withLock { own[app.identity] ?? 0 } }
+
+    /// After a step that reached the app. `undone`: it was Undo itself.
+    func count(_ app: AppUseApp, undone: Bool) {
+        lock.withLock { if turn != nil { own[app.identity] = max(0, (own[app.identity] ?? 0) + (undone ? -1 : 1)) } }
     }
 
     /// A look: every ref is new, so a ref belongs to one look and what came after its steps.

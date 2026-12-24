@@ -74,6 +74,11 @@ struct AppUseReply {
     }
 }
 
+extension AppUseCard {
+    /// Everything the person reads on it.
+    var words: String { title + "\n" + message }
+}
+
 struct AppUseWorld {
     var tools: PippaMCPTools
     let app: DemoAppOperator

@@ -23,7 +23,9 @@ public enum AppUseRules {
         case secret
         /// The control has no name, so the card cannot say what it does.
         case unnamed
-        /// The label says it sends, deletes, pays, buys, publishes … Only a stronger warning: a label can say anything.
+        /// A cell would calculate the text instead of keeping it.
+        case formula
+        /// The label says it sends, deletes, pays, shares, signs out … Only a stronger warning: a label can say anything.
         case commits
         /// A link that opens a web address.
         case link
@@ -31,64 +33,89 @@ public enum AppUseRules {
         case dialog
         /// The button Return presses.
         case defaultButton
-        /// Any key.
-        case key
+        /// Return sends or confirms in many fields.
+        case submits
         /// Longer text that is there already would be replaced.
         case replaces
-        /// Everything the longer yes does not name (`covers`): buttons, menu commands, checkboxes, options …
+        /// Everything the longer yes does not name (`covers`): buttons, menu commands, checkboxes, pop-ups, keys …
         case command
 
-        /// The sentence on the card.
-        public var sentence: String {
+        /// The sentence on the card. None for an ordinary step: the title already says what happens.
+        public var sentence: String? {
             switch self {
-            case .secret: L("This fills in something you saved, so Pippa asks each time.", table: "Computer")
-            case .unnamed: L("This has no name in the app, so Pippa can’t say what it does and asks each time.", table: "Computer")
-            case .commits: L("This may send, delete, buy or publish something, so Pippa asks each time.", table: "Computer")
-            case .link: L("This opens a web page, so Pippa asks each time.", table: "Computer")
-            case .dialog: L("This is in a dialog, so Pippa asks each time.", table: "Computer")
-            case .defaultButton: L("This is the window’s main button, so Pippa asks each time.", table: "Computer")
-            case .key: L("A key can set something off in the app, so Pippa asks each time.", table: "Computer")
-            case .replaces: L("This replaces text that is already there, so Pippa asks each time.", table: "Computer")
-            case .command: L("This may do more than its name says, so Pippa asks each time.", table: "Computer")
+            case .secret: L("This fills in something you saved.", table: "Computer")
+            case .unnamed: L("It has no name in the app, so Pippa can’t say what it does.", table: "Computer")
+            case .formula: L("This is a formula. It can fetch or send data.", table: "Computer")
+            case .commits: L("The name sounds like sending, deleting, paying, sharing or signing out.", table: "Computer")
+            case .link: L("This opens a web page.", table: "Computer")
+            case .dialog: L("This is in a dialog and may complete it.", table: "Computer")
+            case .defaultButton: L("This is the window’s main button.", table: "Computer")
+            case .submits: L("Return can send or confirm something here.", table: "Computer")
+            case .replaces: L("This replaces text that is already there.", table: "Computer")
+            case .command: nil
             }
         }
     }
 
-    /// The whole list of what a yes for the answer covers: filling in a plain field, choosing in a list, table, tab or
-    /// pop-up, scrolling, unfolding, and a few commands that change nothing outside the window. Everything else asks,
-    /// whatever it is called.
-    static func covers(_ step: AppStep, on element: AppElement, menu: AppMenuItem?) -> Bool {
+    /// The whole list of what a yes for the answer covers: text in a plain field, selecting a row or cell in a list or
+    /// table, a tab, a disclosure triangle, scrolling, and a few menu commands macOS knows. Everything else asks, whatever
+    /// it is called. A pop-up often acts at once, so its choices ask too; so does a field that is half a pop-up.
+    /// `undos`: how often she may still take back a step of her own (`AppUseSession.undos`).
+    static func covers(_ step: AppStep, on element: AppElement, menu: AppMenuItem?, undos: Int) -> Bool {
         switch step {
-        case .set: element.role.isText || element.role == .cell
-        case .pick: menu.map { isHarmless($0.path.last ?? "", identity: $0.identity) } ?? (element.role == .popUp)
-        case .press: element.selects || element.role == .tab || element.role == .disclosure || (element.role == .button && isHarmless(element.name))
+        case .set: [.textField, .searchField, .textArea, .cell].contains(element.role)
+        case .pick: menu.map { isHarmless($0, undos: undos) } ?? false
+        case .press: element.selects || element.role == .tab || element.role == .disclosure
         case .scroll: true
         case .key: false
         }
     }
 
-    /// The label as a whole, never a part of it: "Copy" is on the list, "Copy to Server" is not.
-    private static let harmless: Set<String> = [
-        "undo", "copy", "select all", "find", "find next", "find previous", "zoom", "zoom in", "zoom out", "actual size", "next", "previous", "next page", "previous page",
-        "widerrufen", "ruckgangig", "ruckgangig machen", "kopieren", "alles auswahlen", "suchen", "weitersuchen", "nachstes suchen", "vorheriges suchen", "vergrossern",
-        "verkleinern", "einzoomen", "auszoomen", "originalgrosse", "nachste", "nachster", "nachstes", "vorherige", "vorheriger", "vorheriges", "nachste seite", "vorherige seite",
-    ]
+    /// Commands of macOS itself, by the name of the action behind the menu item. The title is the app's own words: in a menu
+    /// of mailboxes "Next" is a mailbox.
+    private static let harmless: Set<String> = ["copy:", "selectAll:", "zoomIn:", "zoomOut:", "zoomImageToActualSize:", "zoomImageToFit:", "makeTextLarger:", "makeTextSmaller:",
+                                                "makeTextStandardSize:", "performZoom:"]
+    /// One action of macOS finds and replaces, so here the title has to say which.
+    private static let finders: Set<String> = ["performFindPanelAction:", "performTextFinderAction:"]
+    private static let finds: Set<String> = ["find", "find next", "find previous", "suchen", "weitersuchen", "nachstes suchen", "vorheriges suchen"]
+    static let undo = "undo:"
 
-    static func isHarmless(_ label: String, identity: String = "") -> Bool {
-        let name = AppUseMenu.key(label).replacingOccurrences(of: "ß", with: "ss")
-        if harmless.contains(name) { return true }
-        // macOS writes what would be undone behind it: "Undo Typing". Both have to say so, the command and its name.
-        return identity == "undo:" && !words(label).filter(["undo", "widerrufen", "ruckgangig"].contains).isEmpty
+    static func isHarmless(_ item: AppMenuItem, undos: Int) -> Bool {
+        if item.identity == undo { return undos > 0 }
+        return harmless.contains(item.identity) || finders.contains(item.identity) && finds.contains(AppUseMenu.key(item.path.last ?? ""))
+    }
+
+    /// A step the app may have put on its own Undo list. Looking around and moving on with a key are none, and
+    /// taking back is not a new one.
+    static func canBeUndone(_ step: AppStep, on element: AppElement, menu: AppMenuItem?) -> Bool {
+        menu?.identity != undo && step.kind != .key && (step.kind == .set || !covers(step, on: element, menu: menu, undos: 0))
+    }
+
+    /// Whether a spreadsheet would calculate this text. A formula can fetch an address with the content of other cells in it.
+    /// `inTable`: a cell, or a field in one. Elsewhere, as in a formula bar, a dash also starts a list and an @ a name, so
+    /// there only what calls something counts.
+    static func isFormula(_ text: String, inTable: Bool) -> Bool {
+        // Text with tabs or lines in it fills several cells.
+        text.split { $0.isNewline || $0 == "\t" }.contains { part in
+            let text = AppUseText.folded(String(part))
+            guard let sign = text.first, "=+-@".contains(sign) else { return false }
+            let rest = text.dropFirst()
+            func fits(_ pattern: String) -> Bool { rest.range(of: pattern, options: .regularExpression) != nil }
+            if sign == "=" { return true }
+            guard inTable else { return fits(#"[\p{L}\p{N}_.]\("#) }
+            // A dash alone, "-12,50 €", "- 5 %", "+49 170 1234567" are none.
+            return fits(#"[\p{L}\p{N}]"#) && !fits(#"^\s*\p{Sc}?[\d\s.,'/()-]*\d[\s)]*(\p{Sc}|%|\p{L}{1,3}\.?)?$"#)
+        }
     }
 
     /// `menu`: the item a `pick` in the menu bar runs. `asked`: its path or option as the AI wrote it.
-    public static func reasons(_ step: AppStep, on element: AppElement, menu: AppMenuItem? = nil, asked: [String] = [], secret: Bool = false) -> Set<Reason> {
+    public static func reasons(_ step: AppStep, on element: AppElement, menu: AppMenuItem? = nil, asked: [String] = [], secret: Bool = false, undos: Int = 0) -> Set<Reason> {
         var reasons: Set<Reason> = secret ? [.secret] : []
-        if case .key = step { reasons.insert(.key) } else if !covers(step, on: element, menu: menu) { reasons.insert(.command) }
+        if !covers(step, on: element, menu: menu, undos: undos) { reasons.insert(.command) }
         // Scroll areas have no name in any app, and scrolling does nothing a name could tell.
-        if menu == nil, element.name.isEmpty, step.kind != .scroll { reasons.insert(.unnamed) }
-        // Choosing in a dialog takes effect only with the dialog's button; whatever else can be pressed there may be it.
-        if element.inDialog, reasons.contains(.command) || reasons.contains(.key) || element.role == .button { reasons.insert(.dialog) }
+        if menu == nil, element.called.isEmpty, step.kind != .scroll { reasons.insert(.unnamed) }
+        // Choosing and filling in take effect only with the dialog's button; whatever else can be pressed there may be it.
+        if element.inDialog, reasons.contains(.command) { reasons.insert(.dialog) }
         switch step {
         case .press where !element.selects:
             if element.isDefault { reasons.insert(.defaultButton) }
@@ -96,8 +123,10 @@ public enum AppUseRules {
             if element.opens != nil { reasons.insert(.link) }
         case .pick:
             if ((menu?.path ?? []) + asked + [element.name]).contains(where: commits) { reasons.insert(.commits) }
-        case .set where element.role == .textArea:
-            if element.value.map({ !$0.isEmpty }) ?? true { reasons.insert(.replaces) }
+        case .set(let text):
+            if isFormula(text, inTable: element.role == .cell || element.place != nil) { reasons.insert(.formula) }
+            if element.role == .textArea, element.value.map({ !$0.isEmpty }) ?? true { reasons.insert(.replaces) }
+        case .key(.return): reasons.insert(.submits)
         default: break
         }
         return reasons
@@ -105,18 +134,20 @@ public enum AppUseRules {
 
     /// For the stronger warning. Whole words or their beginnings, English and German first, then the commands of a few
     /// neighbours. Never a reason to allow anything.
-    private static let starts = ["send", "sent", "submit", "delet", "remov", "eras", "trash", "discard", "purchas", "checkout", "order", "subscrib",
+    private static let starts = ["send", "sent", "submit", "delet", "remov", "eras", "trash", "discard", "purchas", "checkout", "order", "subscrib", "subscription",
                                  "unsubscrib", "donat", "transfer", "publish", "share", "tweet", "upload", "repl", "forward", "invit", "install",
-                                 "uninstall", "reset", "overwrit", "execut", "authoriz", "confirm", "approv", "accept", "agree",
+                                 "uninstall", "reset", "overwrit", "logout", "logoff", "signout", "disconnect", "archiv", "allow", "permiss", "grant", "revok", "deactivat", "execut", "authoriz", "confirm", "approv", "accept", "agree",
                                  "envoy", "supprim", "achet", "publi", "partag", "envia", "elimin", "borrar", "compra", "comparti", "invia", "acquist",
                                  "pubblic", "condivid", "verzend", "verwijder", "betal", "delen"]
-    private static let wholes: Set<String> = ["pay", "pays", "buy", "book", "post", "sign", "call", "run", "empty", "quit", "clear", "pagar", "payer", "paga",
+    private static let wholes: Set<String> = ["pay", "pays", "buy", "book", "post", "sign", "call", "run", "empty", "quit", "clear", "access", "anyone", "everyone", "pagar", "payer", "paga",
                                               "kopen", "buche", "poste", "teile", "zahle", "zahlen", "kaufe"]
     /// Anywhere in a word, because German builds one word: "Nachricht senden", "Sofortüberweisung", "Zahlungspflichtig".
     private static let parts = ["senden", "schicken", "losch", "entfern", "papierkorb", "verwerfen", "leeren", "bezahl", "zahlung", "kaufen", "bestell",
                                 "abonnier", "spenden", "uberweis", "veroffentlich", "posten", "teilen", "freigeb", "freigabe", "hochladen", "antwort",
                                 "weiterleit", "unterschr", "signier", "bestatig", "buchen", "reservier", "kundig", "einladen", "anrufen", "installier",
-                                "zurucksetz", "ersetz", "ausfuhr", "beenden", "nicht sichern", "nicht speichern", "not save", "dont save"]
+                                "zurucksetz", "ersetz", "ausfuhr", "beenden", "nicht sichern", "nicht speichern", "not save", "dont save",
+                                "log out", "log off", "abmeld", "auslogg", "archivier", "zugriff", "zugreif", "berechtig", "erlaub", "zulassen", "gewahren", "freischalt", "entzieh",
+                                "offentlich", "jeder mit", "deaktiv", "storn", "close account", "konto schliess", "konto auflos"]
 
     static func commits(_ name: String) -> Bool {
         let words = words(name)
@@ -124,7 +155,7 @@ public enum AppUseRules {
         if words.contains(where: { word in wholes.contains(word) || starts.contains { word.hasPrefix($0) } }) { return true }
         let text = words.joined(separator: " ")
         // "Löschen" may arrive as "losch" (folded) or "loesch" (typed without umlauts).
-        return parts.contains { text.contains($0) } || ["loesch", "ueberweis", "veroeffentlich", "bestaetig", "kuendig", "zurueck", "ausfuehr"].contains { text.contains($0) }
+        return parts.contains { text.contains($0) } || ["loesch", "ueberweis", "veroeffentlich", "bestaetig", "kuendig", "zuruecksetz", "ausfuehr", "oeffentlich", "gewaehren"].contains { text.contains($0) }
     }
 
     /// Lower-case words without accents. Letters of other scripts that look Latin stay what they are.

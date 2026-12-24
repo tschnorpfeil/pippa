@@ -182,6 +182,10 @@ public final class SystemAppOperator: AppOperating, @unchecked Sendable {
             node.value = element.value("AXValue").flatMap(plain)
         }
         if node.role != "AXStaticText" { node.actions = element.actions }
+        if node.role == "AXCell" {
+            let place = element.values(["AXRowIndexRange", "AXColumnIndexRange"]).map(Self.start)
+            if let row = place[0], let column = place[1] { node.cell = AppPlace(row: row + 1, column: column + 1) }
+        }
         if node.role == "AXTable" || node.role == "AXOutline" {
             node.columns = element.elements("AXColumns").prefix(60).map { column in
                 let header = column.element("AXHeader")
@@ -203,6 +207,12 @@ public final class SystemAppOperator: AppOperating, @unchecked Sendable {
         if let text = value as? NSAttributedString { return text.string }
         if let number = value as? NSNumber { return number.stringValue }
         return nil
+    }
+
+    private static func start(_ range: CFTypeRef?) -> Int? {
+        var found = CFRange()
+        guard let range, CFGetTypeID(range) == AXValueGetTypeID(), AXValueGetValue(range as! AXValue, .cfRange, &found), found.location >= 0, found.length > 0 else { return nil }
+        return found.location
     }
 
     private static func frame(_ position: CFTypeRef?, _ size: CFTypeRef?) -> CGRect? {

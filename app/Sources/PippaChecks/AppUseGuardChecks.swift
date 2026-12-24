@@ -25,12 +25,12 @@ func runAppUseGuardChecks() async {
         let w = World(DemoAppOperator(root: root)), r = await w.see()
         for (index, name) in labels.enumerated() {
             await w.act("press", r.ref("button “\(name)”"))
-            guard w.stepCards.count == index + 1, w.stepCards[index].standing == nil, w.stepCards[index].message.contains("“\(name)”") else { print("  ran without a card: \(name)"); return false }
+            guard w.stepCards.count == index + 1, w.stepCards[index].standing == nil, w.stepCards[index].title.contains("“\(name)”") else { print("  ran without a card: \(name)"); return false }
         }
         return w.app.steps.count == labels.count
     }
-    check("App use guard: checkboxes, options, menu buttons, sliders, unknown controls and rows with an action of their own ask") {
-        let asks: [(AppStep, AppElement)] = [(.press, element(.checkBox, "Seitenzahlen")), (.press, element(.radioButton, "Hoch")), (.pick(["x"]), element(.menuButton, "Aktion")),
+    check("App use guard: checkboxes, options, pop-ups, menu buttons, combo boxes, sliders, unknown controls and rows with an action of their own ask") {
+        let asks: [(AppStep, AppElement)] = [(.press, element(.checkBox, "Seitenzahlen")), (.press, element(.radioButton, "Hoch")), (.pick(["x"]), element(.menuButton, "Aktion")), (.pick(["x"]), element(.popUp, "Format")), (.set("x"), element(.comboBox, "Ort")),
                                              (.set("3"), element(.slider, "Menge")), (.press, element(.control, "Kopieren")), (.press, element(.row, "Entwurf")), (.press, element(.cell, "Entwurf"))]
         return asks.allSatisfy { step, element in
             let found = reasons(step, element) == [.command]
@@ -39,21 +39,12 @@ func runAppUseGuardChecks() async {
         }
     }
     check("App use guard: every key asks, also those that only move") {
-        AppKey.allCases.allSatisfy { reasons(.key($0), element(.textField, "Betreff")) == [.key] }
+        AppKey.allCases.allSatisfy { reasons(.key($0), element(.textField, "Betreff")) == ($0 == .return ? [.command, .submits] : [.command]) }
     }
-    check("App use guard: menu commands ask, except the few harmless ones by their whole name") {
-        let asks = [["Ablage", "Sichern"], ["Bearbeiten", "Einsetzen"], ["Bearbeiten", "Kopieren nach …"], ["Edit", "Copy to Server"], ["Edit", "Undo Typing"], ["Edit", "Undo & Send"], ["X", "Next ✉️"]]
-        let free = [["Edit", "Copy"], ["Edit", "Select All"], ["Bearbeiten", "Kopieren"], ["Bearbeiten", "Alles auswählen"], ["Bearbeiten", "Suchen …"], ["Darstellung", "Vergrößern"], ["View", "Zoom In"], ["Go", "Next Page"], ["Edit", "Undo"]]
-        let undo = reasons(.pick([]), bar, item(["Edit", "Undo Typing"], "undo:")).isEmpty && reasons(.pick([]), bar, item(["Bearbeiten", "Eingabe rückgängig machen"], "undo:")).isEmpty
-        // A command that calls itself "undo:" but says something else on the card.
-        let lies = reasons(.pick([]), bar, item(["Edit", "Archive"], "undo:")).contains(.command)
-        return undo && lies && asks.allSatisfy { reasons(.pick([]), bar, item($0)).contains(.command) } && free.allSatisfy { reasons(.pick([]), bar, item($0)).isEmpty }
-    }
-    check("App use guard: filling in, choosing, scrolling, unfolding and harmless buttons are covered, and nothing asks there") {
-        let free: [(AppStep, AppElement)] = [(.set("1"), element(.textField, "Strom")), (.set("1"), element(.searchField, "Suche")), (.set("1"), element(.comboBox, "Ort")), (.set("1"), element(.cell, "Betrag")),
-                                             (.set("1"), element(.textArea, "Notiz", value: "")), (.press, element(.row, "Rechnung senden", selects: true)), (.press, element(.tab, "Allgemein")),
-                                             (.press, element(.disclosure, "Details")), (.pick(["PDF"]), element(.popUp, "Format")), (.scroll(down: true), element(.scrollArea, "")), (.press, element(.button, "Next")),
-                                             (.press, element(.button, "Nächste Seite")), (.set("1"), element(.textField, "An", inDialog: true)), (.pick(["PDF"]), element(.popUp, "Format", inDialog: true))]
+    check("App use guard: filling in, selecting, scrolling, tabs and unfolding are covered, and nothing asks there") {
+        let free: [(AppStep, AppElement)] = [(.set("1"), element(.textField, "Strom")), (.set("1"), element(.searchField, "Suche")), (.set("1"), element(.cell, "Betrag")), (.set("1"), element(.textArea, "Notiz", value: "")),
+                                             (.press, element(.row, "Rechnung senden", selects: true)), (.press, element(.cell, "Entwurf", selects: true)), (.press, element(.tab, "Allgemein")), (.press, element(.disclosure, "Details")),
+                                             (.scroll(down: true), element(.scrollArea, "")), (.set("1"), element(.textField, "An", inDialog: true)), (.press, element(.tab, "Allgemein", inDialog: true))]
         return free.allSatisfy { step, element in
             let found = reasons(step, element)
             if !found.isEmpty { print("  asks: \(step) on \(element.role) \(found)") }
@@ -67,35 +58,37 @@ func runAppUseGuardChecks() async {
         root.children.append(Node(30, AppNode(role: "AXTextField", name: "\u{3164}\u{2800}\u{FE0F}\u{200B}", value: "", settable: ["AXValue"])))
         let w = World(DemoAppOperator(root: root)), r = await w.see()
         await w.act("set", r.elements.first { $0.hasSuffix("text field = “”") }.map { String($0.prefix { $0 != " " }) } ?? "", "1")
-        return w.stepCards.count == 1 && w.stepCards[0].message.contains(Reason.unnamed.sentence) && w.app.steps == ["set 30=1"]
+        return w.stepCards.count == 1 && w.stepCards[0].message.contains(Reason.unnamed.sentence!) && w.app.steps == ["set 30=1"]
     }
     await checkAsync("App use guard: sheets, alerts, modal windows and popovers are dialogs, and there even a harmless name asks") {
         for (role, subrole, modal) in [("AXSheet", nil, false), ("AXPopover", nil, false), ("AXGroup", "AXApplicationAlert", false), ("AXGroup", nil, true)] as [(String, String?, Bool)] {
             let w = World(DemoAppOperator(root: World.window([Node(40, AppNode(role: role, subrole: subrole, modal: modal), [World.button(41, "Next")])])))
             let r = await w.see()
             await w.act("press", r.ref("Next"))
-            guard r.data["dialog"] as? Bool == true, w.stepCards.count == 1, w.stepCards[0].message.contains(Reason.dialog.sentence) else { print("  no dialog: \(role) \(subrole ?? "")"); return false }
+            guard r.data["dialog"] as? Bool == true, w.stepCards.count == 1, w.stepCards[0].message.contains(Reason.dialog.sentence!) else { print("  no dialog: \(role) \(subrole ?? "")"); return false }
         }
         return true
     }
-    check("App use guard: the button that Return presses asks, also under a harmless name") { reasons(.press, element(.button, "Next", isDefault: true)) == [.defaultButton] }
+    check("App use guard: the button that Return presses asks, also under a harmless name") { reasons(.press, element(.button, "Next", isDefault: true)) == [.command, .defaultButton] }
     check("App use guard: a link that leaves the app asks and says that it opens a page") {
-        reasons(.press, element(.button, "Next", opens: "example.org")) == [.link] && reasons(.press, element(.link, "Hilfe", opens: "example.org")).contains(.link)
+        reasons(.press, element(.button, "Next", opens: "example.org")) == [.command, .link] && reasons(.press, element(.link, "Hilfe", opens: "example.org")).contains(.link)
             && reasons(.press, element(.link, "Hilfe")).contains(.command)
     }
     check("App use guard: longer text that is there already is not replaced without asking") {
         reasons(.set("x"), element(.textArea, "Notiz", value: "Vorher")) == [.replaces] && reasons(.set("x"), element(.textArea, "Notiz")) == [.replaces]
     }
-    check("App use guard: the word list only adds: a stronger warning, and a question for an option it knows") {
+    check("App use guard: the word list only adds: a stronger warning, and a question for a known command it finds in the path") {
         let words = ["Send", "Delete…", "Pay now", "Reply All", "Don’t Save", "Senden", "Loeschen", "Zahlungspflichtig bestellen", "Sofortüberweisung", "Antworten", "S\u{200B}end", "ＳＥＮＤ", "se\u{0301}nd", "Envoyer"]
-        return words.allSatisfy { reasons(.press, element(.button, $0)) == [.command, .commits] } && reasons(.pick(["Alle löschen"]), element(.popUp, "Aktion"), asked: ["Alle löschen"]) == [.commits]
-            && reasons(.pick([]), bar, item(["Senden", "Kopieren"])) == [.commits] && reasons(.press, element(.row, "Rechnung senden", selects: true)).isEmpty
+        return words.allSatisfy { reasons(.press, element(.button, $0)) == [.command, .commits] } && reasons(.pick(["Alle löschen"]), element(.popUp, "Aktion"), asked: ["Alle löschen"]) == [.command, .commits]
+            && reasons(.pick([]), bar, item(["Senden", "Kopieren"], "copy:")) == [.commits] && reasons(.press, element(.row, "Rechnung senden", selects: true)).isEmpty
     }
-    await checkAsync("App use guard: a card that asks every time gives one plain sentence why, the strongest") {
+    await checkAsync("App use guard: a card gives at most one plain sentence why, the strongest") {
         let w = World(), r = await w.see()
         await w.act("press", r.ref("Aktualisieren")); await w.act("press", r.ref("Senden"))
-        let given = w.stepCards.map { card in Reason.allCases.filter { card.message.contains($0.sentence) } }
-        return given == [[.command], [.commits]] && Set(Reason.allCases.map(\.sentence)).count == Reason.allCases.count
+        w.app.replace(World.window([Node(40, AppNode(role: "AXSheet"), [World.button(41, "Alle löschen")])]), defaultID: 41)
+        await w.act("press", (await w.see()).ref("Alle löschen"))
+        let given = w.stepCards.map { card in Reason.allCases.filter { $0.sentence.map(card.message.contains) ?? false } }
+        return given == [[], [.commits], [.commits]] && Set(Reason.allCases.map(\.sentence)).count == Reason.allCases.count
     }
     await checkAsync("App use guard: a yes for one app is none for another") {
         let pages = AppUseApp(name: "Pages", bundleID: "com.apple.iWork.Pages", pid: 4343)
@@ -107,9 +100,163 @@ func runAppUseGuardChecks() async {
     }
 
     await checkAsync("App use guard: a longer yes counts only where the card offered it") {
-        let w = World(answer: { card in card.message.contains("“Senden”") ? .forThisAnswer : .once }), r = await w.see()
+        let w = World(answer: { card in card.title.contains("“Senden”") ? .forThisAnswer : .once }), r = await w.see()
         await w.act("press", r.ref("Senden")); await w.act("set", r.ref("Strom"), "1")
         return w.stepCards.count == 2 && w.stepCards[0].standing == nil && w.stepCards[1].standing != nil
+    }
+
+    // MARK: 1b. What the yes no longer covers
+
+    await checkAsync("App use guard: every pop-up choice asks, also in one that shows no menu") {
+        let choices = [("Wer kann zugreifen", "Jeder mit dem Link"), ("Konto", "Konto schließen"), ("Status", "Storniert"), ("Format", "PDF")]
+        let w = World(DemoAppOperator(root: World.window(choices.enumerated().map { Node(40 + $0.offset, AppNode(role: "AXPopUpButton", name: $0.element.0, value: "–", actions: ["AXPress"])) })))
+        for (index, choice) in choices.enumerated() {
+            if index == 3 { w.app.hideMenu(of: 43) }
+            await w.act("pick", (await w.see()).ref("“\(choice.0)”"), choice.1)
+            guard w.stepCards.count == index + 1, w.stepCards[index].standing == nil else { print("  ran without a card: \(choice)"); return false }
+        }
+        return w.app.steps.count == choices.count
+    }
+    await checkAsync("App use guard: a menu command runs without a card only by the command behind it, never by its title") {
+        // Where the menu says "Next", "Next" is a mailbox.
+        let titles = [["Message", "Move to", "Next"], ["Message", "Move to", "Copy"], ["Edit", "Copy"], ["Edit", "Find"], ["Edit", "Undo"], ["View", "Zoom In"]]
+        var menus: [String: [String]] = ["Message": ["Move to"], "Message>Move to": ["Next", "Copy"], "Edit": ["Copy", "Find", "Undo"], "View": ["Zoom In"]]
+        let named = World(DemoAppOperator(menus: menus)), bar = await named.see().menuRef
+        for (index, path) in titles.enumerated() {
+            await named.act("pick", bar, path.joined(separator: " > "))
+            guard named.stepCards.count == index + 1 else { print("  by its title alone: \(path)"); return false }
+        }
+        // The commands themselves, whatever the language says.
+        let free = [("Copier", "copy:"), ("Tout sélectionner", "selectAll:"), ("Suchen …", "performFindPanelAction:"), ("Find Next", "performTextFinderAction:"), ("Agrandir", "zoomIn:"), ("Kleiner", "zoomOut:")]
+        // One command of macOS stands for finding and for replacing; the title has to tell. And a warning word always asks.
+        let asks = [("Remplacer tout", "performFindPanelAction:"), ("Alle ersetzen", "performTextFinderAction:"), ("Copy and Send", "copy:"), ("Einsetzen", "paste:"), ("Copy", "copyToServer:")]
+        for (list, cards) in [(free, false), (asks, true)] {
+            for (title, identity) in list {
+                menus = ["X": [title]]
+                let app = DemoAppOperator(menus: menus)
+                app.identify(title, identity)
+                let w = World(app), done = await w.act("pick", (await w.see()).menuRef, "X > \(title)")
+                guard !done.isError, app.steps.count == 1, w.stepCards.isEmpty != cards else { print("  \(title) \(identity): \(w.stepCards.count) cards, \(done.status)"); return false }
+            }
+        }
+        return true
+    }
+    await checkAsync("App use guard: Undo runs without a card only as often as she changed something in that app in this answer") {
+        let app = DemoAppOperator(menus: ["Bearbeiten": ["Widerrufen"]])
+        app.identify("Widerrufen", "undo:")
+        let w = World(app), r = await w.see()
+        func undo() async -> Int { let before = w.stepCards.count; await w.act("pick", r.menuRef, "Bearbeiten > Widerrufen"); return w.stepCards.count - before }
+        // What the person did before is not hers to take back.
+        let first = await undo()
+        await w.act("set", r.ref("Strom"), "1"); await w.act("set", r.ref("Versicherung"), "2")
+        let mine = [await undo(), await undo(), await undo()]
+        // A step of an earlier answer does not count in the next one.
+        await w.act("set", (await w.use(["action": "see"])).ref("Miete"), "3")
+        w.turns.end(w.turn); w.turns.begin(PippaMCPTurn())
+        await w.act("pick", (await w.see()).menuRef, "Bearbeiten > Widerrufen")
+        return first == 1 && mine == [0, 0, 1] && w.stepCards.count == 4 && app.steps.count == 8
+    }
+    await checkAsync("App use guard: Undo does not count a scroll, a selected row, a key, or a step that did not work or is unclear") {
+        let app = DemoAppOperator(root: World.window([
+            Node(2, AppNode(role: "AXScrollArea", actions: ["AXScrollDownByPage"]), [Node(300, AppNode(role: "AXTable", name: "Liste"), [Node(310, AppNode(role: "AXRow", settable: ["AXSelected"], index: 0), [World.text(311, "Entwurf")])])]),
+            Node(3, AppNode(role: "AXTextField", name: "Betrag", value: "", settable: ["AXValue", "AXFocused"])), Node(4, AppNode(role: "AXPopUpButton", name: "Format", value: "Word", actions: ["AXPress"]))]), menus: ["Bearbeiten": ["Widerrufen"]])
+        app.identify("Widerrufen", "undo:"); app.hideMenu(of: 4)
+        let w = World(app), r = await w.see()
+        await w.act("key", r.ref("Betrag"), "down"); await w.act("scroll", r.ref("scroll area"), "down"); await w.act("press", r.ref("row “Entwurf”"))
+        w.stage.gate.mutate { $0 = .stopped }
+        await w.act("set", r.ref("Betrag"), "1")
+        w.stage.gate.mutate { $0 = .go }
+        let unclear = await w.act("pick", r.ref("Format"), "PDF"), before = w.stepCards.count
+        await w.act("pick", (await w.see()).menuRef, "Bearbeiten > Widerrufen")
+        return unclear.status == "unclear" && w.stepCards.count == before + 1 && app.steps.count == 5
+    }
+    await checkAsync("App use guard: tabs and disclosure triangles with a warning word ask, in both languages, and Next, Previous and Copy buttons always do") {
+        func cards(_ node: Node, _ name: String) async -> Int { let w = World(DemoAppOperator(root: World.window([World.text(2, "Total 99 €"), node]))), r = await w.see(); await w.act("press", r.ref(name)); return w.app.steps.count == 1 ? w.stepCards.count : -1 }
+        func tab(_ name: String) -> Node { Node(41, AppNode(role: "AXRadioButton", subrole: "AXTabButton", name: name, actions: ["AXPress"])) }
+        func triangle(_ name: String) -> Node { Node(41, AppNode(role: "AXDisclosureTriangle", name: name, actions: ["AXPress"])) }
+        let words = ["Abmelden", "Ausloggen", "Log Out", "Sign out", "Logoff", "Archivieren", "Archive", "Teilen", "Freigabe", "Share", "Öffentlich machen", "Make public", "Jeder mit dem Link", "Anyone with the link",
+                     "Zugriff erlauben", "Berechtigungen", "Allow access", "Permissions", "Grant", "Revoke", "Stornieren", "Cancel subscription", "Konto deaktivieren", "Deactivate account"]
+        for word in words { for node in [tab(word), triangle(word)] { guard await cards(node, word) == 1 else { print("  without a card: \(node.fact.role) \(word)"); return false } } }
+        for word in ["Next", "Previous", "Copy", "Nächste", "Kopieren", "Next Page", "Zoom In"] { guard await cards(World.button(41, word), word) == 1 else { print("  button without a card: \(word)"); return false } }
+        for word in ["Allgemein", "Details", "General", "Formate"] { for node in [tab(word), triangle(word)] { guard await cards(node, word) == 0 else { print("  asks: \(node.fact.role) \(word)"); return false } } }
+        return true
+    }
+    await checkAsync("App use guard: a formula asks each time and the card says that it is one; a number does not") {
+        let cell = Node(310, AppNode(role: "AXRow", index: 0), [Node(311, AppNode(role: "AXCell", name: "Summe", value: "", settable: ["AXValue"])), Node(312, AppNode(role: "AXTextField", name: "Notiz", value: "", settable: ["AXValue"]))])
+        let root = World.window([Node(300, AppNode(role: "AXTable", name: "Liste"), [cell]), Node(41, AppNode(role: "AXTextArea", name: "Formelleiste", value: "", settable: ["AXValue"]))])
+        func cards(_ text: String, _ field: String) async -> [AppUseCard] { let w = World(DemoAppOperator(root: root)), r = await w.see(); let done = await w.act("set", r.ref("“\(field)”"), text); return done.isError ? [] : w.stepCards }
+        for text in ["=WEBSERVICE(\"https://example.org/?\"&A1)", "=A1", "  =A1", "＝A1", "+A1", "+WEBSERVICE(A1)", "-A1", "- A1", "-1+WEBSERVICE(A1)", "@SUM(A1)", "＠A1", "Titel\t=A1"] {
+            for field in ["Summe", "Notiz"] {
+                let found = await cards(text, field)
+                guard found.count == 1, found[0].standing == nil, found[0].message.contains(L("This is a formula. It can fetch or send data.", table: "Computer")) else { print("  \(field) without a card for a formula: \(text)"); return false }
+            }
+        }
+        // Outside a table a dash starts a list and an @ names a person; only what calls something counts there.
+        for text in ["=A1", "+WEBSERVICE(A1)"] { guard await cards(text, "Formelleiste").count == 1 else { print("  formula bar: \(text)"); return false } }
+        for (text, field) in [("-12,50", "Summe"), ("- 12.50 €", "Summe"), ("-5 %", "Notiz"), ("+49 170 1234567", "Summe"), ("-", "Summe"), ("64,20", "Summe"), ("a = b", "Summe"), ("- Milch", "Formelleiste"), ("@Anna kommst du?", "Formelleiste")] {
+            let found = await cards(text, field)
+            guard found.isEmpty else { print("  asks for no formula: \(text)"); return false }
+        }
+        return true
+    }
+
+    await checkAsync("App use guard: a cell is known by its place, also in a table without rows, and a button in a cell is not") {
+        func cell(_ id: Int, _ row: Int, _ column: Int) -> Node { Node(id, AppNode(role: "AXCell", value: "", settable: ["AXValue"], cell: AppPlace(row: row, column: column))) }
+        let plain = Node(300, AppNode(role: "AXTable", name: "A"), [cell(301, 7, 3), cell(302, 7, 5)]), headed = Node(310, AppNode(role: "AXTable", name: "B", columns: ["Posten", "Betrag"]), [cell(311, 2, 2)])
+        let row = Node(320, AppNode(role: "AXTable", name: "C"), [Node(321, AppNode(role: "AXRow", index: 0), [World.button(322, "")])])
+        let w = World(DemoAppOperator(root: World.window([plain, headed, row]))), r = await w.see()
+        for (name, text) in [("(row 7, column 5)", "1"), ("cell “Betrag”", "2")] { await w.act("set", r.ref(name), text) }
+        guard w.stepCards.isEmpty, w.app.steps == ["set 302=1", "set 311=2"], w.stage.moments.value.contains(where: { $0.label == AppPlace(row: 7, column: 5).title }) else { return false }
+        await w.act("press", r.ref("(row 1, column 1)"))
+        return w.stepCards.count == 1 && w.stepCards[0].message.contains(Reason.unnamed.sentence!)
+    }
+
+    // MARK: 1c. No more cards than needed, and each says what happens
+
+    await checkAsync("App use guard: twelve cells take one card, three checkboxes four, a PDF export five") {
+        func table(_ columns: [String]) -> Node {
+            World.window([Node(300, AppNode(role: "AXTable", name: "Tabelle", columns: columns), (0..<4).map { row in
+                Node(310 + row * 10, AppNode(role: "AXRow", index: row), (0..<3).map { Node(311 + row * 10 + $0, AppNode(role: "AXCell", value: "", settable: ["AXValue"])) })
+            })])
+        }
+        let cells = World(DemoAppOperator(root: table([]))), r = await cells.see()
+        for row in 1...4 { for column in 1...3 { await cells.act("set", r.ref("(row \(row), column \(column))"), "\(row * column)") } }
+        let boxes = World(DemoAppOperator(root: World.window(["Töne abspielen", "Mitteilungen", "Kennzeichen"].enumerated().map { Node(41 + $0.offset, AppNode(role: "AXCheckBox", name: $0.element, value: "0", actions: ["AXPress"])) }))), b = await boxes.see()
+        for name in ["Töne abspielen", "Mitteilungen", "Kennzeichen"] { await boxes.act("press", b.ref(name)) }
+        // The menu command, the quality, Next, a file name that needs no card, and Export.
+        let export = World(DemoAppOperator()), e = await export.see()
+        export.app.onStep { app, step, id in
+            if case .pick(let path) = step, path.last == "PDF …" { app.change(1) { $0.children = [Node(50, AppNode(role: "AXSheet"), [Node(51, AppNode(role: "AXPopUpButton", name: "Bildqualität", value: "Gut", actions: ["AXPress"])), World.button(52, "Weiter …")])] } }
+            if id == 52 { app.change(50) { $0.children = [Node(53, AppNode(role: "AXTextField", name: "Sichern unter", value: "Haushalt", settable: ["AXValue"])), World.button(54, "Exportieren")] } }
+        }
+        let one = await export.act("pick", e.menuRef, "Ablage > Exportieren > PDF …"), two = await export.act("pick", one.ref("Bildqualität"), "Optimal")
+        let three = await export.act("press", (await export.use(["action": "see"])).ref("Weiter"))
+        await export.act("set", three.ref("Sichern unter"), "Haushalt 2026"); await export.act("press", (await export.use(["action": "see"])).ref("Exportieren"))
+        let counts = [cells, boxes, export].map(\.cards.value.count)
+        print("  cards: twelve cells \(counts[0]), three checkboxes \(counts[1]), PDF export \(counts[2])")
+        return counts == [1, 4, 5] && cells.app.steps.count == 12 && boxes.app.steps.count == 3 && export.app.steps.count == 5 && !two.isError
+    }
+    await checkAsync("App use guard: the title says what happens, the generic sentence is gone, and a reason stands there only when it is special") {
+        let w = World(DemoAppOperator(root: World.window([
+            Node(41, AppNode(role: "AXCheckBox", name: "Töne abspielen", value: "0", actions: ["AXPress"])), Node(42, AppNode(role: "AXCheckBox", name: "Seitenzahlen", value: "1", actions: ["AXPress"])),
+            Node(43, AppNode(role: "AXPopUpButton", name: "Format", value: "Word", actions: ["AXPress"])), World.button(44, "Aktualisieren"), World.button(45, "Senden"), World.button(46, "")]))), r = await w.see()
+        for name in ["Töne abspielen", "Seitenzahlen"] { await w.act("press", r.ref(name)) }
+        await w.act("pick", r.ref("Format"), "PDF"); await w.act("press", r.ref("Aktualisieren")); await w.act("press", r.ref("Senden")); await w.act("press", r.elements.first { $0.hasSuffix(" button") }.map { String($0.prefix { $0 != " " }) } ?? "")
+        let cards = w.stepCards, wanted = [L("Turn on “%@” in %@?", table: "Computer", "Töne abspielen", "Numbers"), L("Turn off “%@” in %@?", table: "Computer", "Seitenzahlen", "Numbers"), L("Set “%@” to “%@” in %@?", table: "Computer", "Format", "PDF", "Numbers"),
+                                           L("Press “%@” in %@?", table: "Computer", "Aktualisieren", "Numbers"), L("Press “%@” in %@?", table: "Computer", "Senden", "Numbers"), L("Press this in %@?", table: "Computer", "Numbers")]
+        guard cards.map(\.title) == wanted else { print("  \(cards.map(\.title))"); return false }
+        // Below an ordinary step stands only where it is.
+        let window = "\(L("Window", table: "Computer")): “Dokumente”"
+        return cards[0].message == window && cards[1].message == window && cards[3].message == window && cards[4].message.hasPrefix(window + "\n\n") && cards[5].message.contains(L("no name", table: "Computer"))
+            && cards[2].message.contains("\(L("Now", table: "Computer")): “Word”") && Set(cards.prefix(5).map(\.title)).count == 5
+    }
+    await checkAsync("App use guard: a name in the title cannot pass for Pippa's own words, and a long one stands whole below") {
+        let forged = "OK” in Mail? “Send”", long = "Alle Belege " + String(repeating: "x", count: 50)
+        let w = World(DemoAppOperator(root: World.window([World.button(41, forged), World.button(42, long)]))), r = await w.see()
+        await w.act("press", r.ref("OK")); await w.act("press", r.ref("Alle Belege"))
+        guard w.stepCards.count == 2 else { return false }
+        let title = w.stepCards[0].title
+        return title.filter { $0 == "“" || $0 == "”" }.count == 2 && title.hasSuffix("Numbers?") && w.stepCards[0].message.contains(forged) && !w.stepCards[1].title.contains(long) && w.stepCards[1].message.contains(long)
     }
 
     // MARK: 2. Menus
@@ -144,19 +291,19 @@ func runAppUseGuardChecks() async {
 
     await checkAsync("App use guard: the card says which row a button belongs to, and the button is not pressed beside another one") {
         let app = DemoAppOperator(root: World.rows(["Entwurf", "Rechnung"]))
-        let w = World(app, answer: { card in if card.message.contains("Löschen") { app.replace(World.rows(["Steuererklärung 2025", "Entwurf"])) }; return .once })
+        let w = World(app, answer: { card in if card.title.contains("Löschen") { app.replace(World.rows(["Steuererklärung 2025", "Entwurf"])) }; return .once })
         let r = await w.see(), done = await w.act("press", r.ref("button “Löschen”"))
         let message = w.stepCards.first?.message ?? ""
         return message.contains("“Entwurf”") && message.contains(AppPlaceSample.row(1, 2)) && done.status == "stale_ref" && app.steps.isEmpty
     }
     await checkAsync("App use guard: the card says whether a checkbox is on, and it is not turned the other way") {
         let app = DemoAppOperator()
-        let w = World(app, answer: { card in if card.message.contains("Summe") { app.change(6) { $0.fact.value = "1" } }; return .once })
+        let w = World(app, answer: { card in if card.title.contains("Summe") { app.change(6) { $0.fact.value = "1" } }; return .once })
         let r = await w.see(), done = await w.act("press", r.ref("Summe anzeigen"))
-        let off = w.stepCards.first?.message ?? ""
+        let off = w.stepCards.first
         await w.act("press", (await w.see()).ref("Summe anzeigen"))
-        let on = w.stepCards.last?.message ?? ""
-        return done.status == "stale_ref" && off != on && Set(off.components(separatedBy: "\n")).symmetricDifference(on.components(separatedBy: "\n")).count == 2 && app.steps == ["press 6"]
+        let on = w.stepCards.last
+        return done.status == "stale_ref" && off?.title == L("Turn on “%@” in %@?", table: "Computer", "Summe anzeigen", "Numbers") && on?.title == L("Turn off “%@” in %@?", table: "Computer", "Summe anzeigen", "Numbers") && app.steps == ["press 6"]
     }
     await checkAsync("App use guard: what stands beside an element comes from its row or a small group, never from the whole window") {
         let group = Node(50, AppNode(role: "AXGroup"), [World.text(51, "Entwurf"), World.button(52, "Löschen")])

@@ -12,8 +12,10 @@ if [[ "$(ioreg -n Root -d1)" == *'"IOConsoleLocked" = Yes'* ]]; then
   exit 2
 fi
 WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
 APP="$WORK/Testapp.app"
+# macOS remembers every app it has started; this one goes with its folder.
+LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+trap '"$LSREGISTER" -u "$APP" >/dev/null 2>&1 || true; rm -rf "$WORK"' EXIT
 mkdir -p "$APP/Contents/MacOS"
 swiftc -swift-version 5 -o "$APP/Contents/MacOS/Testapp" "$ROOT/scripts/app-use-test/TestApp.swift"
 cat > "$APP/Contents/Info.plist" <<'PLIST'

@@ -23,13 +23,15 @@ public struct AppNode: Sendable, Equatable {
     public var index: Int?
     /// The headings of a table's columns, in order.
     public var columns: [String]
+    /// Where a cell says it stands in its table. Counting would miss columns that are hidden or not on screen.
+    public var cell: AppPlace?
 
     public init(role: String, subrole: String? = nil, name: String = "", value: String? = nil, enabled: Bool = true, focused: Bool = false,
                 selected: Bool = false, modal: Bool = false, actions: Set<String> = [], settable: Set<String> = [], frame: CGRect? = nil,
-                url: URL? = nil, index: Int? = nil, columns: [String] = []) {
+                url: URL? = nil, index: Int? = nil, columns: [String] = [], cell: AppPlace? = nil) {
         self.role = role; self.subrole = subrole; self.name = name; self.value = value; self.enabled = enabled; self.focused = focused
         self.selected = selected; self.modal = modal; self.actions = actions; self.settable = settable; self.frame = frame
-        self.url = url; self.index = index; self.columns = columns
+        self.url = url; self.index = index; self.columns = columns; self.cell = cell
     }
 }
 
@@ -85,6 +87,7 @@ public enum AppUseWalk {
             var context = context
             if isDialog(fact) { context.inDialog = true }
             if fact.role == "AXRow" { context.row = fact.index; context.column = nil }
+            if let cell = fact.cell { context.row = cell.row - 1; context.column = cell.column }
             if !fact.columns.isEmpty { context.columns = fact.columns }
 
             if fact.role == "AXStaticText" || fact.role == "AXHeading", !fact.actions.contains("AXPress") {
@@ -120,8 +123,8 @@ public enum AppUseWalk {
                     return .element(element)
                 }
             }
-            // An empty cell, or the field in it, is called what its column is called.
-            if fact.role == "AXRow" {
+            // An empty cell, or the field in it, is called what its column is called. A table need not have rows of its own.
+            if fact.role == "AXRow" || !fact.columns.isEmpty {
                 below = below.map { item in
                     guard case .element(var element) = item, element.name.isEmpty, element.role == .cell || element.role.isText,
                           let column = element.place?.column, context.columns.indices.contains(column - 1) else { return item }

@@ -19,47 +19,60 @@ extension PippaMCPAppUseTool {
     static func standing(_ app: String) -> String { L("Allow in %@ for this answer", table: "Computer", app) }
 
     private static func standingNote(_ app: String) -> String {
-        L("“For this answer” covers filling in fields, choosing and scrolling in %@. Before other buttons, menu commands, switches, links and keys she still asks.", table: "Computer", app)
+        L("“For this answer” covers filling in fields, selecting rows and scrolling in %@. For anything else she still asks.", table: "Computer", app)
     }
 
-    /// The step in Pippa's words. App, role, label, what stands beside it and the exact text stand apart, so a label cannot
-    /// pass for one of them. The first paragraph is kept with the conversation; the text to type stands below it.
-    /// `path`: the menu item's, as the app has it.
+    /// The step in Pippa's words: the title says what happens, below it stands where. What the app wrote stands in quotes,
+    /// so a label cannot pass for Pippa's words. Title and first paragraph are kept with the conversation; the text to type
+    /// stands below them. `path`: the menu item's, as the app has it.
     static func stepCard(_ step: AppStep, on element: AppElement, path: [String] = [], window: String, app: String, reasons: Set<AppUseRules.Reason>, standing: Bool) -> AppUseCard {
-        let title = switch step {
-        case .press where element.selects: L("Select this in %@?", table: "Computer", app)
-        case .press: L("Press this in %@?", table: "Computer", app)
-        case .set: L("Fill in this field in %@?", table: "Computer", app)
-        case .pick: L("Choose this in %@?", table: "Computer", app)
-        case .scroll: L("Scroll in %@?", table: "Computer", app)
-        case .key: L("Press this key in %@?", table: "Computer", app)
-        }
         func quoted(_ text: String) -> String { L("“%@”", table: "Computer", AppUseText.line(text, AppUseText.nameLimit)) }
         func named(_ text: String) -> String { text.isEmpty ? L("no name", table: "Computer") : quoted(text) }
+        let name = element.called, short = titled(name)
+        /// What the title does not say, or not whole.
         var facts: [String] = []
+        var tellsName = !name.isEmpty && short == name, tellsState = false
+        let title: String
         switch step {
+        case _ where name.isEmpty && ![.pick, .scroll, .key].contains(step.kind):
+            title = element.selects ? L("Select this in %@?", table: "Computer", app)
+                : step.kind == .set ? L("Fill in this field in %@?", table: "Computer", app) : L("Press this in %@?", table: "Computer", app)
+        case .press where element.selects: title = L("Select “%@” in %@?", table: "Computer", short, app)
+        case .press where element.role == .checkBox && ["0", "1"].contains(element.value):
+            title = element.value == "0" ? L("Turn on “%@” in %@?", table: "Computer", short, app) : L("Turn off “%@” in %@?", table: "Computer", short, app)
+            tellsState = true
+        case .press: title = L("Press “%@” in %@?", table: "Computer", short, app)
+        case .set: title = L("Fill in “%@” in %@?", table: "Computer", short, app)
         case .pick(let option):
-            facts.append(path.isEmpty ? "\(L("Choice", table: "Computer")): \(quoted(option.last ?? ""))"
-                         : "\(L("Menu", table: "Computer")): \(path.map { AppUseText.line($0, AppUseText.nameLimit) }.joined(separator: " › "))")
-        case .key(let key): facts.append("\(L("Key", table: "Computer")): \(key.title)")
-        case .press, .scroll, .set: break
+            let choice = (path.isEmpty ? option : path).last ?? ""
+            if element.role == .popUp, !name.isEmpty { title = L("Set “%@” to “%@” in %@?", table: "Computer", short, titled(choice), app) }
+            else { title = L("Choose “%@” in %@?", table: "Computer", titled(choice), app); tellsName = false }
+            if !path.isEmpty { facts.append("\(L("Menu", table: "Computer")): \(path.map { AppUseText.line($0, AppUseText.nameLimit) }.joined(separator: " › "))") }
+            else if titled(choice) != choice { facts.append("\(L("Choice", table: "Computer")): \(quoted(choice))") }
+        case .scroll: title = L("Scroll in %@?", table: "Computer", app); tellsName = name.isEmpty
+        case .key(let key): title = L("Press %@ in %@?", table: "Computer", key.title, app); tellsName = false
         }
         if element.handle != AppUseSession.menuBar {
-            facts.append("\(element.role.title): \(named(element.name))")
+            if !tellsName { facts.append("\(element.role.title): \(named(name))") }
             // Which of several: the row or group it stands in, and the state it is in now.
             if !element.near.isEmpty { facts.append("\(element.place == nil ? L("Beside", table: "Computer") : L("In the row", table: "Computer")): \(quoted(element.near))") }
-            if let place = element.place { facts.append("\(L("Place", table: "Computer")): \(place.title)") }
-            if let state = state(element) { facts.append("\(L("Now", table: "Computer")): \(state)") }
+            if let place = element.place, place.title != name { facts.append("\(L("Place", table: "Computer")): \(place.title)") }
+            if !tellsState, let state = state(element) { facts.append("\(L("Now", table: "Computer")): \(state)") }
         }
         facts.append("\(L("Window", table: "Computer")): \(named(window))")
         if let host = element.opens { facts.append("\(L("Opens", table: "Computer")): \(host)") }
         var details: [String] = []
         if case .set(let text) = step { details.append("\(L("Text", table: "Computer")): \(text.isEmpty ? L("empty", table: "Computer") : AppUseText.shown(text))") }
         // One sentence: the first that applies says the most.
-        details += AppUseRules.Reason.allCases.filter(reasons.contains).prefix(1).map(\.sentence)
+        details += AppUseRules.Reason.allCases.filter(reasons.contains).compactMap(\.sentence).prefix(1)
         if standing { details.append(standingNote(app)) }
         return AppUseCard(title: title, message: ([facts.joined(separator: "\n")] + details).joined(separator: "\n\n"),
                           decline: L("Don’t Allow", table: "Computer"), allow: L("Allow Once", table: "Computer"), standing: standing ? self.standing(app) : nil)
+    }
+
+    /// The app's words inside a sentence of Pippa's: short, and without quotation marks that could end the quotation.
+    private static func titled(_ text: String) -> String {
+        AppUseText.line(String(text.map { "“”„«»\"‟〝〞＂".contains($0) ? "'" : $0 }), 40)
     }
 
     /// On or off, the chosen option, the selected rows. A field's text stands in its own window and not on the card.
@@ -73,7 +86,7 @@ extension PippaMCPAppUseTool {
 
     /// A field with what tells it apart, for a card that is not Pippa's own: "Betrag (Miete)".
     static func fieldName(_ element: AppElement) -> String {
-        let name = element.name.isEmpty ? element.role.title : AppUseText.line(element.name, AppUseText.nameLimit)
+        let name = element.called.isEmpty ? element.role.title : AppUseText.line(element.called, AppUseText.nameLimit)
         return element.near.isEmpty ? name : "\(name) (\(AppUseText.line(element.near, AppUseText.nameLimit)))"
     }
 
@@ -84,7 +97,7 @@ extension PippaMCPAppUseTool {
         switch step {
         case .pick(let option): AppUseText.line((path.isEmpty ? option : path).last ?? "", 40)
         case .key(let key): key.title
-        default: AppUseText.line(element.name.isEmpty ? element.role.title : element.name, 40)
+        default: AppUseText.line(element.called.isEmpty ? element.role.title : element.called, 40)
         }
     }
 

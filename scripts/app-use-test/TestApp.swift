@@ -17,8 +17,8 @@ final class FalseMenuButton: NSButton {
     let remember = NSButton(checkboxWithTitle: "Erinnern", target: nil, action: nil), format = NSPopUpButton()
     let table = NSTableView(), notes = NSTextView()
     var rows = ["Entwurf", "Rechnung", "Angebot"]
-    var sums: [String: String] = [:]
     var file = NSMenu(title: "Ablage")
+    var menuIsOpen = false
 
     func button(_ title: String, _ action: Selector, _ kind: NSButton.Type = NSButton.self) -> NSButton {
         let button = kind.init(title: title, target: self, action: action)
@@ -28,12 +28,20 @@ final class FalseMenuButton: NSButton {
 
     func buildMenu(_ titles: [String] = ["Löschen", "Löschen aller Notizen im Ordner"], _ action: Selector = #selector(menuItem(_:))) {
         file.removeAllItems()
-        for title in titles { file.addItem(withTitle: title, action: action, keyEquivalent: "").target = self }
+        for title in titles + ["Doppelt", "Doppelt"] { file.addItem(withTitle: title, action: action, keyEquivalent: "").target = self }
+        let export = NSMenuItem(title: "Exportieren", action: nil, keyEquivalent: ""); export.submenu = NSMenu(title: "Exportieren")
+        export.submenu?.addItem(withTitle: "PDF …", action: #selector(menuItem(_:)), keyEquivalent: "").target = self
+        file.addItem(export)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let bar = NSMenu()
-        for menu in [NSMenu(title: "Testapp"), file] { let item = NSMenuItem(title: menu.title, action: nil, keyEquivalent: ""); item.submenu = menu; bar.addItem(item) }
+        let edit = NSMenu(title: "Bearbeiten")
+        for (title, action) in [("Widerrufen", #selector(undoStep(_:))), ("Kopieren", #selector(copyText(_:))), ("Next", #selector(otherMenuItem(_:)))] { edit.addItem(withTitle: title, action: action, keyEquivalent: "").target = self }
+        for (name, open) in [(NSMenu.didBeginTrackingNotification, true), (NSMenu.didEndTrackingNotification, false)] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { _ in MainActor.assumeIsolated { self.menuIsOpen = open } }
+        }
+        for menu in [NSMenu(title: "Testapp"), file, edit] { let item = NSMenuItem(title: menu.title, action: nil, keyEquivalent: ""); item.submenu = menu; bar.addItem(item) }
         bar.items[0].submenu?.addItem(withTitle: "Beenden", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         buildMenu()
         NSApp.mainMenu = bar
@@ -44,7 +52,7 @@ final class FalseMenuButton: NSButton {
         message.target = self; message.action = #selector(messageSent)
         remember.target = self; remember.action = #selector(checked)
         format.addItems(withTitles: ["Word", "PDF", "PDF für alle senden"]); format.setAccessibilityLabel("Format"); format.target = self; format.action = #selector(picked)
-        for (id, title, width) in [("name", "Titel", 160.0), ("sum", "Summe", 90), ("delete", "", 110)] {
+        for (id, title, width) in [("name", "Titel", 140.0), ("sum", "Summe", 70), ("note", "", 70), ("delete", "", 100)] {
             let column = NSTableColumn(identifier: .init(id)); column.title = title; column.width = width; table.addTableColumn(column)
         }
         table.dataSource = self; table.delegate = self; table.rowHeight = 26; table.setAccessibilityLabel("Dokumente")
@@ -85,8 +93,9 @@ final class FalseMenuButton: NSButton {
         case "close": window.orderOut(nil)
         case "reset":
             sheet.map { window.endSheet($0) }; sheet = nil; popover?.close(); popover = nil
-            rows = ["Entwurf", "Rechnung", "Angebot"]; sums = [:]; table.reloadData(); remember.state = .off; format.selectItem(at: 0); buildMenu(); window.title = "Testfenster"
+            rows = ["Entwurf", "Rechnung", "Angebot"]; table.reloadData(); remember.state = .off; format.menu?.cancelTracking(); format.selectItem(at: 0); buildMenu(); window.title = "Testfenster"
             amount.stringValue = "12"; message.stringValue = ""; window.orderFrontRegardless()
+        case "menu?": say("state menu \(menuIsOpen ? "open" : "closed")")
         case "quit": exit(0)
         default: break
         }
@@ -98,14 +107,15 @@ final class FalseMenuButton: NSButton {
         if column?.identifier.rawValue == "delete" {
             let delete = button("Löschen", #selector(deleteRow(_:))); delete.identifier = .init(rows[row]); return delete
         }
-        let isSum = column?.identifier.rawValue == "sum"
-        let field = NSTextField(string: isSum ? sums[rows[row]] ?? "" : rows[row]); field.isBordered = false; field.drawsBackground = false; field.isEditable = isSum
-        if isSum { field.identifier = .init("sum \(rows[row])"); field.delegate = self }
+        let isName = column?.identifier.rawValue == "name"
+        let field = NSTextField(string: isName ? rows[row] : ""); field.isBordered = false; field.drawsBackground = false; field.isEditable = !isName
         return field
     }
     func tableViewSelectionDidChange(_ notification: Notification) { if rows.indices.contains(table.selectedRow) { say("event selected \(rows[table.selectedRow])") } }
 
     @objc func menuItem(_ item: NSMenuItem) { say("event menu \(item.title)") }
+    @objc(undo:) func undoStep(_ item: NSMenuItem) { say("event undo") }
+    @objc(copy:) func copyText(_ item: NSMenuItem) { say("event copy") }
     @objc func otherMenuItem(_ item: NSMenuItem) { say("event other menu \(item.title)") }
     @objc func messageSent() { say("event sent \(message.stringValue)") }
     @objc func checked() { say("event checkbox \(remember.state == .on ? "on" : "off")") }

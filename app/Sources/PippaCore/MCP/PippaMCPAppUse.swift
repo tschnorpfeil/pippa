@@ -296,7 +296,10 @@ public struct PippaMCPAppUseTool: Sendable {
                 await row?.abandon(dispatched: false)
                 throw error
             }
+            let undone = second.menu?.identity == AppUseRules.undo
             let (outcome, unclear) = await report(seen, answer, line, moment, apps, stage)
+            // An unclear step may not be on the app's list, so Undo could take back something else.
+            if undone || !unclear && AppUseRules.canBeUndone(step, on: second.element, menu: second.menu) { session.count(app, undone: undone) }
             switch answer {
             case .confirmed(let verified): await row?.complete(verified: unclear ? false : verified == true ? true : nil)
             case .silent, .unknown: if unclear { await row?.abandon(dispatched: true) } else { await row?.complete(verified: nil) }
@@ -361,7 +364,7 @@ public struct PippaMCPAppUseTool: Sendable {
                 guard menu?.enabled == true else { throw Unavailable() }
             }
         }
-        let reasons = AppUseRules.reasons(step, on: now, menu: menu, asked: asked, secret: secret)
+        let reasons = AppUseRules.reasons(step, on: now, menu: menu, asked: asked, secret: secret, undos: session.undos(seen.view.app))
         return Checked(element: now, menu: menu, reasons: reasons)
     }
 

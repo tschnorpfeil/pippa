@@ -78,12 +78,13 @@ extension Snapshots {
         let tool = PippaMCPAppUseTool(host: host, context: PippaMCPTools(host: host).captureRequest())
         func ref(_ text: String, _ name: String) -> String { text.components(separatedBy: "\"").first { $0.hasPrefix("@a") && $0.contains(name) }.map { String($0.prefix { $0 != " " }) } ?? "" }
         let seen = await tool.call(["action": "see", "app": "Numbers"]).result.text
-        for (kind, name, text) in [("set", "“Strom”", "64,20"), ("press", "“Senden”", nil)] as [(String, String, String?)] {
+        for (kind, name, text) in [("set", "“Strom”", "64,20"), ("press", "“Senden”", nil), ("press", "“Summe anzeigen”", nil), ("pick", "“Währung”", "Dollar"),
+                                     ("pick", "menu bar", "Ablage > Exportieren > PDF …"), ("set", "“Strom”", "=WEBSERVICE(\"https://example.org/?\"&A1)")] as [(String, String, String?)] {
             var arguments = ["action": "act", "do": kind, "ref": ref(seen, name)]
             arguments["text"] = text
             _ = await tool.call(arguments)
         }
-        return Array(zip(["look", "step", "send"], box.cards))
+        return Array(zip(["look", "step", "send", "switch", "choice", "menu", "formula"], box.cards))
     }
 
     private static func conversation(done: Bool) -> [Conversation] {

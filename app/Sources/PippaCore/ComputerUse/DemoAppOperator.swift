@@ -108,7 +108,7 @@ public final class DemoAppOperator: AppOperating, @unchecked Sendable {
             var found: [String] = [], places: [Int] = []
             for (level, title) in path.enumerated() {
                 let options = level == 0 ? menus.keys.filter { !$0.contains(">") }.sorted() : menus[found.joined(separator: ">")] ?? []
-                guard let match = exact ? options.first(where: { $0 == title }) : AppUseMenu.match(title, in: options) else { throw AppUseError.noSuchItem(options) }
+                guard let match = exact ? (options.filter { $0 == title }.count == 1 ? title : nil) : AppUseMenu.match(title, in: options) else { throw AppUseError.noSuchItem(options) }
                 found.append(match); places.append(options.firstIndex(of: match) ?? 0)
             }
             if let below = menus[found.joined(separator: ">")] { throw AppUseError.noSuchItem(below) }

@@ -17,6 +17,8 @@ protocol AppUseTarget: Sendable {
     /// What happened in the app since the last call.
     func events() async -> [String]
     func windows() -> [AppUseWindow]
+    /// Whether a menu of the app is open on screen, as the app itself knows it.
+    func menuIsOpen() async -> Bool
 }
 
 /// One check per guard that only a window can prove. Prints pass or fail for each; the number that failed.
@@ -43,7 +45,7 @@ func runAppUseScript(_ target: any AppUseTarget, quiet: Bool = false) async -> I
         }
         /// The cards for steps, without the first look's.
         var asked: [AppUseCard] { Array(cards.value.dropFirst()) }
-        func says(_ reason: Reason) -> Bool { asked.last?.message.contains(reason.sentence) == true }
+        func says(_ reason: Reason) -> Bool { reason.sentence.map { asked.last?.message.contains($0) == true } ?? false }
     }
     var failed = 0
     func guardCheck(_ name: String, _ body: () async -> (Bool, Any)) async {
@@ -69,30 +71,54 @@ func runAppUseScript(_ target: any AppUseTarget, quiet: Bool = false) async -> I
         let look = await a.world.use(["action": "see"])
         return (done.status == "paused" && look.elements.contains { $0.contains("“Betrag”") && $0.contains("“12”") }, (done.text, look.elements))
     }
-    await guardCheck("a checkbox asks, and the card says whether it is on") {
-        let a = await Answer(target, answer: .once), done = await a.world.act("press", a.seen.ref("“Erinnern”")), events = await target.events()
-        return (!done.isError && a.asked.count == 1 && a.asked[0].standing == nil && a.asked[0].message.contains("\n") && events == ["checkbox on"] && a.says(.command), (done.text, events, a.asked))
+    await guardCheck("a checkbox asks, and the card says whether it is turned on or off") {
+        let a = await Answer(target, answer: .once), on = await a.world.act("press", a.seen.ref("“Erinnern”")), off = await a.world.act("press", (await a.world.use(["action": "see"])).ref("“Erinnern”")), events = await target.events()
+        return (!on.isError && !off.isError && a.asked.map(\.title) == [L("Turn on “%@” in %@?", table: "Computer", "Erinnern", target.name), L("Turn off “%@” in %@?", table: "Computer", "Erinnern", target.name)]
+                && a.asked.allSatisfy { $0.standing == nil } && events == ["checkbox on", "checkbox off"], (on.text, off.text, events, a.asked))
     }
     await guardCheck("a checkbox that was turned while the card was open is left alone") {
         let a = await Answer(target, answer: .once, meanwhile: "toggle"), done = await a.world.act("press", a.seen.ref("“Erinnern”")), events = await target.events()
         return (done.status == "stale_ref" && events.isEmpty, (done.text, events))
     }
-    await guardCheck("a pop-up takes exactly the option on the card, never one that begins like it") {
-        let a = await Answer(target), done = await a.world.act("pick", a.seen.ref("“Format”"), "PDF"), events = await target.events()
-        let part = await a.world.act("pick", (await a.world.use(["action": "see"])).ref("“Format”"), "PDF für"), after = await target.events()
-        return (!done.isError && a.asked.isEmpty && events == ["format PDF"] && part.status == "not_found" && after.isEmpty, (done.text, events, part.text, after))
+    await guardCheck("a pop-up asks and takes exactly the option on the card, never one that begins like it") {
+        let a = await Answer(target, answer: .once), done = await a.world.act("pick", a.seen.ref("“Format”"), "PDF"), events = await target.events()
+        let part = await a.world.act("pick", (await a.world.use(["action": "see"])).ref("“Format”"), "PDF für"), after = await target.events(), open = await target.menuIsOpen()
+        return (!done.isError && a.asked.map(\.title) == ["PDF", "PDF für"].map { L("Set “%@” to “%@” in %@?", table: "Computer", "Format", $0, target.name) } && events == ["format PDF"]
+                && part.status == "not_found" && after.isEmpty && !open, (done.text, events, part.text, after, "menu open: \(open)", a.asked))
     }
     await guardCheck("Stop while a pop-up is open: the option is not pressed, and the menu is closed again") {
         let a = await Answer(target)
         a.world.stage.actions.mutate { $0 = target.asksUntilOpen }
-        let done = await a.world.act("pick", a.seen.ref("“Format”"), "PDF"), events = await target.events()
+        let done = await a.world.act("pick", a.seen.ref("“Format”"), "PDF"), open = await target.menuIsOpen(), events = await target.events()
         a.world.stage.actions.mutate { $0 = nil }
         let look = await a.world.use(["action": "see"])
-        return (done.status == "paused" && events.isEmpty && look.elements.contains { $0.contains("“Format”") && $0.contains("“Word”") }, (done.text, events, look.elements))
+        return (done.status == "paused" && events.isEmpty && !open && look.elements.contains { $0.contains("“Format”") && $0.contains("“Word”") }, (done.text, events, "menu open: \(open)", look.elements))
     }
     await guardCheck("a menu command asks with its whole path and runs") {
         let a = await Answer(target, answer: .once), done = await a.world.act("pick", a.seen.menuRef, "Ablage > Löschen"), events = await target.events()
         return (!done.isError && events == ["menu Löschen"] && a.asked.count == 1 && a.asked[0].message.contains("Ablage › Löschen"), (done.text, events, a.asked))
+    }
+    await guardCheck("a submenu runs only by its whole path, and its name alone lists what is in it") {
+        let a = await Answer(target, answer: .once), sub = await a.world.act("pick", a.seen.menuRef, "Ablage > Exportieren"), none = a.asked.count
+        let done = await a.world.act("pick", a.seen.menuRef, "Ablage > Exportieren > PDF …"), events = await target.events()
+        return (sub.status == "not_found" && (sub.json["options"] as? [String])?.contains("PDF …") == true && none == 0 && !done.isError && a.asked.count == 1 && a.asked[0].message.contains("Ablage › Exportieren › PDF …")
+                && events == ["menu PDF …"], (sub.text, done.text, events, a.asked))
+    }
+    await guardCheck("two menu items by the same name are none") {
+        let a = await Answer(target, answer: .once), done = await a.world.act("pick", a.seen.menuRef, "Ablage > Doppelt"), events = await target.events()
+        return (done.status == "not_found" && a.asked.isEmpty && events.isEmpty, (done.text, events, a.asked))
+    }
+    await guardCheck("Copy runs without a card by the command behind it; another command under a harmless name asks") {
+        let a = await Answer(target), copy = await a.world.act("pick", a.seen.menuRef, "Bearbeiten > Kopieren"), none = a.asked.count
+        let next = await a.world.act("pick", a.seen.menuRef, "Bearbeiten > Next"), events = await target.events()
+        return (!copy.isError && none == 0 && !next.isError && a.asked.count == 1 && events == ["copy", "other menu Next"], (copy.text, next.text, events, a.asked))
+    }
+    await guardCheck("Undo runs without a card once for one step of hers, then it asks") {
+        let a = await Answer(target)
+        await a.world.act("set", a.seen.ref("“Betrag”"), "64,20")
+        let mine = await a.world.act("pick", a.seen.menuRef, "Bearbeiten > Widerrufen"), none = a.asked.count
+        let more = await a.world.act("pick", a.seen.menuRef, "Bearbeiten > Widerrufen"), events = await target.events()
+        return (!mine.isError && none == 0 && !more.isError && a.asked.count == 1 && events == ["undo", "undo"], (mine.text, more.text, events, a.asked))
     }
     await guardCheck("a menu item that got a longer name while the card was open does not run") {
         let a = await Answer(target, answer: .once, meanwhile: "rename menu"), done = await a.world.act("pick", a.seen.menuRef, "Ablage > Löschen"), events = await target.events()
@@ -113,8 +139,16 @@ func runAppUseScript(_ target: any AppUseTarget, quiet: Bool = false) async -> I
         return (a.asked.count == 1 && done.status == "stale_ref" && events.isEmpty, (done.text, events))
     }
     await guardCheck("an empty cell is called what its column is called, and is filled in without another question") {
-        let a = await Answer(target), done = await a.world.act("set", a.seen.ref("“Summe”"), "5"), look = await a.world.use(["action": "see"])
+        let a = await Answer(target), done = await a.world.act("set", a.seen.ref("text field “Summe”"), "5"), look = await a.world.use(["action": "see"])
         return (!done.isError && a.asked.isEmpty && look.elements.contains { $0.contains("“5”") }, (done.text, a.seen.elements, look.elements))
+    }
+    await guardCheck("a cell without a column heading is known by its place, and is filled in without another question") {
+        let a = await Answer(target), done = await a.world.act("set", a.seen.ref("text field = “” (row 1, column 3"), "7"), look = await a.world.use(["action": "see"])
+        return (!done.isError && a.asked.isEmpty && look.elements.contains { $0.contains("“7”") && $0.contains("row 1, column 3") }, (done.text, a.seen.elements, look.elements))
+    }
+    await guardCheck("a formula in a cell asks, and the card says that it is one") {
+        let a = await Answer(target, answer: .no), done = await a.world.act("set", a.seen.ref("text field “Summe”"), "=WEBSERVICE(\"https://example.org\")"), look = await a.world.use(["action": "see"])
+        return (done.status == "declined" && a.says(.formula) && !look.text.contains("WEBSERVICE"), (done.text, a.asked, look.elements))
     }
     await guardCheck("a row is selected without another question") {
         let a = await Answer(target), done = await a.world.act("press", a.seen.ref("row “Rechnung")), events = await target.events()
@@ -144,7 +178,7 @@ func runAppUseScript(_ target: any AppUseTarget, quiet: Bool = false) async -> I
     await guardCheck("Return in a field that sends with it asks, and arrives in that field") {
         let a = await Answer(target, answer: .once), typed = await a.world.act("set", a.seen.ref("“Nachricht”"), "Hallo"), before = a.asked.count
         let done = await a.world.act("key", a.seen.ref("“Nachricht”"), "return"), events = await target.events()
-        return (!typed.isError && before == 0 && !done.isError && a.asked.count == 1 && a.says(.key) && events == ["sent Hallo"], (typed.text, done.text, events, a.asked))
+        return (!typed.isError && before == 0 && !done.isError && a.asked.count == 1 && a.says(.submits) && events == ["sent Hallo"], (typed.text, done.text, events, a.asked))
     }
     await guardCheck("scrolling asks nothing") {
         let a = await Answer(target), done = await a.world.act("scroll", a.seen.ref("scroll area"), "down")
@@ -245,6 +279,10 @@ private final class RealTestApp: AppUseTarget, @unchecked Sendable {
         return found
     }
     func windows() -> [AppUseWindow] { AppUseWindow.onScreen() }
+    func menuIsOpen() async -> Bool {
+        input.fileHandleForWriting.write(Data("menu?\n".utf8))
+        return await !wait(for: "state menu closed")
+    }
 }
 
 /// `PIPPA_APP_USE_REAL=<Testapp.app>`. 0: all passed, 1: a guard failed, 2: could not run.
@@ -273,22 +311,27 @@ final class InventedTestApp: AppUseTarget, @unchecked Sendable {
     private let log = LockedBox<[String]>([])
     private let titles = LockedBox(["Entwurf", "Rechnung", "Angebot"])
     private let window = LockedBox<AppUseWindow?>(nil)
+    private let isOn = LockedBox(false)
     private static let app = AppUseApp(name: "Testapp", bundleID: "test.pippa.app-use", pid: 4711)
-    private static let menus = ["Testapp": ["Beenden"], "Ablage": ["Löschen", "Löschen aller Notizen im Ordner"]]
+    private static func menus(_ file: [String] = ["Löschen", "Löschen aller Notizen im Ordner"]) -> [String: [String]] {
+        ["Testapp": ["Beenden"], "Ablage": file + ["Exportieren", "Doppelt", "Doppelt"], "Ablage>Exportieren": ["PDF …"], "Bearbeiten": ["Widerrufen", "Kopieren", "Next"]]
+    }
     var operating: any AppOperating { demo }
     let name = "Testapp", asksUntilOpen = 0, waits = [Duration.zero]
 
     init() {
-        demo = DemoAppOperator(root: Self.root(["Entwurf", "Rechnung", "Angebot"]), apps: [Self.app], menus: Self.menus)
+        demo = DemoAppOperator(root: Self.root(["Entwurf", "Rechnung", "Angebot"]), apps: [Self.app], menus: Self.menus())
+        for (title, command) in [("Widerrufen", "undo:"), ("Kopieren", "copy:"), ("Next", "otherMenuItem:")] { demo.identify(title, command) }
         demo.hideMenu(of: 23)
         demo.offer(["Word", "PDF", "PDF für alle senden"], in: 7)
+        let isOn = isOn
         demo.onStep { [log, titles] app, step, id in
             func say(_ line: String) { log.mutate { $0.append(line) } }
             switch (step, id) {
-            case (.press, 6): say("checkbox on")
+            case (.press, 6): isOn.mutate { $0.toggle() }; say("checkbox \(isOn.value ? "on" : "off")")
             case (.pick(let path), 7): say("format \(path[0])")
             case (.pick, 23): say("pressed Aktion")
-            case (.pick, 0): say("menu Löschen")
+            case (.pick(let path), 0): let title = path.last ?? ""; say(["Widerrufen": "undo", "Kopieren": "copy", "Next": "other menu Next"][title] ?? "menu \(title)")
             case (.press, 310...399): let row = (id - 310) / 10; say((id % 10 == 9 ? "deleted " : "selected ") + titles.value[row])
             case (.press, 20): say("pressed Aktualisieren")
             case (.press, 24): say("pressed nameless")
@@ -308,12 +351,12 @@ final class InventedTestApp: AppUseTarget, @unchecked Sendable {
         func field(_ id: Int, _ name: String, _ value: String, subrole: String? = nil) -> Node { Node(id, AppNode(role: "AXTextField", subrole: subrole, name: name, value: value, settable: ["AXValue", "AXFocused"])) }
         let table = rows.enumerated().map { index, name in
             let id = 310 + index * 10
-            return Node(id, AppNode(role: "AXRow", settable: ["AXSelected"], index: index), [AppUseWorld.text(id + 1, name), field(id + 2, "", ""), AppUseWorld.button(id + 9, "Löschen")])
+            return Node(id, AppNode(role: "AXRow", settable: ["AXSelected"], index: index), [AppUseWorld.text(id + 1, name), field(id + 2, "", ""), field(id + 3, "", ""), AppUseWorld.button(id + 9, "Löschen")])
         }
         return Node(1, AppNode(role: "AXWindow", subrole: "AXStandardWindow", name: "Testfenster"), [
             field(3, "Betrag", "12"), field(4, "Nachricht", ""), field(5, "Kennwort", "geheim4711", subrole: "AXSecureTextField"),
             Node(6, AppNode(role: "AXCheckBox", name: "Erinnern", value: "0", actions: ["AXPress"])), Node(7, AppNode(role: "AXPopUpButton", name: "Format", value: "Word", actions: ["AXPress"])),
-            Node(30, AppNode(role: "AXScrollArea", actions: ["AXScrollDownByPage"]), [Node(300, AppNode(role: "AXTable", name: "Dokumente", columns: ["Titel", "Summe", ""]), table)]),
+            Node(30, AppNode(role: "AXScrollArea", actions: ["AXScrollDownByPage"]), [Node(300, AppNode(role: "AXTable", name: "Dokumente", columns: ["Titel", "Summe", "", ""]), table)]),
             Node(20, AppNode(role: "AXButton", name: "Aktualisieren", actions: ["AXPress"], frame: place)), AppUseWorld.button(21, "Teilen …"), AppUseWorld.button(22, "Mehr"),
             Node(23, AppNode(role: "AXMenuButton", name: "Aktion", actions: ["AXPress"])), AppUseWorld.button(24, "")])
     }
@@ -322,15 +365,15 @@ final class InventedTestApp: AppUseTarget, @unchecked Sendable {
         switch command {
         case "sort": titles.mutate { $0.reverse() }; demo.replace(Self.root(titles.value))
         case "toggle": demo.change(6) { $0.fact.value = "1" }
-        case "rename menu": demo.replaceMenus(["Testapp": ["Beenden"], "Ablage": ["Löschen aller Notizen im Ordner"]])
-        case "move menu": demo.replaceMenus(["Testapp": ["Beenden"], "Ablage": ["Neu", "Löschen"]])
+        case "rename menu": demo.replaceMenus(Self.menus(["Löschen aller Notizen im Ordner"]))
+        case "move menu": demo.replaceMenus(Self.menus(["Neu", "Löschen"]))
         case "new menu": demo.identify("Löschen", "otherMenuItem:")
         case "title": demo.change(1) { $0.fact.name = "Anderes Fenster" }
         case "move": window.mutate { $0?.bounds.origin.x += 90; $0?.bounds.origin.y -= 40 }
         case "close": window.mutate { $0 = nil }; demo.change(1) { $0.id = 2; $0.children = [] }
         default:
-            titles.mutate { $0 = ["Entwurf", "Rechnung", "Angebot"] }
-            demo.replace(Self.root(titles.value)); demo.replaceMenus(Self.menus); demo.identify("Löschen", "menuItem:")
+            titles.mutate { $0 = ["Entwurf", "Rechnung", "Angebot"] }; isOn.mutate { $0 = false }
+            demo.replace(Self.root(titles.value)); demo.replaceMenus(Self.menus()); demo.identify("Löschen", "menuItem:")
             window.mutate { $0 = AppUseWindow(number: 5, pid: Self.app.pid, bounds: CGRect(x: 240, y: 200, width: 480, height: 500)) }
         }
     }
@@ -340,4 +383,6 @@ final class InventedTestApp: AppUseTarget, @unchecked Sendable {
         return found
     }
     func windows() -> [AppUseWindow] { [window.value].compactMap { $0 } }
+    /// It opens none; the order of opening and closing has its own check (`AppUseChoice`).
+    func menuIsOpen() async -> Bool { false }
 }
