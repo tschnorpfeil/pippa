@@ -30,6 +30,17 @@ public enum CheckHome {
         fail(String(cString: strerror(errno)))
     }
 
+    /// Settings for one check, in the run's own home folder. By its bare name a suite would lie in the person's Preferences,
+    /// which macOS keeps apart from the home folder Foundation sees; so would a path in any `Library/Preferences`. Empty at
+    /// the start.
+    public static func defaults(_ name: String) -> UserDefaults? {
+        guard ProcessInfo.processInfo.environment[marker] != nil else { return nil }
+        let file = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("settings-\(name)").path
+        let defaults = UserDefaults(suiteName: file)
+        defaults?.removePersistentDomain(forName: file)
+        return defaults
+    }
+
     private static func fail(_ why: String) -> Never {
         FileHandle.standardError.write(Data("This run needs a home folder of its own: \(why)\n".utf8))
         exit(2)
