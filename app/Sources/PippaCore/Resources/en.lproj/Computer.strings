@@ -10,6 +10,7 @@
 "Pippa never uses %@, because it keeps passwords." = "Pippa never uses %@, because it keeps passwords.";
 "Pippa never uses %@, because it can control the whole Mac." = "Pippa never uses %@, because it can control the whole Mac.";
 "Pippa doesn’t use the Finder. She works with files directly, so she can undo it." = "Pippa doesn’t use the Finder. She works with files directly, so she can undo it.";
+"Pippa doesn’t use %@, because messages go out to other people there. She can write you a mail draft, or a text to copy." = "Pippa doesn’t use %@, because messages go out to other people there. She can write you a mail draft, or a text to copy.";
 "Pippa doesn’t use %@. She opens web pages in her own browser." = "Pippa doesn’t use %@. She opens web pages in her own browser.";
 "Pippa can’t tell which app %@ is, so she doesn’t use it." = "Pippa can’t tell which app %@ is, so she doesn’t use it.";
 "Button" = "Button";
@@ -37,7 +38,6 @@
 "Using other apps is turned off in Pippa’s settings." = "Using other apps is turned off in Pippa’s settings.";
 "To work in %@, I need Accessibility on this Mac – only while you ask me to, and you see every step." = "To work in %@, I need Accessibility on this Mac – only while you ask me to, and you see every step.";
 "Pippa can’t use %@ yet. Open System Settings → Privacy & Security → Accessibility and turn on Pippa. Then ask again." = "Pippa can’t use %@ yet. Open System Settings → Privacy & Security → Accessibility and turn on Pippa. Then ask again.";
-"Looked at %@" = "Looked at %@";
 "%@ has no open window. Please open what you want to work on." = "%@ has no open window. Please open what you want to work on.";
 "Pippa couldn’t look at %@ just now. Please try again." = "Pippa couldn’t look at %@ just now. Please try again.";
 "You’re using %@ yourself. Tell me when I should go on." = "You’re using %@ yourself. Tell me when I should go on.";
@@ -66,9 +66,6 @@
 "%@: chose “%@”" = "%@: chose “%@”";
 "%@: scrolled" = "%@: scrolled";
 "%@: pressed the key %@" = "%@: pressed the key %@";
-"Not done in %@" = "Not done in %@";
-"Not done in the app" = "Not done in the app";
-"Not confirmed in %@" = "Not confirmed in %@";
 "Return" = "Return";
 "Tab key" = "Tab key";
 "Pippa never uses %@, because it shows another computer or phone, and she can’t tell what she would click there." = "Pippa never uses %@, because it shows another computer or phone, and she can’t tell what she would click there.";

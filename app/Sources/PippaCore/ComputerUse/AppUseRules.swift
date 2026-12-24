@@ -58,11 +58,10 @@ public enum AppUseRules {
     /// The whole list of what a yes for the answer covers: text in a plain field, selecting a row or cell in a list or
     /// table, a tab, a disclosure triangle, scrolling, and a few menu commands macOS knows. Everything else asks, whatever
     /// it is called. A pop-up often acts at once, so its choices ask too; so does a field that is half a pop-up.
-    /// `undos`: how often she may still take back a step of her own (`AppUseSession.undos`).
-    static func covers(_ step: AppStep, on element: AppElement, menu: AppMenuItem?, undos: Int) -> Bool {
+    static func covers(_ step: AppStep, on element: AppElement, menu: AppMenuItem?) -> Bool {
         switch step {
         case .set: [.textField, .searchField, .textArea, .cell].contains(element.role)
-        case .pick: menu.map { isHarmless($0, undos: undos) } ?? false
+        case .pick: menu.map(isHarmless) ?? false
         case .press: element.selects || element.role == .tab || element.role == .disclosure
         case .scroll: true
         case .key: false
@@ -70,23 +69,15 @@ public enum AppUseRules {
     }
 
     /// Commands of macOS itself, by the name of the action behind the menu item. The title is the app's own words: in a menu
-    /// of mailboxes "Next" is a mailbox.
+    /// of mailboxes "Next" is a mailbox. Undo is not among them: the app's last step may be the person's own.
     private static let harmless: Set<String> = ["copy:", "selectAll:", "zoomIn:", "zoomOut:", "zoomImageToActualSize:", "zoomImageToFit:", "makeTextLarger:", "makeTextSmaller:",
                                                 "makeTextStandardSize:", "performZoom:"]
     /// One action of macOS finds and replaces, so here the title has to say which.
     private static let finders: Set<String> = ["performFindPanelAction:", "performTextFinderAction:"]
     private static let finds: Set<String> = ["find", "find next", "find previous", "suchen", "weitersuchen", "nachstes suchen", "vorheriges suchen"]
-    static let undo = "undo:"
 
-    static func isHarmless(_ item: AppMenuItem, undos: Int) -> Bool {
-        if item.identity == undo { return undos > 0 }
-        return harmless.contains(item.identity) || finders.contains(item.identity) && finds.contains(AppUseMenu.key(item.path.last ?? ""))
-    }
-
-    /// A step the app may have put on its own Undo list. Looking around and moving on with a key are none, and
-    /// taking back is not a new one.
-    static func canBeUndone(_ step: AppStep, on element: AppElement, menu: AppMenuItem?) -> Bool {
-        menu?.identity != undo && step.kind != .key && (step.kind == .set || !covers(step, on: element, menu: menu, undos: 0))
+    static func isHarmless(_ item: AppMenuItem) -> Bool {
+        harmless.contains(item.identity) || finders.contains(item.identity) && finds.contains(AppUseMenu.key(item.path.last ?? ""))
     }
 
     /// Whether a spreadsheet would calculate this text. A formula can fetch an address with the content of other cells in it.
@@ -107,9 +98,9 @@ public enum AppUseRules {
     }
 
     /// `menu`: the item a `pick` in the menu bar runs. `asked`: its path or option as the AI wrote it.
-    public static func reasons(_ step: AppStep, on element: AppElement, menu: AppMenuItem? = nil, asked: [String] = [], undos: Int = 0) -> Set<Reason> {
+    public static func reasons(_ step: AppStep, on element: AppElement, menu: AppMenuItem? = nil, asked: [String] = []) -> Set<Reason> {
         var reasons: Set<Reason> = []
-        if !covers(step, on: element, menu: menu, undos: undos) { reasons.insert(.command) }
+        if !covers(step, on: element, menu: menu) { reasons.insert(.command) }
         // Scroll areas have no name in any app, and scrolling does nothing a name could tell.
         if menu == nil, element.called.isEmpty, step.kind != .scroll { reasons.insert(.unnamed) }
         // Choosing and filling in take effect only with the dialog's button; whatever else can be pressed there may be it.

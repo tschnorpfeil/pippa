@@ -115,7 +115,7 @@ enum AppUseUIChecks {
         let place = CGRect(x: 420, y: 240, width: 180, height: 22), window = AppUseWindow(number: 7, pid: app.pid, bounds: CGRect(x: 100, y: 100, width: 800, height: 600))
         var shown = [window]
         overlay.windows = { shown }
-        overlay.show(AppUseMoment(phase: .acting, app: app, kind: .set, role: .textField, label: "Strom", frame: place))
+        overlay.show(AppUseMoment(phase: .acting, app: app, kind: .set, label: "Strom", frame: place))
         let first = overlay.element
         shown[0].bounds.origin.x += 60
         overlay.follow()
@@ -152,7 +152,7 @@ enum AppUseUIChecks {
         let frame = AppUseOverlayPanel(AppUseFrame(), clicks: false), line = AppUseOverlayPanel(AppUsePill(presenter: overlay), clicks: true)
         check([frame, line].allSatisfy { !$0.canBecomeKey && !$0.canBecomeMain && $0.styleMask.contains(.nonactivatingPanel) } && frame.ignoresMouseEvents && !line.ignoresMouseEvents,
               "the frame lets clicks through, and neither window can take the keyboard")
-        let typed = AppUseWords.sentence(.init(phase: .acting, app: app, kind: .set, role: .textField, label: "Strom"), paused: false)
+        let typed = AppUseWords.sentence(.init(phase: .acting, app: app, kind: .set, label: "Strom"), paused: false)
         check(typed.contains("Strom") && AppUseWords.sentence(.init(phase: .done, app: app), paused: true).contains("Numbers"), "the line names the field she fills in, and says that she waits")
         return failures == 0 ? 0 : 1
     }

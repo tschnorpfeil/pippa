@@ -74,7 +74,7 @@ public struct PippaMCPHost: Sendable {
     /// The frame, the line and Stop. `nil`: Pippa may look but does nothing.
     public var appUseStage: (any AppUseStaging)?
     /// The person's answer on the card of `app_use`. `nil`: nothing is read or done.
-    public var confirmAppUse: (@Sendable (AppUseCard) async -> AppUseAnswer)?
+    public var confirmAppUse: (@MainActor @Sendable (AppUseCard) async -> AppUseAnswer)?
     /// Before the looks that follow a step; checks do not wait.
     public var appUseWaits: [Duration] = [.milliseconds(300), .milliseconds(600)]
     /// The person's yes on a card before an `irreversible` or `external` tool runs (`PippaMCPTools.gate`). The app answers

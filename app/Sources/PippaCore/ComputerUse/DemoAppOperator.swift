@@ -50,6 +50,7 @@ public final class DemoAppOperator: AppOperating, @unchecked Sendable {
         lock.withLock { self.root = root; if let window { windowID = window } }
     }
     public func quit() { lock.withLock { dead = true } }
+    public func setAccess(_ access: IntegrationAccess) { lock.withLock { granted = access } }
     /// Runs when a step has passed its last question and before it is checked again.
     public func onRecheck(_ body: (@Sendable (DemoAppOperator) -> Void)?) { lock.withLock { beforeStep = body } }
     public func onStep(_ body: (@Sendable (DemoAppOperator, AppStep, Int) -> Void)?) { lock.withLock { afterStep = body } }
@@ -75,6 +76,7 @@ public final class DemoAppOperator: AppOperating, @unchecked Sendable {
 
     public func look(at app: AppUseApp) async throws -> AppWindowView {
         try lock.withLock {
+            guard granted == .granted else { throw AppUseError.noAccess }
             guard !dead else { throw AppUseError.notOpen }
             return view(app)
         }
@@ -89,6 +91,7 @@ public final class DemoAppOperator: AppOperating, @unchecked Sendable {
     public func recheck(_ element: AppElement, in view: AppWindowView) async throws -> AppElement {
         lock.withLock { beforeStep }?(self)
         return try lock.withLock {
+            guard granted == .granted else { throw AppUseError.noAccess }
             guard !dead, apps.contains(view.app) else { throw AppUseError.notOpen }
             let now = self.view(view.app)
             guard now.window == view.window, now.title == view.title else { throw AppUseError.stale }

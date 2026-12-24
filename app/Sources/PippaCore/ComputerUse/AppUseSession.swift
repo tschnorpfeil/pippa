@@ -9,8 +9,6 @@ public final class AppUseSession: @unchecked Sendable {
     private let lock = NSLock()
     private var turn: UUID?
     private var grants: [String: Grant] = [:]
-    /// Steps of hers per app that Undo has not taken back yet.
-    private var own: [String: Int] = [:]
     private var view: AppWindowView?
     private var refs: [(ref: String, handle: AppHandle)] = []
     /// Counts on for as long as Pippa runs, so a ref never comes to mean another element.
@@ -19,6 +17,9 @@ public final class AppUseSession: @unchecked Sendable {
 
     /// One step at a time, also when a script asks for several at once.
     let line = AppUseLine()
+
+    /// Returns once no step is under way. Stop does not wait for one: its journal row is complete only then.
+    public func settled() async { await line.enter(); await line.leave() }
 
     public init() {}
     /// The app's own: one person, one running answer.
@@ -32,7 +33,7 @@ public final class AppUseSession: @unchecked Sendable {
     func begin(_ turn: UUID?) {
         lock.withLock {
             guard turn == nil || self.turn != turn else { return }
-            self.turn = turn; grants = [:]; own = [:]; view = nil; refs = []; app = nil
+            self.turn = turn; grants = [:]; view = nil; refs = []; app = nil
         }
     }
 
@@ -40,14 +41,6 @@ public final class AppUseSession: @unchecked Sendable {
 
     func allow(_ app: AppUseApp, _ grant: Grant) {
         lock.withLock { if turn != nil, grants[app.identity] != .steps { grants[app.identity] = grant } }
-    }
-
-    /// How often Undo in this app can only take back what she did in this answer. More would be the person's own work.
-    func undos(_ app: AppUseApp) -> Int { lock.withLock { own[app.identity] ?? 0 } }
-
-    /// After a step that reached the app. `undone`: it was Undo itself.
-    func count(_ app: AppUseApp, undone: Bool) {
-        lock.withLock { if turn != nil { own[app.identity] = max(0, (own[app.identity] ?? 0) + (undone ? -1 : 1)) } }
     }
 
     /// A look: every ref is new, so a ref belongs to one look and what came after its steps.
@@ -114,7 +107,7 @@ actor AppUseLine {
 /// nobody could see or stop her.
 public protocol AppUseStaging: Sendable {
     func show(_ moment: AppUseMoment) async
-    /// Right before a step. Waits while the person uses the app. `answered`: they just said yes to exactly this step, so
+    /// Right before a look or a step. Waits while the person uses the app. `answered`: they just said yes to exactly this step, so
     /// what they did in the app before that does not count.
     func admit(_ app: AppUseApp, answered: Bool) async -> AppUseAdmission
     /// The same question without waiting, from any thread: asked inside a step, right before every single action.
@@ -134,7 +127,6 @@ public struct AppUseMoment: Sendable, Equatable {
     public var phase: Phase
     public var app: AppUseApp
     public var kind: AppStepKind?
-    public var role: AppRole?
     /// The element's name or menu path, already harmless and short.
     public var label: String
     /// The element on screen, from the top left of the main display.
@@ -142,9 +134,9 @@ public struct AppUseMoment: Sendable, Equatable {
     /// The person just answered Pippa's card, so bringing the app forward takes nothing out of their hands.
     public var answered: Bool
 
-    public init(phase: Phase, app: AppUseApp, kind: AppStepKind? = nil, role: AppRole? = nil, label: String = "", frame: CGRect? = nil,
+    public init(phase: Phase, app: AppUseApp, kind: AppStepKind? = nil, label: String = "", frame: CGRect? = nil,
                 answered: Bool = false) {
-        self.phase = phase; self.app = app; self.kind = kind; self.role = role; self.label = label; self.frame = frame; self.answered = answered
+        self.phase = phase; self.app = app; self.kind = kind; self.label = label; self.frame = frame; self.answered = answered
     }
 }
 

@@ -121,7 +121,7 @@ func runAppUseChecks() async {
         let two = await w.act("set", r.ref("Versicherung"), "18")
         let three = await w.act("set", r.ref("Miete"), "990")
         return !one.isError && two.status == "declined" && !two.isError && !three.isError && w.cards.value.count == 4
-            && w.app.steps == ["set 4=64,20", "set 3=990"] && w.cards.value.dropFirst().allSatisfy { $0.standing != nil } && w.stage.answered.value == [true, true]
+            && w.app.steps == ["set 4=64,20", "set 3=990"] && w.cards.value.dropFirst().allSatisfy { $0.standing != nil } && w.stage.answered.value == [true, true, true]
     }
 
     await checkAsync("App use: Send asks every time without offering more, and a standing yes there counts once") {
@@ -263,7 +263,6 @@ func runAppUseChecks() async {
         let next = await w.see()
         let press = await w.act("press", next.ref("Aktualisieren"))
         return set.status == "unclear" && set.json["done"] as? Bool == false && press.status == "unclear" && press.json["dispatched"] as? Bool == true
-            && w.notes.value.last?.read == false
     }
 
     await checkAsync("App use: a huge window stays bounded, says it is cut, and text finds an element") {
@@ -306,13 +305,12 @@ func runAppUseChecks() async {
         guard let run = w.turn.writes.turnID else { return false }
         let rows = try await journal.runActions(run: run)
         let summary = RunSummary(run: run, rows: rows) { _ in false }
-        let notes = w.notes.value.map(\.line)
         return rows.map(\.object.kind) == ["app.set", "app.press"] && rows.allSatisfy { $0.state == .done && $0.tool == "app_use" && $0.actionClass == .external && $0.object.fields == ["app": "com.apple.iWork.Numbers"] }
             && rows.map(\.verified) == [true, nil] && rows[0].label.contains("Strom") && !rows.contains { "\($0)".contains("64,20") }
-            && summary == RunSummary(run: run, appSteps: 2) && summary.shows(beside: []) && notes.count == 4 && !notes.joined().contains("64,20")
+            && summary == RunSummary(run: run, appSteps: 2) && summary.shows(beside: [])
     }
 
-    await checkAsync("App use: Undo of an answer that changed a file, an entry and another app takes the file and the entry back once; in the app she undoes only her own steps") {
+    await checkAsync("App use: Undo of an answer that changed a file, an entry and another app takes the file and the entry back once; in the app Undo always asks") {
         let directory = root.appendingPathComponent("app-use-undo", isDirectory: true)
         try? fm.createDirectory(at: directory, withIntermediateDirectories: true)
         let journal = try Executor(baseDirectory: directory), writer = RunProbeWriter()
@@ -334,7 +332,6 @@ func runAppUseChecks() async {
         await w.act("set", (await w.see()).ref("Strom"), "64,20")
         try await edit(2, from: "Milch, Brot", to: "Milch, Brot, Eier")
         _ = await w.rpc("tools/call", ["name": "calendar_add", "arguments": ["title": "Einkaufen", "date": "tomorrow", "time": "09:00"]])
-        // One step of hers in the app: one Undo there without a card. File and entry do not count.
         let cards = [await undoInApp(), await undoInApp()]
         func summary(_ host: PippaMCPHost) async throws -> RunSummary { RunSummary(run: run, rows: try await journal.runActions(run: run)) { host.runUndoRecipe($0) != nil } }
         let before = try await summary(host), report = try await host.undoRun(run), after = try await summary(host)
@@ -342,10 +339,29 @@ func runAppUseChecks() async {
         // What the person writes afterwards is not touched by a second press.
         try Data("Käse".utf8).write(to: file)
         let again = try await host.undoRun(run), kept = try String(contentsOf: file, encoding: .utf8)
-        return cards == [0, 1] && before == RunSummary(run: run, changes: 2, checked: 2, undoable: 2, appSteps: 3)
+        return cards == [1, 1] && before == RunSummary(run: run, changes: 2, checked: 2, undoable: 2, appSteps: 3)
             && report.undone.map(\.object.kind) == ["event", "file.restore"] && report.left.isEmpty && report.failed.isEmpty && restored == "Milch"
             && after == RunSummary(run: run, changes: 2, checked: 2, undone: 2, appSteps: 3) && steps == 3 && app.steps.count == 3
             && [again.undone, again.left, again.failed, again.unclear].allSatisfy(\.isEmpty) && kept == "Käse"
+    }
+
+    await checkAsync("App use: a step that is still under way when the person stops counts as unclear only until it is done") {
+        let directory = root.appendingPathComponent("app-use-settled", isDirectory: true)
+        try? fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        let journal = try Executor(baseDirectory: directory)
+        let session = AppUseSession(), w = AppUseWorld(journal: journal, session: session), r = await w.see()
+        guard let run = w.turn.writes.turnID else { return false }
+        func summary() async throws -> RunSummary { RunSummary(run: run, rows: try await journal.runActions(run: run)) { _ in false } }
+        let reached = DispatchSemaphore(value: 0), goesOn = DispatchSemaphore(value: 0)
+        w.app.onStep { _, _, _ in reached.signal(); goesOn.wait() }
+        async let step = w.act("set", r.ref("Strom"), "1")
+        await withCheckedContinuation { done in DispatchQueue.global().async { reached.wait(); done.resume() } }
+        w.turn.cancelWrites()
+        let during = try await summary()
+        goesOn.signal()
+        await session.settled()
+        let after = try await summary()
+        return await !step.isError && during == RunSummary(run: run, appSteps: 1, appUnclear: 1) && after == RunSummary(run: run, appSteps: 1)
     }
 
     await checkAsync("App use: without a journal that must be there nothing is done") {

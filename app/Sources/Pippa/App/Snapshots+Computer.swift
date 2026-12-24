@@ -23,9 +23,9 @@ extension SnapshotArea {
         let field = CGRect(x: 420, y: 210, width: 180, height: 26), button = CGRect(x: 520, y: 430, width: 90, height: 24)
         let numbers = DemoAppOperator.numbers
         let moments: [(String, AppUseMoment, Bool)] = [
-            ("set", .init(phase: .acting, app: numbers, kind: .set, role: .textField, label: "Strom", frame: field), false),
-            ("ask", .init(phase: .asking, app: numbers, kind: .press, role: .button, label: "Senden", frame: button), false),
-            ("paused", .init(phase: .done, app: numbers, kind: .set, role: .textField, label: "Strom", frame: field), true),
+            ("set", .init(phase: .acting, app: numbers, kind: .set, label: "Strom", frame: field), false),
+            ("ask", .init(phase: .asking, app: numbers, kind: .press, label: "Senden", frame: button), false),
+            ("paused", .init(phase: .done, app: numbers, kind: .set, label: "Strom", frame: field), true),
         ]
         let overlays = moments.map { name, moment, paused in
             SnapshotScene("app-use-overlay-\(name)", size: InventedWindow.size, chrome: false) { InventedWindow(moment: moment, paused: paused) }
@@ -64,7 +64,7 @@ extension Snapshots {
     static func askAppUse(_ sample: AppUseSample) {
         struct Stage: AppUseStaging {
             func show(_ moment: AppUseMoment) async {}
-            func admit(_ app: AppUseApp, answered: Bool) async -> AppUseAdmission { .stopped }
+            func admit(_ app: AppUseApp, answered: Bool) async -> AppUseAdmission { .go }
             func standing(_ app: AppUseApp) -> AppUseAdmission { .stopped }
         }
         let approvals = Approvals.shared
@@ -81,7 +81,7 @@ extension Snapshots {
         }
         let tool = PippaMCPAppUseTool(host: host, context: PippaMCPTools(host: host).captureRequest())
         Task {
-            let seen = await tool.call(["action": "see", "app": DemoAppOperator.numbers.name]).result.text
+            let seen = await tool.call(["action": "see", "app": DemoAppOperator.numbers.name]).text
             if let step = sample.step {
                 let line = seen.components(separatedBy: "\"").first { $0.hasPrefix("@a") && $0.contains(step.element) } ?? ""
                 var arguments = ["action": "act", "do": step.kind, "ref": String(line.prefix { $0 != " " })]

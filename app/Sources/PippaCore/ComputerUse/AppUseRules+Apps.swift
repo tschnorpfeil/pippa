@@ -4,7 +4,7 @@ import Foundation
 
 extension AppUseRules {
     public enum Block: String, Sendable, Equatable, CaseIterable {
-        case pippa, commands, settings, passwords, automation, remote, store, finder, browser, unknown
+        case pippa, commands, settings, passwords, automation, remote, store, finder, messages, browser, unknown
 
         /// The same reason under the same name. One added there is refused here too.
         init(_ block: SelectionRules.Block) { self = Block(rawValue: block.rawValue) ?? .unknown }
@@ -20,6 +20,7 @@ extension AppUseRules {
             case .remote: L("Pippa never uses %@, because it shows another computer or phone, and she can’t tell what she would click there.", table: "Computer", app)
             case .store: L("Pippa never uses %@, because things are bought and installed there.", table: "Computer", app)
             case .finder: L("Pippa doesn’t use the Finder. She works with files directly, so she can undo it.", table: "Computer")
+            case .messages: L("Pippa doesn’t use %@, because messages go out to other people there. She can write you a mail draft, or a text to copy.", table: "Computer", app)
             case .browser: L("Pippa doesn’t use %@. She opens web pages in her own browser.", table: "Computer", app)
             case .unknown: L("Pippa can’t tell which app %@ is, so she doesn’t use it.", table: "Computer", app)
             }
@@ -29,6 +30,7 @@ extension AppUseRules {
         var next: String {
             switch self {
             case .finder: "Nothing was read or done. Use search_files, list_folder or move_files for files."
+            case .messages: "Nothing was read or done. Use mail_draft for a mail, or write the text into your answer so the person can copy it."
             case .browser: "Nothing was read or done. Use browse for web pages."
             default: "Nothing was read or done. Repeat the sentence in tell. Do not try another app or tool for it."
             }
@@ -50,6 +52,12 @@ extension AppUseRules {
         (.store, ["com.apple.appstore", "com.apple.games", "com.setapp.", "com.valvesoftware.", "com.epicgames.", "com.gog.", "net.battle.", "com.ubisoft.", "com.ea.", "io.itch.",
                   "dev.aerolite.applite"]),
         (.finder, ["com.apple.finder"]),
+        // A message there would go out past the card of `mail_send`, which shows recipients and text. Before the browsers: Thunderbird.
+        (.messages, ["com.apple.mail", "com.microsoft.outlook", "com.readdle.", "it.bloop.", "org.mozilla.thunderbird", "org.mozilla.betterbird", "com.mimestream.", "com.freron.mailmate",
+                     "com.canarymail.", "io.canarymail.", "com.postbox-inc.", "com.superhuman.", "ch.protonmail.", "com.apple.mobilesms", "com.apple.facetime", "com.apple.mobilephone",
+                     "net.whatsapp.", "org.whispersystems.", "ru.keepcoder.telegram", "org.telegram.", "com.tdesktop.telegram", "com.tinyspeck.", "com.microsoft.teams", "com.microsoft.teams2",
+                     "com.hnc.discord", "com.hnc.discord.", "com.facebook.", "com.viber.", "com.skype.", "us.zoom.", "com.cisco.webex", "cisco-systems.spark", "ch.threema.", "com.wire", "com.wearezeta.",
+                     "im.riot.", "io.element.", "chat.rocket", "com.mattermost.", "mattermost.", "com.automattic.beeper.", "com.tencent.xinwechat", "jp.naver.line.mac"]),
         (.browser, ["com.apple.safari", "com.apple.safaritechnologypreview", "com.apple.safari.", "com.google.chrome", "com.google.chrome.", "org.mozilla.",
                     "com.microsoft.edgemac", "com.microsoft.edgemac.", "com.brave.browser", "com.brave.browser.", "company.thebrowser.", "com.operasoftware.",
                     "com.vivaldi.", "org.chromium.", "com.duckduckgo.", "app.zen-browser.", "com.kagi.", "org.torproject.", "ai.perplexity.", "com.openai.atlas"]),
@@ -68,8 +76,9 @@ extension AppUseRules {
         if let block = SelectionRules.declared(bundle) { return Block(block) }
         // Apple's own tools for the Mac itself.
         if ["/System/Applications/Utilities/", "/System/Library/CoreServices/"].contains(where: path.hasPrefix) { return .settings }
-        // An app that opens web addresses has to say so.
+        // An app that opens web addresses has to say so, and one that writes mails or messages too.
         let schemes = (bundle.info["CFBundleURLTypes"] as? [[String: Any]] ?? []).flatMap { $0["CFBundleURLSchemes"] as? [String] ?? [] }.map { $0.lowercased() }
-        return schemes.contains("http") || schemes.contains("https") ? .browser : nil
+        if schemes.contains("http") || schemes.contains("https") { return .browser }
+        return bundle.info["LSApplicationCategoryType"] as? String == "public.app-category.social-networking" || !Set(schemes).isDisjoint(with: ["mailto", "sms", "tel", "xmpp"]) ? .messages : nil
     }
 }

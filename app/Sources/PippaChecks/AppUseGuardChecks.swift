@@ -140,34 +140,13 @@ func runAppUseGuardChecks() async {
         }
         return true
     }
-    await checkAsync("App use guard: Undo runs without a card only as often as she changed something in that app in this answer") {
+    await checkAsync("App use guard: Undo always asks, also right after a step of hers: the app's last step may be the person's") {
         let app = DemoAppOperator(menus: ["Bearbeiten": ["Widerrufen"]])
         app.identify("Widerrufen", "undo:")
         let w = World(app), r = await w.see()
-        func undo() async -> Int { let before = w.stepCards.count; await w.act("pick", r.menuRef, "Bearbeiten > Widerrufen"); return w.stepCards.count - before }
-        // What the person did before is not hers to take back.
-        let first = await undo()
-        await w.act("set", r.ref("Strom"), "1"); await w.act("set", r.ref("Versicherung"), "2")
-        let mine = [await undo(), await undo(), await undo()]
-        // A step of an earlier answer does not count in the next one.
-        await w.act("set", (await w.use(["action": "see"])).ref("Miete"), "3")
-        w.turns.end(w.turn); w.turns.begin(PippaMCPTurn())
-        await w.act("pick", (await w.see()).menuRef, "Bearbeiten > Widerrufen")
-        return first == 1 && mine == [0, 0, 1] && w.stepCards.count == 4 && app.steps.count == 8
-    }
-    await checkAsync("App use guard: Undo does not count a scroll, a selected row, a key, or a step that did not work or is unclear") {
-        let app = DemoAppOperator(root: World.window([
-            Node(2, AppNode(role: "AXScrollArea", actions: ["AXScrollDownByPage"]), [Node(300, AppNode(role: "AXTable", name: "Liste"), [Node(310, AppNode(role: "AXRow", settable: ["AXSelected"], index: 0), [World.text(311, "Entwurf")])])]),
-            Node(3, AppNode(role: "AXTextField", name: "Betrag", value: "", settable: ["AXValue", "AXFocused"])), Node(4, AppNode(role: "AXPopUpButton", name: "Format", value: "Word", actions: ["AXPress"]))]), menus: ["Bearbeiten": ["Widerrufen"]])
-        app.identify("Widerrufen", "undo:"); app.hideMenu(of: 4)
-        let w = World(app), r = await w.see()
-        await w.act("key", r.ref("Betrag"), "down"); await w.act("scroll", r.ref("scroll area"), "down"); await w.act("press", r.ref("row “Entwurf”"))
-        w.stage.gate.mutate { $0 = .stopped }
-        await w.act("set", r.ref("Betrag"), "1")
-        w.stage.gate.mutate { $0 = .go }
-        let unclear = await w.act("pick", r.ref("Format"), "PDF"), before = w.stepCards.count
-        await w.act("pick", (await w.see()).menuRef, "Bearbeiten > Widerrufen")
-        return unclear.status == "unclear" && w.stepCards.count == before + 1 && app.steps.count == 5
+        await w.act("set", r.ref("Strom"), "1")
+        for cards in 1...2 { await w.act("pick", r.menuRef, "Bearbeiten > Widerrufen"); guard w.stepCards.count == cards, w.stepCards[cards - 1].standing == nil else { return false } }
+        return app.steps.count == 3
     }
     await checkAsync("App use guard: tabs and disclosure triangles with a warning word ask, in both languages, and Next, Previous and Copy buttons always do") {
         func cards(_ node: Node, _ name: String) async -> Int { let w = World(DemoAppOperator(root: World.window([World.text(2, "Total 99 €"), node]))), r = await w.see(); await w.act("press", r.ref(name)); return w.app.steps.count == 1 ? w.stepCards.count : -1 }
@@ -409,6 +388,16 @@ func runAppUseGuardChecks() async {
         for (expected, ids) in never { for id in ids where AppUseRules.block(AppUseApp(name: "X", bundleID: id, pid: 77)) != expected { print("  \(id)"); return false } }
         return true
     }
+    await checkAsync("App use guard: apps for mail, messages and calls are refused without a card, and what she offers instead is a draft or a text to copy") {
+        let apps = ["com.apple.mail", "com.microsoft.Outlook", "com.readdle.SparkDesktop", "com.readdle.smartemail-Mac", "it.bloop.airmail2", "org.mozilla.thunderbird", "com.mimestream.Mimestream", "com.freron.MailMate",
+                    "com.apple.MobileSMS", "com.apple.FaceTime", "com.apple.mobilephone", "net.whatsapp.WhatsApp", "org.whispersystems.signal-desktop", "ru.keepcoder.Telegram", "org.telegram.desktop", "com.tinyspeck.slackmacgap",
+                    "com.microsoft.teams2", "com.microsoft.teams", "com.hnc.Discord", "us.zoom.xos", "ch.threema.threema-desktop", "com.facebook.archon"]
+        for id in apps {
+            let w = World(DemoAppOperator(apps: [AppUseApp(name: "Post", bundleID: id, pid: 5)], access: .notDetermined)), r = await w.use(["action": "see", "app": "Post"])
+            guard r.status == "blocked", r.tell.contains("Post"), (r.json["next"] as? String)?.contains("mail_draft") == true, w.cards.value.isEmpty, w.app.prompted == 0 else { print("  \(id): \(r.text)"); return false }
+        }
+        return true
+    }
     check("App use guard: an app no list knows is told by what its bundle says it is") {
         func plist(schemes: [String] = [], files: [String] = [], role: String = "Editor", category: String? = nil) -> [String: Any] {
             var info: [String: Any] = ["CFBundleURLTypes": [["CFBundleURLSchemes": schemes]], "CFBundleDocumentTypes": [["CFBundleTypeExtensions": files, "CFBundleTypeRole": role]]]
@@ -419,7 +408,8 @@ func runAppUseGuardChecks() async {
             (.passwords, .init(extensions: ["com.apple.authentication-services-credential-provider-ui"])), (.passwords, .init(info: plist(schemes: ["otpauth"]))), (.passwords, .init(info: plist(files: ["kdbx"]))),
             (.remote, .init(info: plist(schemes: ["VNC"]))), (.remote, .init(info: plist(files: ["rdp"]))), (.remote, .init(entitlements: ["com.apple.security.virtualization"])), (.remote, .init(entitlements: ["com.apple.security.hypervisor"])),
             (.commands, .init(info: plist(role: "Shell"))), (.commands, .init(info: plist(schemes: ["ssh"]))), (.commands, .init(info: plist(category: "public.app-category.developer-tools"))),
-            (.browser, .init(info: plist(schemes: ["https"])))]
+            (.browser, .init(info: plist(schemes: ["https", "mailto"]))), (.messages, .init(info: plist(schemes: ["MailTo"]))), (.messages, .init(info: plist(schemes: ["tel"]))),
+            (.messages, .init(info: plist(category: "public.app-category.social-networking")))]
         for (expected, bundle) in signs where AppUseRules.declared(bundle) != expected { print("  \(expected) \(bundle)"); return false }
         guard ["/System/Applications/Utilities/New Tool.app", "/System/Library/CoreServices/Installer.app"].allSatisfy({ AppUseRules.declared(.init(), path: $0) == .settings }) else { return false }
         return AppUseRules.declared(.init(info: plist(schemes: ["numbers"], files: ["numbers", "csv"], category: "public.app-category.productivity"), extensions: ["com.apple.quicklook.preview"], entitlements: ["com.apple.security.app-sandbox"]), path: "/Applications/Numbers.app") == nil
@@ -441,6 +431,31 @@ func runAppUseGuardChecks() async {
         let off = await attempt { w in w.allowed.mutate { $0 = false } }, ended = await attempt { w in w.turn.cancelWrites() }
         return paused.0.status == "paused" && !paused.0.tell.isEmpty && stopped.0.status == "cancelled" && off.0.status == "unavailable" && ended.0.status == "cancelled"
             && [paused, stopped, off, ended].allSatisfy { $0.1.isEmpty && !$0.2.contains { $0.state == .done } }
+    }
+    await checkAsync("App use guard: no question appears once the answer ended, also when it ends while the step is checked") {
+        let ends: [@Sendable (World) -> Void] = [{ $0.turn.cancelWrites() }, { $0.turns.end($0.turn) }, { $0.turns.begin(PippaMCPTurn()) }, { w in w.allowed.mutate { $0 = false } }]
+        for (index, end) in ends.enumerated() {
+            let w = World(), r = await w.see()
+            w.app.onRecheck { _ in end(w) }
+            let done = await w.act("press", r.ref("Senden"))
+            guard w.stepCards.isEmpty, w.app.steps.isEmpty, done.status == (index == 3 ? "unavailable" : "cancelled") else { print("  \(index): \(w.stepCards.count) cards, \(done.status)"); return false }
+        }
+        return true
+    }
+    await checkAsync("App use guard: a look waits like a step while the person uses the app, and Stop ends it") {
+        let w = World()
+        await w.see()
+        w.stage.admission.mutate { $0 = .paused }
+        let paused = await w.see()
+        w.stage.admission.mutate { $0 = .stopped }
+        let stopped = await w.see()
+        return paused.status == "paused" && paused.data.isEmpty && !paused.tell.isEmpty && stopped.status == "cancelled" && stopped.data.isEmpty
+    }
+    await checkAsync("App use guard: Accessibility taken away in the middle is called that, for a step and for a look") {
+        let w = World(), r = await w.see()
+        w.app.onRecheck { $0.setAccess(.denied) }
+        let step = await w.act("press", r.ref("Aktualisieren")), look = await w.see()
+        return [step, look].allSatisfy { $0.status == "denied" && $0.tell.contains("Accessibility") } && w.app.steps.isEmpty
     }
     check("App use guard: a menu that had to be opened is asked again before the option is pressed, and closed when the answer is no") {
         final class Menu: @unchecked Sendable { var shown = false, log: [String] = [] }
@@ -500,7 +515,7 @@ func runAppUseGuardChecks() async {
         guard let tool = try? String(contentsOf: checkout.appendingPathComponent("app/Sources/PippaCore/MCP/PippaMCPAppUse.swift"), encoding: .utf8),
               let assist = try? String(contentsOf: checkout.appendingPathComponent("runtime/pippa-tools/pippa-assist.ts"), encoding: .utf8),
               let open = assist.range(of: "const NATIVE_NO_EFFECT = new Set(["), let close = assist.range(of: "]);", range: open.upperBound..<assist.endIndex),
-              let literal = try? NSRegularExpression(pattern: #"(?:refused\([a-z]+, |notDone\()"([a-z_]+)""#) else { return false }
+              let literal = try? NSRegularExpression(pattern: #"notDone\("([a-z_]+)""#) else { return false }
         let listed = String(assist[open.upperBound..<close.lowerBound])
         let own = Set(literal.matches(in: tool, range: NSRange(tool.startIndex..., in: tool)).compactMap { Range($0.range(at: 1), in: tool).map { String(tool[$0]) } })
         let missing = own.union(["not_dispatched", "needs_access", "denied"]).filter { status in

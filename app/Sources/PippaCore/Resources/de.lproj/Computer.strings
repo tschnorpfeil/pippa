@@ -10,6 +10,7 @@
 "Pippa never uses %@, because it keeps passwords." = "Pippa benutzt %@ nie, weil dort Passwörter liegen.";
 "Pippa never uses %@, because it can control the whole Mac." = "Pippa benutzt %@ nie, weil sich damit der ganze Mac steuern lässt.";
 "Pippa doesn’t use the Finder. She works with files directly, so she can undo it." = "Pippa benutzt den Finder nicht. Sie arbeitet direkt mit den Dateien, damit sie es rückgängig machen kann.";
+"Pippa doesn’t use %@, because messages go out to other people there. She can write you a mail draft, or a text to copy." = "Pippa benutzt %@ nicht, weil dort Nachrichten an andere gehen. Sie kann dir einen Mail-Entwurf schreiben oder einen Text zum Kopieren.";
 "Pippa doesn’t use %@. She opens web pages in her own browser." = "Pippa benutzt %@ nicht. Webseiten öffnet sie in ihrem eigenen Browser.";
 "Pippa can’t tell which app %@ is, so she doesn’t use it." = "Pippa kann nicht erkennen, welche App %@ ist. Darum benutzt sie sie nicht.";
 "Button" = "Knopf";
@@ -37,7 +38,6 @@
 "Using other apps is turned off in Pippa’s settings." = "Andere Apps benutzen ist in Pippas Einstellungen ausgeschaltet.";
 "To work in %@, I need Accessibility on this Mac – only while you ask me to, and you see every step." = "Damit ich in %@ arbeiten kann, brauche ich die Bedienungshilfen auf diesem Mac – nur wenn du mich darum bittest, und du siehst jeden Schritt.";
 "Pippa can’t use %@ yet. Open System Settings → Privacy & Security → Accessibility and turn on Pippa. Then ask again." = "Pippa kann %@ noch nicht benutzen. Öffne Systemeinstellungen → Datenschutz & Sicherheit → Bedienungshilfen und schalte Pippa ein. Frag dann noch einmal.";
-"Looked at %@" = "%@ angesehen";
 "%@ has no open window. Please open what you want to work on." = "%@ hat kein offenes Fenster. Bitte öffne, woran du arbeiten willst.";
 "Pippa couldn’t look at %@ just now. Please try again." = "Pippa konnte %@ gerade nicht ansehen. Bitte versuch es noch einmal.";
 "You’re using %@ yourself. Tell me when I should go on." = "Du benutzt %@ gerade selbst. Sag mir, wenn ich weitermachen soll.";
@@ -66,9 +66,6 @@
 "%@: chose “%@”" = "%@: „%@“ gewählt";
 "%@: scrolled" = "%@: gescrollt";
 "%@: pressed the key %@" = "%@: Taste %@ gedrückt";
-"Not done in %@" = "In %@ nicht erledigt";
-"Not done in the app" = "In der App nicht erledigt";
-"Not confirmed in %@" = "In %@ nicht bestätigt";
 "Return" = "Eingabetaste";
 "Tab key" = "Tabulatortaste";
 "Pippa never uses %@, because it shows another computer or phone, and she can’t tell what she would click there." = "Pippa benutzt %@ nie, weil dort ein anderer Computer oder ein Handy zu sehen ist. Sie kann nicht erkennen, worauf sie dort klicken würde.";

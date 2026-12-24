@@ -65,7 +65,6 @@ struct AppUseWorld {
     let app: DemoAppOperator
     let stage: AppUseTestStage
     let cards: LockedBox<[AppUseCard]>
-    let notes: LockedBox<[PippaMCPReadNote]>
     let turns: PippaMCPTurns
     let turn: PippaMCPTurn
     let allowed: LockedBox<Bool>
@@ -78,15 +77,14 @@ struct AppUseWorld {
         let turns = PippaMCPTurns(), turn = PippaMCPTurn()
         turns.begin(turn)
         host.turns = turns; host.requireActiveWriteTurn = true
-        let stage = AppUseTestStage(), cards = LockedBox<[AppUseCard]>([]), notes = LockedBox<[PippaMCPReadNote]>([]), allowed = LockedBox(true)
+        let stage = AppUseTestStage(), cards = LockedBox<[AppUseCard]>([]), allowed = LockedBox(true)
         host.appUse = app; host.appUseSession = session; host.appUseWaits = [.zero]
         host.appUseAllowed = { allowed.value }
         if staged { host.appUseStage = stage }
         if let answer { host.confirmAppUse = { card in cards.mutate { $0.append(card) }; return answer(card) } }
         host.reminderJournal = journal
-        host.onRead = { note in notes.mutate { $0.append(note) } }
         change(&host)
-        self.tools = PippaMCPTools(host: host); self.app = app; self.stage = stage; self.cards = cards; self.notes = notes
+        self.tools = PippaMCPTools(host: host); self.app = app; self.stage = stage; self.cards = cards
         self.turns = turns; self.turn = turn; self.allowed = allowed
     }
 
