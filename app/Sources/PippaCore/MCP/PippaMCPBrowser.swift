@@ -7,7 +7,7 @@ import Foundation
 // Rules:
 // - only http(s) pages on the internet (`isAllowedURL`), never this Mac or its local network;
 // - opening a new host needs the person's OK (`PippaMCPHost.confirmBrowser`), and so does every click, fill,
-//   select and form step; a whole form (fields and its submit) is one OK that lists every value. Following a plain
+//   select and form step, unless one of the two longer yeses below covers it; a whole form (fields and its submit) is one OK that lists every value. Following a plain
 //   link without a query to another page of the current host, allowed in this answer, is opening that address, so
 //   it loads the link's own address (no click on the page) without a second card, unless its words or its address say that
 //   it does something, such as `/logout` (`allowedLinkTarget`). `open` asks for such an address on every site, and after a
@@ -24,42 +24,50 @@ import Foundation
 // - the person comes first: a click or key of theirs in the page, or "Take over", stops Pippa before her next step. She
 //   goes on when they press Continue, and then looks at the page as it is instead of doing what she had planned.
 //
-// "Allow clicks on this site for this answer": the first card for a click that stays on the page's site offers it.
-// A page is a stranger. Its words and its structure are what it says about itself, so neither is proof. Three things
-// carry the yes instead:
-// 1. An allow list by structure (`BrowserClickRules`), for honest pages. A link leads where its address says, so Pippa
-//    loads that address and gives the page no click. A tab, a menu, a disclosure and the button of another page of a list
-//    say in their own markup that they only show something else. The refusal of a known consent tool counts inside that
-//    tool's own notice. Everything else asks every time: fields, everything in a form, another site, port or scheme, a
-//    window, a file, an agreement, and every button whose effect its structure does not tell, such as "Load more".
-// 2. Words only add questions. "Buy", "Löschen" or "Akzeptieren" on a tab asks; no word ever makes a click pass. The list
-//    is incomplete by nature, and nothing depends on it being complete.
-// 3. What a click does is held by the app, not by the page (`BrowserAction.held`):
-//    From a covered click on, the page can only read. That ends when the page is loaded anew or left, when the person's own
-//    hand clicks or types in it, or with a yes on a card for this page. Nothing else ends it: not the end of the step, a
-//    changed page, the card, a no, Stop, Take Over or the end of the answer. No clock decides it.
-//    Sending a form in any frame, opening a window, another site or a file is stopped before it happens. Everything scripts
-//    load or send by themselves, in every frame and to every host, is blocked by a content rule
-//    (`WKBrowserSession.holdRuleJSON`). It would be enough to block what is not GET or HEAD, but WebKit compares a rule's
-//    `request-method` with the method of the page, not of the request (macOS 27.2), and tells the app only the address. So a
-//    part that a page loads by script is blocked, too, and asks. A new WebSocket is blocked as well, but WebKit does not say
-//    so: the page goes without it and nobody is asked.
-//    A page that wanted a window, another site or a file ends the yes. One that wanted to load or send something was stopped,
-//    and the click was not covered: if nothing on the page changed, Pippa asks for this click alone. If the page did change,
-//    that stays, the AI is told what was stopped, and the next click on the same element asks. After the yes she does the
-//    click once more, on the page loaded anew if nobody typed or acted in it (`BrowserAction.again`).
+// Two yeses last for the answer. Both belong to one site (scheme, host and port), one conversation's page and one answer.
+// They end with the answer, on Stop and Take Over, when the person uses the page, and when the page leaves that site, also for
+// a moment. They are given on the card only (`PippaMCPHost.confirmBrowserClicks`), never by an argument, a page or a setting.
+//
+// 1. "Allow clicks on this site for this answer", on a card for a click that is known to show something only. A page is a
+// stranger. Its words and its structure are what it says about itself, so neither is proof. Three things carry the yes instead:
+// - An allow list by structure (`BrowserClickRules.covered`), for honest pages. A link leads where its address says, so Pippa
+//   loads that address and gives the page no click. A tab, a menu, a disclosure and the button of another page of a list say in
+//   their own markup that they only show something else. The refusal of a known consent tool counts inside that tool's own
+//   notice. Everything else asks.
+// - Words only add questions. "Buy", "Löschen" or "Akzeptieren" on a tab asks; no word ever makes a click pass. The list is
+//   incomplete by nature, and nothing depends on it being complete.
+// - What a click does is held by the app, not by the page (`BrowserAction.held`). From a covered click on, the page can only
+//   read, and so can the other open pages of its site, which it could ask to send something for it. That ends when the page is
+//   left, with the person's next click, key or scroll in it once Pippa is done with it, or with the second yes. Nothing else
+//   ends it: not the end of the step, the key that interrupts her, a no, Stop, Take Over or the end of the answer. No clock
+//   decides it. A step with a yes of its own lifts the block for that step alone, and what the page was stopped at before stays
+//   shut. What the person said no to stays shut until their own hand opens it.
+//   Sending a form in any frame, opening a window, another site or a file is stopped before it happens. Everything scripts
+//   load or send by themselves is blocked by a content rule, in every frame and to every host (`WKBrowserSession.hold`). It
+//   would be enough to block what is not GET or HEAD, but WebKit compares a rule's `request-method` with the method of the
+//   page, not of the request (macOS 27.2), and tells the app only the address. So a part that a page loads by script is
+//   blocked, too, and asks. A new WebSocket is blocked as well, but WebKit does not say so: nobody is asked.
+//   If nothing on the page changed, Pippa asks for this click alone. If the page did change, that stays, the AI is told what was
+//   stopped, and the next click on the same element asks. After the yes she does the click once more (`BrowserAction.again`).
+//
+// 2. "Allow on <host> for This Answer", on every other card for a step on the page (`BrowserClickRules.frees`), also on the one
+// for something the page was stopped at. The person trusts this site for the answer: Pippa types, chooses and clicks without a
+// card, and the page may load and send as it does on any visit. Only words, addresses and structure still ask, every time:
+// sending a form that is no search, buying, deleting, signing out and the like, addresses that act, agreements, windows, files
+// and other sites. A page that lies about its buttons can use this yes; that is what trusting a site means.
+//
+// An address is loaded once for one yes, by the app never a second time. The new page starts without the block while the old
+// one stays blocked to its end (`WKBrowserSession.exempt`). An address acts by a whole word of its path (`actingWord`); that is
+// asked about also where a redirect leads there.
+//
 // What this does not stop, because nothing can tell it from reading or it needs no click:
 // - a request to read that changes something on the server. A site that acts on a plain GET can be reached this way: scripts,
 //   pictures and pages are still loaded with GET, also from an address like `/like?id=5` that a hostile page picks itself.
-//   For links and addresses Pippa loads herself the words are looked at (`BrowserClickRules.shows`, `acts`). Those lists are
-//   never complete, and they help with honest pages only;
+//   For links and addresses Pippa loads herself the words are looked at, which are never complete and help with honest pages;
 // - what goes through a connection that was open before the click (a WebSocket);
 // - what a page does without any click, and what the next page does: any open page can do that at any time;
-// - a page that tries again for the first time after a yes, on a page somebody typed into: it may send what the repeated
-//   click sends as well.
-// The yes belongs to one site (scheme, host and port), one conversation's page and one answer. It ends with the answer, on
-// Stop, and when the page leaves that site, also for a moment. It is given on the card only
-// (`PippaMCPHost.confirmBrowserClicks`), never by an argument, a page or a saved setting.
+// - a page of the same site that another conversation opens later, and that the held page then speaks to;
+// - what a page tries for the first time during a step that has a yes of its own.
 // Words of a page inside a sentence of Pippa's go through `BrowserWords.label`, so that no label can speak as Pippa.
 
 /// One interactive element of a snapshot. `value` is never set for sensitive (password or verification-code) fields.
@@ -186,7 +194,7 @@ public protocol BrowserOperating: Sendable {
     /// gives it back.
     func hand(conversation: String?, answered: Bool) async -> BrowserHand
     /// Stop: the step that is running ends where it is, like when the person takes the page.
-    func halt(conversation: String?) async
+    func halt(conversation: String?)
     /// What a step saved that ended without a page to tell it with. Each file is told once.
     func savedFiles(conversation: String?) async -> [BrowserFile]
 }
@@ -198,7 +206,7 @@ extension BrowserOperating {
     public func asks(about action: BrowserAction?, conversation: String?) async {}
     public func refused(conversation: String?) async {}
     public func hand(conversation: String?, answered: Bool) async -> BrowserHand { .pippas }
-    public func halt(conversation: String?) async {}
+    public func halt(conversation: String?) {}
     public func savedFiles(conversation: String?) async -> [BrowserFile] { [] }
 }
 
@@ -866,11 +874,9 @@ public struct PippaMCPBrowserTool: Sendable {
     /// One step in the browser. Stop ends it where it is, and what it saved gets its row and card however it ended.
     private func perform(_ action: BrowserAction, request: Request, browser: any BrowserOperating, detail: String, mutating: Bool) async -> Outcome {
         let conversation = conversation
-        guard let stop = writes.onStop({ Task { await browser.halt(conversation: conversation) } }) else { return Outcome(result: stopped, detail: detail) }
+        guard let stop = writes.onStop({ browser.halt(conversation: conversation) }) else { return Outcome(result: stopped, detail: detail) }
         defer { writes.forget(stop) }
-        var outcome = await BrowserStop.$isStopped.withValue({ [writes] in writes.snapshot.cancelled }) {
-            await act(action, request: request, browser: browser, detail: detail, mutating: mutating)
-        }
+        var outcome = await act(action, request: request, browser: browser, detail: detail, mutating: mutating)
         if let card = await keepFiles(await browser.savedFiles(conversation: conversation)) { outcome.result.card = card }
         return outcome
     }
@@ -999,7 +1005,7 @@ public struct PippaMCPBrowserTool: Sendable {
         guard hand == .returned else { return nil }
         if writes.snapshot.cancelled { return (stopped, "") }
         if request.action == "snapshot" { return nil }
-        guard let captured = try? await BrowserStop.$isStopped.withValue({ [writes] in writes.snapshot.cancelled }, operation: { try await browser.perform(.snapshot, conversation: conversation) }) else {
+        guard let captured = try? await browser.perform(.snapshot, conversation: conversation) else {
             return (Self.stale("The person used the page themselves. Call browse with action snapshot."), "")
         }
         if let page = URL(string: captured.url) { host.browserApprovals.arrived(at: page, conversation: conversation) }

@@ -81,7 +81,7 @@ struct BrowserLine: View {
                     .help(T("Stop the answer", table: "Browser"))
             } else {
                 if browser.isKeptBack {
-                    Text(T("Loading paused. Scroll or click to go on.", table: "Browser"))
+                    Text(T("Loading paused. Scroll or click.", table: "Browser"))
                         .font(Typo.footnote).foregroundStyle(Theme.ink2)
                         .lineLimit(2).multilineTextAlignment(.leading)
                         .help(T("After a click by Pippa this page may show things, but not load or send anything until you use it.", table: "Browser"))

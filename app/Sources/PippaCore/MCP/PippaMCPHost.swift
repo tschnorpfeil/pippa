@@ -59,8 +59,8 @@ public struct PippaMCPHost: Sendable {
     public var browser: (any BrowserOperating)?
     /// The person's OK before `browse` opens a new host or clicks, types or chooses. `nil`: nothing happens.
     public var confirmBrowser: (@Sendable (_ action: String, _ title: String, _ message: String) async -> Bool)?
-    /// The same card with a third button, a yes for the clicks on the page's site during this answer (BrowserSteps.swift).
-    /// `nil`: `browse` asks for every click.
+    /// The same card with a third button `standing`, one of the two yeses for the page's site during this answer
+    /// (PippaMCPBrowser.swift). `nil`: `browse` asks for every step.
     public var confirmBrowserClicks: (@Sendable (_ action: String, _ title: String, _ message: String, _ standing: String) async -> BrowserClickAnswer)?
     /// How long a step waits while the person has the page, before the answer goes on without it.
     public var browserPatience: Duration = .seconds(120)

@@ -92,11 +92,6 @@ public enum BrowserHand: Sendable, Equatable {
 /// The person's answer on a card that offers a longer yes.
 public enum BrowserClickAnswer: Sendable, Equatable { case no, once, forThisAnswer }
 
-/// Whether the answer a step belongs to was stopped. The tool says so to everything the step calls; it never turns back.
-public enum BrowserStop {
-    @TaskLocal public static var isStopped: @Sendable () -> Bool = { false }
-}
-
 extension PippaMCPBrowserTool {
     /// Whether a page may load `url` by itself after a covered click on `page`: the same site and an address that only shows
     /// something, as for a link.
@@ -223,9 +218,8 @@ enum BrowserClickRules {
     static func acts(_ url: URL) -> Bool { actingWord(in: url) != nil }
 
     /// The word in the path or the query that says the address does something, as it stands there: "sign_out", "kuendigen".
-    /// Whole words only, and verbs only: `/warenkorb`, `/bestellungen` and `/deleted-scenes` show something. In a longer name the
-    /// first or the last word is the verb; the others are a title, like `/how-to-delete-a-branch`. What somebody searches for does
-    /// nothing.
+    /// Whole words only, and verbs only: `/warenkorb`, `/bestellungen` and `/deleted-scenes` show something. In a name of more than
+    /// three words only the first and the last can be the verb; the others are a title. What somebody searches for does nothing.
     static func actingWord(in url: URL) -> String? {
         let steps = url.path(percentEncoded: false).split(separator: "/").map(String.init)
         for step in steps { if let word = verb(in: step) { return word } }
@@ -246,9 +240,9 @@ enum BrowserClickRules {
 
     /// Words stand between signs, and where a small letter meets a capital one: `addItem`.
     private static func verb(in name: String) -> String? {
-        let name = name.precomposedStringWithCanonicalMapping, words = name.matches(of: /\p{Lu}*\p{Ll}+|\p{Lu}+|\p{N}+/).map { $0.range }
+        let name = name.precomposedStringWithCanonicalMapping, words = name.matches(of: /\p{Lu}?\p{Ll}+|\p{Lu}+(?!\p{Ll})/).map { $0.range }
         guard let first = words.first, let last = words.last, !isWord(String(name[first]), of: "how|what|why|when|where|wie|was|warum|wann|wo") else { return nil }
-        for word in Set([first, last]) where isWord(String(name[word]), of: commands) { return String(name[word]) }
+        for word in words.count > 3 ? [first, last] : words where isWord(String(name[word]), of: commands) { return String(name[word]) }
         // Two words that are one: "log-out", "sign_off".
         for pair in [words.prefix(2), words.suffix(2)] where pair.count == 2 {
             if isWord(pair.map { String(name[$0]) }.joined(), of: "(log|sign)(out|off)|opt(in|out)|checkout") { return String(name[pair.first!.lowerBound..<pair.last!.upperBound]) }

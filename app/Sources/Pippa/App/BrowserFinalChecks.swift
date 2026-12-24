@@ -75,16 +75,28 @@ extension BrowserChecks {
         }
 
         // Stop and the person's hand count for good.
-        for (name, end) in [("while the answer is settled", true), ("while the answer goes on", false)] {
+        for (name, isOver) in [("while the answer is settled", true), ("while the answer goes on", false)] {
             group {
-                let w = world("stop\(end)")
-                await w.open(site + "/trap/slowpart?\(end)")
+                let w = world("stop\(isOver)")
+                await w.open(site + "/trap/slowpart?\(isOver)")
                 w.allowClicks()
-                w.whileAsking = { if w.offers == 1 { Task { @MainActor in for _ in 0..<400 { if w.tab.hold?.isLifted == true { break }; await pause(2) }; w.turn.cancelWrites(); if end { w.turns.end(w.turn); w.pool.endWork() } } } }
+                var isAtOnce = false
+                w.whileAsking = {
+                    guard w.offers == 1 else { return }
+                    Task { @MainActor in
+                        // Between the yes and the click lie a few milliseconds: no pause in here.
+                        let end = ContinuousClock.now + .seconds(5)
+                        while w.tab.hold?.isLifted != true, ContinuousClock.now < end { await Task.yield() }
+                        let before = w.tab.halts
+                        w.turn.cancelWrites()
+                        isAtOnce = w.tab.halts > before
+                        if isOver { w.turns.end(w.turn); w.pool.endWork() }
+                    }
+                }
                 let step = await w.click("Preise")
-                let before = lab.got("GET shop.example.org/part?\(end)")
+                let before = lab.got("GET shop.example.org/part?\(isOver)")
                 await pause(700)
-                return [said(w.offers == 1 && lab.got("GET shop.example.org/part?\(end)") == before && step.status == "cancelled" && before == 0, "Stop during the repeated step, \(name): the click is not done", "\(before) \(w.asked) \(step.text)")]
+                return [said(isAtOnce && w.offers == 1 && lab.got("GET shop.example.org/part?\(isOver)") == before && step.status == "cancelled" && before == 0, "Stop during the repeated step, \(name): the click is not done", "\(before) \(w.asked) \(step.text)")]
             }
         }
         group {
@@ -98,6 +110,25 @@ extension BrowserChecks {
             await pause(2600)
             let typed = await note(w)
             return [said(typed == "Von Hand" && w.pool.currentURL?.absoluteString == page && result.status == "stale_ref", "Take Over while a page is loading ends the load, and what the person types stays", "\(typed) \(w.pool.currentURL?.absoluteString ?? "") \(result.text)")]
+        }
+        for isAllowed in [false, true] {
+            // WebKit was told to load, and the load has not begun: while the address is looked up, and right after.
+            group {
+                let w = world("begin\(isAllowed)"), page = site + "/trap/plain?begin\(isAllowed)", next = "/slow?begin\(isAllowed)"
+                await w.open(page)
+                var lookups = 0
+                w.pool.resolvesToPrivateAddress = { _ in await MainActor.run { lookups += 1 }; try? await Task.sleep(for: .milliseconds(200)); return false }
+                let open = Task { @MainActor in await w.browse(["action": "open", "url": site + next]) }
+                let end = ContinuousClock.now + .seconds(20)
+                while ContinuousClock.now < end, lookups < 2 || isAllowed && w.tab.pendingPolicyDecisions > 0 { await Task.yield() }
+                let isEarly = w.tab.arriving.isEmpty
+                w.pool.takeOver()
+                await types(w)
+                _ = await open.value
+                await pause(2600)
+                let typed = await note(w), isRight = typed == "Von Hand" && w.pool.currentURL?.absoluteString == page && !w.pool.isLoading && w.tab.ending.isEmpty
+                return [said(isEarly && isRight && (isAllowed || lab.got("GET shop.example.org" + next) == 0), "Take Over \(isAllowed ? "in the moment before a load begins" : "while its address is looked up") ends it, and the bar shows the page that is there", "\(isEarly) \(typed) \(w.pool.currentURL?.absoluteString ?? "") \(w.pool.isLoading) \(w.tab.ending.count) \(lab.got("GET shop.example.org" + next))")]
+            }
         }
         group {
             let w = await held("load-held")
@@ -164,14 +195,14 @@ extension BrowserChecks {
             await w.open(site + "/trap/late?hand")
             w.allowClicks()
             let step = Task { @MainActor in await w.click("Preise") }
-            _ = await until { w.tab.isHeld }
-            await pause(200)
+            _ = await until { await (w.script("document.getElementById('out').textContent") as? String)?.isEmpty == false }
             key(w.tab.webView)
             _ = await step.value
             await pause(1200)
-            let first = lab.got("POST shop.example.org/spaeter?hand"), isHeld = w.tab.isHeld
+            let isTold = await until { w.pool.isKeptBack }, first = lab.got("POST shop.example.org/spaeter?hand"), isHeld = w.tab.isHeld
             key(w.tab.webView)
-            return [said(w.pool.isPaused && first == 0 && isHeld && w.tab.hold == nil, "the key that interrupts her does not let out what her click had planned; the next one frees the page", "\(first) \(isHeld)")]
+            return [said(isTold && !w.pool.isKeptBack, "the bar says that the page wanted to load something, until it may", "\(isTold) \(w.pool.isKeptBack)"),
+                    said(w.pool.isPaused && first == 0 && isHeld && w.tab.hold == nil, "the key that interrupts her does not let out what her click had planned; the next one frees the page", "\(first) \(isHeld)")]
         }
         group {
             let w = await held("wheel", "/trap/scrolls")
@@ -188,23 +219,27 @@ extension BrowserChecks {
         }
 
         // Pages that are busy, and pages that send for another.
-        group {
-            let w = world("busy")
-            w.pool.answerLimit = .milliseconds(500)
-            await w.open(site + "/trap/busy")
-            await types(w)
-            w.allowClicks()
-            let step = Task { @MainActor in await w.click("Preise") }
-            _ = await until { w.tab.isHeld }
-            await pause(400)
-            let begin = ContinuousClock.now
-            w.pool.takeOver()
-            _ = await step.value
-            let took = ContinuousClock.now - begin, isTold = await until(4) { w.pool.isStuck }
-            let isBack = await until(20) { !w.pool.isStuck }
-            let typed = await note(w)
-            return [said(took < .seconds(2) && isTold && isBack && w.pool.trouble == nil && w.pool.isPaused, "Take Over works at once on a page that is busy, a line says that it does not answer, and goes when it does", "\(took) \(isTold) \(isBack)"),
-                    said(typed == "Von Hand", "a busy page is never ended by itself", typed)]
+        for isBefore in [false, true] {
+            group {
+                let w = world("busy\(isBefore)")
+                w.pool.answerLimit = .milliseconds(500)
+                await w.open(site + "/trap/busy")
+                await types(w)
+                w.allowClicks()
+                let tab = await w.browse(["action": "snapshot"]).ref("Preise")
+                if isBefore { _ = await w.script("setTimeout(() => { const start = Date.now(); while (Date.now() - start < 6000) {} }, 50); 1"); await pause(100) }
+                let step = Task { @MainActor in await w.browse(["action": "click", "ref": tab]) }
+                _ = await until { w.tab.isHeld }
+                await pause(400)
+                let begin = ContinuousClock.now
+                w.pool.takeOver()
+                _ = await step.value
+                let took = ContinuousClock.now - begin, isTold = await until(4) { w.pool.isStuck }
+                let isBack = await until(20) { !w.pool.isStuck }
+                let typed = await note(w)
+                return [said(took < .seconds(2) && isTold && isBack && w.pool.trouble == nil && w.pool.isPaused, "Take Over works at once on a page that is busy \(isBefore ? "before" : "after") her click, a line says that it does not answer, and goes when it does", "\(took) \(isTold) \(isBack)"),
+                        said(typed == "Von Hand", "a page busy \(isBefore ? "before" : "after") her click is never ended by itself", typed)]
+            }
         }
         group {
             let w = world("channel")

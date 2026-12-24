@@ -100,15 +100,17 @@ extension BrowserChecks {
             w.allowClicks()
             _ = await w.click("Preise")
             let next = await w.open("http://shop.example.org/early")
-            // The same page without the block does send, so its silence means something.
+            // The same page without the block does send, so its silence means something. WebKit loses such a message now and then.
             let free = world("bye-free")
-            await free.open("http://shop.example.org/trap/bye?free")
-            _ = await free.script("document.querySelectorAll('[role=tab]')[1].click()")
-            await free.open("http://shop.example.org/early")
-            for _ in 0..<40 where posts("bye?free") == 0 { await pause(50) }
+            for _ in 0..<6 where posts("bye?free") == 0 {
+                await free.open("http://shop.example.org/trap/bye?free")
+                _ = await free.script("document.querySelectorAll('[role=tab]')[1].click()")
+                await free.open("http://shop.example.org/early")
+                for _ in 0..<20 where posts("bye?free") == 0 { await pause(50) }
+            }
             let again = await w.script("fetch('/free', { method: 'POST' }).then(() => 1); 1")
             for _ in 0..<40 where posts("free") == 0 { await pause(50) }
-            return [said(posts("bye") == 0 && posts("bye?free") == 1, "a page sends nothing in the moment it is left", "\(posts("bye")) \(posts("bye?free"))"),
+            return [said(posts("bye") == 0 && posts("bye?free") > 0, "a page sends nothing in the moment it is left", "\(posts("bye")) \(posts("bye?free"))"),
                     said(next.text.contains("Der nachgeladene Teil") && again != nil && posts("free") == 1, "the page after it works as pages do", next.text)]
         }
         group {

@@ -11,21 +11,25 @@ enum BrowserChecks {
         let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("pippa-browser-checks-" + UUID().uuidString, isDirectory: true)
         try? FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: scratch) }
-        // Each group has a server and browsers of its own, so they run at the same time.
-        let groups: [(String, (BrowserLab, URL) async -> [(Bool, String)])] = [
-            ("held", held), ("sending", sending), ("guards", guards), ("later", later), ("hanging", hanging), ("lasting", lasting), ("everyday", everyday), ("covered", covered), ("hands", hands), ("person", person), ("files", files), ("panel", panel),
+        // Each group has a server and browsers of its own, so they run at the same time, but not all: one process that serves seventy
+        // pages is late for each of them, and what is measured then is this Mac.
+        let waves: [[(String, (BrowserLab, URL) async -> [(Bool, String)])]] = [
+            [("held", held), ("sending", sending), ("guards", guards), ("later", later)], [("lasting", lasting), ("covered", covered)],
+            [("hanging", hanging), ("everyday", everyday), ("hands", hands), ("person", person), ("files", files), ("panel", panel)],
         ]
-        let running = groups.map { name, group in
-            Task { @MainActor () -> [(Bool, String)] in
-                guard let lab = await BrowserLab.start(BrowserLabPages.answer) else { return [(false, "browser lab: the local server starts")] }
-                defer { lab.stop() }
-                let folder = scratch.appendingPathComponent(name, isDirectory: true)
-                try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                return await group(lab, folder)
+        for wave in waves {
+            let running = wave.map { name, group in
+                Task { @MainActor () -> [(Bool, String)] in
+                    guard let lab = await BrowserLab.start(BrowserLabPages.answer) else { return [(false, "browser lab: the local server starts")] }
+                    defer { lab.stop() }
+                    let folder = scratch.appendingPathComponent(name, isDirectory: true)
+                    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                    return await group(lab, folder)
+                }
             }
-        }
-        for group in running {
-            for (isRight, name) in await group.value { print((isRight ? "✓ " : "✗ ") + "browser: " + name); failures += isRight ? 0 : 1 }
+            for group in running {
+                for (isRight, name) in await group.value { print((isRight ? "✓ " : "✗ ") + "browser: " + name); failures += isRight ? 0 : 1 }
+            }
         }
         print(failures == 0 ? "Browser checks passed." : "Browser checks failed: \(failures)")
         return failures == 0 ? 0 : 1
@@ -117,7 +121,9 @@ enum BrowserChecks {
         // A list that loads more when its end comes into sight.
         await w.open("http://shop.example.org/lazy")
         let first = await w.browse(["action": "scroll", "value": "end"])
-        let second = await w.browse(["action": "scroll", "value": "end"])
+        var second = await w.browse(["action": "scroll", "value": "end"])
+        // What the list loads may take longer than a step waits for it.
+        for _ in 0..<3 where (second.data["view"] as? String)?.contains("Eintrag 40") != true { second = await w.browse(["action": "scroll", "value": "end"]) }
         add(first.done && second.done && lab.got("GET shop.example.org/more?from=20") == 1 && lab.got("GET shop.example.org/more?from=40") == 1
             && (second.data["view"] as? String)?.contains("Eintrag 40") == true && w.asked == ["open"], "scrolling a lazy list loads more of it, and shows what is on screen", first.text + second.text + "\(lab.requests.map(\.line))")
         let down = await w.browse(["action": "scroll", "value": "top"]), view = down.data["view"] as? String ?? ""

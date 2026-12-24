@@ -162,8 +162,7 @@ extension WKBrowserSession {
         tab.halts += 1
         for case let view? in [tab.webView, tab.popupWebView] {
             view.evaluateJavaScript("window.__pippaHalts = \(tab.halts)", in: nil, in: world) { _ in }
-            // A page she was loading does not come any more. One that is there stays, with everything in it.
-            if tab.arriving.contains(ObjectIdentifier(view)) || tab.awaitingViews.contains(ObjectIdentifier(view)) { view.stopLoading() }
+            endLoad(of: view, in: tab)
         }
         tab.awaitingViews.removeAll()
         // The step does not wait for a page that is busy.
@@ -171,7 +170,11 @@ extension WKBrowserSession {
         Task { await self.check(tab) }
     }
 
-    func halt(conversation: String?) async { if let tab = tabs[key(for: conversation)] { halt(tab) } }
+    /// Stop. Pressed in the window it counts before anything else happens there: no step comes in between.
+    nonisolated func halt(conversation: String?) {
+        @MainActor func now() { if let tab = tabs[key(for: conversation)] { halt(tab) } }
+        if Thread.isMainThread { MainActor.assumeIsolated { now() } } else { Task { @MainActor in now() } }
+    }
 
     func takeOver() {
         guard let tab = tabs[displayedKey] else { return }

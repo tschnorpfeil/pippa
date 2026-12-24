@@ -70,7 +70,7 @@
 "Right Arrow" = "Pfeil nach rechts";
 "Allow clicks on this site for this answer" = "Klicks auf dieser Website für diese Antwort erlauben";
 "Allow on %@ for This Answer" = "Auf %@ für diese Antwort erlauben";
-"Allowed for this answer, Pippa types, chooses and clicks on this site without asking, and the page may load and send. Sending a form, buying, booking, deleting, signing out and the like still ask." = "Dann tippt, wählt und klickt Pippa für diese Antwort auf dieser Website ohne Nachfrage, und die Seite darf laden und senden. Formular senden, Kaufen, Buchen, Löschen, Abmelden und Ähnliches fragen weiter.";
+"Allowed for this answer, Pippa types, chooses and clicks on this site without asking, and the page may load and send. Sending a form, buying, booking, deleting, signing out and the like still ask." = "Erlaubst du es für diese Antwort, tippt, wählt und klickt Pippa auf dieser Website ohne Nachfrage, und die Seite darf laden und senden. Bevor sie ein Formular sendet, etwas kauft, bucht, löscht oder sich abmeldet, fragt sie weiter.";
 "Allowing clicks on this site covers links, tabs, menus, further pages and refusing cookies. Everything else still asks." = "Klicks auf dieser Website: Das gilt für Links, Tabs, Menüs, weitere Seiten und das Ablehnen von Cookies. Bei allem anderen fragt Pippa weiter.";
 "On %@, Pippa clicked “%@”." = "Pippa hat auf %@ „%@“ angeklickt.";
 "On %@, Pippa pressed %@." = "Pippa hat auf %@ diese Taste gedrückt: %@.";

@@ -216,7 +216,8 @@ func runMCPBrowserStepChecks() async {
 
     await checkAsync("MCP browse steps: an address acts by a whole word of its path, and the card names that word") {
         let acting = ["users/sign_out": "sign_out", "log-out": "log-out", "signoff": "signoff", "account/log_out": "log_out", "Sign-Out": "Sign-Out", "sign-off": "sign-off", "item/5/hide": "hide", "beende-abo": "beende", "account/close": "close",
-                      "cart/addItem": "add", "cart/delete-now": "delete", "vertrag/k%C3%BCndigen": "kündigen", "user_account_delete": "delete", "konto-endgueltig-loeschen": "loeschen"]
+                      "cart/addItem": "add", "cart/delete-now": "delete", "vertrag/k%C3%BCndigen": "kündigen", "user_account_delete": "delete", "konto-endgueltig-loeschen": "loeschen",
+                      "item-delete-5": "delete", "user-delete-account": "delete", "api/HTMLDelete": "Delete", "DELETE": "DELETE", "cart_item_remove_12": "remove"]
         let showing = ["things-to-do-in-berlin", "portal/start.do", "blog/how-to-order-parts", "news/bundestag-stimmt-ab-abstimmung", "ratgeber/kuendigung-mietvertrag", "questions/how-to-delete-a-branch", "wiki/Undeleted",
                        "sendung/heute", "buchung/uebersicht", "kaufhaus/koeln", "film/deleted-scenes", "address/12", "loeschwasser", "setup", "de/start", "orders", "kaufvertrag"]
         for (path, word) in acting {

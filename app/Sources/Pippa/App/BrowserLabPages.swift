@@ -155,12 +155,13 @@ enum BrowserLabPages {
 
     /// A tab list whose second tab does `kind`.
     private static func trap(_ kind: String) -> BrowserLab.Reply {
+        // WebKit keeps no page with a worker in memory for "Back".
         // Plain addresses: no word in them says what they do, so only what the page does can stop it.
         let form = "<form id=f method=post action=/weiter><input type=hidden name=item value=1></form><form id=g method=get action=/angebot><input type=hidden name=plan value=gold></form><iframe src=/payframe></iframe>"
         let act = [
             "post": "document.getElementById('f').submit()",
             "submit": "document.getElementById('g').requestSubmit()",
-            "late": "setTimeout(() => fetch('/spaeter' + location.search, { method: 'POST' }), 700)",
+            "late": "document.getElementById('out').textContent = 'Preise ab 3 Euro'; setTimeout(() => fetch('/spaeter' + location.search, { method: 'POST' }), 700)",
             "formlate": "document.getElementById('out').textContent = 'Preise ab 3 Euro'; setTimeout(() => document.getElementById('f').submit(), 900)",
             "awaylate": "document.getElementById('out').textContent = 'Preise ab 3 Euro'; setTimeout(() => { location.href = 'http://other.example.net/spaeter' }, 1500)",
             "opener": "opener.postMessage('go', '*'); setTimeout(() => { location.href = '/early' }, 50)",
@@ -184,7 +185,7 @@ enum BrowserLabPages {
             "socket": "new WebSocket('ws://shop.example.org/socket')",
             "goes": "location.href = '/early'",
             "plain": "document.getElementById('out').textContent = 'Preise ab 3 Euro'",
-            "wakes": "document.getElementById('out').textContent = 'Preise ab 3 Euro'; setTimeout(() => fetch('/woke' + location.search, { method: 'POST' }), 1200)",
+            "wakes": "document.getElementById('out').textContent = 'Preise ab 3 Euro'; setInterval(() => fetch('/woke' + location.search, { method: 'POST' }).catch(() => {}), 300)",
             "slowpart": "fetch('/part' + location.search)",
             "counts": "document.getElementById('out').textContent = 'Preise ab 3 Euro'; const go = () => fetch('/count' + location.search, { method: 'POST' }).catch(() => setTimeout(go, 100)); go()",
             "scrolls": "document.getElementById('out').textContent = 'Preise ab 3 Euro'",
@@ -201,7 +202,7 @@ enum BrowserLabPages {
         ][kind] ?? ""
         return .html("""
         <h1>Laden</h1>\(form)
-        <div role=tablist><button role=tab aria-selected=true>Übersicht</button><button role=tab aria-selected=false onclick="\(act)">Preise</button></div><label>Notiz <input name=note></label><p id=out></p>\(extra)<script>const worker = new Worker('/worker.js')</script>
+        <div role=tablist><button role=tab aria-selected=true>Übersicht</button><button role=tab aria-selected=false onclick="\(act)">Preise</button></div><label>Notiz <input name=note></label><p id=out></p>\(extra)\(["wakes"].contains(kind) ? "" : "<script>const worker = new Worker('/worker.js')</script>")
         """, title: "Laden")
     }
 }

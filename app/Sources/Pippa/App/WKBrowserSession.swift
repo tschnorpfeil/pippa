@@ -67,7 +67,7 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
         var exempt: [ObjectIdentifier: Set<String>] = [:]
         var comingExempt: [ObjectIdentifier: Set<String>] = [:]
         /// The person's or Pippa's own way out of the page, until the next one is there.
-        var leaves: WKNavigationType?
+        var leaves: WKNavigationType? { didSet { if leaves != nil { ending = [] } } }
         /// Counts where the person wanted to go: what they wanted last counts.
         var wishes = 0
         /// Scripts of hers the page has not answered yet.
@@ -75,9 +75,11 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
         /// Counts how often Stop or the person's hand ended a step. A step that began before the last time is over, whatever
         /// happens after.
         var halts = 0
-        var isHalted: Bool { BrowserStop.isStopped() || WKBrowserSession.begun.map { $0 != halts } ?? false }
+        var isHalted: Bool { WKBrowserSession.begun.map { $0 != halts } ?? false }
         /// Views with a page on its way that has not arrived.
         var arriving: Set<ObjectIdentifier> = []
+        /// Views whose next load was ended before it began (`endLoad`).
+        var ending: Set<ObjectIdentifier> = []
         /// The page does not answer. It stays, until it does or until the person ends it.
         var isStuck = false
         /// The address each view shows, set when its page arrives.
@@ -318,6 +320,7 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
         tab.preapprovedPopupURL = nil
         tab.awaitingViews.removeAll()
         tab.arriving.removeAll()
+        tab.ending.removeAll()
         tab.activeNavigations.removeAll()
     }
 
@@ -553,7 +556,19 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
             await loadManually(url, in: tab)
         }
     }
-    func stop() { tabs[displayedKey]?.shownView?.stopLoading() }
+    func stop() { if let tab = tabs[displayedKey], let view = tab.shownView, !endLoad(of: view, in: tab) { view.stopLoading() } }
+
+    /// Ends the load of a page that is on its way; a page that is there stays, with everything in it. Before a load has begun
+    /// `stopLoading` does not end it for certain: WebKit goes on showing its address, and it may still come (macOS 27.2). So it is
+    /// refused when WebKit asks about it, or stopped in the moment it begins.
+    @discardableResult
+    func endLoad(of view: WKWebView, in tab: Tab) -> Bool {
+        let id = ObjectIdentifier(view)
+        if tab.arriving.contains(id) { view.stopLoading(); return true }
+        guard tab.awaitingViews.contains(id) || tab.ending.contains(id) else { return false }
+        tab.ending.insert(id)
+        return true
+    }
 
     func setProblem(_ problem: String?, in tab: Tab, _ trouble: BrowserTrouble? = nil) {
         tab.navigationProblem = problem
@@ -982,6 +997,7 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
         }
         let isPopup = navigationAction.targetFrame == nil
         let mainFrame = navigationAction.targetFrame?.isMainFrame ?? true
+        if mainFrame, !isPopup, tab.ending.remove(viewID) != nil, [.other, .backForward, .reload].contains(navigationAction.navigationType) { return .cancel }
         guard holds(navigationAction, to: url, in: tab, view: webView) else {
             if !hasActiveForView { tab.awaitingViews.remove(viewID) }
             return .cancel
@@ -997,7 +1013,7 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
         guard await allowNavigation(url, in: tab, mainFrame: mainFrame, isPopup: isPopup, confirmHost: !skipConfirm), !mainFrame && !isPopup || tab.halts == halts,
               tab.webView === webView || tab.popupWebView === webView else {
             let stillActive = !(tab.activeNavigations[viewID]?.isEmpty ?? true)
-            if mainFrame && !isPopup && !stillActive { tab.awaitingViews.remove(viewID); tab.leaves = nil }
+            if mainFrame && !isPopup { tab.ending.remove(viewID); if !stillActive { tab.awaitingViews.remove(viewID); tab.leaves = nil } }
             // A popup whose first page is refused (still empty or about:blank) closes again, back to its tab.
             if webView === tab.popupWebView, Self.pageURL(webView) == nil { closePopupView(of: tab) }
             return .cancel
@@ -1094,6 +1110,7 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
         let viewID = ObjectIdentifier(webView)
         tab.awaitingViews.remove(viewID)
         tab.arriving.insert(viewID)
+        if tab.ending.remove(viewID) != nil { webView.stopLoading() }
         if let navigation { tab.activeNavigations[viewID, default: []].insert(ObjectIdentifier(navigation)) }
         sync(tab, from: webView)
     }

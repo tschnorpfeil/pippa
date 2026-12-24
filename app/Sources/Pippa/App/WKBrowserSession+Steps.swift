@@ -280,6 +280,8 @@ extension WKBrowserSession {
     /// Every script of Pippa's goes through here. `nil`: the page answered with nothing, or not in time. The step ends then, the
     /// page stays.
     func ask(_ view: WKWebView, _ script: String, _ arguments: [String: Any] = [:]) async -> [String: Any]? {
+        // After Stop and Take Over no step asks the page anything more: it would wait for a page that is busy.
+        if tab(of: view)?.isHalted == true { return nil }
         let reply = await reply(of: view, script, arguments, within: scriptLimit)
         if !reply.isIn, let tab = tab(of: view), !tab.isHalted { tab.isStuck = true; publish() }
         return reply.value
