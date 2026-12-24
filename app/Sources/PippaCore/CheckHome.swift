@@ -14,11 +14,16 @@ public enum CheckHome {
     /// The home folder of such a run.
     static var folder: URL? { ProcessInfo.processInfo.environment[marker].map { URL(fileURLWithPath: $0, isDirectory: true) } }
 
-    /// In such a run: the person's own folders. An AI in it may work out where they are, and no tool may follow it there.
+    /// In such a run: what lies in the person's own home folder. An AI in it may work out where they are, and no tool may follow it there.
     static func personsFolders(_ environment: [String: String]) -> [URL] {
         guard environment[marker] != nil, let entry = getpwuid(getuid()), let path = entry.pointee.pw_dir else { return [] }
         let home = URL(fileURLWithPath: String(cString: path), isDirectory: true)
-        return ["Desktop", "Documents", "Downloads", "Library", "Movies", "Music", "Pictures", "Public", ".pi", ".ssh"].map { home.appendingPathComponent($0, isDirectory: true) }
+        // Everything there except the folder this program runs from: it brings skills and tools of its own.
+        let program = Bundle.main.bundleURL.resolvingSymlinksInPath().pathComponents, up = home.pathComponents
+        let own = program.starts(with: up) ? program.dropFirst(up.count).first : nil
+        let there = (try? FileManager.default.contentsOfDirectory(atPath: home.path)) ?? []
+        return Set(there + ["Desktop", "Documents", "Downloads", "Library", ".pi", ".ssh"]).subtracting([own].compactMap { $0 }).sorted()
+            .map { home.appendingPathComponent($0) }
     }
 
     /// This process is such a run, whether or not `enter` was reached.

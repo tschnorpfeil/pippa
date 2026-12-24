@@ -155,7 +155,7 @@ final class ChatModel: ObservableObject {
     let wordsGrew = PassthroughSubject<Void, Never>()
     /// New thinking is not on screen yet (`thought`).
     private var thinkingRedraw: Task<Void, Never>?
-    @Published var currentID: String? { didSet { saveTyped(); ReadAloud.shared.recheck() } }
+    @Published var currentID: String? { didSet { ReadAloud.shared.recheck() } }
     struct SavedDraft {
         var input: ShareComposer
         var problem: String?
@@ -369,6 +369,8 @@ final class ChatModel: ObservableObject {
             draftRows.remove(id)
             conversations.removeAll { $0.id == id }
             browser.renameConversation(id, to: nil)
+            // Another page is open beside the empty conversation already: this one ends with its draft.
+            browser.forgetConversation(id)
             return
         }
         guard !carrying, !composer.isEmpty || (currentID != nil && problem != nil) else { return }
@@ -1336,12 +1338,12 @@ final class ChatModel: ObservableObject {
         save(id)
     }
 
-    /// What is typed into an answer goes to disk once the typing pauses (`saveSoon`), or before anything ends or leaves it.
+    /// What is typed into an answer goes to disk within half a second, not with every letter, and before anything ends.
     private var typed: (id: String, saves: Task<Void, Never>)?
 
     func saveSoon(_ id: String) {
-        if typed?.id != id { saveTyped() }
-        typed?.saves.cancel()
+        guard typed?.id != id else { return }
+        saveTyped()
         typed = (id, Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(500))
             if !Task.isCancelled { self?.saveTyped() }

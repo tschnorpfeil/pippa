@@ -94,8 +94,8 @@
 "Delete Cookies and Sign-Ins…" = "Delete Cookies and Sign-Ins…";
 "Delete cookies and sign-ins of %@?" = "Delete cookies and sign-ins of %@?";
 "Delete cookies and sign-ins of all websites?" = "Delete cookies and sign-ins of all websites?";
-"Everything stored for it in Pippa’s browser is deleted, and you’ll be signed out there. You can’t undo this." = "Everything stored for it in Pippa’s browser is deleted, and you’ll be signed out there. You can’t undo this.";
-"Everything websites stored in Pippa’s browser is deleted, and you’ll be signed out of all of them. You can’t undo this." = "Everything websites stored in Pippa’s browser is deleted, and you’ll be signed out of all of them. You can’t undo this.";
+"Everything stored for it in Pippa’s browser is deleted, and you’ll be signed out there. Open pages load again, and what you typed in them is lost. You can’t undo this." = "Everything stored for it in Pippa’s browser is deleted, and you’ll be signed out there. Open pages load again, and what you typed in them is lost. You can’t undo this.";
+"Everything websites stored in Pippa’s browser is deleted, and you’ll be signed out of all of them. Open pages load again, and what you typed in them is lost. You can’t undo this." = "Everything websites stored in Pippa’s browser is deleted, and you’ll be signed out of all of them. Open pages load again, and what you typed in them is lost. You can’t undo this.";
 "Not everything was deleted" = "Not everything was deleted";
 "Quit Pippa, open her again and try once more." = "Quit Pippa, open her again and try once more.";
 "Cookies and sign-ins of all websites" = "Cookies and sign-ins of all websites";

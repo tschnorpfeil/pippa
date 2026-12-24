@@ -55,7 +55,7 @@ extension AnswerChecks {
     }
     static func shape(_ messages: [ChatMessage]?) -> [String] { (messages ?? []).map { $0.text + ($0.error == nil ? "" : "!") } }
 
-    /// A draft corrected letter by letter: written once the typing pauses, and before anything that ends or leaves it.
+    /// A draft corrected letter by letter: written every half second, also when the typing never pauses, and before anything ends.
     private static func typing(_ check: (Bool, String) -> Void) async {
         let home = Home(Pippa.supportDirectory.deletingLastPathComponent().appendingPathComponent("typing", isDirectory: true)), chat = await home.chat()
         let answer = answered("Hier:\n\n```draft\nErster Text\n```"), file = home.conversations.appendingPathComponent("edit.json")
@@ -67,11 +67,12 @@ extension AnswerChecks {
         func type(_ text: String) { chat.edit(DraftEdit(block: 1, source: "Erster Text", to: "", subject: "", body: text), in: answer.id) }
         func isThere(_ text: String) -> Bool { chat.store.flush(); return home.saved("edit").last?.contains(text) == true }
         let words = "Ein neuer Text, Wort für Wort"
-        for end in 1...words.count { type(String(words.prefix(end))); look(); try? await Task.sleep(for: .milliseconds(10)) }
-        let meanwhile = written
+        let begin = ContinuousClock.now
+        for end in 1...words.count { type(String(words.prefix(end))); look(); try? await Task.sleep(for: .milliseconds(50)) }
+        let meanwhile = written, halves = Int((ContinuousClock.now - begin) / .milliseconds(500))
         for _ in 0..<150 where !isThere(words) { try? await Task.sleep(for: .milliseconds(20)) }
         look()
-        check(meanwhile <= 2 && written <= meanwhile + 1 && isThere(words), "a draft is not saved with every letter but once the typing pauses (\(meanwhile) times while typing, \(written) in all, \(home.saved("edit").last ?? "-"))")
+        check((1...halves + 1).contains(meanwhile) && written <= meanwhile + 1 && isThere(words), "a draft is saved every half second, not with every letter, also when the typing never pauses (\(meanwhile) times while typing, \(written) in all, \(home.saved("edit").last ?? "-"))")
         let ends: [(String, () -> Void)] = [
             ("another conversation", { chat.select("other") }), ("a new conversation", { chat.newConversation() }),
             ("quitting", { NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: nil) }),
@@ -81,6 +82,7 @@ extension AnswerChecks {
             let text = "Fassung \(index)"
             type(text)
             act()
+            if name != "quitting" { for _ in 0..<150 where !isThere(text) { try? await Task.sleep(for: .milliseconds(20)) } }
             check(isThere(text), "\(name) saves what was typed a moment ago")
         }
         chat.select("edit")

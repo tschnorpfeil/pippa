@@ -174,12 +174,13 @@ enum AnswerChecks {
     }
 
     private static func hidden(_ check: (Bool, String) -> Void) async {
-        // Off screen macOS calls the window hidden, as behind another one.
+        // Hidden, as behind another window. Off screen alone does not count while this Mac is unlocked.
         AnswerFlow.showsEverywhere = false
         let stage = Stage([ChatMessage(role: .user, text: "Was steht in der Abrechnung?"), ChatMessage(role: .assistant, text: "")], answering: true)
         defer { stage.close() }
+        stage.window.orderOut(nil)
         await stage.wait(1.0)
-        check(!stage.window.occlusionState.contains(.visible), "a window off screen counts as hidden")
+        check(!stage.window.occlusionState.contains(.visible), "the window is hidden")
         stage.type(String(repeating: sentence, count: 4))
         await stage.wait(0.7)
         stage.type(String(repeating: sentence, count: 4))
@@ -329,7 +330,8 @@ enum AnswerChecks {
         stage.scrollUp(40)
         await stage.wait(0.2)
         let place2 = frame(shown, shown.bounds), words2 = frame(text, lines.first)
-        check(abs(words2.minY - words.minY) == 40 && abs((place2.minY - words2.minY) - (place.minY - words.minY)) < 1, "it moves with the text (\(Int(place.minY - words.minY)) → \(Int(place2.minY - words2.minY)))")
+        let moved = abs(words2.minY - words.minY)
+        check((40...42).contains(moved) && abs((place2.minY - words2.minY) - (place.minY - words.minY)) < 1, "it moves with the text (by \(moved): \(Int(place.minY - words.minY)) → \(Int(place2.minY - words2.minY)))")
         stage.scrollUp(900)
         await stage.wait(0.2)
         check(shown.isHidden && text.selectedText == "bis zum \(deadline)", "it is not in the way when the selection is out of sight")

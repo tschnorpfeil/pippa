@@ -19,8 +19,8 @@ enum BrowserDataQuestion: Equatable {
 
     var message: String {
         switch self {
-        case .sites: T("Everything stored for it in Pippa’s browser is deleted, and you’ll be signed out there. You can’t undo this.", table: "Browser")
-        case .all: T("Everything websites stored in Pippa’s browser is deleted, and you’ll be signed out of all of them. You can’t undo this.", table: "Browser")
+        case .sites: T("Everything stored for it in Pippa’s browser is deleted, and you’ll be signed out there. Open pages load again, and what you typed in them is lost. You can’t undo this.", table: "Browser")
+        case .all: T("Everything websites stored in Pippa’s browser is deleted, and you’ll be signed out of all of them. Open pages load again, and what you typed in them is lost. You can’t undo this.", table: "Browser")
         case .failed: T("Quit Pippa, open her again and try once more.", table: "Browser")
         }
     }

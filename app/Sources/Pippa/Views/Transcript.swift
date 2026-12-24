@@ -65,6 +65,10 @@ struct Transcript: View {
         }
     }
 
+    /// What stands at the end. Not the number of messages: an edited or repeated question takes the place of others, so
+    /// there may be fewer afterwards.
+    private struct Newest: Equatable { var conversation: String, message: UUID?, questions: Int }
+
     private var answeringHere: Bool { chat.isAnswering && chat.answeringID == conversation.id }
 
     private func errorFallback(for message: ChatMessage, isLast: Bool) -> MessageView.ErrorFallback? {
@@ -188,8 +192,8 @@ struct Transcript: View {
             settledState.wrappedValue = Settled(id: conversation.id, count: conversation.messages.count)
         }
         // A new question or one from Pi: always to the end, also from further up.
-        .onChange(of: conversation.messages.count + approvals.questions.count) { old, new in
-            guard new > old else { return }
+        .onChange(of: Newest(conversation: conversation.id, message: conversation.messages.last?.id, questions: approvals.questions.count)) { old, new in
+            guard old.conversation == new.conversation, old.message != new.message || new.questions > old.questions else { return }
             readAloud.stop()
             placeState.wrappedValue.reading.toEnd()
             withAnimation(Theme.arrive) { positionState.wrappedValue.scrollTo(edge: .bottom) }

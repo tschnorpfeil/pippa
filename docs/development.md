@@ -419,12 +419,12 @@ PIPPA_PI_CLI=<pi>/dist/bundle/cli.js node --experimental-strip-types --test runt
 node --test runtime/pippa-auth/*.test.mjs                               # Provider/login bridge, turn preparation with the bundled Pi (no network)
 node --experimental-strip-types --test runtime/pippa-local-server/test/autostart.test.mjs   # terminal autostart, fake server
 scripts/check-downloads.sh                                              # downloader fixtures; build PippaChecks first
-scripts/while-locked.sh app/.build/debug/Pippa --check-approvals        # questions, conversation files, the side panel, the keyboard, answers, the browser, the start page and For You, no window on screen
-scripts/while-locked.sh app/.build/debug/Pippa --check-answers [turns|window]    # the part of it about answers: words arriving, selection, next steps, editing; turns: what an edit, a quit, another AI or a correction must not lose
-scripts/while-locked.sh app/.build/debug/Pippa --bench-answer           # main-thread time and lag of an arriving answer, three recorded patterns
-PIPPA_KEYBOARD_CHECKS=1 scripts/while-locked.sh app/.build/debug/Pippa --check-approvals        # only ⌘K, @, /, what may leave the Mac, deleting with Undo
-scripts/while-locked.sh app/.build/debug/Pippa --check-artifacts [files|guards|dark|work|panel|answers|room|speed|reading|list|questions|reminders]    # its artifact part alone (list: beside a wide conversation list; questions: one that comes under the panel); PIPPA_ARTIFACT_PICTURES=<folder> keeps the pictures
-scripts/while-locked.sh app/.build/debug/Pippa --check-browser          # only the browser part of it: invented and hostile pages, no network, and filling in from the Vault
+scripts/while-away.sh app/.build/debug/Pippa --check-approvals        # questions, conversation files, the side panel, the keyboard, answers, the browser, the start page and For You, no window on screen
+scripts/while-away.sh app/.build/debug/Pippa --check-answers [turns|window]    # the part of it about answers: words arriving, selection, next steps, editing; turns: what an edit, a quit, another AI or a correction must not lose
+scripts/while-away.sh app/.build/debug/Pippa --bench-answer           # main-thread time and lag of an arriving answer, three recorded patterns
+PIPPA_KEYBOARD_CHECKS=1 scripts/while-away.sh app/.build/debug/Pippa --check-approvals        # only ⌘K, @, /, what may leave the Mac, deleting with Undo
+scripts/while-away.sh app/.build/debug/Pippa --check-artifacts [files|guards|dark|work|panel|answers|room|speed|reading|list|questions|reminders]    # its artifact part alone (list: beside a wide conversation list; questions: one that comes under the panel); PIPPA_ARTIFACT_PICTURES=<folder> keeps the pictures
+scripts/while-away.sh app/.build/debug/Pippa --check-browser          # only the browser part of it: invented and hostile pages, no network, and filling in from the Vault
 PIPPA_VAULT_CHECKS=1 app/.build/debug/PippaChecks                       # only the Vault: the filter, every road out of a page, each way a filling can go wrong
 app/.build/debug/Pippa --snapshot <folder>                              # sample windows as PNGs, no system glass
 PIPPA_TODAY_CHECKS=1 app/.build/debug/Pippa --check-approvals           # only the start page and For You; the same switch works for PippaChecks
@@ -475,7 +475,7 @@ pictures come out in English. Pack a throwaway bundle the way `scripts/render-ap
 `en` and `de` in `CFBundleLocalizations`, its own bundle ID keeps it away from the installed Pippa), then:
 
 ```bash
-scripts/while-locked.sh <bundle>/Contents/MacOS/Pippa --snapshot <folder> -AppleLanguages "(de)" -AppleLocale de_DE
+scripts/while-away.sh <bundle>/Contents/MacOS/Pippa --snapshot <folder> -AppleLanguages "(de)" -AppleLocale de_DE
 ```
 
 `PIPPA_SNAPSHOT_ONLY` and `--snapshot-island` work the same way. Several processes may draw side by side, each into its own

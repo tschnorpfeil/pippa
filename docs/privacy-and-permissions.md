@@ -131,8 +131,9 @@ tab, not your sign-ins.
 **Deleting it.** For the website that is open, choose **Delete Cookies and Sign-Ins…** in the **…** menu of the browser
 panel. For all websites, use **Settings → Permissions → Pippa's Browser → Delete…**. Pippa asks first and names the website
 the way macOS groups its data, which can be more than the address you see: `example.org` includes `shop.example.org`.
-Everything stored there is deleted, you're signed out, and open pages load again. You can't undo this. Only you can do it,
-never the AI. Your connection to an online AI stays as it is.
+Everything stored there is deleted, you're signed out, and open pages load again without what you typed in them. You can't
+undo this. Only you can do it, never the AI. A page of another website that shows a part of the deleted one can store
+something for it again as long as it stays open. Your connection to an online AI stays as it is.
 
 **Files.** A file from a page is saved to Downloads, with macOS's download mark, only after you saw its name
 and said yes (or saved it yourself). Pippa never opens it.

@@ -55,6 +55,42 @@ extension BrowserChecks {
             add(pool.currentURL == nil && !pool.hasPage && pool.tabItems.map(\.id) == [id], "the next new conversation begins without it", "\(String(describing: pool.currentURL)) \(pool.tabItems)")
         }
 
+        // A file is on its way, or asked about, while the conversation gets its name.
+        let f = BrowserLabWorld(lab, files: folder.appendingPathComponent("file"))
+        func follow() { f.pool.selectConversation(chat.currentID) }
+        func open(_ page: String) async {
+            await f.pool.navigateManually("http://shop.example.org/" + page)
+            await until { f.pool.hasPage && !f.pool.isLoading && f.pool.currentURL?.absoluteString.hasSuffix(page) == true }
+        }
+        chat.browser = f.pool
+        chat.piSender = { _, _, emit in emit(.textDelta("Gut.")) }
+        chat.showSample([Conversation(id: "other", title: "Other", updated: Date(), messages: [ChatMessage(role: .user, text: "Hallo")])], current: nil, answering: false)
+        follow()
+        await open("files")
+        _ = try? await f.pool.tab(for: nil).webView?.evaluateJavaScript("document.getElementById('bill').click()")
+        await until { f.pool.file?.name.isEmpty == false }
+        let offered = f.pool.file?.phase
+        chat.draft = "Was steht da?"
+        chat.send(); follow()
+        await until { !chat.isAnswering }
+        f.pool.answerFile(true)
+        await until { !f.saved.isEmpty }
+        add(offered == .asking && f.saved.map(\.lastPathComponent) == ["Rechnung.pdf"] && f.pool.file?.phase == f.saved.first.map { .saved($0) }, "a file asked about before the first question is saved after the yes", "\(String(describing: offered)) \(f.saved) \(String(describing: f.pool.file))")
+
+        // A draft with a page, then another page beside the next empty conversation, and the draft is emptied.
+        let named = f.pool.tabItems.map(\.id)
+        chat.newConversation(); follow()
+        await open("list?page=1")
+        chat.draft = "Entwurf"
+        chat.newConversation(); follow()
+        let draft = chat.conversations.first { $0.title == "Entwurf" }?.id
+        await open("lazy")
+        if let draft { chat.select(draft); follow() }
+        let shown = f.pool.currentURL?.path()
+        chat.draft = ""
+        chat.newConversation(); follow()
+        add(draft != nil && shown == "/list" && f.pool.currentURL?.path() == "/lazy" && f.pool.tabItems.count == named.count + 1, "the page of an emptied draft goes with it when another one is open already", "\(draft ?? "nil") \(shown ?? "nil") \(f.pool.tabItems)")
+
         // Stop ends the answer at once, a step in a slow page a little later. The conversation may be gone by then.
         let w = BrowserLabWorld(lab, files: folder.appendingPathComponent("gone")), pool = w.pool
         chat.browser = pool

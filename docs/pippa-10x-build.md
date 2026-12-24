@@ -34,21 +34,24 @@ Read [pippa-10x.md](pippa-10x.md): your stream, "What does not change" and "Desi
 swift build --package-path app -j 3                      # other builds run on this Mac
 app/.build/debug/PippaChecks                              # about 3 minutes
 swift run --package-path app PiRPCChecks
-scripts/while-locked.sh app/.build/debug/Pippa --check-approvals   # checks inside the app
+scripts/while-away.sh app/.build/debug/Pippa --check-approvals   # checks inside the app
 python3 scripts/check-strings.py
 node --experimental-strip-types --test $(ls runtime/pippa-tools/*.test.mjs | grep -v /real-pi-)
-PIPPA_SNAPSHOT_ONLY=<area> scripts/while-locked.sh app/.build/debug/Pippa --snapshot <folder outside the repo>
+PIPPA_SNAPSHOT_ONLY=<area> scripts/while-away.sh app/.build/debug/Pippa --snapshot <folder outside the repo>
 ```
 
 **Someone uses this Mac.** Every run of `Pippa` itself (`--check…`, `--snapshot…`) and every script that opens a window goes
-through `scripts/while-locked.sh`. It refuses while the screen is unlocked and ends the run when someone unlocks it, both with
-exit 75. That is "not run", never "passed": name it in the report, commit, and stop. Do not wait in a loop and do not work
+through `scripts/while-away.sh`. It runs only while the screen is locked or nobody has touched mouse and keyboard for two
+minutes, and ends the run when someone comes back, both with exit 75. That is "not run", never "passed": name it in the report, commit, and stop. Do not wait in a loop and do not work
 around it. Building, `PippaChecks`, `PiRPCChecks`, the strings check and the Node tests open no window and always run, with
 `nice -n 15` in front.
 
+A locked and an unlocked screen are not the same to macOS and SwiftUI: an unlocked one draws, and joins changes that a locked
+one shows one by one. Before a merge into main, `--check-approvals` passes once each way.
+
 Every `--check…` and `--snapshot…` run and `PippaChecks` starts in an empty home folder of its own (`CheckHome`), so it never
 reads or changes the person's Pippa. Settings are `Pippa.defaults` in the app and `CheckHome.defaults(_:)` in a check, never
-`UserDefaults.standard` or a suite name. The Keychain is not part of that: a check uses a stand-in or a service of its own and
+`UserDefaults.standard` or a suite name. No tool reaches the person's real home folder in such a run (`CheckHome.personsFolders`). The Keychain is not part of that: a check uses a stand-in or a service of its own and
 deletes it afterwards. A program that lacks `CheckHome` is run with `CFFIXED_USER_HOME=<temporary folder>`.
 
 `PIPPA_SNAPSHOT_LIVE=1` draws real glass and needs an unlocked screen: only the orchestrator runs it, at a time agreed with the

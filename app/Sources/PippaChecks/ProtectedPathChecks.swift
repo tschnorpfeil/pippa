@@ -60,7 +60,7 @@ func runProtectedPathChecks() async {
             && ProtectedPaths(roots: [support], open: [home]).open.isEmpty
             && ProtectedPaths.app(support: support, home: home, environment: ["PI_CODING_AGENT_DIR": "/tmp/agent-dir"]).roots.map(\.path).contains("/tmp/agent-dir")
     }
-    check("Protected paths: in a check run the person's own folders are closed to every tool, and only there") {
+    check("Protected paths: in a check run everything in the person's own home but this program is closed to every tool, and only there") {
         let own = String(cString: getpwuid(getuid()).pointee.pw_dir)
         let run = ProtectedPaths.app(support: support, home: home), person = ProtectedPaths.app(support: support, home: home, environment: [:])
         let listed = run.environment["PIPPA_PROTECTED_PATHS"] ?? ""
@@ -68,6 +68,7 @@ func runProtectedPathChecks() async {
             let url = URL(fileURLWithPath: own).appendingPathComponent(name)
             return run.contains(url) && !person.contains(url)
         } && listed.replacingOccurrences(of: "\\/", with: "/").contains(own + "/Downloads") && !run.contains(documents.appendingPathComponent("letter.txt"))
+            && !run.contains(Bundle.main.bundleURL)
     }
     check("Protected paths: the work exception requires the original directory entry") {
         let fm = FileManager.default
