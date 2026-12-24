@@ -65,8 +65,8 @@ public enum ColumnReader {
 /// How an answer writes its numbers. "€1,200" alone does not say whether that is a thousand or little more than one.
 public enum NumberConvention {
     /// Whether the comma is the decimal mark: first the answer's other numbers that read only one way, then the language it
-    /// is written in, then the Mac's `region`. `nil`: its numbers contradict its language, or each other where no language
-    /// can tell, so what a column leaves open stays text.
+    /// is written in, then the Mac's `region`. `nil`: its numbers contradict each other, or its ratings and the like its language,
+    /// so what a column leaves open stays text.
     public static func decimalComma(in blocks: [MarkdownBlock], region: Bool = CellValue.regionUsesDecimalComma) -> Bool? {
         // An amount says how the answer writes amounts; "4.7" alone may be a rating, a version or a time.
         var amounts: Set<Bool> = [], others: Set<Bool> = []
@@ -83,11 +83,12 @@ public enum NumberConvention {
             case .code, .artifact, .rule: break
             }
         }
-        if amounts.count == 1 { return amounts.first }
+        let all = amounts.union(others)
+        guard all.count < 2 else { return nil }
+        if let says = amounts.first { return says }
         let language = languageUsesComma(blocks)
-        if amounts.count == 2 { return language }
-        if others.count == 1, let says = others.first { return language == nil || language == says ? says : nil }
-        return language ?? region
+        guard let says = all.first else { return language ?? region }
+        return language == nil || language == says ? says : nil
     }
 
     public static func decimalComma(in markdown: String, region: Bool = CellValue.regionUsesDecimalComma) -> Bool? {

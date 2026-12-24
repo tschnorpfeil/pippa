@@ -6,7 +6,10 @@ public struct LiveTable: Equatable, Sendable {
     public let table: DocumentTable
     /// Per column: a number in every filled cell. They stand flush right.
     public let isNumeric: [Bool]
-    /// The rows at the end that sum up the others ("Summe", "Total"): they stay at the end and count in no sum.
+    /// The rows whose label says that they add up others ("Summe", "Total"): they count in no sum.
+    private let totalRows: Set<Int>
+    /// Those of them at the top and at the end: they stay there however the table is sorted.
+    private let heads: Int
     public let totals: Int
     /// What a column of numbers leaves open, as the answer around the table says it (`NumberConvention`).
     public let decimalComma: Bool?
@@ -29,23 +32,28 @@ public struct LiveTable: Equatable, Sendable {
         public var count: Int
         public var sum: String?
         public var average: String?
-        /// Why there is no sum where one was to be expected.
-        public var missing: Missing?
+        /// What to know about them.
+        public var notes: [Note] = []
     }
 
-    public enum Missing: Equatable, Sendable {
-        /// This row holds the sum of others already.
-        case total(String)
-        /// This number could be two different ones.
+    public enum Note: Equatable, Sendable {
+        /// Rows that say they are a total are not in it.
+        case withoutTotals
+        /// One row equals the rows beside it, and nothing says whether it is their total.
+        case maybeTotal
+        /// Why there is no sum: this number could be two different ones.
         case unclear(String)
     }
 
     public init(_ table: DocumentTable, decimalComma: Bool? = CellValue.regionUsesDecimalComma) {
         self.table = table
         self.decimalComma = decimalComma
-        var totals = 0
-        while totals < table.rows.count - 1, Self.isTotal(table.rows[table.rows.count - 1 - totals]) { totals += 1 }
-        self.totals = totals
+        let named = table.rows.indices.filter { Self.isTotal(table.rows[$0]) }
+        // Where every label says it ("Haus A gesamt", "Haus B gesamt"), it is what the rows are about.
+        let totalRows = named.count < table.rows.count ? Set(named) : []
+        self.totalRows = totalRows
+        heads = table.rows.indices.prefix { totalRows.contains($0) }.count
+        totals = table.rows.indices.reversed().prefix { totalRows.contains($0) }.count
         let cells = (0..<table.columnCount).map { Self.cells(table, $0) }, values = cells.map { ColumnReader.read($0, decimalComma: decimalComma) }
         self.values = values
         isNumeric = cells.indices.map { Self.isNumeric(cells[$0], values[$0]) }
@@ -59,16 +67,16 @@ public struct LiveTable: Equatable, Sendable {
     // MARK: Sorting
 
     /// The rows in this order, as indices into `table.rows`. Equal cells keep the order of the answer both ways; empty
-    /// cells and the totals stay at the end.
+    /// cells stay at the end, the totals where they are.
     public func order(_ sort: Sort?) -> [Int] {
         let all = Array(table.rows.indices)
         guard let sort, (0..<table.columnCount).contains(sort.column) else { return all }
         let keys = keys(sort.column)
-        let body = all.dropLast(totals).sorted { a, b in
+        let body = all.dropFirst(heads).dropLast(totals).sorted { a, b in
             if let up = Self.precedes(keys[a], keys[b], ascending: sort.ascending) { return up }
             return a < b
         }
-        return body + all.suffix(totals)
+        return all.prefix(heads) + body + all.suffix(totals)
     }
 
     public func sorted(_ sort: Sort?) -> DocumentTable {
@@ -117,14 +125,14 @@ public struct LiveTable: Equatable, Sendable {
     public func summary(of column: Int) -> Summary {
         guard values.indices.contains(column) else { return Summary(count: 0) }
         let all = Self.cells(table, column), values = values[column]
-        let rows = all.indices.dropLast(totals).filter { !Self.isBlank(all[$0]) }
+        let rows = all.indices.filter { !totalRows.contains($0) && !Self.isBlank(all[$0]) }
         var summary = Summary(count: rows.count)
+        if isNumeric[column], totalRows.contains(where: { !Self.isBlank(all[$0]) }) { summary.notes.append(.withoutTotals) }
         guard rows.count > 1 else { return summary }
         guard isNumeric[column] else {
-            // Two readings, and nobody who says which one is right.
-            if decimalComma == nil, [true, false].allSatisfy({ Self.isNumeric(all, ColumnReader.read(all, decimalComma: $0)) }) {
-                summary.missing = rows.first { ColumnReader.read([all[$0]], decimalComma: true) != ColumnReader.read([all[$0]], decimalComma: false) }.map { .unclear(all[$0]) }
-            }
+            // Each cell is a number, but not all of them written one way, or nobody says which: then none is guessed.
+            let both = rows.map { row in [true, false].map { ColumnReader.read([all[row]], decimalComma: $0)[0] } }
+            if both.allSatisfy({ $0.contains(where: \.isNumber) }), let open = zip(rows, both).first(where: { $1[0] != $1[1] })?.0 { summary.notes.append(.unclear(all[open])) }
             return summary
         }
         var amounts: [(value: Decimal, style: CellValue.Style)] = []
@@ -136,46 +144,39 @@ public struct LiveTable: Equatable, Sendable {
         let meaning = Self.meaning(header: column < table.header.count ? table.header[column] : "", amounts.map(\.value),
                                    plain: amounts.allSatisfy { if case .plain(0, false) = $0.style { true } else { false } })
         guard meaning != .name else { return summary }
-        // What such a row holds would count twice.
-        if let total = rows.first(where: { Self.isTotal(table.rows[$0]) }) ?? Self.total(amounts.map { ($0.value, Self.decimals($0.style)) }).map({ rows[$0] }) {
-            if meaning == .amount { summary.missing = .total(name(of: total, besides: column)) }
-            return summary
-        }
         let sum = amounts.reduce(Decimal(0)) { $0 + $1.value }, average = sum / Decimal(amounts.count)
         let writer = NumberWriter(sample: all[rows[0]], styles: amounts.map(\.style), comma: Self.usesComma(all) ?? decimalComma ?? CellValue.regionUsesDecimalComma)
         // Shares of one whole add up; growth rates do not.
         let isShare = { if case .percent = amounts[0].style { true } else { false } }()
         let isWhole = sum >= Decimal(string: "0.985")! && sum <= Decimal(string: "1.015")!
-        if meaning == .amount, !isShare || isWhole { summary.sum = writer.text(sum, extraDecimals: 0) }
+        if meaning == .amount, !isShare || isWhole {
+            summary.sum = writer.text(sum, extraDecimals: 0)
+            if Self.holdsTotal(amounts.map(\.value), digits: amounts.map { Self.decimals($0.style) }.max() ?? 0) { summary.notes.append(.maybeTotal) }
+        }
         summary.average = writer.text(average, extraDecimals: 2)
         return summary
     }
 
-    /// A row that holds the sum of two or more rows right above it, whatever it is called. Parts that were rounded may
-    /// miss it by their last digits.
-    private static func total(_ amounts: [(value: Decimal, decimals: Int)]) -> Int? {
-        let decimals = min(6, amounts.map(\.decimals).max() ?? 0), scale = pow(Decimal(10), decimals)
-        // Whole numbers from here on. Sums from the first row on: two of them differ by the rows between them.
-        let whole = amounts.map { NSDecimalNumber(decimal: $0.value * scale).int64Value }
-        var before: [Int64: Int] = [0: 0], sum: Int64 = 0, sums: [Int64] = [0]
-        for (row, value) in whole.enumerated() {
-            if value != 0, row > 1 {
-                for miss in 0...Int64(decimals == 0 ? 0 : min(5, row / 2)) {
-                    for start in Set([sum - value - miss, sum - value + miss]) {
-                        if let first = before[start], first <= row - 2, miss <= Int64(row - first) / 2 { return row }
-                    }
+    /// Whether one number is the sum of two or more right above or right below it. Parts that were rounded may miss it by
+    /// their last digits.
+    public static func holdsTotal(_ all: [Decimal], digits: Int) -> Bool {
+        let step = pow(Decimal(10), -digits)
+        func follows(_ numbers: [Decimal]) -> Bool {
+            // Sums from the first number on: two of them differ by the numbers between them.
+            var first: [Decimal: Int] = [:], sum = Decimal(0)
+            for (place, number) in numbers.enumerated() {
+                for miss in 0...(digits == 0 ? 0 : min(5, place / 2)) {
+                    let off = step * Decimal(miss)
+                    if [sum - number - off, sum - number + off].contains(where: { first[$0].map { $0 <= place - 2 && miss <= (place - $0) / 2 } ?? false }) { return true }
                 }
+                // Of equal sums the first is the longest run.
+                if first[sum] == nil { first[sum] = place }
+                sum += number
             }
-            // The rows right above are not two yet: they join one row later. Of equal sums the first is the longest run.
-            sum &+= value
-            sums.append(sum)
-            if before[sums[row]] == nil { before[sums[row]] = row }
+            return false
         }
-        return nil
-    }
-
-    private func name(of row: Int, besides column: Int) -> String {
-        table.rows[row].enumerated().first { $0.offset != column && !Self.isBlank($0.element) }?.element.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let numbers = all.filter { $0 != 0 }
+        return follows(numbers) || follows(numbers.reversed())
     }
 
     private enum Meaning { case amount, level, name }
@@ -202,15 +203,25 @@ public struct LiveTable: Equatable, Sendable {
     /// The cell says that there is nothing: it is not counted and stands last.
     static func isBlank(_ cell: String) -> Bool { ColumnReader.isBlank(cell) }
 
-    private static let totalWords: Set<String> = ["summe", "summen", "gesamt", "gesamtsumme", "gesamtbetrag", "insgesamt", "total", "totals", "sum",
-                                                  "zwischensumme", "subtotal", "durchschnitt", "mittelwert", "average", "mean", "ø"]
+    /// Anywhere in a label, at its beginning, or at its end.
+    private static let totalWords: Set<String> = ["summe", "summen", "gesamt", "insgesamt", "insges", "total", "totals", "subtotal", "sum", "overall", "altogether",
+                                                  "netto", "brutto", "saldo"]
+    private static let firstWords: Set<String> = ["net", "gross", "balance", "durchschnitt", "mittelwert", "average", "mean", "ø", "zusammen"]
+    /// "Gesamtkosten", "Endbetrag", "Nettopreis"; but not "Gesamtschule", "Nettokaltmiete" or "Bruttolohn".
+    private static let beginnings = ["gesamt", "end", "netto", "brutto", "total", "rechnungs", "zwischen"]
+    private static let endings = ["betrag", "kosten", "preis", "wert", "ergebnis", "umsatz", "stand", "aufwand", "ausgaben", "einnahmen", "gewinn", "zahl", "menge", "dauer",
+                                  "zeit", "stunden", "gewicht", "verbrauch", "fläche", "strecke", "rechnung", "bestand", "punkte", "volumen", "leistung"]
 
-    /// "Summe", "Total 2025", "Gesamt (netto)": the first filled cell starts with one of these words.
+    /// Whether the row's label, its first cell with words, says that the row adds up others. The word decides, not the numbers.
     static func isTotal(_ row: [String]) -> Bool {
-        guard let first = row.first(where: { !isBlank($0) }) else { return false }
-        let word = first.lowercased().split { !$0.isLetter }.first.map(String.init)
-            ?? first.trimmingCharacters(in: .whitespaces).lowercased()
-        return totalWords.contains(word) || (word == "grand" && first.lowercased().hasPrefix("grand total"))
+        guard let label = row.first(where: { !isBlank($0) && $0.contains { $0.isLetter || "∑ø".contains($0) } })?.lowercased() else { return false }
+        if label.contains("σ") || label.contains("∑") { return true }
+        let words = label.split { !$0.isLetter }.map(String.init)
+        guard let first = words.first, let last = words.last else { return false }
+        return firstWords.contains(first) || last == "zusammen" || words.contains { word in
+            totalWords.contains(word) || word.hasSuffix("summe") || word.hasSuffix("saldo")
+                || beginnings.contains { word.hasPrefix($0) && endings.contains(String(word.dropFirst($0.count))) }
+        }
     }
 
     private static func cells(_ table: DocumentTable, _ column: Int) -> [String] {
@@ -269,18 +280,16 @@ public struct LiveTable: Equatable, Sendable {
             var value = percent ? value * 100 : value, rounded = Decimal()
             let digits = extraDecimals > 0 ? max(decimals, extraDecimals) : decimals
             NSDecimalRound(&rounded, &value, digits, .plain)
-            let formatter = NumberFormatter()
-            formatter.locale = Locale(identifier: "en_US_POSIX")
-            formatter.numberStyle = .decimal
-            formatter.usesGroupingSeparator = grouped || abs(rounded) >= 10_000
-            formatter.groupingSize = 3
-            formatter.groupingSeparator = comma ? "." : ","
-            formatter.decimalSeparator = comma ? "," : "."
+            // Digit by digit: a formatter reads long numbers as binary ones and loses their end.
+            let parts = "\(abs(rounded))".split(separator: ".").map(String.init)
+            var whole = parts[0], fraction = parts.count > 1 ? parts[1] : ""
+            if grouped || abs(rounded) >= 10_000 {
+                whole = String(whole.reversed().enumerated().flatMap { $0.offset > 0 && $0.offset % 3 == 0 ? [comma ? "." : ",", $0.element] : [$0.element] }.reversed())
+            }
             // Money keeps its two digits; another average shows only the digits it has.
-            formatter.minimumFractionDigits = decimals
-            formatter.maximumFractionDigits = digits
+            while fraction.count < decimals { fraction += "0" }
             let sign = rounded < 0 ? "−" : ""
-            return sign + prefix + (formatter.string(from: abs(rounded) as NSDecimalNumber) ?? "\(abs(rounded))") + suffix
+            return sign + prefix + whole + (fraction.isEmpty ? "" : (comma ? "," : ".") + fraction) + suffix
         }
     }
 }

@@ -467,7 +467,7 @@ struct AnswerTable: View {
                 TableView(table: table, state: state, live: answer?.live == true, enlarge: answer.map { answer in { open(answer) } })
                 if let answer {
                     HStack(spacing: Space.xxs) {
-                        if !answer.live { TableSummary(table: table, state: state) }
+                        if !answer.live { TableSummary(table: table, state: state).layoutPriority(1) }
                         Spacer(minLength: Space.m)
                         if !answer.live {
                             Group {
@@ -481,7 +481,7 @@ struct AnswerTable: View {
                         }
                     }
                     // The room is there from the first row on, so nothing moves when the answer is finished.
-                    .frame(height: 24).padding(.bottom, -Space.m)
+                    .frame(minHeight: 24).padding(.bottom, -Space.m)
                 }
             }
             .animation(Theme.move, value: state.column)
@@ -515,19 +515,26 @@ struct TableSummary: View {
     var body: some View {
         if let column = state.column, column < table.columns {
             let summary = table.live.summary(of: column)
-            HStack(spacing: Space.l) {
-                if let sum = summary.sum { fact(T("Sum", table: "Artifacts"), sum, strong: true) }
-                if let average = summary.average { fact(T("Average", table: "Artifacts"), average) }
-                fact(T("Count", table: "Artifacts"), "\(summary.count)")
-                if let missing = summary.missing {
-                    Text(Self.reason(missing)).font(Typo.footnote).foregroundStyle(Theme.ink3).lineLimit(1).truncationMode(.middle).help(Self.reason(missing))
+            // On one line, or on as many as it takes: never wider than the table it belongs to.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Space.l) { facts(summary); notes(summary) }
+                VStack(alignment: .leading, spacing: Space.xxs) {
+                    HStack(spacing: Space.l) { facts(summary) }
+                    notes(summary)
                 }
+                VStack(alignment: .leading, spacing: Space.xxs) { facts(summary); notes(summary) }
             }
-            .fixedSize(horizontal: summary.missing == nil, vertical: true)
+            .fixedSize(horizontal: false, vertical: true)
             .textSelection(.enabled)
             .transition(.opacity)
             .accessibilityElement(children: .combine)
         }
+    }
+
+    @ViewBuilder private func facts(_ summary: LiveTable.Summary) -> some View {
+        if let sum = summary.sum { fact(T("Sum", table: "Artifacts"), sum, strong: true) }
+        if let average = summary.average { fact(T("Average", table: "Artifacts"), average) }
+        fact(T("Count", table: "Artifacts"), "\(summary.count)")
     }
 
     private func fact(_ name: String, _ value: String, strong: Bool = false) -> some View {
@@ -535,15 +542,17 @@ struct TableSummary: View {
             Text(name).font(Typo.footnote).foregroundStyle(Theme.ink3)
             Text(value).font(Typo.footnote.weight(strong ? .semibold : .medium)).foregroundStyle(Theme.ink).monospacedDigit()
         }
-        .fixedSize()
     }
 
-    /// Why there is no sum.
-    static func reason(_ missing: LiveTable.Missing) -> String {
-        switch missing {
-        case .total(let name) where name.isEmpty: T("No sum: a row already adds up others", table: "Artifacts")
-        case .total(let name): T("No sum: “%@” already adds up other rows", table: "Artifacts", name)
-        case .unclear(let number): T("No sum: “%@” can be read as two different numbers", table: "Artifacts", number)
+    private func notes(_ summary: LiveTable.Summary) -> some View {
+        ForEach(Array(summary.notes.enumerated()), id: \.offset) { Text(Self.text($0.element)).font(Typo.footnote).foregroundStyle(Theme.ink3) }
+    }
+
+    static func text(_ note: LiveTable.Note) -> String {
+        switch note {
+        case .withoutTotals: T("without the total rows", table: "Artifacts")
+        case .maybeTotal: T("one row may be a total", table: "Artifacts")
+        case .unclear(let number): T("No sum: it isn’t clear which number “%@” is", table: "Artifacts", number)
         }
     }
 }

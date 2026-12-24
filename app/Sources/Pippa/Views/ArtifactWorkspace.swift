@@ -197,9 +197,9 @@ private struct PanelTable: View {
                 Text(rows == 1 ? T("1 row", table: "Artifacts") : T("%lld rows", table: "Artifacts", rows))
                     .font(Typo.footnote).foregroundStyle(Theme.ink3).monospacedDigit().lineLimit(1)
                 Spacer(minLength: 0)
-                if !live { TableSummary(table: table, state: state) }
+                if !live { TableSummary(table: table, state: state).layoutPriority(1) }
             }
-            .padding(.horizontal, Space.card).frame(height: 32)
+            .padding(.horizontal, Space.card).padding(.vertical, Space.s).frame(minHeight: 32)
         }
         .animation(Theme.move, value: state.column)
     }

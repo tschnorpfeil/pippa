@@ -62,7 +62,7 @@
 "Undo for its reminders (they stay in Reminders)" = "Undo for its reminders (they stay in Reminders)";
 "Ask again?" = "Ask again?";
 "The new answer takes the place of this one. You lose %@." = "The new answer takes the place of this one. You lose %@.";
-"No sum: a row already adds up others" = "No sum: a row already adds up others";
-"No sum: “%@” already adds up other rows" = "No sum: “%@” already adds up other rows";
-"No sum: “%@” can be read as two different numbers" = "No sum: “%@” can be read as two different numbers";
 "This can’t be saved in that format. Please choose PDF or Picture." = "This can’t be saved in that format. Please choose PDF or Picture.";
+"without the total rows" = "without the total rows";
+"one row may be a total" = "one row may be a total";
+"No sum: it isn’t clear which number “%@” is" = "No sum: it isn’t clear which number “%@” is";

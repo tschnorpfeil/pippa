@@ -62,7 +62,7 @@
 "Undo for its reminders (they stay in Reminders)" = "das Rückgängig für die Erinnerungen (sie bleiben in Erinnerungen)";
 "Ask again?" = "Noch einmal fragen?";
 "The new answer takes the place of this one. You lose %@." = "Die neue Antwort ersetzt diese. Verloren gehen: %@.";
-"No sum: a row already adds up others" = "Keine Summe: Eine Zeile rechnet schon andere zusammen";
-"No sum: “%@” already adds up other rows" = "Keine Summe: „%@“ rechnet schon andere Zeilen zusammen";
-"No sum: “%@” can be read as two different numbers" = "Keine Summe: „%@“ lässt sich als zwei verschiedene Zahlen lesen";
 "This can’t be saved in that format. Please choose PDF or Picture." = "Das lässt sich in diesem Format nicht sichern. Bitte nimm PDF oder Bild.";
+"without the total rows" = "ohne die Summenzeilen";
+"one row may be a total" = "eine Zeile ist vielleicht schon eine Summe";
+"No sum: it isn’t clear which number “%@” is" = "Keine Summe: Unklar, welche Zahl „%@“ ist";
