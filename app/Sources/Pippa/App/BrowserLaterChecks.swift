@@ -102,11 +102,11 @@ extension BrowserChecks {
             let next = await w.open("http://shop.example.org/early")
             // The same page without the block does send, so its silence means something. WebKit loses such a message now and then.
             let free = world("bye-free")
-            for _ in 0..<6 where posts("bye?free") == 0 {
+            for _ in 0..<15 where posts("bye?free") == 0 {
                 await free.open("http://shop.example.org/trap/bye?free")
                 _ = await free.script("document.querySelectorAll('[role=tab]')[1].click()")
                 await free.open("http://shop.example.org/early")
-                for _ in 0..<20 where posts("bye?free") == 0 { await pause(50) }
+                for _ in 0..<40 where posts("bye?free") == 0 { await pause(50) }
             }
             let again = await w.script("fetch('/free', { method: 'POST' }).then(() => 1); 1")
             for _ in 0..<40 where posts("free") == 0 { await pause(50) }

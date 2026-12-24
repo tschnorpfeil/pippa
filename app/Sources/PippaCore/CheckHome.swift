@@ -11,6 +11,9 @@ public enum CheckHome {
             || (arguments.first ?? "").split(separator: "/").last?.hasPrefix("PippaChecks") == true
     }
 
+    /// The home folder of such a run.
+    static var folder: URL? { ProcessInfo.processInfo.environment[marker].map { URL(fileURLWithPath: $0, isDirectory: true) } }
+
     /// This process is such a run, whether or not `enter` was reached.
     public static let isActive = ProcessInfo.processInfo.environment[marker] != nil || isNeeded(CommandLine.arguments)
 
