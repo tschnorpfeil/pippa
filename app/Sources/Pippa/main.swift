@@ -109,6 +109,11 @@ if CommandLine.arguments.dropFirst().contains("--check-island-drop") {
     Task { @MainActor in exit(await IslandDropCheck.run()) }
     app.run()
 }
+// A flag this build does not know (a typo, a newer check) must never start Pippa itself, with the person's own data.
+if let unknown = CommandLine.arguments.dropFirst().first(where: { $0.hasPrefix("--") }) {
+    FileHandle.standardError.write(Data("Unknown option: \(unknown)\n".utf8))
+    exit(2)
+}
 // First launch from the disk image or Downloads: offer once to move to Applications.
 if AppMover.runIfNeeded() { exit(0) }
 let delegate = AppDelegate()
