@@ -35,3 +35,4 @@
 "%lld steps need checking" = "%lld Schritte bitte prüfen";
 "Reads text in the open app when you ask, and works in apps you allow. Never reads or types passwords." = "Liest Text in der offenen App, wenn du fragst, und arbeitet in Apps, die du erlaubst. Liest und tippt nie Passwörter.";
 "Pippa only uses your apps when you ask." = "Pippa nutzt deine Apps nur, wenn du fragst.";
+"Pippa stopped after %lld steps in other apps, so that nothing runs on by itself." = "Pippa hat nach %lld Schritten in anderen Apps angehalten, damit nichts von allein weiterläuft.";

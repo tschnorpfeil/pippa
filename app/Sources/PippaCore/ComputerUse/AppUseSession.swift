@@ -9,14 +9,13 @@ public final class AppUseSession: @unchecked Sendable {
     private let lock = NSLock()
     private var turn: UUID?
     private var grants: [String: Grant] = [:]
-    private var view: AppWindowView?
+    /// The window as it was read, for comparing, and as anyone else may see it (`AppUseTextResolving.clean`).
+    private var view: (read: AppWindowView, shown: AppWindowView)?
     private var refs: [(ref: String, handle: AppHandle)] = []
     /// Counts on for as long as Pippa runs, so a ref never comes to mean another element.
     private var counter = 0
     private var app: AppUseApp?
 
-    /// Values filled in through `AppUseTextResolving`. They outlive the answer: the field may still show them in the next one.
-    let secrets = AppUseSecrets()
     /// One step at a time, also when a script asks for several at once.
     let line = AppUseLine()
 
@@ -24,8 +23,9 @@ public final class AppUseSession: @unchecked Sendable {
     /// The app's own: one person, one running answer.
     public static let shared = AppUseSession()
 
-    /// The app of the running answer, for the step labels.
-    public var appName: String? { lock.withLock { app.map { AppUseText.line($0.name, 40) } } }
+    /// The app of the running answer: for the step labels, and for a look without a name.
+    public var appName: String? { current.map { AppUseText.line($0.name, 40) } }
+    var current: AppUseApp? { lock.withLock { app } }
 
     /// Without an answer (`nil`) nothing is remembered from one call to the next.
     func begin(_ turn: UUID?) {
@@ -41,20 +41,18 @@ public final class AppUseSession: @unchecked Sendable {
         lock.withLock { if turn != nil, grants[app.identity] != .steps { grants[app.identity] = grant } }
     }
 
-    var current: AppWindowView? { lock.withLock { view } }
-
     /// A look: every ref is new, so a ref belongs to one look and what came after its steps.
-    func see(_ view: AppWindowView) {
-        lock.withLock { refs = []; adopt(view) }
+    func see(_ view: AppWindowView, shown: AppWindowView) {
+        lock.withLock { refs = []; adopt(view, shown) }
     }
 
     /// After a step: an element that is still there keeps its ref, a new one gets a new ref, a gone one loses it.
-    func update(_ view: AppWindowView) {
-        lock.withLock { adopt(view) }
+    func update(_ view: AppWindowView, shown: AppWindowView) {
+        lock.withLock { adopt(view, shown) }
     }
 
-    private func adopt(_ view: AppWindowView) {
-        self.view = view; app = view.app
+    private func adopt(_ view: AppWindowView, _ shown: AppWindowView) {
+        self.view = (view, shown); app = view.app
         let known = Dictionary(refs.map { ($0.handle, $0.ref) }, uniquingKeysWith: { first, _ in first })
         var seen: Set<AppHandle> = []
         refs = (view.elements.filter { !$0.can.isEmpty }.map(\.handle) + (view.menus.isEmpty ? [] : [AppUseSession.menuBar])).compactMap { handle in
@@ -70,12 +68,15 @@ public final class AppUseSession: @unchecked Sendable {
 
     func ref(_ handle: AppHandle) -> String? { lock.withLock { refs.first { $0.handle == handle }?.ref } }
 
-    /// The element behind a ref, as it was seen.
-    func element(_ ref: String) -> (AppElement, AppWindowView)? {
+    /// What a ref stands for: the element and its window as read, and the same two for everyone else's eyes.
+    struct Seen { var element: AppElement; var view: AppWindowView; var shown: AppElement; var shownView: AppWindowView }
+
+    func seen(_ ref: String) -> Seen? {
         lock.withLock {
             guard let view, let handle = refs.first(where: { $0.ref == ref })?.handle else { return nil }
-            if handle == Self.menuBar { return (Self.menuBarElement, view) }
-            return view.elements.first { $0.handle == handle }.map { ($0, view) }
+            func find(_ view: AppWindowView) -> AppElement? { handle == Self.menuBar ? Self.menuBarElement : view.elements.first { $0.handle == handle } }
+            guard let element = find(view.read), let shown = find(view.shown) else { return nil }
+            return Seen(element: element, view: view.read, shown: shown, shownView: view.shown)
         }
     }
 
@@ -108,6 +109,8 @@ public protocol AppUseStaging: Sendable {
     /// Right before a step. Waits while the person uses the app. `answered`: they just said yes to exactly this step, so
     /// what they did in the app before that does not count.
     func admit(_ app: AppUseApp, answered: Bool) async -> AppUseAdmission
+    /// The same question without waiting, from any thread: asked inside a step, right before every single action.
+    func standing(_ app: AppUseApp) -> AppUseAdmission
 }
 
 public enum AppUseAdmission: Sendable, Equatable {

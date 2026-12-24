@@ -18,14 +18,11 @@ public struct AppUseApp: Sendable, Hashable {
     /// Empty when the app has none: such an app cannot be checked against the list, so it is never used.
     public var bundleID: String
     public var pid: pid_t
-    /// The app says it opens web addresses (`http`, `https`): a browser, whatever its identifier.
-    public var opensWebPages: Bool
-    /// The app says it runs commands (document role `Shell`, `ssh` addresses): a terminal, whatever its identifier.
-    public var runsCommands: Bool
+    /// What its bundle says it is, for an app no list knows (`AppUseRules.declared`): a browser, a terminal …
+    public var declares: AppUseRules.Block?
 
-    public init(name: String, bundleID: String, pid: pid_t, opensWebPages: Bool = false, runsCommands: Bool = false) {
-        self.name = name; self.bundleID = bundleID; self.pid = pid
-        self.opensWebPages = opensWebPages; self.runsCommands = runsCommands
+    public init(name: String, bundleID: String, pid: pid_t, declares: AppUseRules.Block? = nil) {
+        self.name = name; self.bundleID = bundleID; self.pid = pid; self.declares = declares
     }
 
     /// What a permission belongs to: this app in this run of it. A restarted or replaced app asks again.
@@ -109,10 +106,11 @@ public enum AppRole: String, Sendable {
 public struct AppPlace: Sendable, Equatable {
     public var row: Int
     public var column: Int?
+    public init(row: Int, column: Int? = nil) { self.row = row; self.column = column }
     /// For the AI.
     var text: String { column.map { "row \(row), column \($0)" } ?? "row \(row)" }
     /// For the card.
-    var title: String { column.map { L("row %lld, column %lld", table: "Computer", row, $0) } ?? L("row %lld", table: "Computer", row) }
+    public var title: String { column.map { L("row %lld, column %lld", table: "Computer", row, $0) } ?? L("row %lld", table: "Computer", row) }
 }
 
 /// One element Pippa can name or use, as it was when she looked.
@@ -121,9 +119,11 @@ public struct AppElement: Sendable, Equatable {
     public var role: AppRole
     /// One harmless line (`AppUseText.line`), empty when the app gives none. Never trusted: a button may say anything.
     public var name: String
-    /// Never read for password fields.
+    /// What stands beside it: its row in a table, or the texts of the small group around it. Empty when it stands alone.
+    public var near: String
+    /// Never read for password fields. For a table or list: the rows that are selected.
     public var value: String?
-    /// The whole value as it was, compared before a text is replaced; never shown.
+    /// The whole value as it was, compared before a step; never shown.
     public var fingerprint: Int?
     /// Where it sits in a table.
     public var place: AppPlace?
@@ -142,10 +142,10 @@ public struct AppElement: Sendable, Equatable {
     /// On screen, from the top left of the main display, as Accessibility counts.
     public var frame: CGRect?
 
-    public init(handle: AppHandle, role: AppRole, name: String, value: String? = nil, fingerprint: Int? = nil, place: AppPlace? = nil,
+    public init(handle: AppHandle, role: AppRole, name: String, near: String = "", value: String? = nil, fingerprint: Int? = nil, place: AppPlace? = nil,
                 opens: String? = nil, can: Set<AppStepKind> = [], enabled: Bool = true, focused: Bool = false, selected: Bool = false,
                 inDialog: Bool = false, isDefault: Bool = false, selects: Bool = false, frame: CGRect? = nil) {
-        self.handle = handle; self.role = role; self.name = name; self.value = value; self.fingerprint = fingerprint
+        self.handle = handle; self.role = role; self.name = name; self.near = near; self.value = value; self.fingerprint = fingerprint
         self.place = place; self.opens = opens; self.can = can; self.enabled = enabled; self.focused = focused
         self.selected = selected; self.inDialog = inDialog; self.isDefault = isDefault; self.selects = selects; self.frame = frame
     }
@@ -177,14 +177,46 @@ public struct AppWindowView: Sendable, Equatable {
         items.compactMap { if case .text(let text) = $0 { text } else { nil } }
     }
     public var isDialog: Bool { elements.contains(where: \.inDialog) }
+
+    /// Every text the app gave, in reading order: what `AppUseTextResolving.clean` looks through.
+    var strings: [String] {
+        [title] + menus + items.flatMap { item in
+            switch item {
+            case .text(let text): [text]
+            case .element(let element): [element.near, element.name, element.value ?? "", element.opens ?? ""]
+            }
+        }
+    }
+
+    /// The same window with `strings` in the places of its own. `nil`: they do not fit.
+    func replacing(_ strings: [String]) -> AppWindowView? {
+        guard strings.count == self.strings.count else { return nil }
+        var view = self, rest = strings[...]
+        view.title = rest.removeFirst()
+        view.menus = menus.map { _ in rest.removeFirst() }
+        view.items = items.map { item in
+            guard case .element(var element) = item else { return .text(rest.removeFirst()) }
+            element.near = rest.removeFirst(); element.name = rest.removeFirst()
+            let value = rest.removeFirst(), opens = rest.removeFirst()
+            if element.value != nil { element.value = value }
+            if element.opens != nil { element.opens = opens }
+            return .element(element)
+        }
+        return view
+    }
 }
 
 /// One item of the menu bar, found without opening the menu.
 public struct AppMenuItem: Sendable, Equatable {
+    public var handle: AppHandle
     /// The titles as the app has them now.
     public var path: [String]
+    /// The command behind it as the app names it to macOS ("undo:"); empty when it doesn't.
+    public var identity: String
     public var enabled: Bool
-    public init(path: [String], enabled: Bool) { self.path = path; self.enabled = enabled }
+    public init(handle: AppHandle, path: [String], identity: String = "", enabled: Bool) {
+        self.handle = handle; self.path = path; self.identity = identity; self.enabled = enabled
+    }
 }
 
 public enum AppUseError: Error, Sendable, Equatable {
@@ -203,6 +235,10 @@ public enum AppUseError: Error, Sendable, Equatable {
     case notFocused
     /// `dispatched`: the app may have acted before it stopped answering.
     case failed(dispatched: Bool)
+    /// Something was pressed, and what should have followed did not: nobody can say what it did.
+    case unclear
+    /// The person stopped her or took over right before the action, so there was none.
+    case interrupted
 }
 
 /// The layer to macOS. Everything it returns is untrusted; every rule lives above it.
@@ -217,8 +253,10 @@ public protocol AppOperating: Sendable {
     func look(at app: AppUseApp) async throws -> AppWindowView
     /// The same element as it is now. Throws `notOpen` or `stale` unless app, window and element are the ones in `view`.
     func recheck(_ element: AppElement, in view: AppWindowView) async throws -> AppElement
-    /// Looks up a path in the menu bar without opening it.
-    func menuItem(_ path: [String], in app: AppUseApp) async throws -> AppMenuItem
+    /// Looks up a path in the menu bar without opening it. `exact`: only these very titles, no beginnings of one.
+    func menuItem(_ path: [String], exact: Bool, in app: AppUseApp) async throws -> AppMenuItem
+    /// `menu`: the item a `pick` in the menu bar runs; it runs only while it is still there under that path. `go` is asked
+    /// right before every action and every change of an attribute; `false` throws `interrupted`.
     /// `true` or `false`: read back afterwards; `nil`: nothing to read back.
-    func perform(_ step: AppStep, on element: AppElement, in view: AppWindowView) async throws -> Bool?
+    func perform(_ step: AppStep, on element: AppElement, menu: AppMenuItem?, in view: AppWindowView, go: @escaping @Sendable () -> Bool) async throws -> Bool?
 }

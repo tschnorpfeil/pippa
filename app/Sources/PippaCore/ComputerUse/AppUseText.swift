@@ -5,8 +5,11 @@ public enum AppUseText {
     /// Longest name on a card, in a result and beside the frame.
     static let nameLimit = 80
 
+    /// Takes up no space on the card, so nobody sees it: joiners, fillers, variation selectors, tags, an empty braille cell.
+    static func isInvisible(_ scalar: Unicode.Scalar) -> Bool { scalar.properties.isDefaultIgnorableCodePoint || scalar.value == 0x2800 }
+
     /// One line without control characters, invisible characters or marks that turn the reading direction, so a name
-    /// cannot forge a second line on the card or show itself backwards.
+    /// cannot forge a second line on the card, show itself backwards or look empty without being it.
     public static func line(_ text: String, _ limit: Int = .max) -> String {
         var out = ""
         var space = false
@@ -14,7 +17,7 @@ public enum AppUseText {
             if scalar.properties.isWhitespace || CharacterSet.newlines.contains(scalar) || scalar == "\t" { space = !out.isEmpty; continue }
             switch scalar.properties.generalCategory {
             case .control, .format, .privateUse, .surrogate, .unassigned, .lineSeparator, .paragraphSeparator: continue
-            default: break
+            default: if isInvisible(scalar) { continue }
             }
             if space { out.append(" "); space = false }
             out.unicodeScalars.append(scalar)
@@ -26,23 +29,47 @@ public enum AppUseText {
         text.count > limit ? String(text.prefix(max(1, limit - 1))) + "…" : text
     }
 
-    /// Only what the card can show: no control characters besides line breaks and tabs, nothing that turns the reading direction.
+    /// Only what the card can show, all of it: no control characters besides line breaks and tabs, nothing invisible and
+    /// nothing that turns the reading direction. A joiner or variation selector counts only where it belongs: one inside an
+    /// emoji, or one between two letters of a script that needs it. Accents pile up at most as high as real writing does.
     static func isTypable(_ text: String) -> Bool {
-        text.unicodeScalars.allSatisfy { scalar in
-            switch scalar.properties.generalCategory {
-            case .control: ["\n", "\t", "\r"].contains(scalar)
-            // Joiners belong to emoji and several scripts.
-            case .format: scalar.value == 0x200D || scalar.value == 0x200C || scalar.value == 0xAD
-            case .privateUse, .surrogate, .unassigned: false
-            default: true
+        /// Digits count as emoji in Unicode, but nothing is joined to them.
+        func isPicture(_ scalar: Unicode.Scalar) -> Bool { scalar.properties.isEmoji && scalar.value > 0xFF }
+        let scalars = Array(text.unicodeScalars)
+        var marks = 0
+        for (index, scalar) in scalars.enumerated() {
+            let before = index > 0 ? scalars[index - 1] : nil, after = index + 1 < scalars.count ? scalars[index + 1] : nil
+            switch scalar.value {
+            case 0xFE0E, 0xFE0F: guard let before, isPicture(before) else { return false }; continue
+            case 0x200D, 0x200C:
+                guard let before, let after else { return false }
+                let emoji = scalar.value == 0x200D && (isPicture(before) || before.value == 0xFE0F) && isPicture(after)
+                // Arabic, Persian, Urdu and the scripts of India and Sri Lanka.
+                guard emoji || [before, after].allSatisfy({ (0x0600...0x0DFF).contains($0.value) }) else { return false }
+                continue
+            default: break
             }
+            switch scalar.properties.generalCategory {
+            case .control: guard ["\n", "\t", "\r"].contains(scalar) else { return false }
+            case .format, .privateUse, .surrogate, .unassigned, .lineSeparator, .paragraphSeparator: return false
+            case .nonspacingMark, .enclosingMark: marks += 1; guard marks <= 4 else { return false }; if isInvisible(scalar) { return false }; continue
+            default: if isInvisible(scalar) { return false }
+            }
+            marks = 0
         }
+        return true
     }
 
-    /// The text of a step on the card: complete, with its line breaks as signs, so it cannot start a line of its own.
+    /// The text of a step on the card: exactly what is typed. Line breaks, tabs and spaces nobody would notice stand there
+    /// as signs, so a text cannot start a line of its own or hide something behind a gap.
     static func shown(_ text: String) -> String {
-        text.replacingOccurrences(of: "\r\n", with: "\n").split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
-            .map { line(String($0)) }.joined(separator: " ⏎ ")
+        var out = ""
+        let signs = Array(text.replacingOccurrences(of: "\r\n", with: "\n"))
+        for (index, sign) in signs.enumerated() {
+            let edge = index == 0 || index == signs.count - 1 || signs[index - 1].isWhitespace || signs[index + 1].isWhitespace
+            out += sign.isNewline ? " ⏎ " : sign == "\t" ? "⇥" : sign.isWhitespace && (edge || sign != " ") ? "␣" : String(sign)
+        }
+        return out
     }
 
     /// Lower case without accents, for comparing names.
@@ -50,10 +77,6 @@ public enum AppUseText {
         line(text).folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: Locale(identifier: "en_US_POSIX"))
     }
 
-    /// Letters and digits only: "DE89 3704-0044" and "de8937040044" are the same.
-    static func essence(_ text: String) -> [Unicode.Scalar] {
-        folded(text).unicodeScalars.filter { $0.properties.isAlphabetic || $0.properties.numericType != nil }
-    }
 }
 
 // MARK: - The seam for the Vault
@@ -62,23 +85,44 @@ public enum AppUseText {
 public struct AppUseDestination: Sendable, Equatable {
     public var app: AppUseApp
     public var window: String
-    /// The field's name as the app gives it: data, not a fact.
+    /// The field as the card names it, with the row beside it. The app's own words: data, not a fact.
     public var field: String
+    /// What stands in a search field ends up in histories.
+    public var isSearch: Bool
+    public var isSingleLine: Bool
 
-    public init(app: AppUseApp, window: String, field: String) { self.app = app; self.window = window; self.field = field }
+    public init(app: AppUseApp, window: String, field: String, isSearch: Bool = false, isSingleLine: Bool = true) {
+        self.app = app; self.window = window; self.field = field; self.isSearch = isSearch; self.isSingleLine = isSingleLine
+    }
 }
 
-/// **The one place where the text of a set-text step is resolved** (`PippaMCPHost.appUseText`).
+/// **The one place where the text of a set-text step is resolved, and the one redaction of what comes back**
+/// (`PippaMCPHost.appUseText`). The Vault takes both over; its own cards, its unlock and its `clean(_:from:surface:)`
+/// stay what they are:
 ///
-/// The tool calls `inspect` before the person is asked and `resolve` after the yes, right before the text is set.
-/// A resolver that returns a value from `resolve` for a text it called `.secret` needs nothing else to keep it from
-/// coming back: the tool hands it to `AppUseSecrets` before it is set, and every later look at any app goes through that.
-/// A `.secret` text asks every time, and the card, the journal, results and logs only ever hold the text as the AI wrote it.
+///     struct VaultAppUseText: AppUseTextResolving {
+///         let vault: VaultResolver, confirm: VaultResolver.Confirm?
+///         func inspect(_ text: String) -> AppUseTextKind { VaultResolver.mentions(text) ? .secret : .plain }
+///         func resolve(_ text: String, for place: AppUseDestination, turn: UUID?, isLive: @escaping @Sendable () -> Bool) async -> Result<String, AppUseRefusal> {
+///             let field = VaultField(name: place.field, text: text, role: place.isSearch ? .search : .text, singleLine: place.isSingleLine)
+///             return await vault.resolve([field], to: .init(.app(bundleID: place.app.bundleID, name: place.app.name)), turn: turn, isLive: isLive, confirm: confirm)
+///                 .map { $0.texts[0] }.mapError { AppUseRefusal(status: $0.status, tell: $0.tell, error: $0.error) }
+///         }
+///         func clean(_ texts: [String], from app: AppUseApp) async -> [String]? {
+///             await vault.clean(texts, from: .app(bundleID: app.bundleID, name: app.name))
+///         }
+///     }
+///
+/// `front_read` then needs nothing here: the Vault cleans its result for the same app.
 public protocol AppUseTextResolving: Sendable {
     /// Decided from the text alone, without the value.
     func inspect(_ text: String) -> AppUseTextKind
-    /// Only called after `.secret`. `nil`: not released (no fingerprint, wrong place): nothing is set.
-    func resolve(_ text: String, for destination: AppUseDestination) async -> String?
+    /// Only for `.secret`, instead of the step's own card: asks the person itself, every time, and returns what is typed.
+    /// The value is known to `clean` before this returns, so no look can bring it back.
+    func resolve(_ text: String, for destination: AppUseDestination, turn: UUID?, isLive: @escaping @Sendable () -> Bool) async -> Result<String, AppUseRefusal>
+    /// Every text read from an app, in reading order, before the AI, a card, the conversation, the journal or a log gets
+    /// any of it: as many texts, in the same order. `nil`: they can't be cleaned, so nothing of them is passed on.
+    func clean(_ texts: [String], from app: AppUseApp) async -> [String]?
 }
 
 public enum AppUseTextKind: Sendable, Equatable {
@@ -89,7 +133,15 @@ public enum AppUseTextKind: Sendable, Equatable {
     case refused(tell: String)
 }
 
-/// Until the Vault takes over the seam: ordinary text passes, a Vault placeholder is refused.
+/// Why nothing was filled in. `status` is one of the statuses every tool reports.
+public struct AppUseRefusal: Error, Sendable, Equatable {
+    public var status: String
+    public var tell: String?
+    public var error: String?
+    public init(status: String, tell: String? = nil, error: String? = nil) { self.status = status; self.tell = tell; self.error = error }
+}
+
+/// Until the Vault takes over the seam: ordinary text passes and a placeholder is refused, so there is nothing to clean.
 public struct PlainAppUseText: AppUseTextResolving {
     public init() {}
     /// `{{vault:IBAN}}` in any spelling, also half written: it must never be typed as it stands.
@@ -99,87 +151,8 @@ public struct PlainAppUseText: AppUseTextResolving {
     public func inspect(_ text: String) -> AppUseTextKind {
         Self.namesVault(text) ? .refused(tell: L("Pippa can’t fill in saved details in other apps yet. Please fill in this field yourself.", table: "Computer")) : .plain
     }
-    public func resolve(_ text: String, for destination: AppUseDestination) async -> String? { nil }
-}
-
-/// Values Pippa filled in without the AI knowing them. While she runs, nothing she reads from an app carries them back:
-/// not the field itself, and not the value elsewhere, however it is spaced, grouped or cased, also when several
-/// elements hold it together.
-public final class AppUseSecrets: @unchecked Sendable {
-    /// Shorter values turn up by chance, so they cannot be taken out reliably.
-    static let shortest = 4
-    public static let mask = "[hidden]"
-
-    private let lock = NSLock()
-    private var values: Set<[UInt32]> = []
-    private var fields: Set<AppHandle> = []
-
-    public init() {}
-
-    /// `false`: this value could not be kept from coming back, so it must not be set.
-    func remember(_ value: String, in field: AppHandle) -> Bool {
-        let essence = AppUseText.essence(value).map(\.value)
-        guard essence.count >= Self.shortest else { return false }
-        lock.withLock { values.insert(essence); fields.insert(field) }
-        return true
+    public func resolve(_ text: String, for destination: AppUseDestination, turn: UUID?, isLive: @escaping @Sendable () -> Bool) async -> Result<String, AppUseRefusal> {
+        .failure(AppUseRefusal(status: "blocked"))
     }
-
-    /// `view` without any remembered value.
-    func cleaned(_ view: AppWindowView) -> AppWindowView {
-        let (values, fields) = lock.withLock { (self.values, self.fields) }
-        guard !values.isEmpty else { return view }
-        var view = view
-        // Every text in reading order, so a value split over several elements is found too.
-        var texts = [view.title] + view.menus
-        for item in view.items {
-            switch item {
-            case .text(let text): texts.append(text)
-            case .element(let element): texts += [element.name, element.value ?? ""]
-            }
-        }
-        let clean = Self.masked(texts, values)
-        view.title = clean[0]
-        view.menus = Array(clean[1..<(1 + view.menus.count)])
-        var next = 1 + view.menus.count
-        view.items = view.items.map { item in
-            switch item {
-            case .text:
-                next += 1
-                return .text(clean[next - 1])
-            case .element(var element):
-                element.name = clean[next]
-                if element.value != nil { element.value = fields.contains(element.handle) ? Self.mask : clean[next + 1] }
-                next += 2
-                return .element(element)
-            }
-        }
-        return view
-    }
-
-    func cleaned(_ element: AppElement) -> AppElement {
-        let (values, fields) = lock.withLock { (self.values, self.fields) }
-        var element = element
-        element.name = Self.masked([element.name], values)[0]
-        if let value = element.value { element.value = fields.contains(element.handle) ? Self.mask : Self.masked([value], values)[0] }
-        return element
-    }
-
-    func cleaned(_ texts: [String]) -> [String] { Self.masked(texts, lock.withLock { values }) }
-
-    /// Any text that holds a part of a remembered value becomes `mask`. The whole text goes, not only the value: what
-    /// stands around it could give it away.
-    private static func masked(_ texts: [String], _ values: Set<[UInt32]>) -> [String] {
-        guard !values.isEmpty else { return texts }
-        var stream: [UInt32] = [], owners: [Int] = []
-        for (index, text) in texts.enumerated() {
-            for scalar in AppUseText.essence(text) { stream.append(scalar.value); owners.append(index) }
-        }
-        var hit: Set<Int> = []
-        for value in values where value.count <= stream.count {
-            for start in 0...(stream.count - value.count) where stream[start] == value[0] && stream[start..<(start + value.count)].elementsEqual(value) {
-                hit.formUnion(owners[start..<(start + value.count)])
-            }
-        }
-        return texts.enumerated().map { hit.contains($0.offset) ? mask : $0.element }
-    }
+    public func clean(_ texts: [String], from app: AppUseApp) async -> [String]? { texts }
 }

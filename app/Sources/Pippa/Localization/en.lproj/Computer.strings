@@ -35,3 +35,4 @@
 "%lld steps need checking" = "%lld steps need checking";
 "Reads text in the open app when you ask, and works in apps you allow. Never reads or types passwords." = "Reads text in the open app when you ask, and works in apps you allow. Never reads or types passwords.";
 "Pippa only uses your apps when you ask." = "Pippa only uses your apps when you ask.";
+"Pippa stopped after %lld steps in other apps, so that nothing runs on by itself." = "Pippa stopped after %lld steps in other apps, so that nothing runs on by itself.";

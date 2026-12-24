@@ -68,6 +68,7 @@ extension Snapshots {
         struct Stage: AppUseStaging {
             func show(_ moment: AppUseMoment) async {}
             func admit(_ app: AppUseApp, answered: Bool) async -> AppUseAdmission { .stopped }
+            func standing(_ app: AppUseApp) -> AppUseAdmission { .stopped }
         }
         let box = Box()
         var host = PippaMCPHost.demo()

@@ -19,12 +19,13 @@ extension PippaMCPAppUseTool {
     static func standing(_ app: String) -> String { L("Allow in %@ for this answer", table: "Computer", app) }
 
     private static func standingNote(_ app: String) -> String {
-        L("“For this answer” covers fields and ordinary buttons in %@. She still asks in dialogs and when a button says that it sends, deletes or buys.", table: "Computer", app)
+        L("“For this answer” covers filling in fields, choosing and scrolling in %@. Before other buttons, menu commands, switches, links and keys she still asks.", table: "Computer", app)
     }
 
-    /// The step in Pippa's words. App, role, label and the exact text stand apart, so a label cannot pass for one of them.
-    /// The first paragraph is kept with the conversation; the text to type stands below it.
-    static func stepCard(_ step: AppStep, on element: AppElement, in view: AppWindowView, app: String, reasons: Set<AppUseRules.Reason>, standing: Bool) -> AppUseCard {
+    /// The step in Pippa's words. App, role, label, what stands beside it and the exact text stand apart, so a label cannot
+    /// pass for one of them. The first paragraph is kept with the conversation; the text to type stands below it.
+    /// `path`: the menu item's, as the app has it.
+    static func stepCard(_ step: AppStep, on element: AppElement, path: [String] = [], window: String, app: String, reasons: Set<AppUseRules.Reason>, standing: Bool) -> AppUseCard {
         let title = switch step {
         case .press where element.selects: L("Select this in %@?", table: "Computer", app)
         case .press: L("Press this in %@?", table: "Computer", app)
@@ -34,39 +35,62 @@ extension PippaMCPAppUseTool {
         case .key: L("Press this key in %@?", table: "Computer", app)
         }
         func quoted(_ text: String) -> String { L("“%@”", table: "Computer", AppUseText.line(text, AppUseText.nameLimit)) }
-        var facts = [element.handle == AppUseSession.menuBar ? nil : "\(element.role.title): \(element.name.isEmpty ? L("no name", table: "Computer") : quoted(element.name))",
-                     element.name.isEmpty ? element.place.map { "\(L("Place", table: "Computer")): \($0.title)" } : nil,
-                     "\(L("Window", table: "Computer")): \(view.title.isEmpty ? L("no name", table: "Computer") : quoted(view.title))"].compactMap { $0 }
+        func named(_ text: String) -> String { text.isEmpty ? L("no name", table: "Computer") : quoted(text) }
+        var facts: [String] = []
+        switch step {
+        case .pick(let option):
+            facts.append(path.isEmpty ? "\(L("Choice", table: "Computer")): \(quoted(option.last ?? ""))"
+                         : "\(L("Menu", table: "Computer")): \(path.map { AppUseText.line($0, AppUseText.nameLimit) }.joined(separator: " › "))")
+        case .key(let key): facts.append("\(L("Key", table: "Computer")): \(key.title)")
+        case .press, .scroll, .set: break
+        }
+        if element.handle != AppUseSession.menuBar {
+            facts.append("\(element.role.title): \(named(element.name))")
+            // Which of several: the row or group it stands in, and the state it is in now.
+            if !element.near.isEmpty { facts.append("\(element.place == nil ? L("Beside", table: "Computer") : L("In the row", table: "Computer")): \(quoted(element.near))") }
+            if let place = element.place { facts.append("\(L("Place", table: "Computer")): \(place.title)") }
+            if let state = state(element) { facts.append("\(L("Now", table: "Computer")): \(state)") }
+        }
+        facts.append("\(L("Window", table: "Computer")): \(named(window))")
         if let host = element.opens { facts.append("\(L("Opens", table: "Computer")): \(host)") }
         var details: [String] = []
-        switch step {
-        case .set(let text): details.append("\(L("Text", table: "Computer")): \(text.isEmpty ? L("empty", table: "Computer") : AppUseText.shown(text))")
-        case .pick(let path) where element.handle == AppUseSession.menuBar:
-            facts.insert("\(L("Menu", table: "Computer")): \(path.map { AppUseText.line($0, AppUseText.nameLimit) }.joined(separator: " › "))", at: 0)
-        case .pick(let path): facts.insert("\(L("Choice", table: "Computer")): \(quoted(path.last ?? ""))", at: 0)
-        case .key(let key): facts.insert("\(L("Key", table: "Computer")): \(key.title)", at: 0)
-        case .press, .scroll: break
-        }
-        details += AppUseRules.Reason.allCases.filter(reasons.contains).prefix(2).map(\.sentence)
+        if case .set(let text) = step { details.append("\(L("Text", table: "Computer")): \(text.isEmpty ? L("empty", table: "Computer") : AppUseText.shown(text))") }
+        // One sentence: the first that applies says the most.
+        details += AppUseRules.Reason.allCases.filter(reasons.contains).prefix(1).map(\.sentence)
         if standing { details.append(standingNote(app)) }
         return AppUseCard(title: title, message: ([facts.joined(separator: "\n")] + details).joined(separator: "\n\n"),
                           decline: L("Don’t Allow", table: "Computer"), allow: L("Allow Once", table: "Computer"), standing: standing ? self.standing(app) : nil)
     }
 
+    /// On or off, the chosen option, the selected rows. A field's text stands in its own window and not on the card.
+    private static func state(_ element: AppElement) -> String? {
+        switch element.role {
+        case .checkBox, .radioButton: ["1": L("on", table: "Computer"), "0": L("off", table: "Computer"), "2": L("partly on", table: "Computer")][element.value ?? ""]
+        case .popUp, .slider, .table, .list: element.value.flatMap { $0.isEmpty ? nil : L("“%@”", table: "Computer", AppUseText.line($0, AppUseText.nameLimit)) }
+        default: nil
+        }
+    }
+
+    /// A field with what tells it apart, for a card that is not Pippa's own: "Betrag (Miete)".
+    static func fieldName(_ element: AppElement) -> String {
+        let name = element.name.isEmpty ? element.role.title : AppUseText.line(element.name, AppUseText.nameLimit)
+        return element.near.isEmpty ? name : "\(name) (\(AppUseText.line(element.near, AppUseText.nameLimit)))"
+    }
+
     // MARK: Lines for the person
 
     /// What the step uses, for the line beside the frame: the element's name, the option or the key.
-    static func label(_ step: AppStep, _ element: AppElement) -> String {
+    static func label(_ step: AppStep, _ element: AppElement, _ path: [String] = []) -> String {
         switch step {
-        case .pick(let path): AppUseText.line(path.last ?? "", 40)
+        case .pick(let option): AppUseText.line((path.isEmpty ? option : path).last ?? "", 40)
         case .key(let key): key.title
         default: AppUseText.line(element.name.isEmpty ? element.role.title : element.name, 40)
         }
     }
 
     /// "Numbers: filled in “Rent”". Says what Pippa did, not what the app made of it, and never the text.
-    static func doneLine(_ step: AppStep, _ element: AppElement, app: String) -> String {
-        let label = label(step, element)
+    static func doneLine(_ step: AppStep, _ element: AppElement, _ path: [String] = [], app: String) -> String {
+        let label = label(step, element, path)
         return switch step {
         case .press where element.selects: L("%@: selected “%@”", table: "Computer", app, label)
         case .press: L("%@: pressed “%@”", table: "Computer", app, label)
@@ -131,6 +155,14 @@ extension PippaMCPAppUseTool {
 
     private static func head(_ view: AppWindowView) -> [String: Any] {
         ["app": AppUseText.line(view.app.name, 40), "window": AppUseText.cut(view.title, 120)]
+    }
+
+    /// After a step the window shows something nobody but the person may read.
+    static func withheld(unclear: Bool) -> PippaMCPToolResult {
+        var value: [String: Any] = ["done": !unclear, "dispatched": true, "withheld": true,
+                                    "next": "The window shows something private now, so you can't read it. Tell the person what you did, and do not repeat the step."]
+        if unclear { value["status"] = "unclear" }
+        return PippaMCPToolResult(text: PippaMCPTools.json(value), isError: false)
     }
 
     /// What is different after a step.

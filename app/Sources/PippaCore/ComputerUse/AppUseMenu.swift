@@ -20,11 +20,12 @@ enum AppUseMenu {
         return !wanted.isEmpty && same.count == 1 ? same[0] : nil
     }
 
-    /// The exact name first, then the only one that starts with it. Two that fit are none.
+    /// For what the AI asks for, before the card: the exact name, else the only one that starts with it. Two that fit are
+    /// none. After the card only the very title on it counts.
     static func match(_ title: String, in options: [String]) -> String? {
         let wanted = key(title)
         guard !wanted.isEmpty else { return nil }
-        if let exact = options.first(where: { key($0) == wanted }) { return exact }
+        if options.contains(where: { key($0) == wanted }) { return exact(title, in: options) }
         let near = options.filter { key($0).hasPrefix(wanted) }
         return near.count == 1 ? near[0] : nil
     }

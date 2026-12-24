@@ -87,14 +87,18 @@ enum AppUseUIChecks {
         overlay.isLive = false
         overlay.isAnswering = { true }
         defer { overlay.end(); overlay.isLive = true; overlay.isAnswering = { PippaMCPService.isTurnLive } }
+        let gate = AppUsePresenter.gate
         overlay.show(AppUseMoment(phase: .looking, app: app))
+        let before = gate.standing
         let free = await overlay.admit(app, answered: false)
+        let open = gate.standing
         overlay.personUsesApp()
+        let taken = gate.standing
         let waits = Task { await overlay.admit(app, answered: false) }
         try? await Task.sleep(for: .milliseconds(30))
         let paused = overlay.paused
         overlay.proceed()
-        let went = await waits.value
+        let went = await waits.value, again = gate.standing
         overlay.personUsesApp()
         let answered = await overlay.admit(app, answered: true)
         overlay.personUsesApp()
@@ -104,6 +108,43 @@ enum AppUseUIChecks {
         let stopped = await stops.value
         check(free == .go && paused && went == .go && answered == .go && stopped == .stopped && overlay.moment == nil && !overlay.paused,
               "the person's own hand in the app pauses her until Continue; a yes to the step counts as one; the end of the answer stops her")
+        check(before == .stopped && open == .go && taken == .paused && again == .go && gate.standing == .stopped,
+              "a step under way is let through only between a yes and the person's own hand, Stop or the end")
+
+        // The frame: with the app's window, and away with it.
+        let place = CGRect(x: 420, y: 240, width: 180, height: 22), window = AppUseWindow(number: 7, pid: app.pid, bounds: CGRect(x: 100, y: 100, width: 800, height: 600))
+        var shown = [window]
+        overlay.windows = { shown }
+        overlay.show(AppUseMoment(phase: .acting, app: app, kind: .set, role: .textField, label: "Strom", frame: place))
+        let first = overlay.element
+        shown[0].bounds.origin.x += 60
+        overlay.follow()
+        let moved = overlay.element
+        shown = []
+        overlay.follow()
+        let closed = overlay.element
+        shown = [AppUseWindow(number: 7, pid: app.pid, bounds: window.bounds.offsetBy(dx: 60, dy: 0))]
+        overlay.follow()
+        check(first == place && moved == place.offsetBy(dx: 60, dy: 0) && closed == nil && overlay.element == moved, "the frame goes with its window, goes away with it and comes back with it")
+        overlay.end()
+        overlay.windows = AppUseWindow.onScreen
+
+        // The limit for steps: why she stopped, and Continue in the same session.
+        let chat = ChatModel(), entry = #"{"v":1,"tool":"mcp__pippa__app_use","steps":60}"#, scope = PiSession.shared.answerScope
+        defer { PiSession.shared.answerScope = scope }
+        func stop(_ destination: String?, shared: [String]? = nil, entry: String) -> ChatMessage? {
+            chat.replaceForSnapshot([Conversation(id: "s", title: "Haushalt", updated: Date(), messages: [
+                ChatMessage(role: .user, text: "Trag alles ein", destination: destination, shared: shared), ChatMessage(role: .assistant, text: "12 Felder sind ausgefüllt.", destination: destination)])], current: "s", answering: true)
+            chat.apply(.notice(entry, kind: "pippa-loop-stop"), in: "s")
+            return chat.conversations.first?.messages.last
+        }
+        PiSession.shared.answerScope = "account-a"
+        let local = stop(nil, entry: entry), localGoesOn = ChatModel.resumable(chat.conversations.first?.messages ?? [], now: Date(), scope: ChatModel.localScope)
+        let online = stop("OpenAI", entry: entry), approved = stop("OpenAI", shared: ["Mail"], entry: entry), other = stop(nil, entry: #"{"v":1,"tool":"bash","searched":false,"files":[]}"#)
+        check(local?.error?.contains("60") == true && localGoesOn && local?.stepLimit == 60 && local.map(chat.offersResume) == true && online?.resumeScope == "account-a"
+              && approved?.error == nil && other?.error == nil && other?.resumeAfter == nil,
+              "at the limit for steps the chat says why she stopped and offers Continue at once; other brakes stay as they were")
+        chat.replaceForSnapshot([], current: nil, answering: false)
         overlay.isAnswering = { false }
         overlay.show(AppUseMoment(phase: .acting, app: app))
         let late = await overlay.admit(app, answered: true)

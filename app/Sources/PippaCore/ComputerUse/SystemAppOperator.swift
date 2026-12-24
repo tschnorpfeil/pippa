@@ -1,6 +1,8 @@
 import AppKit
 import ApplicationServices
 import Foundation
+import Security
+import os
 
 /// The real layer: one window of another app through Accessibility. It reads attributes, performs an element's own
 /// action or sets its own attribute, and sends a named key to that app's process. No mouse event, no point on screen.
@@ -36,13 +38,36 @@ public final class SystemAppOperator: AppOperating, @unchecked Sendable {
     }
 
     static func app(_ running: NSRunningApplication) -> AppUseApp {
-        let info = running.bundleURL.flatMap { CFBundleCopyInfoDictionaryInDirectory($0 as CFURL) as? [String: Any] } ?? [:]
-        let schemes = (info["CFBundleURLTypes"] as? [[String: Any]] ?? []).flatMap { $0["CFBundleURLSchemes"] as? [String] ?? [] }.map { $0.lowercased() }
-        let shell = (info["CFBundleDocumentTypes"] as? [[String: Any]] ?? []).contains { ($0["CFBundleTypeRole"] as? String)?.lowercased() == "shell" }
         let bundleID = running.bundleIdentifier ?? ""
         return AppUseApp(name: AppUseText.line(running.localizedName ?? bundleID, 60), bundleID: bundleID, pid: running.processIdentifier,
-                         opensWebPages: schemes.contains("http") || schemes.contains("https"),
-                         runsCommands: shell || schemes.contains("ssh") || schemes.contains("telnet"))
+                         declares: running.bundleURL.flatMap { declared($0, pid: running.processIdentifier) })
+    }
+
+    /// What the bundle of a running app says it is, read once per process.
+    private static let known = OSAllocatedUnfairLock<[String: AppUseRules.Block?]>(initialState: [:])
+    private static func declared(_ url: URL, pid: pid_t) -> AppUseRules.Block? {
+        let key = "\(pid) \(url.path)"
+        if let known = known.withLock({ $0[key] }) { return known }
+        let block = AppUseRules.declared(bundle(url))
+        known.withLock { $0[key] = .some(block) }
+        return block
+    }
+
+    /// Info.plist, the kinds of extensions inside, and the names of the entitlements it is signed with.
+    public static func bundle(_ url: URL) -> AppUseRules.Bundle {
+        func info(_ url: URL) -> [String: Any] { CFBundleCopyInfoDictionaryInDirectory(url as CFURL) as? [String: Any] ?? [:] }
+        let parts = ["PlugIns", "Extensions"].flatMap { folder in
+            (try? FileManager.default.contentsOfDirectory(at: url.appendingPathComponent("Contents/\(folder)"), includingPropertiesForKeys: nil)) ?? []
+        }
+        let points = parts.filter { $0.pathExtension == "appex" }.compactMap { part in
+            let info = info(part)
+            return (info["NSExtension"] as? [String: Any])?["NSExtensionPointIdentifier"] as? String
+                ?? (info["EXAppExtensionAttributes"] as? [String: Any])?["EXExtensionPointIdentifier"] as? String
+        }
+        var code: SecStaticCode?, signed: CFDictionary?
+        if SecStaticCodeCreateWithPath(url as CFURL, [], &code) == errSecSuccess, let code { SecCodeCopySigningInformation(code, [], &signed) }
+        let entitlements = (signed as? [String: Any])?[kSecCodeInfoEntitlementsDict as String] as? [String: Any] ?? [:]
+        return AppUseRules.Bundle(path: url.path, info: info(url), extensions: Set(points), entitlements: Set(entitlements.keys))
     }
 
     /// Before every look and step: allowed by macOS, still that app in that process, and a screen the person can see.
@@ -71,14 +96,21 @@ public final class SystemAppOperator: AppOperating, @unchecked Sendable {
             let element = AXUIElementCreateApplication(app.pid)
             guard let window = Self.frontWindow(element) else { throw AppUseError.noWindow }
             let deadline = Date().addingTimeInterval(Self.lookLimit)
-            let front = Self.front(of: window)
-            let standard = Self.defaultButton(front, window)
-            let result = AppUseWalk.collect(front, in: .init(inDialog: Self.isDialog(front) || Self.isDialog(window)), facts: Self.facts,
-                                            children: Self.children, handle: Self.handle, isDefault: { Self.same($0, standard) },
-                                            stop: { Date() > deadline })
+            let result = Self.walk(window, stop: { Date() > deadline })
             return AppWindowView(app: app, window: Self.handle(window), title: Self.title(window), items: result.items,
                                  menus: Self.menus(element).map(\.title), clipped: result.clipped)
         }
+    }
+
+    /// `path`: only the way down to one element, with everything that says where it stands. In tables, lists and other wide
+    /// containers the neighbours are left out; what they say belongs to other elements.
+    private static func walk(_ window: AXUIElement, path: [AXUIElement] = [], stop: () -> Bool) -> AppUseWalk.Result {
+        let front = front(of: window), standard = defaultButton(front, window)
+        return AppUseWalk.collect(front, in: .init(inDialog: isDialog(front) || isDialog(window)), facts: facts, children: { element in
+            if let index = path.firstIndex(where: { CFEqual($0, element) }), index + 1 < path.count,
+               AppUseWalk.wide.contains(element.value("AXRole") as? String ?? "") { return [path[index + 1]] }
+            return children(element)
+        }, handle: handle, isDefault: { same($0, standard) }, stop: stop)
     }
 
     private static func frontWindow(_ app: AXUIElement) -> AXUIElement? {
@@ -150,6 +182,12 @@ public final class SystemAppOperator: AppOperating, @unchecked Sendable {
             node.value = element.value("AXValue").flatMap(plain)
         }
         if node.role != "AXStaticText" { node.actions = element.actions }
+        if node.role == "AXTable" || node.role == "AXOutline" {
+            node.columns = element.elements("AXColumns").prefix(60).map { column in
+                let header = column.element("AXHeader")
+                return AppUseText.line(header?.value("AXTitle") as? String ?? header?.value("AXValue") as? String ?? column.value("AXTitle") as? String ?? "", 120)
+            }
+        }
         node.settable = Set(["AXValue", "AXFocused", "AXSelected", "AXSelectedText"].filter { element.isSettable($0) })
         return node
     }
@@ -187,25 +225,21 @@ public final class SystemAppOperator: AppOperating, @unchecked Sendable {
                   // A modal window of the app that opened since then is what the person would see now.
                   !windows.contains(where: { !CFEqual($0, window) && $0.value("AXModal") as? Bool == true }) else { throw AppUseError.stale }
             if seen.handle == AppUseSession.menuBar { return seen }
-            let element = try Self.element(seen.handle)
+            // From the element up to the window or sheet in front: still in it?
             let front = Self.front(of: window)
-            // From the element up to the window or sheet in front: still in it, and in a dialog or not.
-            var context = AppUseWalk.Context(inDialog: Self.isDialog(front) || Self.isDialog(window))
-            var parent: AXUIElement? = element, inside = false
-            for _ in 0..<(AppUseWalk.maxDepth + 5) {
-                guard let step = parent else { break }
-                if CFEqual(step, front) { inside = true; break }
-                if !CFEqual(step, element), Self.isDialog(step) { context.inDialog = true }
-                parent = step.element("AXParent")
+            var path = [try Self.element(seen.handle)]
+            while let last = path.last, !CFEqual(last, front) {
+                guard path.count <= AppUseWalk.maxDepth, let parent = last.element("AXParent") else { throw AppUseError.stale }
+                path.append(parent)
             }
-            guard inside else { throw AppUseError.stale }
-            let standard = Self.defaultButton(front, window)
-            let deadline = Date().addingTimeInterval(2)
-            let now = AppUseWalk.collect(element, in: context, facts: Self.facts, children: Self.children, handle: Self.handle,
-                                         isDefault: { Self.same($0, standard) }, stop: { Date() > deadline })
-            guard case .element(var found)? = now.items.first, found.handle == seen.handle else { throw AppUseError.stale }
-            found.place = seen.place
-            return found
+            // Read the way it was read for the look, so the same words come out where nothing changed.
+            let deadline = Date().addingTimeInterval(Self.lookLimit)
+            func find(_ path: [AXUIElement]) -> AppElement? {
+                let view = Self.walk(window, path: path, stop: { Date() > deadline })
+                return view.items.lazy.compactMap { if case .element(let element) = $0, element.handle == seen.handle { element } else { nil } }.first
+            }
+            guard let now = find(path.reversed()) ?? find([]) else { throw AppUseError.stale }
+            return now
         }
     }
 
@@ -228,39 +262,73 @@ public final class SystemAppOperator: AppOperating, @unchecked Sendable {
         }
     }
 
-    private static func find(_ path: [String], in app: AXUIElement) throws -> (item: AppMenuItem, element: AXUIElement) {
+    /// `exact`: every title as it stands, and only once at its place.
+    private static func find(_ path: [String], exact: Bool, in app: AXUIElement) throws -> (item: AppMenuItem, element: AXUIElement) {
         let bar = menus(app)
         var level = bar, titles: [String] = [], found: AXUIElement?
         for (depth, title) in path.enumerated() {
-            guard let match = AppUseMenu.match(title, in: level.map(\.title)), let next = level.first(where: { $0.title == match }) else {
-                throw AppUseError.noSuchItem(level.map(\.title))
-            }
-            titles.append(match); found = next.element
+            let fits = exact ? level.filter { $0.title == title } : level.filter { $0.title == AppUseMenu.match(title, in: level.map(\.title)) }
+            guard fits.count == 1, let next = fits.first else { throw AppUseError.noSuchItem(level.map(\.title)) }
+            titles.append(next.title); found = next.element
             level = items(next.element)
             // The app's own menu holds the Services: they hand the selection to other programs. Whatever they are called,
             // they are the submenus there, so those are left out.
             if depth == 0, let first = bar.first, CFEqual(first.element, next.element) { level = level.filter { items($0.element).isEmpty } }
         }
         guard let found, level.isEmpty else { throw AppUseError.noSuchItem(level.map(\.title)) }
-        return (AppMenuItem(path: titles, enabled: found.value("AXEnabled") as? Bool ?? true), found)
+        return (AppMenuItem(handle: handle(found), path: titles, identity: found.value("AXIdentifier") as? String ?? "",
+                            enabled: found.value("AXEnabled") as? Bool ?? true), found)
     }
 
-    public func menuItem(_ path: [String], in app: AppUseApp) async throws -> AppMenuItem {
+    public func menuItem(_ path: [String], exact: Bool, in app: AppUseApp) async throws -> AppMenuItem {
         try await run {
             try Self.ready(app)
-            return try Self.find(path, in: AXUIElementCreateApplication(app.pid)).item
+            return try Self.find(path, exact: exact, in: AXUIElementCreateApplication(app.pid)).item
         }
     }
 
     // MARK: Steps
 
-    public func perform(_ step: AppStep, on element: AppElement, in view: AppWindowView) async throws -> Bool? {
+    /// The only way anything in another app is changed. Every action, every attribute and every key asks first whether the
+    /// person still lets her: a step can take seconds, and Stop counts in the middle of it.
+    private struct Hand {
+        let go: () -> Bool
+
+        func press(_ element: AXUIElement, _ action: String) throws {
+            guard go() else { throw AppUseError.interrupted }
+            AXUIElementSetMessagingTimeout(element, actionTimeout)
+            try check(AXUIElementPerformAction(element, action as CFString))
+        }
+
+        func set(_ element: AXUIElement, _ attribute: String, _ value: CFTypeRef) throws {
+            guard go() else { throw AppUseError.interrupted }
+            AXUIElementSetMessagingTimeout(element, actionTimeout)
+            try check(AXUIElementSetAttributeValue(element, attribute as CFString, value))
+        }
+
+        func type(_ events: [CGEvent], to pid: pid_t) throws {
+            guard go() else { throw AppUseError.interrupted }
+            // To that process only, never into the stream of real key presses.
+            for event in events { event.postToPid(pid) }
+        }
+
+        /// Closes a menu she opened herself. Not a step: it only takes back, so it also runs after Stop.
+        func cancel(_ menu: AXUIElement) {
+            AXUIElementSetMessagingTimeout(menu, actionTimeout)
+            AXUIElementPerformAction(menu, "AXCancel" as CFString)
+        }
+    }
+
+    public func perform(_ step: AppStep, on element: AppElement, menu: AppMenuItem?, in view: AppWindowView, go: @escaping @Sendable () -> Bool) async throws -> Bool? {
         try await run {
             try Self.ready(view.app)
-            let app = AXUIElementCreateApplication(view.app.pid)
+            let app = AXUIElementCreateApplication(view.app.pid), hand = Hand(go: go)
             if element.handle == AppUseSession.menuBar {
-                guard case .pick(let path) = step else { throw AppUseError.unsupported }
-                try Self.act(try Self.find(path, in: app).element, "AXPress")
+                guard case .pick = step, let menu else { throw AppUseError.unsupported }
+                // The very item from the card, still under the very same titles.
+                let now = try Self.find(menu.path, exact: true, in: app)
+                guard now.item.handle == menu.handle else { throw AppUseError.stale }
+                try hand.press(now.element, "AXPress")
                 return nil
             }
             let target = try Self.element(element.handle)
@@ -271,33 +339,23 @@ public final class SystemAppOperator: AppOperating, @unchecked Sendable {
             switch step {
             case .press:
                 if element.selects {
-                    try Self.set(target, "AXSelected", kCFBooleanTrue)
+                    try hand.set(target, "AXSelected", kCFBooleanTrue)
                     return Self.settles { target.value("AXSelected") as? Bool == true }
                 }
-                try Self.act(target, target.actions.contains("AXPress") ? "AXPress" : "AXPick")
+                try hand.press(target, target.actions.contains("AXPress") ? "AXPress" : "AXPick")
                 return nil
-            case .set(let text): return try Self.fill(target, text)
+            case .set(let text): return try Self.fill(target, text, hand)
             case .pick(let path):
                 guard let option = path.last else { throw AppUseError.unsupported }
-                return try Self.choose(target, option)
+                return try Self.choose(target, option, hand)
             case .scroll(let down):
-                try Self.act(target, down ? "AXScrollDownByPage" : "AXScrollUpByPage")
+                try hand.press(target, down ? "AXScrollDownByPage" : "AXScrollUpByPage")
                 return nil
             case .key(let key):
-                try Self.press(key, target, app, view.app.pid)
+                try Self.press(key, target, app, view.app.pid, hand)
                 return nil
             }
         }
-    }
-
-    private static func act(_ element: AXUIElement, _ action: String) throws {
-        AXUIElementSetMessagingTimeout(element, actionTimeout)
-        try check(AXUIElementPerformAction(element, action as CFString))
-    }
-
-    private static func set(_ element: AXUIElement, _ attribute: String, _ value: CFTypeRef) throws {
-        AXUIElementSetMessagingTimeout(element, actionTimeout)
-        try check(AXUIElementSetAttributeValue(element, attribute as CFString, value))
     }
 
     private static func check(_ error: AXError) throws {
@@ -321,48 +379,44 @@ public final class SystemAppOperator: AppOperating, @unchecked Sendable {
         return true
     }
 
-    private static func fill(_ target: AXUIElement, _ text: String) throws -> Bool? {
+    private static func fill(_ target: AXUIElement, _ text: String, _ hand: Hand) throws -> Bool? {
         // Focused first: the app then takes it as typing and tells its own code. This never brings the app forward.
-        if target.isSettable("AXFocused") { _ = try? set(target, "AXFocused", kCFBooleanTrue) }
+        if target.isSettable("AXFocused") {
+            do { try hand.set(target, "AXFocused", kCFBooleanTrue) } catch AppUseError.interrupted { throw AppUseError.interrupted } catch {}
+        }
         // A slider has a number; a cell or field shows one but takes what the person would type.
         if target.value("AXRole") as? String == "AXSlider" {
             guard let number = Double(text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")) else { throw AppUseError.unsupported }
-            try set(target, "AXValue", number as CFNumber)
+            try hand.set(target, "AXValue", number as CFNumber)
             return nil
         }
         if target.isSettable("AXValue") {
-            try set(target, "AXValue", text as CFString)
+            try hand.set(target, "AXValue", text as CFString)
         } else {
             var all = CFRange(location: 0, length: target.value("AXNumberOfCharacters") as? Int ?? 0)
             guard let range = AXValueCreate(.cfRange, &all) else { throw AppUseError.unsupported }
-            try set(target, "AXSelectedTextRange", range)
-            try set(target, "AXSelectedText", text as CFString)
+            try hand.set(target, "AXSelectedTextRange", range)
+            try hand.set(target, "AXSelectedText", text as CFString)
         }
         func plain(_ text: String) -> String { text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n") }
         return settles { target.value("AXValue").flatMap(Self.plain).map { plain($0) == plain(text) } ?? false }
     }
 
-    private static func choose(_ target: AXUIElement, _ option: String) throws -> Bool? {
-        func menu() -> AXUIElement? { target.elements("AXChildren").first { $0.value("AXRole") as? String == "AXMenu" } }
-        if menu() == nil || items(target).isEmpty {
-            // Opening the menu may only answer once it is closed again, so no answer here is no failure.
-            do { try act(target, target.actions.contains("AXPress") ? "AXPress" : "AXShowMenu") }
-            catch AppUseError.failed(dispatched: true) {}
-            _ = settles(1.5) { !items(target).isEmpty }
-        }
-        let options = items(target)
-        guard let match = AppUseMenu.exact(option, in: options.map(\.title)), let item = options.first(where: { $0.title == match }),
-              item.element.value("AXEnabled") as? Bool != false else {
-            if let open = menu() { _ = try? act(open, "AXCancel") }
-            guard !options.isEmpty else { throw AppUseError.failed(dispatched: false) }
-            throw AppUseError.noSuchItem(options.filter { $0.element.value("AXEnabled") as? Bool != false }.map(\.title))
-        }
-        try act(item.element, "AXPress")
+    private static func choose(_ target: AXUIElement, _ option: String, _ hand: Hand) throws -> Bool? {
+        let match = try AppUseChoice<AXUIElement>(
+            options: { items(target).map { ($0.title, $0.element.value("AXEnabled") as? Bool != false, $0.element) } },
+            open: {
+                do { try hand.press(target, target.actions.contains("AXPress") ? "AXPress" : "AXShowMenu") } catch AppUseError.failed(dispatched: true) {}
+            },
+            settle: { _ = settles(1.5) { !items(target).isEmpty } },
+            press: { try hand.press($0, "AXPress") },
+            close: { target.elements("AXChildren").filter { $0.value("AXRole") as? String == "AXMenu" }.forEach(hand.cancel) },
+            go: hand.go).choose(option)
         guard target.value("AXRole") as? String == "AXPopUpButton" else { return nil }
         return settles(1) { (target.value("AXValue") as? String).map { AppUseMenu.key($0) == AppUseMenu.key(match) } ?? false }
     }
 
-    private static func press(_ key: AppKey, _ target: AXUIElement, _ app: AXUIElement, _ pid: pid_t) throws {
+    private static func press(_ key: AppKey, _ target: AXUIElement, _ app: AXUIElement, _ pid: pid_t, _ hand: Hand) throws {
         func focused() -> Bool {
             var step = app.element("AXFocusedUIElement")
             guard step?.value("AXSubrole") as? String != "AXSecureTextField" else { return false }
@@ -373,7 +427,7 @@ public final class SystemAppOperator: AppOperating, @unchecked Sendable {
             }
             return false
         }
-        if !focused() { try set(target, "AXFocused", kCFBooleanTrue) }
+        if !focused() { try hand.set(target, "AXFocused", kCFBooleanTrue) }
         // The key goes to whatever has the focus in that app, so it is sent only once this element has it.
         guard settles(0.7, focused) else { throw AppUseError.notFocused }
         let code: CGKeyCode = switch key {
@@ -391,9 +445,8 @@ public final class SystemAppOperator: AppOperating, @unchecked Sendable {
         for event in [down, up] {
             event.flags = []
             event.setIntegerValueField(.eventSourceUserData, value: keyMark)
-            // To that process only, never into the stream of real key presses.
-            event.postToPid(pid)
         }
+        try hand.type([down, up], to: pid)
     }
 }
 

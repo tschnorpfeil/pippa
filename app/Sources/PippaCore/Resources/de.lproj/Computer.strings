@@ -11,9 +11,7 @@
 "This is in a dialog, so Pippa asks each time." = "Das steht in einem Dialog. Darum fragt Pippa jedes Mal.";
 "This is the window’s main button, so Pippa asks each time." = "Das ist die Haupttaste des Fensters. Darum fragt Pippa jedes Mal.";
 "This may send, delete, buy or publish something, so Pippa asks each time." = "Das kann etwas senden, löschen, kaufen oder veröffentlichen. Darum fragt Pippa jedes Mal.";
-"The app doesn’t say what this does, so Pippa asks each time." = "Die App sagt nicht, was das bewirkt. Darum fragt Pippa jedes Mal.";
 "This opens a web page, so Pippa asks each time." = "Das öffnet eine Webseite. Darum fragt Pippa jedes Mal.";
-"This key can confirm or cancel something, so Pippa asks each time." = "Diese Taste kann etwas bestätigen oder abbrechen. Darum fragt Pippa jedes Mal.";
 "This replaces text that is already there, so Pippa asks each time." = "Das ersetzt Text, der schon dasteht. Darum fragt Pippa jedes Mal.";
 "This fills in something you saved, so Pippa asks each time." = "Das trägt etwas ein, das du gespeichert hast. Darum fragt Pippa jedes Mal.";
 "Pippa can’t fill in saved details in other apps yet. Please fill in this field yourself." = "Pippa kann gespeicherte Angaben noch nicht in andere Apps eintragen. Bitte fülle dieses Feld selbst aus.";
@@ -46,7 +44,6 @@
 "%@ has no open window. Please open what you want to work on." = "%@ hat kein offenes Fenster. Bitte öffne, woran du arbeiten willst.";
 "Pippa couldn’t look at %@ just now. Please try again." = "Pippa konnte %@ gerade nicht ansehen. Bitte versuch es noch einmal.";
 "You’re using %@ yourself, so Pippa stopped there. Tell her when she can go on." = "Du benutzt %@ gerade selbst. Darum hat Pippa dort aufgehört. Sag ihr, wann sie weitermachen kann.";
-"Pippa can’t keep such a short value hidden. Please fill in this field yourself." = "Einen so kurzen Wert kann Pippa nicht verborgen halten. Bitte fülle dieses Feld selbst aus.";
 "Pippa never fills in passwords. Please do that yourself in %@." = "Pippa trägt nie Passwörter ein. Bitte mach das selbst in %@.";
 "%@ is no longer open." = "%@ ist nicht mehr offen.";
 "Your Mac is locked, so you couldn’t see what Pippa does in %@. Unlock it and ask again." = "Dein Mac ist gesperrt. Du könntest nicht sehen, was Pippa in %@ tut. Entsperre ihn und frag noch einmal.";
@@ -55,7 +52,6 @@
 "Don’t Allow" = "Nicht erlauben";
 "Only Look" = "Nur ansehen";
 "Allow in %@ for this answer" = "In %@ für diese Antwort erlauben";
-"“For this answer” covers fields and ordinary buttons in %@. She still asks in dialogs and when a button says that it sends, deletes or buys." = "„Für diese Antwort“ gilt für Felder und gewöhnliche Tasten in %@. In Dialogen fragt sie weiterhin, und wenn eine Taste sagt, dass sie etwas sendet, löscht oder kauft.";
 "Select this in %@?" = "Das in %@ auswählen?";
 "Press this in %@?" = "Das in %@ drücken?";
 "Fill in this field in %@?" = "Dieses Feld in %@ ausfüllen?";
@@ -84,3 +80,16 @@
 "Not confirmed in %@" = "In %@ nicht bestätigt";
 "Return" = "Eingabetaste";
 "Tab key" = "Tabulatortaste";
+"Pippa never uses %@, because it shows another computer or phone, and she can’t tell what she would press there." = "Pippa benutzt %@ nie, weil dort ein anderer Computer oder ein Handy zu sehen ist. Sie kann nicht erkennen, was sie dort drücken würde.";
+"Pippa never uses %@, because things are bought and installed there." = "Pippa benutzt %@ nie, weil dort gekauft und installiert wird.";
+"This has no name in the app, so Pippa can’t say what it does and asks each time." = "Das hat in der App keinen Namen. Pippa kann nicht sagen, was es bewirkt, und fragt jedes Mal.";
+"A key can set something off in the app, so Pippa asks each time." = "Eine Taste kann in der App etwas auslösen. Darum fragt Pippa jedes Mal.";
+"This may do more than its name says, so Pippa asks each time." = "Das kann mehr tun, als sein Name sagt. Darum fragt Pippa jedes Mal.";
+"%@ shows something private, so Pippa doesn’t read it." = "%@ zeigt etwas Privates. Darum liest Pippa es nicht.";
+"“For this answer” covers filling in fields, choosing and scrolling in %@. Before other buttons, menu commands, switches, links and keys she still asks." = "„Für diese Antwort“ gilt für Ausfüllen, Auswählen und Scrollen in %@. Vor anderen Tasten, Menübefehlen, Schaltern, Links und Tastatureingaben fragt sie weiterhin.";
+"Beside" = "Daneben";
+"In the row" = "In der Zeile";
+"Now" = "Jetzt";
+"on" = "ein";
+"off" = "aus";
+"partly on" = "teilweise ein";

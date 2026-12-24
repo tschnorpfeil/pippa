@@ -18,8 +18,17 @@ final class AppUsePresenter: ObservableObject {
     /// How long a step waits for Continue before the answer goes on without it.
     static let patience: Duration = .seconds(120)
 
+    /// Read inside a step, from any thread, right before every action (`AppUseStage.standing`).
+    nonisolated static let gate = AppUseGate()
+
     private var frame: AppUseOverlayPanel?
     private var pill: AppUseOverlayPanel?
+    /// The element in its window, and where it is now (from the top left of the main display). `nil`: no frame.
+    private var anchor: AppUseAnchor?
+    private(set) var element: CGRect?
+    private var following: Timer?
+    /// Checks replace it with invented windows.
+    var windows: () -> [AppUseWindow] = AppUseWindow.onScreen
     private var monitors: [Any] = []
     private var waiting: (id: UUID, done: CheckedContinuation<AppUseAdmission, Never>)?
     /// Nothing is shown and no step starts outside a running answer. Checks and snapshots replace it.
@@ -32,7 +41,11 @@ final class AppUsePresenter: ObservableObject {
         if moment == nil { watch() }
         withAnimation(Theme.quick) { moment = next }
         if next.answered, next.phase != .done { bringForward(next.app) }
+        let now = windows()
+        anchor = next.frame.flatMap { AppUseAnchor($0, of: next.app, in: now) }
+        element = anchor?.place(in: now, except: own)
         place()
+        follow(every: anchor == nil ? nil : 0.12)
         if next.phase == .acting || next.phase == .looking { announce(AppUseWords.sentence(next, paused: false)) }
     }
 
@@ -41,7 +54,7 @@ final class AppUsePresenter: ObservableObject {
         guard isAnswering() else { return .stopped }
         // They just said yes to exactly this step: what they did in the app before that is part of the question.
         if answered { setPaused(false) }
-        guard paused else { return .go }
+        guard paused else { Self.gate.set(.go); return .go }
         waiting?.done.resume(returning: .paused)
         let id = UUID()
         return await withCheckedContinuation { done in
@@ -56,6 +69,7 @@ final class AppUsePresenter: ObservableObject {
     /// "Continue" on the line.
     func proceed() {
         setPaused(false)
+        if waiting != nil { Self.gate.set(.go) }
         release(.go)
     }
 
@@ -67,7 +81,10 @@ final class AppUsePresenter: ObservableObject {
 
     /// The answer is over, stopped, or the switch was turned off.
     func end() {
+        Self.gate.set(.stopped)
         release(.stopped)
+        follow(every: nil)
+        anchor = nil; element = nil
         monitors.forEach(NSEvent.removeMonitor)
         monitors = []
         frame?.orderOut(nil); pill?.orderOut(nil)
@@ -88,6 +105,8 @@ final class AppUsePresenter: ObservableObject {
     }
 
     private func setPaused(_ on: Bool) {
+        // First of all: a step that is under way asks here before its next action.
+        if on { Self.gate.set(.paused) }
         guard paused != on else { return }
         withAnimation(Theme.quick) { paused = on }
         place()
@@ -121,7 +140,7 @@ final class AppUsePresenter: ObservableObject {
         let front = NSWorkspace.shared.frontmostApplication?.processIdentifier == app.pid
         if key { if front { personUsesApp() }; return }
         let point = AppUsePlacement.flipped(CGRect(origin: NSEvent.mouseLocation, size: .zero), mainHeight: Self.mainHeight).origin
-        guard let under = topWindow(at: point) else { return }
+        guard let under = AppUseWindow.top(at: point, in: windows(), except: own) else { return }
         // Menus and the menu bar belong to the app in front.
         if under.pid == app.pid || (front && under.layer != 0) { personUsesApp() }
     }
@@ -129,26 +148,30 @@ final class AppUsePresenter: ObservableObject {
     // MARK: Windows
 
     private static var mainHeight: CGFloat { NSScreen.screens.first?.frame.height ?? 0 }
+    /// Pippa's two overlay windows.
+    private var own: Set<Int> { Set([frame, pill].compactMap { $0?.windowNumber }) }
 
-    /// The window on top at a point from the top left of the main display, Pippa's two overlay windows aside.
-    private func topWindow(at point: CGPoint) -> (pid: pid_t, layer: Int)? {
-        let own = Set([frame, pill].compactMap { $0?.windowNumber })
-        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
-        for window in list {
-            guard let number = window[kCGWindowNumber as String] as? Int, !own.contains(number), let pid = window[kCGWindowOwnerPID as String] as? pid_t,
-                  (window[kCGWindowAlpha as String] as? Double ?? 1) > 0,
-                  let bounds = (window[kCGWindowBounds as String] as? NSDictionary).flatMap({ CGRect(dictionaryRepresentation: $0) }), bounds.contains(point) else { continue }
-            return (pid, window[kCGWindowLayer as String] as? Int ?? 0)
-        }
-        return nil
+    /// The app's window moves, closes or goes to another Space while the frame stands: it goes along or goes away.
+    private func follow(every interval: TimeInterval?) {
+        following?.invalidate()
+        following = nil
+        guard isLive, let interval else { return }
+        let timer = Timer(timeInterval: interval, repeats: true) { _ in MainActor.assumeIsolated { AppUsePresenter.shared.follow() } }
+        RunLoop.main.add(timer, forMode: .common)
+        following = timer
+    }
+
+    func follow() {
+        let now = anchor?.place(in: windows(), except: own)
+        guard now != element else { return }
+        element = now
+        place()
     }
 
     private func place() {
         guard isLive, let moment else { return }
         // The frame only where the element can be seen: over another window it would mark the wrong thing.
-        let element = moment.frame.flatMap { rect in
-            topWindow(at: CGPoint(x: rect.midX, y: rect.midY))?.pid == moment.app.pid ? AppUsePlacement.flipped(rect, mainHeight: Self.mainHeight) : nil
-        }
+        let element = element.map { AppUsePlacement.flipped($0, mainHeight: Self.mainHeight) }
         if let element, !paused, moment.phase != .looking {
             let panel = frame ?? AppUseOverlayPanel(AppUseFrame(), clicks: false)
             frame = panel
@@ -215,6 +238,15 @@ final class AppUseOverlayPanel: NSPanel {
 struct AppUseStage: AppUseStaging {
     func show(_ moment: AppUseMoment) async { await AppUsePresenter.shared.show(moment) }
     func admit(_ app: AppUseApp, answered: Bool) async -> AppUseAdmission { await AppUsePresenter.shared.admit(app, answered: answered) }
+    func standing(_ app: AppUseApp) -> AppUseAdmission { AppUsePresenter.gate.standing }
+}
+
+/// Whether Pippa may act this very moment. Closed until a step was admitted, and again as soon as the person takes over.
+final class AppUseGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var admission = AppUseAdmission.stopped
+    var standing: AppUseAdmission { lock.withLock { admission } }
+    func set(_ next: AppUseAdmission) { lock.withLock { admission = next } }
 }
 
 /// The app's side of `app_use`: which layer, who asks, what is shown.

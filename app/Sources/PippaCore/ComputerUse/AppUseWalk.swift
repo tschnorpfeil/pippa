@@ -21,13 +21,15 @@ public struct AppNode: Sendable, Equatable {
     public var url: URL?
     /// Position of a row in its whole table, from 0.
     public var index: Int?
+    /// The headings of a table's columns, in order.
+    public var columns: [String]
 
     public init(role: String, subrole: String? = nil, name: String = "", value: String? = nil, enabled: Bool = true, focused: Bool = false,
                 selected: Bool = false, modal: Bool = false, actions: Set<String> = [], settable: Set<String> = [], frame: CGRect? = nil,
-                url: URL? = nil, index: Int? = nil) {
+                url: URL? = nil, index: Int? = nil, columns: [String] = []) {
         self.role = role; self.subrole = subrole; self.name = name; self.value = value; self.enabled = enabled; self.focused = focused
         self.selected = selected; self.modal = modal; self.actions = actions; self.settable = settable; self.frame = frame
-        self.url = url; self.index = index
+        self.url = url; self.index = index; self.columns = columns
     }
 }
 
@@ -42,18 +44,23 @@ public enum AppUseWalk {
     static let skipped: Set<String> = ["AXScrollBar", "AXSplitter", "AXMenuBar", "AXMenu", "AXGrowArea", "AXBusyIndicator", "AXValueIndicator", "AXColumn",
                                        "AXRuler", "AXRulerMarker"]
     static let skippedSubroles: Set<String> = ["AXCloseButton", "AXMinimizeButton", "AXZoomButton", "AXFullScreenButton", "AXToolbarButton"]
-    static let dialogRoles: Set<String> = ["AXSheet"]
+    static let dialogRoles: Set<String> = ["AXSheet", "AXPopover"]
     static let dialogSubroles: Set<String> = ["AXDialog", "AXSystemDialog", "AXApplicationDialog", "AXApplicationAlertDialog", "AXApplicationAlert"]
 
     static func isDialog(_ node: AppNode) -> Bool {
         dialogRoles.contains(node.role) || node.subrole.map(dialogSubroles.contains) == true || node.modal
     }
 
+    /// Too large to say anything about one element in them. Everything else that holds a few texts is a small group.
+    static let wide: Set<String> = ["AXApplication", "AXWindow", "AXSheet", "AXPopover", "AXDrawer", "AXSplitGroup", "AXScrollArea", "AXTable", "AXOutline", "AXList",
+                                    "AXGrid", "AXBrowser", "AXTabGroup", "AXToolbar", "AXWebArea"]
+
     /// What an element inherits from the ones around it.
     public struct Context: Sendable {
         var inDialog = false
         var row: Int?
         var column: Int?
+        var columns: [String] = []
         public init(inDialog: Bool = false) { self.inDialog = inDialog }
     }
 
@@ -66,23 +73,27 @@ public enum AppUseWalk {
     public static func collect<Node>(_ root: Node, in context: Context = Context(), facts: (Node) -> AppNode, children: (Node) -> [Node], handle: (Node) -> AppHandle,
                                      isDefault: (Node) -> Bool = { _ in false }, stop: () -> Bool = { false }) -> Result {
         var visited = 0, clipped = false, found = 0
+        /// `wide`: holds something too large to be one thing.
+        typealias Found = (items: [AppWindowView.Item], wide: Bool)
 
-        func visit(_ node: Node, _ depth: Int, _ context: Context) -> [AppWindowView.Item] {
-            if clipped && (visited >= maxNodes || found >= maxItems) { return [] }
-            if visited >= maxNodes || found >= maxItems || stop() { clipped = true; return [] }
+        func visit(_ node: Node, _ depth: Int, _ context: Context) -> Found {
+            if clipped && (visited >= maxNodes || found >= maxItems) { return ([], false) }
+            if visited >= maxNodes || found >= maxItems || stop() { clipped = true; return ([], false) }
             visited += 1
             let fact = facts(node)
-            if skipped.contains(fact.role) || fact.subrole.map(skippedSubroles.contains) == true { return [] }
+            if skipped.contains(fact.role) || fact.subrole.map(skippedSubroles.contains) == true { return ([], false) }
             var context = context
             if isDialog(fact) { context.inDialog = true }
             if fact.role == "AXRow" { context.row = fact.index; context.column = nil }
+            if !fact.columns.isEmpty { context.columns = fact.columns }
 
             if fact.role == "AXStaticText" || fact.role == "AXHeading", !fact.actions.contains("AXPress") {
                 let text = AppUseText.line(fact.value.flatMap { $0.isEmpty ? nil : $0 } ?? fact.name, maxValue)
-                if !text.isEmpty { found += 1; return [.text(text)] }
+                if !text.isEmpty { found += 1; return ([.text(text)], false) }
             }
             var element = element(fact, handle: handle(node), context: context, isDefault: isDefault(node))
             var below: [AppWindowView.Item] = []
+            var wide = wide.contains(fact.role)
             // Below a control are only parts of it: a button's caption, a field's own text.
             if element.map({ !leaves.contains($0.role) || $0.name.isEmpty }) ?? true {
                 let kids = children(node)
@@ -92,29 +103,66 @@ public enum AppUseWalk {
                     for kid in kids {
                         var inner = context
                         if fact.role == "AXRow" { column += 1; inner.column = column }
-                        below += visit(kid, depth + 1, inner)
+                        let part = visit(kid, depth + 1, inner)
+                        below += part.items; wide = wide || part.wide
                     }
                 }
             }
-            guard var made = element.take() else { return below }
-            let captions = below.compactMap { if case .text(let text) = $0 { text } else { nil } }
-            if made.name.isEmpty, leaves.contains(made.role) || made.role == .row || made.role == .cell {
-                made.name = AppUseText.line(captions.joined(separator: " · "), 200)
+            // Which of two "Delete" buttons is this one: the texts of its row, or of the small group around it.
+            let texts = below.compactMap(word)
+            if !texts.isEmpty, fact.role == "AXRow" || (!wide && texts.count <= 3) {
+                let near = AppUseText.line(texts.joined(separator: " · "), 160)
+                below = below.map { item in
+                    guard case .element(var element) = item, fact.role == "AXRow" || element.near.isEmpty else { return item }
+                    // Not the element's own words once more.
+                    element.near = near == element.name || near == element.value ? "" : near
+                    if element.role == .disclosure, element.name.isEmpty { element.name = near }
+                    return .element(element)
+                }
             }
+            // An empty cell, or the field in it, is called what its column is called.
+            if fact.role == "AXRow" {
+                below = below.map { item in
+                    guard case .element(var element) = item, element.name.isEmpty, element.role == .cell || element.role.isText,
+                          let column = element.place?.column, context.columns.indices.contains(column - 1) else { return item }
+                    element.name = AppUseText.line(context.columns[column - 1], 120)
+                    return .element(element)
+                }
+            }
+            guard var made = element.take() else { return (below, wide) }
+            let captions = below.compactMap { if case .text(let text) = $0 { text } else { nil } }
+            if made.name.isEmpty {
+                if leaves.contains(made.role) || made.role == .cell { made.name = AppUseText.line(captions.joined(separator: " · "), 200) }
+                else if made.role == .row { made.name = AppUseText.line(texts.joined(separator: " · "), 200) }
+            }
+            if made.role == .table || made.role == .list {
+                let selected = below.compactMap { if case .element(let row) = $0, row.role == .row, row.selected { row.name } else { nil } }
+                if !selected.isEmpty { made.value = AppUseText.line(selected.joined(separator: " · "), 200) }
+            }
+            guard !made.can.isEmpty || made.role == .passwordField else { return (below, wide) }
             // A row's texts are its name; a control's captions too. What can be used inside a row stays.
             if made.role == .row || made.role == .cell || leaves.contains(made.role) {
                 below = leaves.contains(made.role) ? [] : below.filter { if case .text = $0 { false } else { true } }
             }
-            guard !made.can.isEmpty || made.role == .passwordField else { return below }
             found += 1
-            return [.element(made)] + below
+            return ([.element(made)] + below, wide)
         }
 
-        let items = visit(root, 0, context)
+        let items = visit(root, 0, context).items
         // The same line twice in a row says nothing new.
         var kept: [AppWindowView.Item] = []
         for item in items { if case .text = item, kept.last == item { continue }; kept.append(item) }
         return Result(items: kept, visited: visited, clipped: clipped)
+    }
+
+    /// What an item says about its row: a text, a cell's text, or what stands in a field.
+    private static func word(_ item: AppWindowView.Item) -> String? {
+        switch item {
+        case .text(let text): text
+        case .element(let element) where element.role == .cell && !element.name.isEmpty: element.name
+        case .element(let element) where element.role == .cell || element.role.isText: element.value.flatMap { $0.isEmpty ? nil : $0 }
+        default: nil
+        }
     }
 
     /// Roles whose children are only their own parts.

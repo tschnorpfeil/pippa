@@ -54,7 +54,7 @@ await focused("PIPPA_RELIABILITY_CHECKS", "Reliability") {
     await runPermissionRepairChecks()
     await runDeadlineChecks()
 }
-await focused("PIPPA_APP_USE_CHECKS", "App use") { await runAppUseChecks() }
+await focused("PIPPA_APP_USE_CHECKS", "App use") { await runAppUseChecks(); await runAppUseGuardChecks() }
 await focused("PIPPA_DURABLE_JOB_CHECKS", "Durable job") { await runDurableJobChecks() }
 await focused("PIPPA_FILE_PREPARATION_CHECKS", "File preparation") { await runFilePreparationChecks() }
 await focused("PIPPA_MCP_FILE_PREPARATION_CHECKS", "MCP file preparation") { await runMCPFilePreparationChecks() }
@@ -80,6 +80,7 @@ await focused("PIPPA_MCP_CHECKS", "MCP") {
     await runMCPChecks()
     await runMCPBrowserChecks()
     await runAppUseChecks()
+    await runAppUseGuardChecks()
     await runNativeReminderChecks()
     await runRunJournalChecks()
 }
@@ -485,6 +486,7 @@ await runComputeAndBudgetChecks()
 await runMCPAppleAppsChecks()
 await runMCPBrowserChecks()
 await runAppUseChecks()
+await runAppUseGuardChecks()
 await runNativeReminderChecks()
 await runRunJournalChecks()
 await runMCPUpdateChecks()
