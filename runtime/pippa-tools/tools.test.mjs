@@ -88,6 +88,11 @@ test("move_files: the target named as folder is where the files belong, when the
 		const { folder, groups } = moveArguments(raw), plan = await planMoves(folder, groups, work);
 		assert.ok(plan.items.every((i) => i.error), JSON.stringify(plan.items));
 	}
+	await writeFile(join(theirs, "r4.pdf"), "r4");
+	for (const raw of [{ files: [join(theirs, "r4.pdf"), "r2.pdf"], to: target }, { groups: [{ files: [join(theirs, "r4.pdf")], into: "Neu" }, { files: ["r2.pdf"], into: "Alt" }] }]) {
+		const { folder, groups } = moveArguments(raw), { items } = await planMoves(folder, groups, work);
+		assert.deepEqual(items.map((i) => Boolean(i.error)), [false, true], "beside a whole path a bare name is no clearer");
+	}
 	assert.deepEqual(await goals({ files: [join(theirs, "r2.pdf")], folder: target }), [theirs, join(target, "r2.pdf")], "a whole path says which");
 });
 

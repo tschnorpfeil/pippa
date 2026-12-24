@@ -111,7 +111,7 @@ export async function byName(words, home, { entries = 5000, depth = 4, ms = 3000
   for (let deep = 0; deep < depth && level.length; deep++) {
    const below = [];
    for (const folder of level) {
-    for (const entry of await list(folder, { withFileTypes: true }).catch(() => [])) {
+    for (const entry of await list(folder, { withFileTypes: true }).catch(e => { if (e.code !== 'ENOENT') all = false; return []; })) {
      if (over) return;
      if (left-- <= 0) { all = false; return; }
      const path = join(folder, entry.name);
@@ -204,6 +204,7 @@ export async function search(query, year, home = process.env.CFFIXED_USER_HOME |
   files.push(entry);
  }
  const error = failures[0];
+ const partly = looked && !looked.all ? ', where not every name could be looked at' : '';
  return fitting(count => ({
   status: error ? 'failed' : 'ok', query, ...(year ? { year } : {}), ...(parsed.kind ? { kind: parsed.kind } : {}),
   total: found.length, ...(newest ? { newest_file: newest.path } : {}),
@@ -212,7 +213,8 @@ export async function search(query, year, home = process.env.CFFIXED_USER_HOME |
   ...(found.length > count ? { left_out: found.length - count } : {}),
   ...(unavailable.length ? { unavailable: unavailable.slice(0, 5) } : {}),
   ...(error ? { error: error.killed ? 'The search stopped after 30 seconds; the matches so far are listed.' : 'The search did not finish; the matches so far are listed.' } : {}),
-  note: looked && found.length ? `${error ? 'Spotlight did not finish' : 'Spotlight has none of these'}; found by name in Documents, Desktop and Downloads${looked.all ? '' : ', where not every name could be looked at'}. Other files may match by their content.` : 'Searched content, file names and folder names in the home folder and iCloud Drive. Cloud files not downloaded, files Spotlight has not indexed and scans without recognized text can be missing.',
+  note: looked && found.length ? `${error ? 'Spotlight did not finish' : 'Spotlight has none of these'}; found by name in Documents, Desktop and Downloads${partly}. Other files may match by their content.`
+   : `Searched content, file names and folder names in the home folder and iCloud Drive${looked && !looked.all ? `, and the names in Documents, Desktop and Downloads${partly}` : ''}. Cloud files not downloaded, files Spotlight has not indexed and scans without recognized text can be missing.`,
   ...(!found.length && !error ? { next: 'Nothing matched these words, which does not show there is no such file. If this was your first search for it, search once more with one other word (a synonym, or the other language: Rechnung/invoice). ' + (names ? 'If not, look once at the names in ~/Documents, ~/Downloads and ~/Desktop with list_folder and read what may be it. ' : '') + 'Then stop: tell the person what you found, or that you found nothing and which words you tried.' } : {}),
  }), files.length, maxChars);
 }

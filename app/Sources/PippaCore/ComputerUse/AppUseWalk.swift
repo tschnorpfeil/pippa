@@ -225,8 +225,9 @@ public enum AppUseWalk {
         // Keys go only where something takes them, never to a button: Return there would press it.
         if fact.settable.contains("AXFocused"), role.isText || [.table, .list, .slider].contains(role) { element.can.insert(.key) }
         if role.isText || [.popUp, .slider, .checkBox, .radioButton, .tab, .cell].contains(role), let value = fact.value {
-            element.value = AppUseText.line(value, maxValue)
-            if value.count > maxValue { element.length = value.count }
+            let whole = AppUseText.line(value)
+            element.value = AppUseText.cut(whole, maxValue)
+            if whole.count > maxValue { element.length = whole.count }
         }
         if element.can.contains(.set) { element.fingerprint = (fact.value ?? "").hashValue }
         return element

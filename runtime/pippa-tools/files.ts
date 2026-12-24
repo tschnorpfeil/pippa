@@ -162,6 +162,8 @@ export async function planMoves(rawFolder: unknown, rawGroups: unknown, cwd: str
 			if (!name || !intoText) item.error = "needs a file name and a target folder";
 			else if (outside) item.error = "target must be a subfolder of folder; for other places use from and to";
 			else if (!(await exists(from))) item.error = "not found";
+			// Without `folder` a bare name may mean the working folder as well as the one the first file lies in.
+			else if (!rawFolder && !target && resolvePath(name, cwd) !== from && (await exists(resolvePath(name, cwd)))) item.error = `there are two files of this name, in ${folder} and ${cwd}; give the whole path`;
 			else if (from === to) item.error = "already there";
 			else if (into === from || into.startsWith(`${from}/`)) item.error = "cannot move a folder into itself";
 			else if (targets.has(to) || (await exists(to))) item.error = `'${basename(to)}' already exists there`;

@@ -136,6 +136,7 @@ func runAppUseGuardChecks() async {
         func big(_ text: String, _ selected: Int) -> Node { World.window([Node(40, AppNode(role: "AXSheet"), [field(42, "Text", text), Node(59, AppNode(role: "AXTable", name: "Kontakte", selectedRows: selected), [row(0, "Anna Beispiel", true), row(1, "Ben Muster", false)]), World.button(41, "Senden")])]) }
         let whole = await card(big(long, 500)).0?.message ?? ""
         guard whole.range(of: "8.?920", options: .regularExpression) != nil, whole.contains("499") else { print("  understated: \(whole)"); return false }
+        guard let blank = await card(big("Hi" + String(repeating: "\n", count: 9_000), 1)).0?.message, blank.contains("“Hi”"), !blank.contains("998") else { print("  counts empty lines as text"); return false }
         for next in [(long.dropLast() + "b", 500), (long[...], 501)] {
             let w = World(DemoAppOperator(root: big(long, 500)), change: { _ in }), r = await w.see(), app = w.app, count = LockedBox(0)
             app.onRecheck { app in count.mutate { $0 += 1 }; if count.value == 2 { app.change(42) { $0.fact.value = String(next.0) }; app.change(59) { $0.fact.selectedRows = next.1 } } }

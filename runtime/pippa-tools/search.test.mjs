@@ -2,7 +2,7 @@
 //
 //   node --test runtime/pippa-tools/search.test.mjs
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, rm, writeFile, utimes } from "node:fs/promises";
+import { chmod, mkdtemp, mkdir, rm, writeFile, utimes } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -151,6 +151,11 @@ test("the search by name says when it did not get through, and a full folder lea
 	assert.equal((await byName(["mietvertrag"], home)).all, true);
 	const slow = await byName(["mietvertrag"], home, { ms: 20, list: () => new Promise(() => {}) });
 	assert.deepEqual(slow, { hits: [], all: false }, "a folder that does not answer");
+	await mkdir(join(home, "Desktop/Zu"), { recursive: true });
+	await chmod(join(home, "Desktop/Zu"), 0);
+	assert.equal((await byName(["mietvertrag"], home)).all, false, "a folder she may not open");
+	assert.match((await search("Police", undefined, home, { run: async () => ({ stdout: "" }) })).note, /not every name/, "also said when nothing was found");
+	await chmod(join(home, "Desktop/Zu"), 0o700);
 	await rm(home, { recursive: true });
 });
 
