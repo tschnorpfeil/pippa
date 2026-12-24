@@ -5,6 +5,7 @@
 //   node --experimental-strip-types --test runtime/pippa-tools/real-pi-edit.test.mjs
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -29,10 +30,24 @@ test("real Pi: edit and write refuse a file that is not UTF-8 instead of destroy
 	await writeFile(latin, bytes);
 	await writeFile(other, bytes);
 	await writeFile(good, "\uFEFFGebühr für Müll\nPreis 10\n");
+	const half = join(work, "Halb.txt");
+	await writeFile(half, "alt\n");
+	// A disk that fills up halfway: half of the new text lands, then the write fails.
+	const failing = join(root, "failing.mjs");
+	await writeFile(failing, `import fs from "node:fs/promises"; import { syncBuiltinESMExports } from "node:module";
+const write = fs.writeFile;
+fs.writeFile = async (path, data, ...rest) => {
+	if (!String(path).endsWith("Halb.txt")) return write(path, data, ...rest);
+	await write(path, String(data).slice(0, String(data).length / 2), ...rest);
+	throw new Error("ENOSPC: no space left on device");
+};
+syncBuiltinESMExports();
+`);
 	const calls = [
 		["edit", { path: latin, edits: [{ oldText: "Preis 10", newText: "Preis 12" }] }],
 		["write", { path: other, content: "Preis 12\n" }],
 		["edit", { path: good, edits: [{ oldText: "Preis 10", newText: "Preis 12" }] }],
+		["write", { path: half, content: "neu neu neu neu\n" }],
 	];
 	let requests = 0;
 	const server = createServer((req, res) => {
@@ -52,7 +67,7 @@ test("real Pi: edit and write refuse a file that is not UTF-8 instead of destroy
 	await new Promise((done) => server.once("listening", done));
 	await writeFile(join(agent, "models.json"), JSON.stringify({ providers: { "pippa-local": { baseUrl: `http://127.0.0.1:${server.address().port}/v1`,
 		api: "openai-completions", apiKey: "x", models: [{ id: "m", name: "M", contextWindow: 16384, maxTokens: 1024 }] } } }));
-	const child = spawn(node, [cli, "--mode", "rpc", "--no-context-files", "--no-approve", "--no-extensions", "--no-skills", "--no-session",
+	const child = spawn(node, ["--import", failing, cli, "--mode", "rpc", "--no-context-files", "--no-approve", "--no-extensions", "--no-skills", "--no-session",
 		...["pippa-tools.ts", "pippa-assist.ts"].flatMap((name) => ["--extension", join(here, name)]),
 		"--tools", "read,edit,write", "--system-prompt", "You are a scripted test.", "--provider", "pippa-local", "--model", "m"], {
 		cwd: work, env: { HOME: root, PATH: process.env.PATH, PI_CODING_AGENT_DIR: agent, PI_OFFLINE: "1", PI_SKIP_VERSION_CHECK: "1",
@@ -84,7 +99,9 @@ test("real Pi: edit and write refuse a file that is not UTF-8 instead of destroy
 		}
 		assert.equal(ended.get("call_2").isError, false, JSON.stringify(ended.get("call_2").result));
 		assert.equal(await readFile(good, "utf8"), "\uFEFFGebühr für Müll\nPreis 12\n");
-		assert.equal(changes.length, 1);
+		assert.equal(ended.get("call_3").isError, true);
+		assert.equal(changes.length, 2);
+		assert.equal(changes[1].sha256, createHash("sha256").update(await readFile(half)).digest("hex"), "what is on disk, not what was meant to be");
 		assert.match(changes[0].sha256, /^[0-9a-f]{64}$/, "what Pippa wrote is named, so a later edit can tell the person's save apart");
 	} finally {
 		child.kill();
