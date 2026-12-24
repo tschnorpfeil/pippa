@@ -21,6 +21,6 @@ printf 'fixture\n' > "$WORK/dropped.txt"
 printf 'second fixture\n' > "$WORK/second.txt"
 swiftc -O -o "$WORK/source" "$ROOT/scripts/island-drop-source.swift"
 : > "$WORK/checks.log"
-open -n --env "HOME=$WORK/home" --env "CFFIXED_USER_HOME=$WORK/home" --env "PIPPA_PI_HOME=$WORK/home" \
+open -n --env "HOME=$WORK/home" --env "CFFIXED_USER_HOME=$WORK/home" --env "PIPPA_PI_HOME=$WORK/home" --env "PIPPA_CHECK_HOME=$WORK/home" \
   --stdout "$WORK/checks.log" --stderr "$WORK/errors.log" "$WORK/Pippa.app" --args --check-island-drop
 "$WORK/source" "$WORK/checks.log" "$WORK/dropped.txt" "$WORK/second.txt" || { cat "$WORK/checks.log"; exit 1; }
