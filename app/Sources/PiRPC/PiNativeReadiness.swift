@@ -13,6 +13,9 @@ public enum PiNativeReadiness {
            "prepare_files", "browse", "mail_send"]
             .map { "mcp__pippa__" + $0 }
 
+    /// Only while the person's switch is on (`PippaPiLaunch.Capabilities.apps`); then as required as the others.
+    public static let appTool = "mcp__pippa__app_use"
+
     public enum Failure: String, Error, Sendable, Equatable {
         case commandMissing, toolsUnavailable, registrationMismatch
         case invalidReceipt, timedOut, cancelled

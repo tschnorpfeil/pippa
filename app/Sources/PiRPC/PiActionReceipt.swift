@@ -129,9 +129,9 @@ public struct PiTurnReceipt: Sendable {
     }
 
     /// Pippa's native MCP tools that create a local result or change something on the Mac, or on a web page in
-    /// Pippa's browser panel (`browse`: click, fill and select).
+    /// Pippa's browser panel (`browse`: click, fill and select) or in another app (`app_use`).
     public static let pippaWriters: Set<String> = ["calendar_add", "reminder_add", "mail_draft", "mail_move",
-                                                   "calendar_update", "reminder_update", "prepare_files", "browse", "mail_send"]
+                                                   "calendar_update", "reminder_update", "prepare_files", "browse", "mail_send", "app_use"]
 
     // Emitted before an effect by PippaMCPWrite.swift; unknown future statuses stay unconfirmed.
     private static let nativeNoEffect: Set<String> = ["invalid_arguments", "cancelled", "needs_access", "denied", "unavailable", "failed",
@@ -142,6 +142,8 @@ public struct PiTurnReceipt: Sendable {
         "folders_incomplete", "not_moved", "move_running",
         // `browse` (PippaMCPBrowser.swift): refused address, stale ref, or the person's login step before any click.
         "blocked", "stale_ref", "handoff_required",
+        // `app_use` (PippaMCPAppUse.swift): the person uses the app themselves.
+        "paused",
         // `mail_send` (PippaMCPMailSend.swift): refused before the send event, or the draft changed after the card.
         "unknown_draft", "already_sent", "draft_gone", "no_sender", "no_recipient", "empty_body", "draft_changed", "not_sent",
         // `calendar_update` / `reminder_update` (PippaMCPCalendarUpdate.swift): refused before saving.

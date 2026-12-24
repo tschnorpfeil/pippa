@@ -37,6 +37,10 @@ export const SEND_TOOLS = ["mail_send"];
  * plain link (no query) to another page of the same allowed host opens it like `open`. Logins stay with the person. */
 export const BROWSER_TOOLS = ["browse"];
 
+/** Works in another Mac app, one visible step at a time (app/Sources/PippaCore/MCP/PippaMCPAppUse.swift). Only while
+ * the person's switch is on (`PIPPA_APP_USE=1`); otherwise the app's server does not list it, and it must not be there. */
+export const APP_TOOLS = ["app_use"];
+
 /** Entry as in `mcp.json`, or `undefined` if the environment does not fit (then no server, no error). */
 export function serverConfig(env: Record<string, string | undefined>) {
 	const url = env.PIPPA_MCP_URL ?? "";
@@ -80,23 +84,26 @@ export function withCodemode(env: Record<string, string | undefined> = process.e
 
 export const READINESS_COMMAND = "pippa-native-ready";
 export const READ_ONLY_TOOLS = TOOLS.map((name) => `mcp__${SERVER_NAME}__${name}`);
-export const READ_ONLY_FORBIDDEN_TOOLS = [...WRITE_TOOLS, ...BROWSER_TOOLS, ...SEND_TOOLS].map((name) => `mcp__${SERVER_NAME}__${name}`);
+const APP_USE = APP_TOOLS.map((name) => `mcp__${SERVER_NAME}__${name}`);
+export const READ_ONLY_FORBIDDEN_TOOLS = [...WRITE_TOOLS, ...BROWSER_TOOLS, ...SEND_TOOLS, ...APP_TOOLS].map((name) => `mcp__${SERVER_NAME}__${name}`);
 export const REQUIRED_TOOLS = [...TOOLS, ...WRITE_TOOLS, ...BROWSER_TOOLS, ...SEND_TOOLS].map((name) => `mcp__${SERVER_NAME}__${name}`);
 
 /** The tools this process must have: all of them for the AI on this Mac; for a read-only routine only the readers
  * (`PIPPA_READ_ONLY=1`); for an online AI exactly the app's list (egress.ts), and none of the others may even be
- * registered (the app's server lists only those). `codemode`: whether the codemode tool must be active
+ * registered (the app's server lists only those). `app_use` is required with the person's switch and forbidden without
+ * it, and always for a routine or a restricted online AI. `codemode`: whether the codemode tool must be active
  * (`withCodemode`); otherwise it must not be. */
 export function requiredTools(env: Record<string, string | undefined> = process.env): { required: string[]; forbidden: string[]; codemode: boolean } {
 	const online = egress(env);
 	const readOnlyMode = isReadOnly(env);
 	// Read-only background routines never run against an online route; fail closed if both variables appear.
-	if (readOnlyMode && online) return { required: [], forbidden: REQUIRED_TOOLS, codemode: false };
+	if (readOnlyMode && online) return { required: [], forbidden: [...REQUIRED_TOOLS, ...APP_USE], codemode: false };
 	if (readOnlyMode) return { required: READ_ONLY_TOOLS, forbidden: READ_ONLY_FORBIDDEN_TOOLS, codemode: false };
 	const codemode = !online && withCodemode(env);
-	if (!online) return { required: REQUIRED_TOOLS, forbidden: [], codemode };
+	const apps = env.PIPPA_APP_USE === "1";
+	if (!online) return { required: apps ? [...REQUIRED_TOOLS, ...APP_USE] : REQUIRED_TOOLS, forbidden: apps ? [] : APP_USE, codemode };
 	const required = REQUIRED_TOOLS.filter((name) => online.tools.has(name));
-	return { required, forbidden: REQUIRED_TOOLS.filter((name) => !online.tools.has(name)), codemode };
+	return { required, forbidden: [...REQUIRED_TOOLS.filter((name) => !online.tools.has(name)), ...APP_USE], codemode };
 }
 
 /** Background discovery may still be connecting when RPC starts accepting commands. No model call or mutation. */
