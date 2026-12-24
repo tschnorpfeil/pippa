@@ -176,7 +176,11 @@ final class IslandView: NSView {
         clip.frame = body
         clip.layer?.cornerRadius = min(shape.radius, body.width / 2, body.height / 2)
         clip.isHidden = body.width < 1 || body.height < 1
-        compact.frame = compactTarget.offsetBy(dx: -shape.rect.minX, dy: -shape.rect.minY)
+        // At the notch her mark travels with the left edge, in the closed island's line and in the panel's row alike.
+        let inset = IslandStyle.wingInset + (IslandStyle.padding - IslandStyle.wingInset) * min(max(open, 0), 1)
+        let travel = placement.isNotch ? shape.rect.minX - compactShape.minX + inset - IslandStyle.wingInset : 0
+        let headerShift = placement.isNotch ? shape.rect.minX + inset - (openRect.minX + IslandStyle.padding) : 0
+        compact.frame = compactTarget.offsetBy(dx: travel - shape.rect.minX, dy: -shape.rect.minY)
         // Zero-blink morph on `.notch`: keep Pippa's mark visible smoothly across 0.20 → 0.55 while the drawer below
         // waits for `contentAlpha(open)` and settles via `edge.drawerOffset` (leaving `menuBarRow` pinned in place).
         let content = contentRect ?? openRect
@@ -195,6 +199,7 @@ final class IslandView: NSView {
         }
         compact.isHidden = compact.alphaValue < 0.01
         if edge.lag != lag { edge.lag = lag }
+        if edge.headerShift != headerShift { edge.headerShift = headerShift }
         if edge.drawerOffset != drawerOffset { edge.drawerOffset = drawerOffset }
         if edge.drawerAlpha != drawerAlpha { edge.drawerAlpha = drawerAlpha }
         let hidden = open < 0.01
@@ -283,6 +288,11 @@ final class IslandView: NSView {
 
     /// How tall the black shape stands (checks).
     var shapeHeight: CGFloat { silhouette?.rect.height ?? 0 }
+
+    /// Where her mark stands on the display in the closed island's line and in the panel's row (checks).
+    var marks: (compact: CGFloat, panel: CGFloat) {
+        (clip.frame.minX + compact.frame.minX + IslandStyle.wingInset, clip.frame.minX + panel.frame.minX + IslandStyle.padding + edge.headerShift)
+    }
 
     func shapeContains(_ point: NSPoint) -> Bool {
         silhouette?.contains(CGPoint(x: point.x + origin.x, y: point.y + origin.y)) ?? false
@@ -508,7 +518,9 @@ final class IslandPresenter: NSObject {
         } else {
             height.retarget(target, target > height.value ? IslandSpring.opening : IslandSpring.closing)
         }
-        if height.isSettled { render() } else { startLink() }
+        // Now, not with the next frame: the taller content is already drawn in this one.
+        render()
+        if !height.isSettled { startLink() }
     }
 
     // MARK: Drawing

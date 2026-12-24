@@ -200,6 +200,9 @@ final class IslandEdge: ObservableObject {
     @Published var lag: CGFloat = 0
     /// Vertical settle offset applied strictly to drawer content below `menuBarRow` while opening.
     @Published var drawerOffset: CGFloat = 0
+    /// How far the row with her mark stands from its place in the open panel: at the notch it travels with the shape's left
+    /// edge, exactly over the closed island's mark, so there is one mark and it moves.
+    @Published var headerShift: CGFloat = 0
     /// Opacity of drawer content below `menuBarRow` (`0...1`), letting the notch header crossfade without blinking.
     @Published var drawerAlpha: CGFloat = 1
 }
@@ -214,6 +217,14 @@ private struct IslandDrawerMotion<Content: View>: View {
             .offset(y: -edge.drawerOffset)
             .opacity(edge.drawerAlpha)
     }
+}
+
+/// Moves the row with her mark while the island opens and closes (`IslandEdge.headerShift`).
+private struct IslandHeaderMotion<Content: View>: View {
+    @ObservedObject var edge: IslandEdge
+    @ViewBuilder var content: Content
+
+    var body: some View { content.offset(x: edge.headerShift) }
 }
 
 /// The panel's last rows ride on its moving lower edge (`rides`), and what is above them is cut off where they begin
@@ -267,7 +278,7 @@ struct IslandPanelView: View {
         VStack(spacing: 0) {
             if let menuBarRow {
                 // Mark and line stay in the menu bar, left of the camera; the panel only grows below it.
-                header(markSize: IslandStatus.markSize)
+                IslandHeaderMotion(edge: edge) { header(markSize: IslandStatus.markSize) }
                     .padding(.leading, IslandStyle.padding)
                     .padding(.trailing, IslandStyle.wingGap + menuBarRow.besideHousing)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -289,7 +300,8 @@ struct IslandPanelView: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeight($0) }
             }
         }
-        .frame(maxHeight: .infinity, alignment: .top)
+        // `minHeight` 0: for the moment before the panel follows a taller content, the content still hangs from the top.
+        .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
         .fontDesign(.rounded)
         .environment(\.colorScheme, .dark)
         .onAppear { if island.wantsFocus { focusField() } }

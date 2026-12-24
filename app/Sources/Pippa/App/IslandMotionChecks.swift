@@ -9,7 +9,7 @@ import PippaCore
 enum IslandMotionChecks {
     private struct NoEvents: IslandEventSource { func events(in interval: DateInterval) async -> [CalendarEvent] { [] } }
 
-    private struct Frame { var height, compact, content, drop: CGFloat, picture: NSBitmapImageRep? }
+    private struct Frame { var height, compact, content, drop: CGFloat, oneMark: Bool, picture: NSBitmapImageRep? }
 
     static func run(into folder: URL?) async -> Int32 {
         var failures = 0
@@ -27,7 +27,7 @@ enum IslandMotionChecks {
         let island = Island.shared, chat = ChatModel.shared
         chat.showSample([], current: nil, answering: false)
         island.start()
-        guard island.isShown, let presenter = island.presenter, let placement = presenter.placement else {
+        guard island.isShown, let presenter = island.presenter, let here = presenter.placement else {
             print("No display for the island.")
             return 2
         }
@@ -52,70 +52,98 @@ enum IslandMotionChecks {
         }
         func rises(_ values: [CGFloat]) -> Bool { zip(values, values.dropFirst()).allSatisfy { $1 >= $0 - 0.01 } }
         func falls(_ values: [CGFloat]) -> Bool { rises(values.reversed()) }
-        let side = placement.isNotch ? "at the notch" : "under the menu bar"
+        let visible = NSScreen.main?.visibleFrame ?? .zero
+        let menuBar = IslandPlacement.menuBar(anchor: CGRect(x: visible.maxX - 160, y: visible.maxY, width: 30, height: 24), visible: visible)
 
         // MARK: One movement
 
         let field = SelectedText(app: FrontApp(name: "TextEdit", bundleID: "test.pippa.editor", pid: 1), element: SelectionHandle(1), text: "A made-up sentence that is a little longer than it needs to be.",
                                  range: nil, placing: .notAllowed)
-        IslandSelection.shared.show(.nothing)
-        island.toggle()
-        IslandSelection.shared.show(.text(field))
-        await settle()
-        var frames = await film("open")
-        check(frames.count > 10 && rises(frames.map(\.height)) && rises(frames.map(\.content)) && falls(frames.map(\.compact)) && falls(frames.map(\.drop))
-              && frames.last?.content == 1 && frames.last?.drop == 0,
-              "opening \(side): the shape only grows while its content only appears (\(frames.count) frames)")
-        let small = frames.last?.height ?? 0
+        for (placement, side, tag) in [(here, here.isNotch ? "at the notch" : "under the menu bar", ""), (menuBar, "under the menu bar", "menubar-")]
+            where tag.isEmpty || here.isNotch {
+            island.placementForCheck = placement
+            chat.showSample([], current: nil, answering: false)
+            IslandSelection.shared.show(.nothing)
+            island.toggle()
+            IslandSelection.shared.show(.text(field))
+            await settle()
+            var frames = await film(tag + "open")
+            check(frames.count > 10 && rises(frames.map(\.height)) && rises(frames.map(\.content)) && falls(frames.map(\.compact)) && falls(frames.map(\.drop))
+                  && frames.last?.content == 1 && frames.last?.drop == 0,
+                  "opening \(side): the shape only grows while its content only appears (\(frames.count) frames)")
+            if placement.isNotch { check(frames.allSatisfy(\.oneMark), "opening \(side): there is one mark, and it moves") }
+            let small = frames.last?.height ?? 0
 
-        // A finished answer replaces the chip while the island is open.
-        let answer = ChatMessage(role: .assistant, text: (1...9).map { "Line \($0) of a made-up answer." }.joined(separator: "\n\n"))
-        chat.showSample([Conversation(id: "film", title: "Film", updated: Date(), messages: [ChatMessage(role: .user, text: "?"), answer])], current: "film", answering: false)
-        IslandSelection.shared.show(.nothing)
-        island.showForSnapshot(.rest, fresh: answer.id)
-        await settle()
-        frames = await film("grow")
-        let tall = frames.last?.height ?? 0
-        check(tall > small + 40 && rises(frames.map(\.height)) && frames.allSatisfy { $0.content == 1 && $0.drop == 0 },
-              "a longer answer \(side): the lower edge moves down once, the content never fades with it (\(Int(small)) to \(Int(tall)) pt)")
-        island.showForSnapshot(.rest)
-        await settle()
-        frames = await film("shrink")
-        check((frames.last?.height ?? 0) < tall - 40 && falls(frames.map(\.height)) && frames.allSatisfy { $0.content == 1 },
-              "less to show \(side): the lower edge moves up once")
+            // A finished answer replaces the chip while the island is open.
+            let answer = ChatMessage(role: .assistant, text: (1...9).map { "Line \($0) of a made-up answer." }.joined(separator: "\n\n"))
+            chat.showSample([Conversation(id: "film", title: "Film", updated: Date(), messages: [ChatMessage(role: .user, text: "?"), answer])], current: "film", answering: false)
+            IslandSelection.shared.show(.nothing)
+            let top = header(presenter)
+            island.showForSnapshot(.rest, fresh: answer.id)
+            await settle()
+            check(top != nil && header(presenter) == top, "a longer answer \(side): before the panel follows, the content still hangs from the top")
+            frames = await film(tag + "grow")
+            let tall = frames.last?.height ?? 0
+            check(tall > small + 40 && rises(frames.map(\.height)) && frames.allSatisfy { $0.content == 1 && $0.drop == 0 },
+                  "a longer answer \(side): the lower edge moves down once, the content never fades with it (\(Int(small)) to \(Int(tall)) pt)")
+            island.showForSnapshot(.rest)
+            await settle()
+            frames = await film(tag + "shrink")
+            check((frames.last?.height ?? 0) < tall - 40 && falls(frames.map(\.height)) && frames.allSatisfy { $0.content == 1 },
+                  "less to show \(side): the lower edge moves up once")
 
-        island.showForSnapshot(.rest, fresh: answer.id)
-        await settle()
-        _ = await film("grow-again", takesPictures: false)
-        presenter.close()
-        // What closing clears would change the height: not before the shape is gone.
-        await settle()
-        frames = await film("close")
-        check(frames.count > 8 && falls(frames.map(\.height)) && falls(frames.map(\.content)) && rises(frames.map(\.compact)) && frames.last?.content == 0,
-              "closing \(side): the shape only shrinks while its content only goes (\(frames.count) frames)")
-        check(island.freshAnswer == nil, "an answer that was seen goes once the island is closed")
+            island.showForSnapshot(.rest, fresh: answer.id)
+            await settle()
+            _ = await film(tag + "grow-again", takesPictures: false)
+            presenter.close()
+            // What closing clears would change the height: not before the shape is gone.
+            await settle()
+            frames = await film(tag + "close")
+            check(frames.count > 8 && falls(frames.map(\.height)) && falls(frames.map(\.content)) && rises(frames.map(\.compact)) && frames.last?.content == 0,
+                  "closing \(side): the shape only shrinks while its content only goes (\(frames.count) frames)")
+            if placement.isNotch { check(frames.allSatisfy(\.oneMark), "closing \(side): there is one mark, and it moves") }
+            check(island.freshAnswer == nil, "an answer that was seen goes once the island is closed")
 
-        // Called back half way: from where it is, without a jump.
-        island.toggle()
-        for _ in 0..<8 { presenter.advance(by: 1.0 / 60) }
-        presenter.close()
-        for _ in 0..<4 { presenter.advance(by: 1.0 / 60) }
-        let before = frame(presenter, picture: false)
-        island.toggle()
-        let after = frame(presenter, picture: false)
-        frames = await film("reversal", takesPictures: false)
-        var directions: [Bool] = []
-        for (one, next) in zip(frames, frames.dropFirst()) where abs(next.height - one.height) > 0.01 { directions.append(next.height > one.height) }
-        let turns = zip(directions, directions.dropFirst()).filter { $0 != $1 }.count
-        check(abs(before.height - after.height) < 0.5 && turns <= 1, "opened again half way out \(side): it turns once and never jumps")
+            // A long answer arrives while the island closes: it waits for the next opening.
+            chat.showSample([], current: nil, answering: false)
+            island.toggle()
+            await settle()
+            _ = await film(tag + "open-again", takesPictures: false)
+            presenter.close()
+            presenter.advance(by: 1.0 / 60)
+            let late = ChatMessage(role: .assistant, text: (1...40).map { "Line \($0) of a long made-up answer." }.joined(separator: "\n\n"))
+            chat.showSample([Conversation(id: "film", title: "Film", updated: Date(), messages: [ChatMessage(role: .user, text: "?"), late])], current: "film", answering: false)
+            island.showForSnapshot(.rest, fresh: late.id)
+            await settle()
+            frames = await film(tag + "close-late", takesPictures: false)
+            check(frames.count > 5 && falls(frames.map(\.height)) && island.freshAnswer == late.id,
+                  "an answer that arrives while it closes \(side) does not push the shape open, and stays for the next opening")
+            chat.showSample([], current: nil, answering: false)
+            island.showForSnapshot(.rest)
 
-        // Reduce Motion: no shape moves, the window fades.
-        presenter.close(animated: false)
-        presenter.reduceMotion = { true }
-        island.toggle()
-        check(presenter.isStill && frame(presenter, picture: false).content == 1, "with Reduce Motion nothing moves: the open shape stands at once")
-        presenter.close(animated: false)
-        presenter.reduceMotion = { false }
+            // Called back half way: from where it is, without a jump.
+            island.toggle()
+            for _ in 0..<8 { presenter.advance(by: 1.0 / 60) }
+            presenter.close()
+            for _ in 0..<4 { presenter.advance(by: 1.0 / 60) }
+            let before = frame(presenter, picture: false)
+            island.toggle()
+            let after = frame(presenter, picture: false)
+            frames = await film(tag + "reversal", takesPictures: false)
+            var directions: [Bool] = []
+            for (one, next) in zip(frames, frames.dropFirst()) where abs(next.height - one.height) > 0.01 { directions.append(next.height > one.height) }
+            let turns = zip(directions, directions.dropFirst()).filter { $0 != $1 }.count
+            check(abs(before.height - after.height) < 0.5 && turns <= 1, "opened again half way out \(side): it turns once and never jumps")
+
+            // Reduce Motion: no shape moves, the window fades.
+            presenter.close(animated: false)
+            presenter.reduceMotion = { true }
+            island.toggle()
+            check(presenter.isStill && frame(presenter, picture: false).content == 1, "with Reduce Motion nothing moves: the open shape stands at once")
+            presenter.close(animated: false)
+            presenter.reduceMotion = { false }
+        }
+        island.placementForCheck = nil
 
         // MARK: Every way out
 
@@ -182,7 +210,17 @@ enum IslandMotionChecks {
             image = rep
         }
         // At the notch the header stays and the drawer below it comes and goes; under the menu bar the whole panel does.
-        return Frame(height: view.shapeHeight, compact: view.compact.alphaValue, content: min(view.panel.alphaValue, view.edge.drawerAlpha), drop: view.edge.drawerOffset, picture: image)
+        return Frame(height: view.shapeHeight, compact: view.compact.alphaValue, content: min(view.panel.alphaValue, view.edge.drawerAlpha), drop: view.edge.drawerOffset,
+                     oneMark: abs(view.marks.compact - view.marks.panel) < 0.5, picture: image)
+    }
+
+    /// The top left of the open panel as drawn: her mark and her name.
+    private static func header(_ presenter: IslandPresenter) -> Data? {
+        let view = presenter.view!, panel = view.panel.convert(view.panel.bounds, to: view)
+        let area = NSRect(x: panel.minX, y: panel.maxY - 30, width: 100, height: 30)
+        guard let rep = view.bitmapImageRepForCachingDisplay(in: area) else { return nil }
+        view.cacheDisplay(in: area, to: rep)
+        return rep.tiffRepresentation
     }
 
     /// One strip of at most twelve pictures, and every frame's numbers.

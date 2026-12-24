@@ -98,6 +98,9 @@ final class Island: ObservableObject {
     /// At launch: shows the island if it is switched on.
     func start() { apply() }
 
+    /// Checks only: under the menu bar on a Mac with a notch.
+    var placementForCheck: IslandPlacement?
+
     /// Snapshots only (`IslandSnapshots`).
     func showForSnapshot(_ status: IslandStatus, dropMode: Bool = false, fresh: UUID? = nil, dragPreview: IslandDragPreview? = nil,
                          upcoming: Upcoming? = nil) {
@@ -440,6 +443,7 @@ final class Island: ObservableObject {
     /// At the notch when a display has one; under the menu bar symbol otherwise, or when the symbol was clicked on
     /// another display than the notched one.
     private func placement(fromStatusItem: Bool = false) -> IslandPlacement? {
+        if let placementForCheck { return placementForCheck }
         let screens = NSScreen.screens
         let notch = screens.lazy.compactMap { screen -> IslandPlacement? in
             IslandGeometry.housing(screen: screen.frame, leftArea: screen.auxiliaryTopLeftArea,
