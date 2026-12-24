@@ -58,11 +58,18 @@ A few more things she can do when you ask:
 
 - **Documents.** Questions about PDFs (also locked ones: she asks for the password in a secure field the AI never sees), Word files, spreadsheets and photos of documents, with text recognition for
   scans.
-- **Charts and drawings.** Ask for a chart, a flow or an overview and it appears in the answer. A chart shows its numbers
-  as a table and saves as a picture; drawings and HTML save as files. They are shown without scripts and without
-  internet access. The island shows charts; drawings open in her window.
-- **Drafts to copy.** A draft she only writes into her answer stands on a card with recipient and subject. Copy the text,
-  or open it as a new email and send it yourself.
+- **Charts and drawings.** Ask for a chart, a flow or an overview and it appears in the answer. Enlarge it in the panel,
+  zoom into a drawing, and switch between versions when she makes it again. A chart also shows its numbers as a table.
+  Drawings and pages are shown without scripts and without internet access. The island shows charts; drawings open in
+  her window.
+- **Tables to work with.** Click a heading to sort by it and to see the column's sum, average and count. Copy a table
+  into Numbers or Excel, or save it as an Excel or CSV file.
+- **Checklists.** Tick items off right in the answer; the ticks stay. **Add to Reminders** hands over what is still open,
+  with Undo.
+- **Drafts to correct.** A draft she only writes into her answer stands on a card with recipient and subject. Correct it
+  there, copy the text, or open it as a new email and send it yourself. Her first version stays one click away.
+- **Answers to pass on.** Save a whole answer, or one chart, table or draft, as PDF, Word or a picture, print it, or use
+  the Mac's Share menu.
 - **Photos.** Find matching photos in your Photos library.
 - **The web.** Look something up online, after showing you the exact search text and getting your OK. When a page needs
   clicking through, she opens it in a browser panel in her window, asks before each new site and each click, typed text

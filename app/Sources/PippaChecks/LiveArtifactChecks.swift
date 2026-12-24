@@ -214,6 +214,18 @@ func runLiveArtifactChecks() {
 
     // MARK: The page of a drawing
 
+    check("Artifact file: saved as a file, a drawing or page still runs and loads nothing, and looks the same") {
+        let bad = """
+        <svg viewBox="0 0 9 9" onload="alert(1)" onclick='x()'><style>@import url(http://x.test/a.css); .a{fill:url("//x.test/b")} .b{fill:url(#g)}</style><script>x</script>\
+        <image width="9" xlink:href="http://x.test/c.png"/><image href='data:image/png;base64,AA=='/><use href="#g"/><use href="x.svg#g"/><a href="https://example.org"><text class="b">on = 5</text></a></svg>
+        """
+        let file = ArtifactPage.file(Artifact(kind: .svg, source: bad, complete: true))
+        let page = ArtifactPage.file(Artifact(kind: .html, source: "<script src='http://x.test'></script><p>Text</p>", complete: true))
+        let kept = ["fill:url(#g)", "<image href='data:image/png;base64,AA=='/>", "<use href=\"#g\"/>", "<a href=\"https://example.org\">", "on = 5", "viewBox=\"0 0 9 9\""]
+        let gone = [" onload=", " onclick=", "@import", "<script", " xlink:href", "<use href=\"x.svg", "url(http", "url(\"//"]
+        return kept.allSatisfy(file.contains) && !gone.contains(where: file.contains) && page.contains("default-src 'none'") && !page.contains("<script") && page.contains("<p>Text</p>")
+    }
+
     check("Artifact page: large in the panel, with the same shut policy and the same renamed tags") {
         let hostile = Artifact(kind: .svg, source: "<svg><script>x</script></svg><link rel=stylesheet href='http://x.test'><iframe src='http://x.test'></iframe>", complete: true)
         let small = ArtifactPage.html(hostile), large = ArtifactPage.html(hostile, large: true)

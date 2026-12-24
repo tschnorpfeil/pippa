@@ -57,6 +57,13 @@ extension ArtifactChecks {
         ]
     }()
 
+    /// `PIPPA_ARTIFACT_PICTURES=<folder>` keeps the pictures and documents, to look at them.
+    private static let pictures: URL? = {
+        guard let folder = ProcessInfo.processInfo.environment["PIPPA_ARTIFACT_PICTURES"].map({ URL(fileURLWithPath: $0, isDirectory: true) }) else { return nil }
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
+    }()
+
     /// A shut page off screen, in a light or a dark window, dressed and painted.
     @MainActor
     final class Bench {
@@ -108,9 +115,7 @@ extension ArtifactChecks {
     }
 
     static func dark(_ check: Check) async {
-        // `PIPPA_ARTIFACT_PICTURES=<folder>` keeps the pictures, to look at them.
-        let folder = ProcessInfo.processInfo.environment["PIPPA_ARTIFACT_PICTURES"].map { URL(fileURLWithPath: $0, isDirectory: true) }
-        if let folder { try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+        let folder = pictures
         for (number, drawing) in drawings.enumerated() {
             let artifact = Artifact(kind: drawing.kind, source: drawing.source, complete: true)
             async let brightBench = Bench(artifact, dark: false)
@@ -157,6 +162,7 @@ extension ArtifactChecks {
         bench.page.pan(by: CGSize(width: -80, height: -60))
         try? await Task.sleep(for: .milliseconds(300))
         let moved = await bench.read("window.scrollX + window.visualViewport.offsetLeft") as? Double ?? 0
+        if let folder = pictures { try? await bench.picture()?.representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("zoomed.png")) }
         for _ in 0..<9 { zoom.zoomIn() }
         let most = zoom.level, stops = !zoom.canZoomIn
         zoom.fit()
@@ -180,6 +186,9 @@ extension ArtifactChecks {
         let page = Artifact(kind: .html, source: hostile, complete: true)
         var single: [String: Data] = [:]
         for format in ArtifactExport.formats(.html) { single[format.fileExtension] = await attempt { try await ArtifactExport(picture: page, chart: nil, title: "Test").data(format) } }
+        if let folder = pictures {
+            for (name, data) in single.map({ ("page.\($0)", $1) }) + [("answer.pdf", pdf), ("answer.docx", word), ("answer.png", sheet)] { try? data?.write(to: folder.appendingPathComponent(name)) }
+        }
         try? await Task.sleep(for: .milliseconds(800))
         check(trap.hits.count == before, "no export fetches anything \(trap.hits.dropFirst(before))")
         let printed = pdf.flatMap { PDFDocument(data: $0) }?.string ?? ""
@@ -189,6 +198,10 @@ extension ArtifactChecks {
               "and as Word, as a picture, and a page alone in each of its formats")
         let bright = single["png"].flatMap { NSBitmapImageRep(data: $0) }
         check(bright?.pixelsWide == 1440 && bright?.colorAt(x: 4, y: 4).map(light).map { $0 > 0.98 } == true, "a picture for a document is light, also from a dark window")
+
+        let fromDark = ChartSpec(json: chart).flatMap(ChartNumbers.picture)?.png
+        NSApp.appearance = NSAppearance(named: .aqua)
+        check(fromDark != nil && fromDark == ChartSpec(json: chart).flatMap(ChartNumbers.picture)?.png, "so is a chart's")
 
         let rendered = RenderedTable(header: ["Firma", "Preis"], rows: [["Müller", "1.240,00 €"], ["**Blitz**", "980,50 €"]], island: false)
         let sorted = ArtifactExport(table: rendered, sort: .init(column: 1, ascending: true), title: "a/b:c")

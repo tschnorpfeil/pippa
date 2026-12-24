@@ -149,6 +149,21 @@ preview, Copy and **Open in Mail**, never direct send), events, reminders, photo
 in-process MCP server's own read and write notes (`PippaMCPService`). Answered approvals and `ask` choices stay as
 dimmed read-only `AnsweredQuestion` rows on `ChatMessage`.
 
+**Artifacts.** Charts, SVG drawings, HTML pages, drafts and tables are blocks of an answer (`MarkdownBlock`,
+`AnswerArtifact`). `ArtifactLibrary` offers those of finished answers to the panel and groups versions: same kind and name,
+or a table that clearly goes on; when unsure, separate. `ArtifactWorkspace` is the panel's view.
+
+- *Shut.* A page has no scripts, no network and no navigation: the policy and renamed tags in `ArtifactPage`, and a
+  second time the rule list and delegates in `ArtifactWebView`. Zoom, the ground for dark windows (`ArtifactPage.dress`)
+  and measuring are Pippa's own scripts in a content world of their own. `ArtifactChecks` proves with a listener on this
+  Mac that neither the panel nor an export fetches anything.
+- *Tables.* `LiveTable` sorts and sums with `CellValue.column`, the reading the Excel export uses, so both always agree.
+- *What the person changes* belongs to the conversation: a tick is one character of the answer's text
+  (`MarkdownBlock.tick`), a corrected draft is a `DraftEdit` on `ChatMessage` beside the first version. An answer still
+  being written takes neither. **Add to Reminders** runs `reminder_add`'s writer with its journal, receipts and Undo.
+- *Export.* `ArtifactExport` paints drawings with the same shut web view, always on a light ground, and hands them to the
+  document writers as finished pictures (`DocumentPicture`); tables stay tables.
+
 **Concurrency and follow-ups (`ChatModel`).** The composer's **One PDF** action (`PippaMCPService.makePDF`) runs in its
 own `PippaMCPTurns` alongside an active answer. Other conversations can queue one pending message while Pippa answers
 elsewhere; on dequeue, Pippa re-verifies settings, sharing rules and destination before sending. Mid-turn follow-ups
@@ -323,6 +338,7 @@ node --test runtime/pippa-auth/*.test.mjs                               # Provid
 node --experimental-strip-types --test runtime/pippa-local-server/test/autostart.test.mjs   # terminal autostart, fake server
 scripts/check-downloads.sh                                              # downloader fixtures; build PippaChecks first
 app/.build/debug/Pippa --check-approvals                                # questions, conversation files and the side panel, no window on screen
+app/.build/debug/Pippa --check-artifacts [dark|work|panel|reminders]    # its artifact part alone; PIPPA_ARTIFACT_PICTURES=<folder> keeps the pictures
 app/.build/debug/Pippa --snapshot <folder>                              # sample windows as PNGs, no system glass
 PIPPA_SNAPSHOT_LIVE=1 app/.build/debug/Pippa --snapshot <folder>        # the same, drawn by the window server with Liquid Glass
 PIPPA_SNAPSHOT_ONLY=answers,panel app/.build/debug/Pippa --snapshot <folder>  # only these areas, or scenes whose name starts like this

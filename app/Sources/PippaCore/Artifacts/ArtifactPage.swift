@@ -24,6 +24,7 @@ public enum ArtifactPage {
         svg, img { max-width: 100%; height: auto; }
         #\(rootID) > svg { display: block; margin: 0 auto; }
         table { border-collapse: collapse; } th, td { padding: 6px 10px; border-bottom: 1px solid var(--pippa-line); text-align: left; }
+        x-script { display: none; }
         \(large && artifact.kind == .svg ? largeDrawing : "")
         </style></head><body><div id="\(rootID)">
         \(inert(artifact.source))
@@ -44,11 +45,29 @@ public enum ArtifactPage {
                                     with: "<$1x-", options: [.regularExpression, .caseInsensitive])
     }
 
-    /// The drawing as a file of its own: other apps need the namespace a browser does without.
+    /// The drawing or page as a file of its own, as shut as in Pippa: opened in a browser, it runs and fetches nothing
+    /// either. A page brings its policy along. A drawing has no place for one, so what would run or load is renamed.
     public static func file(_ artifact: Artifact) -> String {
-        guard artifact.kind == .svg, !artifact.source.contains("http://www.w3.org/2000/svg"),
-              let tag = artifact.source.range(of: "<svg", options: .caseInsensitive) else { return artifact.source }
-        return artifact.source.replacingCharacters(in: tag, with: #"<svg xmlns="http://www.w3.org/2000/svg""#)
+        guard artifact.kind == .svg else { return html(artifact) }
+        var source = inert(artifact.source)
+        for (pattern, replacement) in [
+            // Handlers ("onload="), addresses of pictures and of shared parts, and addresses in styles.
+            (#"(<[a-z][^<>]*?\s)(?=on[a-z]+\s*=)"#, "$1data-"),
+            (#"(<(?:image|feimage|use)(?![a-z])[^<>]*?\s)(?=(?:xlink:)?href\s*=\s*["']?\s*(?!["'\s]|#|data:))"#, "$1data-"),
+            (#"(url\(\s*["']?)\s*(?!["'\s]|#|data:)"#, "$1data:,"),
+            (#"@import"#, "@x-import"),
+        ] {
+            // Once per handler of a tag: each pass finds the next one.
+            for _ in 0..<20 {
+                let next = source.replacingOccurrences(of: pattern, with: replacement, options: [.regularExpression, .caseInsensitive])
+                if next == source { break }
+                source = next
+                if !pattern.contains("on[a-z]") { break }
+            }
+        }
+        // Other apps need the namespace a browser does without.
+        guard !source.contains("http://www.w3.org/2000/svg"), let tag = source.range(of: "<svg", options: .caseInsensitive) else { return source }
+        return source.replacingCharacters(in: tag, with: #"<svg xmlns="http://www.w3.org/2000/svg""#)
     }
 
     // MARK: Dark windows

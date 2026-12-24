@@ -113,7 +113,7 @@ struct ArtifactExport {
 
     func data(_ format: Format) async throws -> Data {
         switch format {
-        case .svg, .html: return Data(ArtifactPage.file(artifact ?? Artifact(kind: .html, source: "", complete: true)).utf8)
+        case .svg, .html: return Data((artifact.map(ArtifactPage.file) ?? "").utf8)
         case .excel, .csv: return try DocumentExport.data(tables: table.map { [$0] } ?? [], format: format == .csv ? .csv : .xlsx)
         case .picture:
             // One drawing is its own picture; everything else is a sheet with it on.
