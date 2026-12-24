@@ -102,16 +102,17 @@ extension PippaMCPTools {
         do {
             if let id {
                 let tabs = try await host.front.listSafariTabs()
-                /// `title`: what is at the page's address instead. Only named; nothing of it is read.
-                func gone(_ title: String?) -> (PippaMCPToolResult, String) {
-                    let tell = title.map { L("This page is no longer open. Safari shows something else there now: “%@”.", table: "MCP", Mention.line($0)) }
+                /// `other`: Safari shows another page at this address now. Only its host is named: a page chooses its own title.
+                func gone(at other: String?) -> (PippaMCPToolResult, String) {
+                    let host = PippaMCPBrowserTool.shortHost(other.flatMap { URL(string: $0)?.host() } ?? "")
+                    let tell = host.isEmpty ? nil : L("This page is no longer open. Safari shows something else at %@ now.", table: "MCP", host)
                     return (tagged(missing(id, tell ?? L("This page is no longer open in Safari.", table: "MCP"), list: list)), "front_read")
                 }
-                guard let tab = SafariTab.listed(tabs).first(where: { $0.id == id })?.tab else { return gone(tabs.first { $0.isAtAddress(of: id) }?.title) }
-                guard let content = try await host.front.readSafariTab(window: tab.windowIndex, tab: tab.tabIndex) else { return gone(nil) }
+                guard let tab = SafariTab.listed(tabs).first(where: { $0.id == id })?.tab else { return gone(at: tabs.first { $0.isAtAddress(of: id) }?.url) }
+                guard let content = try await host.front.readSafariTab(window: tab.windowIndex, tab: tab.tabIndex) else { return gone(at: nil) }
                 // Checked on the page itself: the tab may have moved or gone on since the list.
                 let read = SafariTab(windowIndex: tab.windowIndex, tabIndex: tab.tabIndex, title: content.title, url: content.url ?? "")
-                guard read.id == tab.id else { return gone(read.isAtAddress(of: id) ? read.title : nil) }
+                guard read.id == tab.id else { return gone(at: read.isAtAddress(of: id) ? read.url : nil) }
                 return (Self.frontResult(safariApp, content, accessibility: false), "front_read")
             }
             let maxTabs = 40

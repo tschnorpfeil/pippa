@@ -25,6 +25,9 @@ extension PippaMCPTools {
             return invalid("This period cannot be read. Use a period from the list, or dates (YYYY-MM-DD) with at most 31 days.")
         case .gone:
             return missing(input.id ?? "", L("This appointment is no longer there: it was deleted or moved to another day.", table: "MCP"), list: list)
+        case .notInPeriod:
+            return blocked("not_in_period", L("This appointment is still in your calendar, but it doesn’t begin in the period Pippa looked at.", table: "MCP"),
+                           next: "Repeat the sentence in tell. Do not say it was deleted or moved. To find its day, call calendar_read without id for another period.")
         case .needsAccess: return blocked("needs_access", Self.notYet(.calendar))
         case .denied: return blocked("denied", Self.denied(.calendar), repair: .calendar)
         case .failed: return blocked("failed", CalendarReadResult.failureText)

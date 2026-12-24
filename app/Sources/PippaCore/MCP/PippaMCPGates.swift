@@ -61,9 +61,13 @@ extension PippaMCPTools {
     }
 
     /// Not read: one sentence for the person, which the model passes on. Never says "empty".
-    func blocked(_ status: String, _ tell: String, repair: PermissionRepairTarget? = nil) -> PippaMCPToolResult {
-        PippaMCPToolResult(text: Self.json(["read": false, "status": status, "tell": tell,
-                                            "next": "Nothing was read. Repeat the sentence in tell word for word: it says exactly what the person can do. Do not guess and never say it is empty."]),
+    ///
+    /// The model repeats `tell` word for word, so no `tell` anywhere holds text somebody else chose: no title, subject, name or
+    /// content of a page, mail, file, event, calendar or contact. At most the host Pippa took from an address herself.
+    /// One exception: `mail_move` names the two mail folders.
+    func blocked(_ status: String, _ tell: String, repair: PermissionRepairTarget? = nil,
+                 next: String = "Nothing was read. Repeat the sentence in tell word for word: it says exactly what the person can do. Do not guess and never say it is empty.") -> PippaMCPToolResult {
+        PippaMCPToolResult(text: Self.json(["read": false, "status": status, "tell": tell, "next": next]),
                            isError: true, permissionRepair: repair)
     }
 

@@ -94,6 +94,12 @@ final class EventKitBridge: @unchecked Sendable {
         return CalendarFetch(events: Array(events), total: found.count, calendars: calendars.map(\.title).sorted())
     }
 
+    /// Whether the calendars still have the event `read` gave this id.
+    func hasEvent(id: String) throws -> Bool {
+        guard access(.calendar) == .granted else { throw PippaError.accessDenied(Integration.calendar.appName) }
+        return store.event(withIdentifier: id) != nil || store.calendarItem(withIdentifier: id) is EKEvent
+    }
+
     /// Reminders not done, soonest first; with `dueBefore` only those due by then. Never asks for permissions.
     func openReminders(dueBefore: Date?, limit: Int) async throws -> HostFetch<ReminderItem> {
         guard access(.reminders) == .granted else { throw PippaError.accessDenied(Integration.reminders.appName) }
