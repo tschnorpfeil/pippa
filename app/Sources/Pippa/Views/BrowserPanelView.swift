@@ -33,7 +33,8 @@ struct BrowserPanelView: View {
             LoadingLine(progress: browser.progress, isLoading: browser.isLoading)
             if findState.wrappedValue, browser.hasPage { BrowserFindBar(browser: browser) { findState.wrappedValue = false } }
             if let file = browser.file { BrowserFileBar(file: file, folder: browser.filesFolderName, answer: browser.answerFile, close: browser.dismissFile) }
-            if let trouble = overPage { notice(trouble) }
+            if browser.isStuck { notice(T("This page isn’t answering.", table: "Browser"), T("End Page", table: "Browser"), browser.endPage) }
+            else if let trouble = overPage { notice(trouble, browser.canTryAgain ? T("Try Again", table: "Browser") : nil, browser.reload) }
             ZStack {
                 BrowserWebView(webView: browser.shownWebView)
                 if let still = browser.still { Image(nsImage: still).frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading) }
@@ -199,11 +200,11 @@ struct BrowserPanelView: View {
     }
 
     /// Something went wrong, but there is still a page to look at.
-    private func notice(_ trouble: String) -> some View {
+    private func notice(_ trouble: String, _ title: String?, _ run: @escaping () -> Void) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.m) {
             Text(trouble).font(Typo.footnote).foregroundStyle(Theme.need).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: Space.m)
-            if browser.canTryAgain { ActionPill(title: T("Try Again", table: "Browser"), action: browser.reload) }
+            if let title { ActionPill(title: title, action: run) }
         }
         .padding(.horizontal, Space.l).padding(.vertical, Space.m)
         .background(Theme.needTint)

@@ -33,6 +33,18 @@ extension Snapshots {
                 tab.isWorking = true
                 browser.personsHand(in: tab)
             },
+            // A page that wanted to load something after a covered click: while she thinks, and afterwards.
+            work("browser-kept-back") { browser, tab in await keptBack(browser, tab, isWorking: true) },
+            work("browser-kept-back-after", answering: false) { browser, tab in await keptBack(browser, tab, isWorking: false) },
+            work("browser-narrow-kept-back", panel: PanelRoom.minPanel, answering: false) { browser, tab in await keptBack(browser, tab, isWorking: false) },
+            work("browser-stuck") { browser, tab in
+                tab.isWorking = true
+                browser.personsHand(in: tab)
+                // The sample page does answer, and that ends the state: after its answer.
+                try? await Task.sleep(for: .milliseconds(400))
+                tab.isStuck = true
+                browser.publish()
+            },
             work("browser-long") { browser, tab in
                 await acting(browser, tab, "Verfügbarkeit in allen") { .click(ref: $0, snapshotId: $1) }
             },
@@ -112,6 +124,14 @@ extension Snapshots {
         if !asking { tab.moment?.phase = .acting; browser.publish() }
     }
 
+    static func keptBack(_ browser: WKBrowserSession, _ tab: WKBrowserSession.Tab, isWorking: Bool) async {
+        await acting(browser, tab, "Zeltgrößen") { .click(ref: $0, snapshotId: $1) }
+        try? await browser.installHoldRules()
+        guard let page = tab.latestSnapshot, (try? browser.hold(tab, for: .click(ref: page.refs[0].ref, snapshotId: page.snapshotId))) != nil else { return print("browser scene: not held") }
+        tab.hold?.stop(.script, URL(string: "https://camping-shop.example.org/groessen")!)
+        if isWorking { tab.moment?.phase = .thinking; tab.place = nil; browser.publish() } else { browser.endWork(in: tab) }
+    }
+
     /// Loads the invented page into the conversation's tab at the panel's width and keeps a picture of it: an offscreen
     /// window cannot draw a web view.
     static func show(_ page: String, width: CGFloat, then: @MainActor (WKBrowserSession, WKBrowserSession.Tab) async -> Void) async {
@@ -145,8 +165,8 @@ extension Snapshots {
             host.confirmBrowser = { action, title, message in
                 action == "open" ? true : await PippaMCPService.confirmBrowser(title: title, message: message, asksForAccess: true)
             }
-            host.confirmBrowserClicks = { title, message, standing in
-                unsent == nil ? await PippaMCPService.confirmClicks(title: title, message: message, standing: standing, asksForAccess: true) : .forThisAnswer
+            host.confirmBrowserClicks = { _, title, message, standing in
+                unsent == nil || standing.contains("camping-shop") ? await PippaMCPService.confirmClicks(title: title, message: message, standing: standing, asksForAccess: true) : .forThisAnswer
             }
             let tool = PippaMCPBrowserTool(host: host, turn: UUID())
             _ = await tool.call(["action": "open", "url": "https://camping-shop.example.org/"])

@@ -15,6 +15,8 @@ func runMCPBrowserStepChecks() async {
         let notes = LockedBox<[PippaMCPReadNote]>([])
         /// The answer on a card that offers the longer yes.
         let site = LockedBox(BrowserClickAnswer.forThisAnswer)
+        /// The answer on a card that offers everything on the site; `nil`: as on every other card.
+        let all = LockedBox<BrowserClickAnswer?>(nil)
         /// The answer on every other card.
         let yes = LockedBox(true)
         /// Runs while a card is open.
@@ -36,8 +38,10 @@ func runMCPBrowserStepChecks() async {
                 cards.mutate { $0.append((action, title, message)) }; whileAsking.value?(); return yes.value
             }
             if offers {
-                host.confirmBrowserClicks = { [cards, site, whileAsking] title, message, standing in
-                    cards.mutate { $0.append(("site", title, message + "|" + standing)) }; whileAsking.value?(); return site.value
+                host.confirmBrowserClicks = { [cards, site, all, yes, whileAsking] action, title, message, standing in
+                    let isForClicks = standing == L("Allow clicks on this site for this answer", table: "Tools")
+                    cards.mutate { $0.append((isForClicks ? "site" : action, title, message + "|" + standing)) }; whileAsking.value?()
+                    return isForClicks ? site.value : all.value ?? (yes.value ? .once : .no)
                 }
             }
             host.onRead = { [notes] note in notes.mutate { $0.append(note) } }
@@ -141,16 +145,88 @@ func runMCPBrowserStepChecks() async {
             let w = World(page: page([one]))
             _ = await w.browse(["action": "open", "url": address])
             _ = await w.browse(["action": "click", "ref": "@e1"])
-            guard w.asked == ["open", "click"], !w.cards.value.contains(where: { $0.message.contains(L("Allow clicks on this site for this answer", table: "Tools")) }) else {
+            guard w.asked == ["open", "click"], !w.cards.value.contains(where: { $0.message.contains("|") }) else {
                 print("  offered for \(one.name)"); return false
             }
         }
-        // A button nobody can judge: the yes covers it this once, and the next one asks again.
-        let unknown = World(page: page([element("button", "Mehr laden")]))
-        _ = await unknown.browse(["action": "open", "url": address])
-        _ = await unknown.browse(["action": "click", "ref": "@e1"])
-        _ = await unknown.browse(["action": "click", "ref": "@e1"])
-        return unknown.asked == ["open", "site", "click"]
+        return true
+    }
+
+    await checkAsync("MCP browse steps: “Allow on … for This Answer” is offered where nothing says what a step does, and then typing, choosing and clicking ask no more") {
+        let everything = [element("button", "Mehr laden"), element("textbox", "Suche", ref: "@e2", type: "search") { $0.inForm = true; $0.searches = true; $0.sendsTo = "https://example.org/liste" },
+                          element("combobox", "Farbe", ref: "@e3"), element("checkbox", "Sofort lieferbar", ref: "@e4", type: "checkbox") { $0.inForm = true },
+                          element("button", "Los", ref: "@e5", submits: true) { $0.inForm = true; $0.searches = true }, element("option", "Lampe", ref: "@e6")]
+        let steps: [[String: Any]] = [["action": "click", "ref": "@e1"], ["action": "fill", "ref": "@e2", "text": "Lampe"], ["action": "select", "ref": "@e3", "value": "Rot"], ["action": "click", "ref": "@e4"],
+                                      ["action": "press", "value": "Enter", "ref": "@e2"], ["action": "click", "ref": "@e5"], ["action": "click", "ref": "@e6"], ["action": "press", "value": "Escape"],
+                                      ["action": "form", "fields": [["ref": "@e2", "text": "Lampe"], ["ref": "@e3", "value": "Rot"]], "submit": "@e5"]]
+        for first in steps {
+            let w = World(page: page(everything))
+            w.all.mutate { $0 = .forThisAnswer }
+            _ = await w.browse(["action": "open", "url": address])
+            _ = await w.browse(first)
+            let card = w.cards.value.last?.message ?? ""
+            guard w.asked == ["open", first["action"] as! String], card.hasSuffix("|" + L("Allow on %@ for This Answer", table: "Tools", "example.org")) else { print("  not offered: \(first) \(card)"); return false }
+            for step in steps {
+                let r = await w.browse(step)
+                guard r.json["done"] as? Bool == true, w.asked.count == 2, case .freed? = w.browser.actions.last else { print("  asked: \(step) \(w.asked) \(r.text)"); return false }
+            }
+            // One yes is for one step.
+            let once = World(page: page(everything))
+            _ = await once.browse(["action": "open", "url": address])
+            for _ in 0..<2 { _ = await once.browse(first) }
+            guard once.asked.count == 3 else { return false }
+        }
+        return true
+    }
+
+    await checkAsync("MCP browse steps: after it whatever acts, sends a form, agrees or leaves the site still asks, and it ends with the person's hand, another site and the answer") {
+        let acts: [(BrowserElementRef, [String: Any])] = [
+            (element("button", "Jetzt kaufen"), ["action": "click", "ref": "@e1"]), (element("button", "Senden"), ["action": "click", "ref": "@e1"]), (element("button", "Weiter", submits: true) { $0.inForm = true }, ["action": "click", "ref": "@e1"]),
+            (element("button", "Tisch buchen"), ["action": "click", "ref": "@e1"]), (element("button", "Beitrag veröffentlichen"), ["action": "click", "ref": "@e1"]), (element("button", "Abo beenden"), ["action": "click", "ref": "@e1"]),
+            (element("link", "Weiter", href: "https://example.org/users/sign_out"), ["action": "click", "ref": "@e1"]), (element("link", "Shop", href: "https://example.net/"), ["action": "click", "ref": "@e1"]),
+            (element("link", "Mehr", href: "https://example.org/mehr?x=1") { $0.opensWindow = true }, ["action": "click", "ref": "@e1"]), (element("checkbox", "AGB gelesen", type: "checkbox"), ["action": "click", "ref": "@e1"]),
+            (element("textbox", "Nachricht", type: "text") { $0.inForm = true }, ["action": "press", "value": "Enter", "ref": "@e1"]), (element("textbox", "Nachricht", type: "text"), ["action": "press", "value": "Enter", "ref": "@e1"]),
+            (element("textbox", "Suche", type: "search") { $0.inForm = true; $0.searches = true; $0.sendsTo = "https://example.org/konto/loeschen" }, ["action": "press", "value": "Enter", "ref": "@e1"]),
+            (element("combobox", "Konto"), ["action": "select", "ref": "@e1", "value": "Konto löschen"]), (tab, ["action": "open", "url": "https://example.org/konto/loeschen"]),
+        ]
+        for (one, step) in acts {
+            let w = World(page: page([one]))
+            _ = await w.browse(["action": "open", "url": address])
+            w.approvals.allowClicks(on: URL(string: address)!, conversation: nil, turn: w.turn.id, everything: true)
+            for _ in 0..<2 { _ = await w.browse(step) }
+            guard w.asked.count == 3, !w.cards.value.contains(where: { $0.message.contains("|") }) else { print("  did not ask: \(one.name) \(step) \(w.asked)"); return false }
+        }
+        let endings: [(String, (World) async -> Void)] = [
+            ("the person's hand", { w in w.browser.person(.returned); _ = await w.browse(["action": "snapshot"]) }),
+            ("another site", { w in _ = await w.browse(["action": "open", "url": "https://example.net/"]); _ = await w.browse(["action": "open", "url": address]) }),
+            ("the next answer", { w in w.turns.begin(PippaMCPTurn()) }),
+        ]
+        for (name, end) in endings {
+            let w = World(page: page([element("button", "Mehr laden")]))
+            _ = await w.browse(["action": "open", "url": address])
+            w.approvals.allowClicks(on: URL(string: address)!, conversation: nil, turn: w.turn.id, everything: true)
+            _ = await w.browse(["action": "click", "ref": "@e1"])
+            let before = w.asked.filter { $0 == "click" }.count
+            await end(w)
+            _ = await w.browse(["action": "click", "ref": "@e1"])
+            guard before == 0, w.asked.last == "click" else { print("  goes on after \(name): \(w.asked)"); return false }
+        }
+        return true
+    }
+
+    await checkAsync("MCP browse steps: an address acts by a whole word of its path, and the card names that word") {
+        let acting = ["users/sign_out": "sign_out", "log-out": "log-out", "signoff": "signoff", "account/log_out": "log_out", "Sign-Out": "Sign-Out", "sign-off": "sign-off", "item/5/hide": "hide", "beende-abo": "beende", "account/close": "close",
+                      "cart/addItem": "add", "cart/delete-now": "delete", "vertrag/k%C3%BCndigen": "kündigen", "user_account_delete": "delete", "konto-endgueltig-loeschen": "loeschen",
+                      "item-delete-5": "delete", "user-delete-account": "delete", "api/HTMLDelete": "Delete", "DELETE": "DELETE", "cart_item_remove_12": "remove"]
+        let showing = ["things-to-do-in-berlin", "portal/start.do", "blog/how-to-order-parts", "news/bundestag-stimmt-ab-abstimmung", "ratgeber/kuendigung-mietvertrag", "questions/how-to-delete-a-branch", "wiki/Undeleted",
+                       "sendung/heute", "buchung/uebersicht", "kaufhaus/koeln", "film/deleted-scenes", "address/12", "loeschwasser", "setup", "de/start", "orders", "kaufvertrag"]
+        for (path, word) in acting {
+            let url = URL(string: "https://example.org/" + path)!, message = PippaMCPBrowserTool.openHostPrompt(url).message
+            guard message.hasSuffix(L("Its address says “%@”. Opening it may do more than show a page.", table: "Tools", word)) else { print("  \(path): \(message)"); return false }
+        }
+        let wrong = showing.filter { PippaMCPBrowserTool.openHostPrompt(URL(string: "https://example.org/" + $0)!).message.contains(" “") || PippaMCPBrowserTool.openHostPrompt(URL(string: "https://example.org/" + $0)!).message.contains(" „") }
+        if !wrong.isEmpty { print("  asks: \(wrong)") }
+        return wrong.isEmpty
     }
 
     await checkAsync("MCP browse steps: every kind of covered control passes, and a link with a query is loaded by its address, never clicked") {

@@ -104,8 +104,12 @@ final class BrowserLabWorld {
     private(set) var turn = PippaMCPTurn(conversation: "lab")
     var cards: [(kind: String, title: String, message: String)] = []
     var saved: [URL] = []
-    /// The answers: on a card with the longer yes, and on every other card.
+    /// The answers: on a card that offers the clicks of the site ("site"), on one that offers everything on it (`nil`: as on every
+    /// other card), and on every other card.
     var site = BrowserClickAnswer.forThisAnswer
+    var all: BrowserClickAnswer?
+    /// Cards that offered everything on the site.
+    var offers = 0
     var yes = true
     var whileAsking: (() async -> Void)?
 
@@ -126,7 +130,7 @@ final class BrowserLabWorld {
         approvals = host.browserApprovals
         let box = Box()
         host.confirmBrowser = { action, title, message in await box.world?.ask(action, title, message) ?? false }
-        host.confirmBrowserClicks = { title, message, _ in await box.world?.askSite(title, message) ?? .no }
+        host.confirmBrowserClicks = { action, title, message, longer in await box.world?.askLonger(action, title, message, longer) ?? .no }
         tools = PippaMCPTools(host: host)
         box.world = self
         PippaMCPService.wire(pool, turns: turns, approvals: approvals) { title, message, _, advice in await box.world?.ask(advice == nil ? "save" : "save?", title, message) ?? false }
@@ -148,10 +152,12 @@ final class BrowserLabWorld {
         await whileAsking?()
         return yes
     }
-    private func askSite(_ title: String, _ message: String) async -> BrowserClickAnswer {
-        cards.append(("site", title, message))
+    private func askLonger(_ action: String, _ title: String, _ message: String, _ longer: String) async -> BrowserClickAnswer {
+        let isForClicks = !longer.contains("shop.example.org")
+        cards.append((isForClicks ? "site" : action, title, message))
+        if !isForClicks { offers += 1 }
         await whileAsking?()
-        return site
+        return isForClicks ? site : all ?? (yes ? .once : .no)
     }
 
     var asked: [String] { cards.map(\.kind) }
@@ -198,7 +204,7 @@ final class BrowserLabWorld {
     }
 
     /// The yes for the site, as if it had been given on a card.
-    func allowClicks() { if let url = pool.currentURL { approvals.allowClicks(on: url, conversation: "lab", turn: turn.id) } }
+    func allowClicks(everything: Bool = false) { if let url = pool.currentURL { approvals.allowClicks(on: url, conversation: "lab", turn: turn.id, everything: everything) } }
 
     func script(_ code: String) async -> Any? { try? await tab.shownView?.evaluateJavaScript(code) }
 }

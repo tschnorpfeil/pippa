@@ -120,6 +120,12 @@ enum IslandSnapshots {
                 chat.showSample(Snapshots.sampleDraftText(), current: "text", answering: false)
                 island.showForSnapshot(status(flash: .answer), fresh: chat.conversations.first?.messages.last?.id)
             }),
+            // The steps the window offers under it, here too.
+            ("answer-steps", true, {
+                chat.showSample(Snapshots.sampleNextSteps(), current: "next", answering: false)
+                chat.offerNextSteps(in: "next")
+                island.showForSnapshot(status(flash: .answer), fresh: chat.conversations.first?.messages.last?.id)
+            }),
             // An answer not seen yet: the island shows what she found, without what she said on the way.
             ("open", true, {
                 chat.showSample(sample(.answered), current: "s1", answering: false)

@@ -26,13 +26,15 @@ public struct BrowserElementFacts: Sendable, Equatable {
     public var downloads: Bool
     /// Where the form around a field sends it; Return in that field sends the form.
     public var sendsTo: String?
+    /// The search field of a page, or the button of a search: its form asks for a page with these words (GET) and does no more.
+    public var searches: Bool
     /// On screen when the page was captured.
     public var inView: Bool
 
     public init(control: Control? = nil, inForm: Bool = false, opensWindow: Bool = false, downloads: Bool = false,
-                sendsTo: String? = nil, inView: Bool = false) {
+                sendsTo: String? = nil, searches: Bool = false, inView: Bool = false) {
         self.control = control; self.inForm = inForm; self.opensWindow = opensWindow; self.downloads = downloads
-        self.sendsTo = sendsTo; self.inView = inView
+        self.sendsTo = sendsTo; self.searches = searches; self.inView = inView
     }
 }
 
@@ -87,27 +89,8 @@ public enum BrowserHand: Sendable, Equatable {
     case persons
 }
 
-/// The person's answer on a card that offers the yes for the whole site.
+/// The person's answer on a card that offers a longer yes.
 public enum BrowserClickAnswer: Sendable, Equatable { case no, once, forThisAnswer }
-
-extension BrowserElementRef {
-    private func looksLike(_ other: BrowserElementRef) -> Bool {
-        func plain(_ element: BrowserElementRef) -> BrowserElementRef {
-            var element = element
-            element.ref = ""; element.value = nil; element.facts.inView = false
-            return element
-        }
-        return plain(self) == plain(other)
-    }
-
-    /// The element of `page` that `ref` names in `old`, when both have it: the same words and structure, and of several
-    /// that look alike the one in the same place.
-    public static func same(as ref: String, of old: [BrowserElementRef], in page: [BrowserElementRef]) -> BrowserElementRef? {
-        guard let element = old.first(where: { $0.ref == ref }) else { return nil }
-        let before = old.filter(element.looksLike), now = page.filter(element.looksLike)
-        return now.count == before.count ? now[before.firstIndex { $0.ref == ref }!] : now.count == 1 ? now[0] : nil
-    }
-}
 
 extension PippaMCPBrowserTool {
     /// Whether a page may load `url` by itself after a covered click on `page`: the same site and an address that only shows
@@ -139,11 +122,21 @@ enum BrowserClickRules {
         return .click
     }
 
-    /// Whether the card for this click may offer the longer yes: a click that stays on this page's site and is not one of
-    /// the things that always ask. Its own effect may still be unknown; then the yes covers it this once.
-    static func offers(_ element: BrowserElementRef, on page: URL) -> Bool {
-        guard staysHere(element, on: page), !raises(element) else { return false }
+    /// Whether "Allow on … for This Answer" reaches this element: typing, choosing and clicking on this page's site, but nothing
+    /// that sends a form other than a search, opens a window, saves a file or says in its words or its address that it acts.
+    static func frees(_ element: BrowserElementRef, on page: URL) -> Bool {
+        guard origin(page) != nil, !PippaMCPBrowserTool.isSensitive(element), !raises(element), !matches(element.name, [verbs]),
+              !element.facts.opensWindow, !element.facts.downloads else { return false }
+        if element.submitsForm, !searches(element, sendsTo: element.formAction, on: page) { return false }
+        // A box to tick may be an agreement in a word that is none on a link.
+        if ["checkbox", "radio", "switch"].contains(element.role.lowercased()), matches(element.name, ["agb|terms|conditions|bedingungen|privacy|datenschutz|newsletter"]) { return false }
         guard let raw = element.href, let url = web(raw, on: page) else { return true }
+        return origin(url) == origin(page) && !acts(url)
+    }
+
+    static func searches(_ element: BrowserElementRef, sendsTo raw: String?, on page: URL) -> Bool {
+        guard element.facts.searches else { return false }
+        guard let raw, let url = web(raw, on: page) else { return true }
         return origin(url) == origin(page) && !acts(url)
     }
 
@@ -222,17 +215,42 @@ enum BrowserClickRules {
         }
     }
 
-    /// A verb of acting in the path or the query: `/logout`, `/warenkorb/add/5`, `/vertrag/kuendigen`, `?vote=up`. Verbs only:
-    /// `/warenkorb` and `/bestellungen` show something. What somebody searches for does nothing.
-    static func acts(_ url: URL) -> Bool {
-        let path = url.path(percentEncoded: false)
-        let query = (url.query(percentEncoded: false) ?? "").split(separator: "&").map { $0.split(separator: "=", maxSplits: 1).map(String.init) }
+    static func acts(_ url: URL) -> Bool { actingWord(in: url) != nil }
+
+    /// The word in the path or the query that says the address does something, as it stands there: "sign_out", "kuendigen".
+    /// Whole words only, and verbs only: `/warenkorb`, `/bestellungen` and `/deleted-scenes` show something. In a name of more than
+    /// three words only the first and the last can be the verb; the others are a title. What somebody searches for does nothing.
+    static func actingWord(in url: URL) -> String? {
+        let steps = url.path(percentEncoded: false).split(separator: "/").map(String.init)
+        for step in steps { if let word = verb(in: step) { return word } }
+        // "end", "start" and "close" name a page as often as they do something: they act where a longer address ends in them,
+        // `/server/start` and not `/start`, `/de/start` or `/portal/start.do`.
+        let ends = steps.reversed().drop { $0.allSatisfy(\.isNumber) }
+        if ends.count > 1, ends.dropFirst().contains(where: { $0.count > 2 }), let last = ends.first, isWord(last, of: endings) { return last }
         let searches: Set = ["q", "query", "search", "suche", "suchbegriff", "s", "term", "keyword", "keywords", "text"]
-        let words = ([path] + query.map { pair in searches.contains(pair[0].lowercased()) ? pair[0] : pair.joined(separator: " ") }).joined(separator: " ")
-        let asked = query.filter { $0.count == 2 && ["action", "aktion", "act", "cmd", "command", "op", "task", "mode"].contains($0[0].lowercased()) }.map { "/action/" + $0[1] }
-        return matches(words.replacingOccurrences(of: "(\\p{Ll})(\\p{Lu})", with: "$1 $2", options: .regularExpression), [actingStems, actingWords, verbs])
-            || ([path] + asked).contains { matches($0, [lastPart]) }
+        for part in (url.query(percentEncoded: false) ?? "").split(separator: "&") {
+            let pair = part.split(separator: "=", maxSplits: 1).map(String.init)
+            if let word = verb(in: pair[0]) { return word }
+            guard pair.count > 1, !searches.contains(pair[0].lowercased()) else { continue }
+            if let word = verb(in: pair[1]) { return word }
+            if ["action", "aktion", "act", "cmd", "command", "op", "task", "mode"].contains(pair[0].lowercased()), isWord(pair[1], of: endings) { return pair[1] }
+        }
+        return nil
     }
+
+    /// Words stand between signs, and where a small letter meets a capital one: `addItem`.
+    private static func verb(in name: String) -> String? {
+        let name = name.precomposedStringWithCanonicalMapping, words = name.matches(of: /\p{Lu}?\p{Ll}+|\p{Lu}+(?!\p{Ll})/).map { $0.range }
+        guard let first = words.first, let last = words.last, !isWord(String(name[first]), of: "how|what|why|when|where|wie|was|warum|wann|wo") else { return nil }
+        for word in words.count > 3 ? [first, last] : words where isWord(String(name[word]), of: commands) { return String(name[word]) }
+        // Two words that are one: "log-out", "sign_off".
+        for pair in [words.prefix(2), words.suffix(2)] where pair.count == 2 {
+            if isWord(pair.map { String(name[$0]) }.joined(), of: "(log|sign)(out|off)|opt(in|out)|checkout") { return String(name[pair.first!.lowerBound..<pair.last!.upperBound]) }
+        }
+        return nil
+    }
+
+    private static func isWord(_ word: String, of list: String) -> Bool { matches(word, ["^(" + list + ")$"]) }
 
     /// The same page of a site, in whatever spelling and with whatever query.
     static func samePath(_ a: URL, _ b: URL) -> Bool {
@@ -240,28 +258,27 @@ enum BrowserClickRules {
         return origin(a) != nil && origin(a) == origin(b) && path(a) == path(b)
     }
 
-    private static let actingStems = "(kaufen|bestellen|bezahlen|abonnier|kundig|losch|entfern|verwerf|absend|abschick|abgeben|abschliess|ausfuhr|durchfuhr|"
-        + "veroffentlich|akzeptier|zustimm|einwillig|erlauben|zulassen|annehm|bestatig|anmelden|abmeld|einlogg|auslogg|registrier|herunterlad|installier|"
-        + "uberweisen|spenden|widerruf|storn|reservier|hinzufug|aktivier|freischalt|verlanger|abstimm|einlosen|"
-        + "purchas|checkout|subscri|donat|delet|remov|submit|publish|accept|agree|consent|confirm|activat|approv|revok|logout|logoff|signout|unlink)"
-    private static let actingWords = "(?<![\\p{L}\\p{N}])(buy|pay|order|add|send|share|vote|like|follow|set|save|update|erase|destroy|cancel|allow|reset|clear|apply|redeem|transfer|execute|exec|do|"
-        + "register|install|senden|buchen|teilen|speichern|andern|melden|hinzu|zahlen|kaufe|jetzt)(?![\\p{L}\\p{N}])"
-
-    /// Verbs in links and addresses beyond those above, in the form that tells somebody to do it: "beenden", not "beendet",
+    /// Verbs in links beyond those of the buttons below, in the form that tells somebody to do it: "beenden", not "beendet",
     /// "Beendigung" or "Sperrmüll".
-    private static let verbs = "(beenden|absagen|zusagen|verschieben|umbuchen|austragen|eintragen|austreten|beitreten|einreichen|einsenden|versenden|verschicken|"
+    private static let verbs = german + "|(?<![a-z0-9])(" + english + ")(?![a-z0-9])"
+    private static let german = "(beenden|absagen|zusagen|verschieben|umbuchen|austragen|eintragen|austreten|beitreten|einreichen|einsenden|versenden|verschicken|"
         + "zuruck(ziehen|nehmen|geben|senden|schicken|setzen|treten)|koppeln|verknupfen|verbinden|trennen|sperren|blockieren|begleichen|widersprechen|"
         + "auszahlen|einzahlen|abbuchen|abheben|aufladen|hochladen|leeren|ablehnen|abweisen|freigeben|unterschreiben|unterzeichnen|signieren|starten|"
         + "stoppen|pausieren|fortsetzen|melden|verlassen|archivieren|merken|verkaufen|bieten|ersteigern|einschalten|ausschalten|abschalten|aktualisieren|erneuern|"
         + "umbenennen|ubertragen|ubernehmen|uberschreiben|zuweisen|weiterleiten|beantworten|kommentieren|bewerten|empfehlen|entfolgen|einladen|teilnehmen|"
-        + "beantragen|bewerben|anfordern|vereinbaren|genehmigen|quittieren|erledigen|umtauschen|reklamieren|"
-        + "(?<![a-z0-9])(terminate|withdraw|refund|redeem|renew|upgrade|downgrade|reschedule|postpone|decline|reject|deny|unblock|ban|mute|unmute|unfollow|upvote|downvote|dislike|"
+        + "beantragen|bewerben|anfordern|vereinbaren|genehmigen|quittieren|erledigen|umtauschen|reklamieren)"
+    private static let english = "terminate|withdraw|refund|redeem|renew|upgrade|downgrade|reschedule|postpone|decline|reject|deny|unblock|ban|mute|unmute|unfollow|upvote|downvote|dislike|"
         + "enroll|unenroll|invite|rename|empty|wipe|purge|restore|revert|rollback|restart|reboot|shutdown|enable|disable|unlock|unpair|disconnect|verify|dismiss|resolve|reopen|"
-        + "rebook|reserve|deposit|grant|upload|trigger|deploy|notify|snooze|assign|unassign|cancel|opt-?(in|out)))(?![a-z0-9])"
-    /// Words that name a page as often as they do something: they act where a longer address ends in them, `/server/start`
-    /// and not `/start` or `/de/start`.
-    private static let lastPart = "/[^/]{3,}/([^/]+/)*([^/]*[-_])?(schliessen|wechseln|einstellen|umstellen|end|close|start|stop|run|report|return|archive|sign|move|change|book|rate|link|trade|sync|import|"
-        + "join|leave|quit|lock|block|forward|claim|charge|merge|connect|pair|kill|launch|reply|sell|bid|pause|resume)(\\.[a-z]+)?(/[0-9]+)?/?$"
+        + "rebook|reserve|deposit|grant|upload|trigger|deploy|notify|snooze|assign|unassign|cancel|opt-?(in|out)"
+    /// The verbs of an address, each a whole word.
+    private static let commands = "(ab|ver|ent|neu|an|um|aus|ein)?" + german + "|" + english
+        + "|(kauf|bestell|abbestell|bezahl|zahl|abonnier|kundig|losch|entfern|verwerf|absend|abschick|abgeb|abschliess|ausfuhr|durchfuhr|veroffentlich|akzeptier|zustimm|einwillig|"
+        + "erlaub|zulass|annehm|bestatig|anmeld|abmeld|einlogg|auslogg|registrier|herunterlad|installier|uberweis|spend|widerruf|stornier|reservier|hinzufug|aktivier|freischalt|"
+        + "abstimm|einlos|send|buch|teil)en|speichern|andern|verlangern|hinzu|jetzt|abmeldung|(kauf|bestell|bezahl|kundig|losch|beend|bestatig|stornier)e|"
+        + "buy|pay|order|add|send|share|vote|like|follow|set|save|update|erase|destroy|allow|reset|clear|apply|transfer|execute|exec|register|install|hide|"
+        + "purchase|checkout|(un)?subscribe|donate|delete|remove|submit|publish|unpublish|accept|agree|consent|confirm|(de)?activate|approve|revoke|log(out|off)|sign(out|off)|unlink"
+    private static let endings = "schliessen|wechseln|einstellen|umstellen|end|close|start|stop|run|report|return|archive|sign|move|change|book|rate|link|trade|sync|import|"
+        + "join|leave|quit|lock|block|forward|claim|charge|merge|connect|pair|kill|launch|reply|sell|bid|pause|resume"
 
     private static let stems = "(?i)(kauf|bestell|bezahl|warenkorb|einkaufswagen|abonn|kundig|losch|entfern|verwerf|absend|abschick|abgeb|"
         + "veroffentlich|akzept|zustimm|einwillig|einverstand|erlaub|zulass|gestatt|annehm|verstanden|bestatig|anmeld|abmeld|einlogg|auslogg|registrier|herunterlad|download|"

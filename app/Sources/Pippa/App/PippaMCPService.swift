@@ -62,6 +62,25 @@ enum PippaMCPService {
         return (note.card, note.line, result.isError)
     }
 
+    /// A reminder from a passage the person selected, without the model: the same tool Pi calls, with its journal and
+    /// Undo, in a turn registry of its own like `makePDF`. `tell`: what stood in the way, in a sentence for the person.
+    static func addReminder(_ reminder: AnswerSelection.Reminder, conversation: String) async -> (receipt: PippaMCPWriteReceipt?, tell: String?) {
+        let turn = PippaMCPTurn(conversation: conversation)
+        var host = currentHost
+        host.turns = PippaMCPTurns()
+        host.onWrite = nil
+        host.onRead = nil
+        host.turns.begin(turn)
+        defer { host.turns.end(turn) }
+        var input = ["title": reminder.title]
+        input["date"] = reminder.date
+        input["notes"] = reminder.notes
+        // Its receipt carries its own turn: there, not under the answer's, Undo finds it in the journal.
+        let result = await PippaMCPWriteTools(host: host, scope: turn.writes).call("reminder_add", input)
+        let said = (try? JSONSerialization.jsonObject(with: Data(result.text.utf8))) as? [String: Any]
+        return (result.receipt, said?["tell"] as? String)
+    }
+
     /// One reminder without the model, from a checklist's button: the writer behind Pi's own `reminder_add`, with its
     /// journal and receipt, in a scope of its own beside whatever answer is running. `run`: the answer it is kept with.
     static func addReminder(_ title: String, run: UUID, conversation: String) async -> PippaMCPWriteReceipt? {
@@ -197,7 +216,7 @@ enum PippaMCPService {
             await confirmBrowser(title: title, message: message, asksForAccess: asksForAccess,
                                  options: action == "vault" ? [T("Don’t Fill In", table: "Vault"), T("Fill In", table: "Vault")] : [])
         }
-        fresh.confirmBrowserClicks = { title, message, standing in await confirmClicks(title: title, message: message, standing: standing, asksForAccess: asksForAccess) }
+        fresh.confirmBrowserClicks = { _, title, message, standing in await confirmClicks(title: title, message: message, standing: standing, asksForAccess: asksForAccess) }
         fresh.documentPasswords = .shared
         fresh.askDocumentPassword = { request in await askPassword(request, asksForAccess: asksForAccess) }
         // Irreversible and external tools: the same question card, answered only by its button (PippaMCPTools.gate).
@@ -404,11 +423,13 @@ enum PippaMCPService {
     private static func authorizeNavigation(_ url: URL, turn: PippaMCPTurn, approvals: PippaMCPBrowserApprovals,
                                             isCurrent: () -> Bool,
                                             confirm: (_ title: String, _ message: String) async -> Bool) async -> Bool {
-        guard isCurrent(), !turn.writes.snapshot.cancelled, let host = PippaMCPBrowserTool.normalizedHost(url) else { return false }
-        if approvals.approved(host, turn: turn.id) { return true }
+        guard isCurrent(), !turn.writes.snapshot.cancelled, let host = PippaMCPBrowserTool.normalizedHost(url), !approvals.refuses(url, turn: turn.id) else { return false }
+        guard approvals.needsCard(for: url, turn: turn.id) else { return true }
         let prompt = PippaMCPBrowserTool.openHostPrompt(url)
-        guard await confirm(prompt.title, prompt.message), isCurrent(), !turn.writes.snapshot.cancelled else { return false }
+        guard await confirm(prompt.title, prompt.message) else { approvals.refuse(url, turn: turn.id); return false }
+        guard isCurrent(), !turn.writes.snapshot.cancelled else { return false }
         approvals.approve(host, turn: turn.id)
+        approvals.approve(address: url, turn: turn.id)
         return true
     }
 

@@ -39,7 +39,10 @@ struct BrowserLine: View {
 
     private var isAsking: Bool { browser.moment?.phase == .asking }
     private var text: String {
-        browser.isPaused ? T("Pippa waits for you", table: "Browser") : browser.moment?.text ?? T("Pippa is using this page", table: "Browser")
+        if browser.isPaused { return T("Pippa waits for you", table: "Browser") }
+        // Between two steps there is room for what the page misses.
+        if browser.isKeptBack, browser.moment?.phase == .thinking { return T("Loading is paused on this page", table: "Browser") }
+        return browser.moment?.text ?? T("Pippa is using this page", table: "Browser")
     }
 
     var body: some View {
@@ -77,6 +80,12 @@ struct BrowserLine: View {
                     .fixedSize()
                     .help(T("Stop the answer", table: "Browser"))
             } else {
+                if browser.isKeptBack {
+                    Text(T("Loading paused. Scroll or click.", table: "Browser"))
+                        .font(Typo.footnote).foregroundStyle(Theme.ink2)
+                        .lineLimit(2).multilineTextAlignment(.leading)
+                        .help(T("After a click by Pippa this page may show things, but not load or send anything until you use it.", table: "Browser"))
+                }
                 Spacer(minLength: 0)
                 if browser.hasPage {
                     let isLocked = settings.isRestrictedOnline

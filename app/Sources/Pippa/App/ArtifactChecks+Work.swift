@@ -320,7 +320,7 @@ extension ArtifactChecks {
         while end < full.endIndex {
             end = full.index(end, offsetBy: 24, limitedBy: full.endIndex) ?? full.endIndex
             let from = ContinuousClock.now
-            let blocks = render.blocks(for: String(full[..<end]), highlights: [], style: .chat, live: true)
+            let blocks = render.blocks(for: String(full[..<end]), style: .chat, live: true)
             if case .table(let table) = blocks.last?.content { _ = table.widths(in: 736, sortable: true, growing: true) }
             let took = Double((ContinuousClock.now - from).components.attoseconds) / 1e15
             slowest = max(slowest, took); updates += 1
@@ -328,7 +328,7 @@ extension ArtifactChecks {
         let mean = Double((ContinuousClock.now - begun).components.attoseconds) / 1e15 + Double((ContinuousClock.now - begun).components.seconds) * 1000
         // As it came in or at once: the finished table is the same.
         let whole400 = RenderedTable(header: ["Monat", "Verbrauch", "Kosten", "Notiz"], rows: (0..<400).map { ["Monat \($0)", "\(180 + $0 % 90) kWh", "\(1_000 + $0 * 7),\(10 + $0 % 89) €", "**Notiz** zu Zeile \($0)"] }, island: false)
-        if case .table(let grown) = render.blocks(for: full + "\nEnde", highlights: [], style: .chat, live: false).first?.content {
+        if case .table(let grown) = render.blocks(for: full + "\nEnde", style: .chat, live: false).first?.content {
             whole400.decimalComma = grown.decimalComma
             check(grown.widths(in: 736, sortable: true) == whole400.widths(in: 736, sortable: true) && grown.isNumeric(growing: false) == [false, true, true, false]
                   && grown.live == whole400.live, "a table that came in word by word ends up as the same table")

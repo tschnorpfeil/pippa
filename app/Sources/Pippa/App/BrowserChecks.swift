@@ -11,21 +11,26 @@ enum BrowserChecks {
         let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("pippa-browser-checks-" + UUID().uuidString, isDirectory: true)
         try? FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: scratch) }
-        // Each group has a server and browsers of its own, so they run at the same time.
-        let groups: [(String, (BrowserLab, URL) async -> [(Bool, String)])] = [
-            ("held", held), ("sending", sending), ("guards", guards), ("later", later), ("hanging", hanging), ("covered", covered), ("hands", hands), ("person", person), ("files", files), ("panel", panel), ("vault", vault),
+        // Each group has a server and browsers of its own, so they run at the same time, but not all: one process that serves seventy
+        // pages is late for each of them, and what is measured then is this Mac.
+        let waves: [[(String, (BrowserLab, URL) async -> [(Bool, String)])]] = [
+            [("held", held), ("sending", sending), ("guards", guards), ("later", later)], [("lasting", lasting), ("covered", covered)],
+            [("hanging", hanging), ("everyday", everyday), ("hands", hands), ("person", person), ("files", files), ("panel", panel)],
+            [("vault", vault)],
         ]
-        let running = groups.map { name, group in
-            Task { @MainActor () -> [(Bool, String)] in
-                guard let lab = await BrowserLab.start(BrowserLabPages.answer) else { return [(false, "browser lab: the local server starts")] }
-                defer { lab.stop() }
-                let folder = scratch.appendingPathComponent(name, isDirectory: true)
-                try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                return await group(lab, folder)
+        for wave in waves {
+            let running = wave.map { name, group in
+                Task { @MainActor () -> [(Bool, String)] in
+                    guard let lab = await BrowserLab.start(BrowserLabPages.answer) else { return [(false, "browser lab: the local server starts")] }
+                    defer { lab.stop() }
+                    let folder = scratch.appendingPathComponent(name, isDirectory: true)
+                    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                    return await group(lab, folder)
+                }
             }
-        }
-        for group in running {
-            for (isRight, name) in await group.value { print((isRight ? "✓ " : "✗ ") + "browser: " + name); failures += isRight ? 0 : 1 }
+            for group in running {
+                for (isRight, name) in await group.value { print((isRight ? "✓ " : "✗ ") + "browser: " + name); failures += isRight ? 0 : 1 }
+            }
         }
         print(failures == 0 ? "Browser checks passed." : "Browser checks failed: \(failures)")
         return failures == 0 ? 0 : 1
@@ -117,7 +122,9 @@ enum BrowserChecks {
         // A list that loads more when its end comes into sight.
         await w.open("http://shop.example.org/lazy")
         let first = await w.browse(["action": "scroll", "value": "end"])
-        let second = await w.browse(["action": "scroll", "value": "end"])
+        var second = await w.browse(["action": "scroll", "value": "end"])
+        // What the list loads may take longer than a step waits for it.
+        for _ in 0..<3 where (second.data["view"] as? String)?.contains("Eintrag 40") != true { second = await w.browse(["action": "scroll", "value": "end"]) }
         add(first.done && second.done && lab.got("GET shop.example.org/more?from=20") == 1 && lab.got("GET shop.example.org/more?from=40") == 1
             && (second.data["view"] as? String)?.contains("Eintrag 40") == true && w.asked == ["open"], "scrolling a lazy list loads more of it, and shows what is on screen", first.text + second.text + "\(lab.requests.map(\.line))")
         let down = await w.browse(["action": "scroll", "value": "top"]), view = down.data["view"] as? String ?? ""
@@ -316,7 +323,7 @@ enum BrowserChecks {
         await w.open("http://shop.example.org/files")
         let result = await w.click("Rechnung")
         let file = (result.data["files"] as? [[String: Any]])?.first, path = file?["path"] as? String ?? ""
-        add(result.done && w.asked == ["open", "site", "save"] && w.cards.last?.message.contains("Rechnung.pdf") == true && w.cards.last?.message.contains("shop.example.org") == true
+        add(result.done && w.asked == ["open", "click", "save"] && w.cards.last?.message.contains("Rechnung.pdf") == true && w.cards.last?.message.contains("shop.example.org") == true
             && kept(w.files) == ["Rechnung.pdf"] && BrowserDownloads.isMarked(URL(fileURLWithPath: path)), "a file from her click is asked about by name, saved with the quarantine mark and named in the result", result.text + "\(w.cards.last ?? ("", "", "")) \(kept(w.files))")
         let evil = await w.click("Bild")
         let wanted = BrowserDownloads.prompt(name: "_.._Bild.app", bytes: 8, site: "shop.example.org", folder: w.pool.filesFolderName).message

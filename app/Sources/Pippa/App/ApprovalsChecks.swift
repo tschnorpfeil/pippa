@@ -1170,7 +1170,7 @@ extension ApprovalsChecks {
             p.blockedNavigation = false
             let redirect = await pool.webView(child, decidePolicyFor: FixtureNavigationResponse(URL(string: address)!))
             let stayed = p.popupWebView === child
-            let navigation = await pool.webView(child, decidePolicyFor: FixtureNavigationAction(URL(string: address)))
+            let navigation = await pool.webView(child, decidePolicyFor: FixtureNavigationAction(URL(string: address)), preferences: WKWebpagePreferences()).0
             guarded = guarded && redirect == .cancel && stayed && navigation == .cancel && p.blockedNavigation && p.popupWebView == nil
         }
         check(guarded, "browser A24: in a popup, redirects and navigations to a file, 127.0.0.1, localhost or a private-DNS host are refused")

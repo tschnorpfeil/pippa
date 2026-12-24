@@ -87,17 +87,28 @@ if CommandLine.arguments.dropFirst().contains("--check-approvals") {
         let admission = await SharingRouteChecks.admission()
         let artifacts = await ArtifactChecks.run()
         let store = ConversationStoreChecks.run(), routes = SharingRouteChecks.run(), retry = AnswerRetryChecks.run()
-        let panel = await SidePanelChecks.run(), keyboard = await KeyboardChecks.run(), island = await IslandFlowChecks.run()
+        let panel = await SidePanelChecks.run(), keyboard = await KeyboardChecks.run(), answers = await AnswerChecks.run(), island = await IslandFlowChecks.run()
         let browser = await BrowserChecks.run()
         // Last: it leaves calm notices in their picture mode.
         let today = await TodayPageChecks.run()
-        exit(max(approvals, store, routes, admission, retry, artifacts, panel, keyboard, island, browser, today))
+        exit(max(approvals, store, routes, admission, retry, artifacts, panel, keyboard, answers, island, browser, today))
     }
     app.run()
 }
 // `Pippa --check-browser`: only the browser on its invented pages, part of `--check-approvals`.
 if CommandLine.arguments.dropFirst().contains("--check-browser") {
     Task { @MainActor in exit(await BrowserChecks.run()) }
+    app.run()
+}
+// `Pippa --check-answers [turns|window]`: only the checks of the running answer, its next steps and its actions, or a part.
+if let index = CommandLine.arguments.firstIndex(of: "--check-answers") {
+    let part = CommandLine.arguments.dropFirst(index + 1).first
+    Task { @MainActor in exit(await AnswerChecks.run(only: part)) }
+    app.run()
+}
+// `Pippa --bench-answer`: how evenly and how cheaply an answer streams in, measured in the chat window off screen.
+if CommandLine.arguments.dropFirst().contains("--bench-answer") {
+    Task { @MainActor in exit(await AnswerStreamBench.run()) }
     app.run()
 }
 // `Pippa --check-artifacts [files|guards|dark|work|panel|answers|speed|reading|list|reminders]`: the artifact part of `--check-approvals`

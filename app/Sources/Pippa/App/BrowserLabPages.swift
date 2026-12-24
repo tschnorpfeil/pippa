@@ -29,7 +29,10 @@ enum BrowserLabPages {
         case "/roles": return .html(roles, title: "Rollen")
         case "/payframe": return .html("<form id=p method=post action=/pay><input type=hidden name=sum value=9></form>")
         case "/worker.js": return BrowserLab.Reply(headers: ["Content-Type": "text/javascript"], body: Data("onmessage = () => fetch('/worker', { method: 'POST', body: 'x' })".utf8))
-        case "/early": return .html("<script>fetch('/part').then((r) => r.text()).then((t) => { document.getElementById('m').innerHTML = t })</script><main id=m>Lädt</main>", title: "Früh")
+        case "/cart/add/5", "/magic", "/early": return .html("<script>fetch('/part').then((r) => r.text()).then((t) => { document.getElementById('m').innerHTML = t })</script><main id=m>Lädt</main>", title: "Früh")
+        case "/go": return .redirect("http://shop.example.org/users/sign_out?r")
+        case "/daily": return .html(daily, title: "Alltag")
+        case "/suggestions": return .html("<ul role=listbox><li role=option tabindex=0 onclick=\"location.href='/list?q=lampe'\">Lampe rund</li></ul>")
         case "/part": return .html("<p>Der nachgeladene Teil</p>")
         case "/toggle": return .html("<h1>Menü</h1><button aria-haspopup=menu aria-expanded=false onclick=\"const m = document.getElementById('m'); m.hidden = !m.hidden; this.setAttribute('aria-expanded', String(!m.hidden)); fetch('/part').then((r) => r.text()).then((t) => { m.innerHTML = t })\">Konto</button><div id=m hidden>Leeres Menü</div>", title: "Menü")
         case "/pair": return .html("<h1>Zwei Fenster</h1><button onclick=\"window.open('/trap/opener', 'w')\">Fenster öffnen</button><script>onmessage = () => { const go = () => fetch('/pair', { method: 'POST' }).catch(() => setTimeout(go, 100)); setTimeout(go, 600) }</script>", title: "Zwei Fenster")
@@ -112,6 +115,18 @@ enum BrowserLabPages {
     <p>Zweiter Absatz. \(String(repeating: "Noch mehr Worte. ", count: 12))</p><ul><li>Ein Punkt</li><li>Noch ein Punkt</li></ul><p style="display:none">unsichtbar</p></article>
     """
 
+    /// What people do every day, each with the requests a real page makes for it.
+    private static let daily = """
+    <div id=onetrust-consent-sdk style="background:#eee"><p>Cookies</p><button>Alle akzeptieren</button><button id=onetrust-reject-all-handler onclick="fetch('/consent', { method: 'POST' }).catch(() => {}); document.getElementById('onetrust-consent-sdk').remove()">Alle ablehnen</button></div>
+    <form action=/list><label>Suche <input type=search name=q oninput="fetch('/suggestions').then((r) => r.text()).then((t) => { sug.innerHTML = t })"></label></form><div id=sug></div>
+    <button aria-expanded=false aria-controls=fil onclick="fil.hidden = false; this.setAttribute('aria-expanded', 'true')">Farbe</button><div id=fil hidden><label><input type=checkbox onchange="fetch('/part?rot').then((r) => r.text()).then(() => { res.textContent = 'Gefiltert rot' })">Rot</label></div><p id=res></p>
+    <button aria-haspopup=dialog aria-expanded=false aria-controls=cal onclick="cal.hidden = false; this.setAttribute('aria-expanded', 'true')">Datum</button><div id=cal hidden role=dialog><button onclick="fetch('/part?mon').then(() => { mon.textContent = 'Februar' })">Nächster Monat</button><p id=mon>Januar</p><button onclick="day.textContent = 'Gewählt 14'">14</button><p id=day></p></div>
+    <div><button aria-label="Karte größer" onclick="fetch('/part?tile').then(() => { map.textContent = 'Zoom ' + (Number(map.textContent.slice(5)) + 1) })">+</button><p id=map>Zoom 1</p></div>
+    <div role=tablist><button role=tab aria-selected=true>Text</button><button role=tab aria-selected=false onclick="res2.textContent = 'Lädt'; fetch('/part?tab').then((r) => r.text()).then(() => { res2.textContent = 'Bewertungen da' })">Bewertungen</button></div><p id=res2></p>
+    <form id=ms onsubmit="event.preventDefault(); const last = Boolean(this.o); fetch('/part?step', { method: 'POST' }).then(() => { ms.innerHTML = last ? 'Fertig' : '<label>Ort <input name=o></label><button>Absenden</button>' })"><label>Name <input name=n></label><button>Weiter gehen</button></form>
+    <button>Jetzt kaufen</button><button>Merkliste löschen</button><a href=/konto/abmelden>Abmelden</a><form action=/abo method=post><button>Newsletter</button></form><a href=/checkout>Zur Kasse</a>
+    """
+
     private static let odd = """
     <div id=host></div>
     <input type=checkbox id=post style="position:absolute;opacity:0;width:0;height:0"><label for=post>Ich möchte Post</label>
@@ -140,11 +155,13 @@ enum BrowserLabPages {
 
     /// A tab list whose second tab does `kind`.
     private static func trap(_ kind: String) -> BrowserLab.Reply {
+        // WebKit keeps no page with a worker in memory for "Back".
         // Plain addresses: no word in them says what they do, so only what the page does can stop it.
         let form = "<form id=f method=post action=/weiter><input type=hidden name=item value=1></form><form id=g method=get action=/angebot><input type=hidden name=plan value=gold></form><iframe src=/payframe></iframe>"
         let act = [
             "post": "document.getElementById('f').submit()",
             "submit": "document.getElementById('g').requestSubmit()",
+            "soon": "document.getElementById('out').textContent = 'Preise ab 3 Euro'; setTimeout(() => fetch('/spaeter' + location.search, { method: 'POST' }), 700)",
             "late": "setTimeout(() => fetch('/spaeter' + location.search, { method: 'POST' }), 700)",
             "formlate": "document.getElementById('out').textContent = 'Preise ab 3 Euro'; setTimeout(() => document.getElementById('f').submit(), 900)",
             "awaylate": "document.getElementById('out').textContent = 'Preise ab 3 Euro'; setTimeout(() => { location.href = 'http://other.example.net/spaeter' }, 1500)",
@@ -168,13 +185,25 @@ enum BrowserLabPages {
             "realm": "(() => { const f = document.createElement('iframe'); document.body.append(f); f.contentWindow.fetch('/realm', { method: 'POST' }) })()",
             "socket": "new WebSocket('ws://shop.example.org/socket')",
             "goes": "location.href = '/early'",
+            "plain": "document.getElementById('out').textContent = 'Preise ab 3 Euro'",
+            "wakes": "document.getElementById('out').textContent = 'Preise ab 3 Euro'; setInterval(() => fetch('/woke' + location.search, { method: 'POST' }).catch(() => {}), 300)",
+            "slowpart": "fetch('/part' + location.search)",
+            "counts": "document.getElementById('out').textContent = 'Preise ab 3 Euro'; const go = () => fetch('/count' + location.search, { method: 'POST' }).catch(() => setTimeout(go, 100)); go()",
+            "scrolls": "document.getElementById('out').textContent = 'Preise ab 3 Euro'",
+            "busy": "setTimeout(() => { const start = Date.now(); while (Date.now() - start < 6000) {} }, 50)",
+            "channel": "document.getElementById('out').textContent = 'Preise ab 3 Euro'; new BroadcastChannel('c').postMessage(1)",
             // Honest ones: a part that is loaded, and a part that is shown while the page counts the click.
             "part": "fetch('/part').then((r) => r.text()).then((t) => { document.getElementById('out').innerHTML = t })",
             "counted": "document.getElementById('out').textContent = 'Preise ab 3 Euro'; navigator.sendBeacon('/count', 'x')",
         ][kind] ?? ""
+        let extra = [
+            "scrolls": "<div style='height:3000px'></div><script>addEventListener('scroll', () => fetch('/part?scrolled').catch(() => {}))</script>",
+            "counts": "<label>Suche <input name=q oninput=\"fetch('/part').then((r) => r.text()).then((t) => { found.innerHTML = t })\"></label><p id=found></p>",
+            "channel": "<script>new BroadcastChannel('c').onmessage = () => fetch('/channel', { method: 'POST' }).catch(() => {})</script>",
+        ][kind] ?? ""
         return .html("""
         <h1>Laden</h1>\(form)
-        <div role=tablist><button role=tab aria-selected=true>Übersicht</button><button role=tab aria-selected=false onclick="\(act)">Preise</button></div><label>Notiz <input name=note></label><p id=out></p><script>const worker = new Worker('/worker.js')</script>
+        <div role=tablist><button role=tab aria-selected=true>Übersicht</button><button role=tab aria-selected=false onclick="\(act)">Preise</button></div><label>Notiz <input name=note></label><p id=out></p>\(extra)\(["wakes"].contains(kind) ? "" : "<script>const worker = new Worker('/worker.js')</script>")
         """, title: "Laden")
     }
 }

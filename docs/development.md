@@ -65,14 +65,17 @@ value, a plain link without a query to another page of the current host, allowed
 the latest snapshot (up to 40,000 characters, 2,500 at a time). `wait` (for a text, or until the page is quiet) and
 `scroll` change nothing and ask nothing; `press` sends one key of a short closed list. Steps return a compact page view
 (800 characters and 40 refs) that says what is new (`BrowserChange`), while `open`, `snapshot` and handoffs keep the full
-page. The first card for a click also offers "Allow clicks on this site for this answer": an allow list judged by
-structure (`BrowserClickRules`), held by the app (`BrowserAction.held`), with the reasoning in the header of
-`PippaMCPBrowser.swift`. From such a click on the page can only read (`WKBrowserSession.hold`): forms, windows, other sites and
-files are stopped, and a content rule blocks everything scripts load or send, by kind and not by method, because WebKit
-compares a rule's `request-method` with the page's own request. That ends when the page is loaded anew or left, with the
-person's own click or key in it, or with a yes on a card for it, never by a clock, Stop or the end of the answer. If the click
-left the page as it was, a card asks for this click alone. `open` asks for an address that acts (`/logout`) on every site.
-A script of Pippa's that a page does not answer in time ends the step, and the page makes way for a new view (`giveUp`).
+page. Two yeses last for the answer, each on one site; the reasoning is in the header of `PippaMCPBrowser.swift`.
+"Allow clicks on this site for this answer" covers an allow list judged by structure (`BrowserClickRules.covered`) and held
+by the app (`BrowserAction.held`): from such a click on the page can only read (`WKBrowserSession.hold`). Forms, windows,
+other sites and files are stopped, and a content rule blocks everything scripts load or send, by kind and not by method,
+because WebKit compares a rule's `request-method` with the page's own request. That ends when the page is left or with the
+person's next click, key or scroll in it, never by a clock, Stop or the end of the answer; the bar says when a page wanted to
+load something. "Allow on <host> for This Answer" (`BrowserClickRules.frees`) covers typing, choosing and clicking and lets
+the page load and send; words and addresses that act, forms other than a search, windows, files and other sites still ask.
+An address acts by a whole word of its path (`actingWord`), on every site and also at the end of a redirect. An address is
+loaded once for one yes: the new page starts without the block, the old one keeps it (`exempt`). A script of Pippa's that a
+page does not answer in time ends the step, never the page: a line offers **End Page** (`endPage`).
 Everything a page says reaches the model through `PippaMCPBrowserTool.seen(_:)`, and its words inside a sentence of Pippa's
 go through `BrowserWords.label`. A click, key or inserted text of the person in the page, or **Take Over**, pauses her until
 **Continue**; Stop and Take Over use the same `halt`. The frame and the line that show her steps are drawn by the app, never
@@ -405,7 +408,9 @@ PIPPA_PI_CLI=<pi>/dist/bundle/cli.js node --experimental-strip-types --test runt
 node --test runtime/pippa-auth/*.test.mjs                               # Provider/login bridge, turn preparation with the bundled Pi (no network)
 node --experimental-strip-types --test runtime/pippa-local-server/test/autostart.test.mjs   # terminal autostart, fake server
 scripts/check-downloads.sh                                              # downloader fixtures; build PippaChecks first
-scripts/while-locked.sh app/.build/debug/Pippa --check-approvals        # questions, conversation files, the side panel, the keyboard, the browser, the start page and For You, no window on screen
+scripts/while-locked.sh app/.build/debug/Pippa --check-approvals        # questions, conversation files, the side panel, the keyboard, answers, the browser, the start page and For You, no window on screen
+scripts/while-locked.sh app/.build/debug/Pippa --check-answers [turns|window]    # the part of it about answers: words arriving, selection, next steps, editing; turns: what an edit, a quit, another AI or a correction must not lose
+scripts/while-locked.sh app/.build/debug/Pippa --bench-answer           # main-thread time and lag of an arriving answer, three recorded patterns
 PIPPA_KEYBOARD_CHECKS=1 scripts/while-locked.sh app/.build/debug/Pippa --check-approvals        # only ⌘K, @, /, what may leave the Mac, deleting with Undo
 scripts/while-locked.sh app/.build/debug/Pippa --check-artifacts [files|guards|dark|work|panel|answers|speed|reading|list|reminders]    # its artifact part alone (list: beside a wide conversation list); PIPPA_ARTIFACT_PICTURES=<folder> keeps the pictures
 scripts/while-locked.sh app/.build/debug/Pippa --check-browser          # only the browser part of it: invented and hostile pages, no network, and filling in from the Vault
@@ -416,6 +421,36 @@ PIPPA_SNAPSHOT_LIVE=1 app/.build/debug/Pippa --snapshot <folder>        # the sa
 PIPPA_SNAPSHOT_ONLY=answers,panel app/.build/debug/Pippa --snapshot <folder>  # only these areas, or scenes whose name starts like this
 node scripts/check-site.cjs                                             # website content and behavior
 ```
+
+### How an answer is shown
+
+Chunks from Pi go to `ChatModel` without a redraw of the window (`quietly`, `wordsGrew`). `AnswerFlow` reads them 30 times
+a second, `AnswerReveal` and `AnswerPace` (`PippaCore/Markdown`) decide how many whole words are shown next, and
+`MarkdownTail` closes what is still open, so a half-typed link or bold word never shows its signs. Paragraphs, lists and
+quotes are one `NSTextStorage` per run (`AnswerTextView`): a new word is appended, nothing above it is laid out again.
+Tables, code and artifacts are SwiftUI hosts between those texts (`AnswerBody`). `ReadingPlace` holds the one rule about
+scrolling: the end is followed until the reader moves up. The limits are 4 ms of main thread per update on average at
+10,000 characters and 300 ms behind; `--bench-answer` prints both and fails above them. Run it on a quiet Mac: with other
+builds running, the same build measured two to three times as much.
+`PIPPA_BENCH_PATTERN=0` to `3` runs one pattern.
+
+`AnswerNextSteps` turns cards, receipts and checked dates into at most three steps; `FollowUpQuestions` checks what
+Apple's on-device model proposes on top. Neither adds a word to Pi's prompt. A step that changes something goes into the
+message field, never out by itself. Its words are Pippa's own with at most a day in them; the sentence, the question or the
+mail goes along as a chip, so an online AI without Mac access gets it only through the review, also at a later Send. A
+reminder needs a sentence that itself says the person must do it ("du musst", "you have to"; `AnswerNextSteps.duty`) by one
+future day that Pippa read, and none for that day made in the conversation, also in a turn that was replaced since
+(`Conversation.madeBefore`); in doubt there is none. Steps are judged again at the click (`ChatModel.stillOffers`), by the
+AI chosen then.
+
+There is one way to replace a turn (`ChatModel+Edit.swift`): editing a question, and Ask Again, which is an edit with the
+same words. It takes the old question and all below it out of the window, not off the disk. Until the new answer has a word
+or a step, `save` writes the conversation with the old turn, and Pi's sessions that know the old question wait in
+`deleted-conversations/<old question>/edited`, with what stood before it in their place (`ConversationStore.holdSessions`).
+Then the new conversation is saved and the folder goes. When nothing comes, the person presses Stop or Pippa ends before,
+the old turn is back. At the next launch the folder counts only while the conversation on disk still shows the old question
+and nothing asked since; otherwise it goes to the Trash. Ticks, corrections and Undo that a replaced question had told Pi
+(`ChatMessage.told`) are told again with the next one. After Stop, nothing that still comes in changes the conversation.
 
 ### Sample windows
 
@@ -629,7 +664,7 @@ defaults domain, so back up that preferences file first.
 
 | What | Where |
 |---|---|
-| Conversations (`conversations/`), deleted ones while Undo works, then in the Trash (`deleted-conversations/`), Pi sessions (`pi-sessions/`), Pi's working folder (`pi-work/`), `memory.md`, `Backups/`, web settings (`pi-web/`), `journal.sqlite`, oMLX and its model (`omlx/`), the Python runtime (`mlx-runtime/`), `settings.json` | `~/Library/Application Support/Pippa/` |
+| Conversations (`conversations/`), deleted ones while Undo works, then in the Trash, and Pi's sessions from before an edited question until its answer begins (`deleted-conversations/`), Pi sessions (`pi-sessions/`), Pi's working folder (`pi-work/`), `memory.md`, `Backups/`, web settings (`pi-web/`), `journal.sqlite`, oMLX and its model (`omlx/`), the Python runtime (`mlx-runtime/`), `settings.json` | `~/Library/Application Support/Pippa/` |
 | Tool results (`Results/`), read mails and their attachments (`Inbox/`), `pippa.lock` | `~/Library/Caches/Pippa/` |
 | Preferences | `~/Library/Preferences/io.github.tschnorpfeil.pippa.plist` |
 | Log `pippa.log` (version and events, no file contents; `PIPPA_LOG_DIR` overrides) | `~/Library/Logs/Pippa/` |

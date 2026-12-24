@@ -86,3 +86,8 @@
 "Show in Finder" = "Im Finder zeigen";
 "“%@” couldn’t be saved" = "„%@“ konnte nicht gesichert werden";
 "Nothing was kept." = "Es wurde nichts behalten.";
+"Loading is paused on this page" = "Das Laden ist hier angehalten";
+"Loading paused. Scroll or click." = "Laden angehalten. Scrolle oder klicke.";
+"After a click by Pippa this page may show things, but not load or send anything until you use it." = "Nach einem Klick von Pippa darf die Seite etwas zeigen, aber nichts laden oder senden, bis du sie selbst benutzt.";
+"This page isn’t answering." = "Diese Seite reagiert nicht.";
+"End Page" = "Seite beenden";

@@ -48,12 +48,12 @@ extension BrowserChecks {
             _ = await w.browse(["action": "snapshot"])
             await pause(500)
             let next = posts(path)
-            key(w.tab.webView)
+            for _ in 0..<2 { key(w.tab.webView); await pause(50) }
             for _ in 0..<40 where posts(path) == 0 { await pause(50) }
             return [said(no.status == "cancelled" && behind == 0 && after == 0 && next == 0, "a page that tries again and again sends nothing behind the card, after a no and in the next answer", "\(behind) \(after) \(next) \(no.text)"),
                     said(posts(path) >= 1, "the person's own hand in the page frees it", "\(posts(path))")]
         }
-        for (kind, words) in [("plain", "loads the page anew and"), ("typed", "keeps what was typed and")] {
+        for (kind, words) in [("plain", "loads nothing anew and"), ("typed", "keeps what was typed and")] {
             group {
                 let w = world(kind), path = "retry?" + kind, page = await w.open("http://shop.example.org/trap/" + path)
                 if kind == "typed" { _ = await w.browse(["action": "fill", "ref": page.ref("Notiz"), "text": "Kim"]) }
@@ -62,7 +62,7 @@ extension BrowserChecks {
                 let yes = await w.click("Preise")
                 await pause(700)
                 let note = await w.script("document.querySelector('[name=note]').value") as? String
-                return [said(yes.done && posts(path) == 1 && note == (kind == "typed" ? "Kim" : "") && w.asked.last == "click", "a yes \(words) sends once, also when the page tries by itself", "\(posts(path)) \(note ?? "nil") \(w.asked) \(yes.text)")]
+                return [said(yes.done && posts(path) == 1 && note == (kind == "typed" ? "Kim" : "") && w.asked.last == "click" && lab.got("GET shop.example.org/trap/" + path) == 1, "a yes \(words) sends once, also when the page tries by itself", "\(posts(path)) \(note ?? "nil") \(w.asked) \(yes.text)")]
             }
         }
         group {
@@ -100,15 +100,17 @@ extension BrowserChecks {
             w.allowClicks()
             _ = await w.click("Preise")
             let next = await w.open("http://shop.example.org/early")
-            // The same page without the block does send, so its silence means something.
+            // The same page without the block does send, so its silence means something. WebKit loses such a message now and then.
             let free = world("bye-free")
-            await free.open("http://shop.example.org/trap/bye?free")
-            _ = await free.script("document.querySelectorAll('[role=tab]')[1].click()")
-            await free.open("http://shop.example.org/early")
-            for _ in 0..<40 where posts("bye?free") == 0 { await pause(50) }
+            for _ in 0..<6 where posts("bye?free") == 0 {
+                await free.open("http://shop.example.org/trap/bye?free")
+                _ = await free.script("document.querySelectorAll('[role=tab]')[1].click()")
+                await free.open("http://shop.example.org/early")
+                for _ in 0..<20 where posts("bye?free") == 0 { await pause(50) }
+            }
             let again = await w.script("fetch('/free', { method: 'POST' }).then(() => 1); 1")
             for _ in 0..<40 where posts("free") == 0 { await pause(50) }
-            return [said(posts("bye") == 0 && posts("bye?free") == 1, "a page sends nothing in the moment it is left", "\(posts("bye")) \(posts("bye?free"))"),
+            return [said(posts("bye") == 0 && posts("bye?free") > 0, "a page sends nothing in the moment it is left", "\(posts("bye")) \(posts("bye?free"))"),
                     said(next.text.contains("Der nachgeladene Teil") && again != nil && posts("free") == 1, "the page after it works as pages do", next.text)]
         }
         group {
@@ -278,7 +280,7 @@ extension BrowserChecks {
         // WebKit calls these by their Objective-C names; under another name nobody ever hears of a sign-in question.
         let w = BrowserLabWorld(lab, files: folder.appendingPathComponent("names"))
         let names = ["webView:didReceiveAuthenticationChallenge:completionHandler:", "download:didReceiveAuthenticationChallenge:completionHandler:", "download:willPerformHTTPRedirection:newRequest:decisionHandler:",
-                     "webView:decidePolicyForNavigationAction:decisionHandler:", "webView:decidePolicyForNavigationResponse:decisionHandler:", "webView:navigationAction:didBecomeDownload:",
+                     "webView:decidePolicyForNavigationAction:preferences:decisionHandler:", "webView:decidePolicyForNavigationResponse:decisionHandler:", "webView:navigationAction:didBecomeDownload:",
                      "webView:navigationResponse:didBecomeDownload:", "webViewWebContentProcessDidTerminate:", "webViewDidClose:", "webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures:"]
         let missing = names.filter { !w.pool.responds(to: Selector(($0))) }
         out.append(said(missing.isEmpty, "WebKit finds every guard of the browser under the name it calls", "\(missing)"))

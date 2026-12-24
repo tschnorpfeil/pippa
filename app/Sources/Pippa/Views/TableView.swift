@@ -295,8 +295,7 @@ struct TableView: View {
                     Rectangle().fill(Color(nsColor: Theme.chatTint)).frame(height: Self.fade * 2).offset(y: -Self.fade * 2)
                 }
                 .zIndex(1)
-                // Follows the window's edge while its rows scroll by. Moved while drawing, so nothing is laid out again.
-                .visualEffect { [island, large] content, proxy in content.offset(y: island ? 0 : Self.stick(proxy, below: large ? 0 : Self.fade)) }
+                .modifier(StaysInView(top: island ? nil : large ? 0 : Self.fade, table: Self.space))
             // Lazy only where there is much: rows out of sight would otherwise change the height while scrolling.
             if large && shown.count > 60 { LazyVStack(alignment: .leading, spacing: 0) { rows(shown, widths, numeric, totals: totals) } }
             else { rows(shown, widths, numeric, totals: totals) }
@@ -308,13 +307,6 @@ struct TableView: View {
 
     /// The conversation fades out under the window's bar: the heading stops where it can still be read.
     nonisolated private static let fade: CGFloat = 16
-
-    /// How far the heading has to move to stay in view, never past the table's last row.
-    nonisolated private static func stick(_ proxy: GeometryProxy, below top: CGFloat) -> CGFloat {
-        let place = proxy.frame(in: .scrollView(axis: .vertical))
-        guard place.minY < top, let table = proxy.bounds(of: .named(space)) else { return 0 }
-        return min(top - place.minY, max(0, table.height - proxy.size.height * 2))
-    }
 
     @ViewBuilder private func head(_ widths: [CGFloat], _ numeric: [Bool]) -> some View {
         if island || live { TableRow(row: table.head, widths: widths, numeric: numeric, island: island, isHead: true, isLive: live).equatable() } else { buttons(widths, numeric) }
@@ -364,6 +356,26 @@ struct TableView: View {
             TableRow(row: table.rows[row], widths: widths, numeric: numeric, isOdd: place % 2 == 1, isTotal: isTotal, selected: selected, island: island, isLive: live,
                      drawn: near.count < widths.count && table.rows[row].isOneLine(in: widths) ? near : nil, line: place == 0 ? .none : isTotal && place == order.count - totals ? .strong : .plain).equatable()
         }
+    }
+}
+
+/// The heading follows the window's edge while its rows scroll by. Moved while drawing, so nothing is laid out again.
+private struct StaysInView: ViewModifier {
+    /// This far below the edge; `nil`: it scrolls along.
+    var top: CGFloat?
+    var table: String
+    /// In an answer the scroll view is outside this graph.
+    @Environment(\.visibleEdge) private var edge
+
+    func body(content: Content) -> some View {
+        content.visualEffect { [top, table, edge = edge?.y] content, proxy in content.offset(y: top.map { Self.stick(proxy, below: $0, edge: edge, of: table) } ?? 0) }
+    }
+
+    /// How far the heading has to move to stay in view, never past the table's last row.
+    nonisolated private static func stick(_ proxy: GeometryProxy, below top: CGFloat, edge: CGFloat?, of table: String) -> CGFloat {
+        let y = edge.map { proxy.frame(in: .named(VisibleEdge.space)).minY - $0 } ?? proxy.frame(in: .scrollView(axis: .vertical)).minY
+        guard y < top, let table = proxy.bounds(of: .named(table)) else { return 0 }
+        return min(top - y, max(0, table.height - proxy.size.height * 2))
     }
 }
 

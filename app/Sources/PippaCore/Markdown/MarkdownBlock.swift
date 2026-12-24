@@ -250,7 +250,7 @@ struct MarkdownLineState: Sendable {
         return trimmed.hasPrefix("|") && trimmed.contains("-") && trimmed.allSatisfy { "|-: ".contains($0) }
     }
 
-    private static func cells(_ line: Substring) -> [String] {
+    static func cells(_ line: Substring) -> [String] {
         // "\|" is a pipe inside a cell, not the end of it.
         let escaped = "\u{1A}"
         let text = line.contains("\\|") ? Substring(line.replacingOccurrences(of: "\\|", with: escaped)) : line

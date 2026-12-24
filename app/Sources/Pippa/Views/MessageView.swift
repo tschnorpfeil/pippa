@@ -25,6 +25,10 @@ struct MessageView: View, Equatable {
     /// Quick recovery action beside Try Again when an online answer fails.
     var fallback: ErrorFallback? = nil
     var undoing: Set<String>
+    /// Offered under the latest answer.
+    var nextSteps: [NextStep] = []
+    /// This answer is being read aloud.
+    var reading = false
 
     enum ErrorFallback: Equatable { case useLocal, openSettings }
     private let hoverState = State(initialValue: false)
@@ -38,6 +42,7 @@ struct MessageView: View, Equatable {
     nonisolated static func == (a: MessageView, b: MessageView) -> Bool {
         a.message == b.message && a.live == b.live && a.isLast == b.isLast && a.starting == b.starting && a.writing == b.writing && a.answering == b.answering
             && a.started == b.started && a.waiting == b.waiting && a.resumes == b.resumes && a.fallback == b.fallback && a.undoing == b.undoing
+            && a.nextSteps == b.nextSteps && a.reading == b.reading
     }
 
     var body: some View {
@@ -103,7 +108,9 @@ struct MessageView: View, Equatable {
     private var assistant: some View {
         let seen = seenState.wrappedValue
         return VStack(alignment: .leading, spacing: Space.l) {
-            if live || !message.steps.isEmpty || !(message.thinking ?? "").isEmpty || message.stopped == true {
+            // Under the latest answer the row stays also when there was nothing to tell: it turns into the summary in its
+            // place, and the words below do not move up.
+            if live || !message.steps.isEmpty || !(message.thinking ?? "").isEmpty || message.stopped == true || isLast && message.duration != nil {
                 WorkView(message: message, live: live, starting: starting, writing: writing, started: started, waiting: waiting)
             }
             if let answered = message.answeredQuestions, !answered.isEmpty {
@@ -113,8 +120,10 @@ struct MessageView: View, Equatable {
                     }
                 }
             }
-            if !message.text.isEmpty {
-                MarkdownText(text: message.text, highlights: live ? [] : message.unsupportedDates ?? [], live: live)
+            // There from the start of the answer, so its first words find their place.
+            if live || !message.text.isEmpty {
+                MarkdownText(text: message.text, highlights: live ? [] : message.unsupportedDates ?? [], live: live,
+                             words: live ? chat.liveWords(of: message.id) : nil, message: message.id)
                     .environment(\.answer, AnswerContext(chat: chat, message: message, live: live, undoing: undoing))
             }
             if !live, let dates = message.unsupportedDates, !dates.isEmpty { DateNote(dates: dates) }
@@ -135,7 +144,7 @@ struct MessageView: View, Equatable {
             }
             // One receipt for the whole answer when it changed more than one thing, something is unclear, nothing else
             // under the answer names the change (Pi's file changes), or it can undo more than the receipts above (`RunSummary.shows`).
-            if !live, let run = message.run, run.shows(beside: message.receipts),
+            if !live, let run = message.run, run.shows(beside: message.receipts.filter { $0.turnID == nil || $0.turnID == run.run }),
                // One changed file whose card has its own Undo needs no second receipt.
                !(run.changes == 1 && run.unclear == 0 && message.cards.contains(where: \.offersUndo)) {
                 RunReceiptRow(summary: run, undoing: undoing.contains(ChatModel.undoKey(message.id, -1)),
@@ -151,6 +160,7 @@ struct MessageView: View, Equatable {
                     .arrives(seen.map { !$0.error } ?? false)
             }
             if !live { footer }
+            if !live, isLast { NextStepChips(steps: nextSteps) { chat.take($0) } }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
@@ -159,29 +169,38 @@ struct MessageView: View, Equatable {
     /// What the answer read on the left, Copy and Ask Again on the right (always on the last answer, on hover else).
     @ViewBuilder private var footer: some View {
         let sources = message.sources ?? []
-        let showsActions = hover || isLast
+        let showsActions = hover || isLast || reading
         if !sources.isEmpty || !message.text.isEmpty {
-            HStack(spacing: Space.m) {
-                if let destination = message.destination {
-                    Label(T("Answer from %@", table: "App", destination), systemImage: "cloud")
-                        .font(Typo.caption).foregroundStyle(Theme.ink3).lineLimit(1)
-                }
-                if !sources.isEmpty { SourceChips(sources: sources) }
-                Spacer(minLength: Space.m)
-                HStack(spacing: Space.xxs) {
-                    if !message.text.isEmpty {
-                        CopyButton(text: message.text)
-                        if message.error == nil { ArtifactExportButton(kind: .answer) { ArtifactExport(answer: message, title: chat.current?.title ?? "Pippa") } }
-                    }
-                    if isLast && message.error == nil {
-                        GhostButton(title: T("Ask Again", table: "App"), symbol: "arrow.clockwise") { chat.retry() }
-                            .disabled(answering)
-                    }
-                }
-                .opacity(showsActions ? 1 : 0)
-                .allowsHitTesting(showsActions)
+            // Beside a wide panel the actions are symbols, so the sources keep their names.
+            ViewThatFits(in: .horizontal) {
+                footerRow(sources, showsActions: showsActions, compact: false)
+                footerRow(sources, showsActions: showsActions, compact: true)
             }
             .padding(.top, -Space.xs)
+        }
+    }
+
+    private func footerRow(_ sources: [ChatSource], showsActions: Bool, compact: Bool) -> some View {
+        HStack(spacing: Space.m) {
+            if let destination = message.destination {
+                Label(T("Answer from %@", table: "App", destination), systemImage: "cloud")
+                    .font(Typo.caption).foregroundStyle(Theme.ink3).lineLimit(1)
+            }
+            if !sources.isEmpty { SourceChips(sources: sources).frame(minWidth: 0, idealWidth: 180, maxWidth: .infinity, alignment: .leading) } else { Spacer(minLength: Space.m) }
+            HStack(spacing: Space.xxs) {
+                if !message.text.isEmpty {
+                    GhostButton(title: reading ? T("Stop reading aloud", table: "Answers") : T("Read aloud", table: "Answers"),
+                                symbol: reading ? "stop.fill" : "speaker.wave.2", compact: true) { chat.readAloud(message) }
+                    CopyAnswerButton(markdown: message.text, compact: compact)
+                    if message.error == nil { ArtifactExportButton(kind: .answer) { ArtifactExport(answer: message, title: chat.current?.title ?? "Pippa") } }
+                }
+                if isLast && message.error == nil {
+                    GhostButton(title: T("Ask Again", table: "App"), symbol: "arrow.clockwise", compact: compact) { chat.retry() }
+                        .disabled(answering)
+                }
+            }
+            .opacity(showsActions ? 1 : 0)
+            .allowsHitTesting(showsActions)
         }
     }
 }
