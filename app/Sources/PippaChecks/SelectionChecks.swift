@@ -4,7 +4,7 @@ import PippaCore
 /// An invented app with one text field, and the ways real ones misbehave.
 final class TextApp: SelectionAccess, @unchecked Sendable {
     enum Habit {
-        case ordinary, refusesText, ignoresText, garblesText, answersLate, curlsQuotes, hidesPlace
+        case ordinary, refusesText, ignoresText, garblesText, answersLate, curlsQuotes, hidesPlace, hidesLength
         /// Only drops the selection; puts the text in front of it; takes the next letter along; leaves the selection where it is.
         case deselects, putsBeside, eatsNext, ignoresSelect
     }
@@ -20,6 +20,8 @@ final class TextApp: SelectionAccess, @unchecked Sendable {
     var element = SelectionHandle("field")
     /// Another element has the keyboard now, as after a click into a second window.
     var front: SelectionHandle?
+    /// The person goes there once Pippa has looked at the selection; or comes back from there after so many pauses.
+    var leavesTo: SelectionHandle?, returnsAfter = 0
     var says: SelectionRules.Block?
     /// Every question about content, to prove that some are never asked.
     private(set) var contentReads = 0
@@ -39,9 +41,11 @@ final class TextApp: SelectionAccess, @unchecked Sendable {
     func declares(_ app: FrontApp) -> SelectionRules.Block? { says }
     func focused(in app: FrontApp) -> SelectionHandle? { front ?? element }
     func field(_ element: SelectionHandle) -> SelectionField? { element == self.element ? kind : nil }
-    func length(of element: SelectionHandle) -> Int? { lock.withLock { content.length } }
+    func length(of element: SelectionHandle) -> Int? { habit == .hidesLength ? nil : lock.withLock { content.length } }
     func selectedRange(in element: SelectionHandle) -> NSRange? { habit == .hidesPlace ? nil : lock.withLock { range } }
-    func selectedText(in element: SelectionHandle) -> String? { lock.withLock { contentReads += 1; return content.substring(with: range) } }
+    func selectedText(in element: SelectionHandle) -> String? {
+        lock.withLock { contentReads += 1; if let leavesTo { front = leavesTo }; return content.substring(with: range) }
+    }
     func text(in range: NSRange, of element: SelectionHandle) -> String? {
         lock.withLock { contentReads += 1; return NSMaxRange(range) <= content.length ? content.substring(with: range) : nil }
     }
@@ -56,7 +60,7 @@ final class TextApp: SelectionAccess, @unchecked Sendable {
             case .answersLate: due = (range, text)
             case .garblesText: put(String(text.reversed()), range)
             case .curlsQuotes: put(text.replacingOccurrences(of: "\"", with: "“"), range)
-            case .ordinary, .hidesPlace, .ignoresSelect: put(text, range)
+            case .ordinary, .hidesPlace, .hidesLength, .ignoresSelect: put(text, range)
             case .deselects: range = NSRange(location: NSMaxRange(range), length: 0)
             case .putsBeside: put(text, NSRange(location: range.location, length: 0))
             case .eatsNext: put(text, NSRange(location: range.location, length: min(range.length + 1, content.length - range.location)))
@@ -64,7 +68,7 @@ final class TextApp: SelectionAccess, @unchecked Sendable {
             return true
         }
     }
-    func pause() { lock.withLock { if let late = due { put(late.text, late.range); due = nil } } }
+    func pause() { lock.withLock { returnsAfter -= 1; if returnsAfter == 0 { front = nil }; if let late = due { put(late.text, late.range); due = nil } } }
     private func put(_ text: String, _ place: NSRange) {
         content = content.replacingCharacters(in: place, with: text) as NSString
         range = NSRange(location: place.location + text.utf16.count, length: 0)
@@ -163,9 +167,10 @@ func runSelectionChecks() {
     check("Selection: an app that takes no text, or does not say where the selection stands, offers no Replace") {
         let closed = TextApp(page, selecting: sentence); closed.habit = .refusesText
         let vague = TextApp(page, selecting: sentence); vague.habit = .hidesPlace
+        let endless = TextApp(page, selecting: sentence); endless.habit = .hidesLength
         let picture = TextApp("Ein Bild \u{FFFC} hier", selecting: "Bild \u{FFFC} hier")
-        guard let one = found(closed), let two = found(vague), let three = found(picture) else { return false }
-        return one.placing == .notAllowed && two.placing == .notAllowed && three.placing == .holdsPicture
+        guard let one = found(closed), let two = found(vague), let three = found(picture), let four = found(endless) else { return false }
+        return four.placing == .notAllowed && one.placing == .notAllowed && two.placing == .notAllowed && three.placing == .holdsPicture
             && SelectionDesk(closed).replace(one, with: "Kurz.") == .notAllowed && SelectionDesk(vague).replace(two, with: "Kurz.") == .notAllowed
             && SelectionDesk(picture).replace(three, with: "Kurz.") == .notAllowed && closed.text == page && vague.text == page && picture.text.contains("\u{FFFC}")
     }
@@ -217,6 +222,33 @@ func runSelectionChecks() {
         let undone = desk.undo(placed), after = app.text
         app.front = nil
         return elsewhere == .changed && left == page && undone != .done && after == "Hallo Welt. Kurz. Ende." && desk.undo(placed) == .done && app.text == page
+    }
+    check("Replace and Undo: the person changes the window at the last moment, and nothing is written") {
+        let other = SelectionHandle("the other window"), app = TextApp(page, selecting: sentence), desk = SelectionDesk(app)
+        guard let text = found(app) else { return false }
+        app.leavesTo = other
+        let refused = desk.replace(text, with: "Kurz."), left = app.text
+        (app.leavesTo, app.front) = (nil, nil)
+        guard case .done(let placed) = desk.replace(text, with: "Kurz.") else { return false }
+        app.leavesTo = other
+        return refused == .changed && left == page && desk.undo(placed) == .elsewhere && app.text == "Hallo Welt. Kurz. Ende."
+    }
+    check("Replace and Undo: wait until the app says that its field has the keyboard again") {
+        let other = SelectionHandle("nothing yet"), app = TextApp(page, selecting: sentence), desk = SelectionDesk(app)
+        guard let text = found(app) else { return false }
+        (app.front, app.returnsAfter) = (other, 3)
+        guard case .done(let placed) = desk.replace(text, with: "Kurz.") else { return false }
+        (app.front, app.returnsAfter) = (other, 3)
+        return desk.undo(placed) == .done && app.text == page
+    }
+    check("Replace: only other quotation marks, and an app that takes nothing, is no success") {
+        let app = TextApp("Er sagt \"ja\" dazu.", selecting: "\"ja\"")
+        guard let text = found(app) else { return false }
+        app.habit = .ignoresText
+        let ignored = SelectionDesk(app).replace(text, with: "“ja”")
+        app.habit = .ordinary
+        guard case .done = SelectionDesk(app).replace(text, with: "“ja”") else { return false }
+        return ignored == .ignored && app.text == "Er sagt “ja” dazu."
     }
     check("Replace: is not reported when the app only dropped the selection, put the text beside it or took more along") {
         func outcome(_ habit: TextApp.Habit) -> (SelectionDesk.Placing, String)? {
