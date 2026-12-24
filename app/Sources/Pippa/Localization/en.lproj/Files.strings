@@ -34,3 +34,8 @@
 "Found on this Mac · 1 more not listed" = "Found on this Mac · 1 more not listed";
 "Found on this Mac · %lld more not listed" = "Found on this Mac · %lld more not listed";
 "Quick Look: %@" = "Quick Look: %@";
+"New:" = "New:";
+"Gone:" = "Gone:";
+"Show all changes" = "Show all changes";
+"Hide all changes" = "Hide all changes";
+"and %lld more" = "and %lld more";

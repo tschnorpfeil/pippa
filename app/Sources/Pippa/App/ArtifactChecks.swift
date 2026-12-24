@@ -17,6 +17,7 @@ enum ArtifactChecks {
         if part == "panel" { await panel(check); return failures == 0 ? 0 : 1 }
         if part == "files" { await files(check); await links(check); return failures == 0 ? 0 : 1 }
         if part == "guards" { await guards(check); return failures == 0 ? 0 : 1 }
+        if part == "room" { await room(check); return failures == 0 ? 0 : 1 }
         if part == "answers" { await answers(check); return failures == 0 ? 0 : 1 }
         if part == "list" { return await SidePanelChecks.run(only: part) }
         if part == "reading" { await reading(check); return failures == 0 ? 0 : 1 }
@@ -104,6 +105,7 @@ enum ArtifactChecks {
         await dark(check)
         await panel(check)
         await answers(check)
+        await room(check)
         speed(check)
         await reading(check)
         await reminders(check)

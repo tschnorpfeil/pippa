@@ -114,6 +114,18 @@ public struct LineDiff: Codable, Sendable, Equatable {
         cut = folded.dropFirst(Self.maxRows).filter { $0.kind == .added || $0.kind == .removed }.count
     }
 
+    /// What is new and what is gone, as a person reads it: without empty lines and, in a list or a heading, without its
+    /// marks. Where only the marks changed they stay, or nothing would seem to have changed.
+    public var words: (new: [String], gone: [String]) {
+        func texts(_ kind: Row.Kind, marks: Bool) -> [String] {
+            rows.filter { $0.kind == kind }.map {
+                (marks ? $0.text : $0.text.replacingOccurrences(of: #"^\s*(#{1,6}|[-*•])\s+"#, with: "", options: .regularExpression)).trimmingCharacters(in: .whitespaces)
+            }.filter { !$0.isEmpty }
+        }
+        let new = texts(.added, marks: false), gone = texts(.removed, marks: false)
+        return Set(new).isDisjoint(with: gone) ? (new, gone) : (texts(.added, marks: true), texts(.removed, marks: true))
+    }
+
     private static func lines(_ text: String) -> [String] {
         var parts = text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
         if parts.last == "" { parts.removeLast() }

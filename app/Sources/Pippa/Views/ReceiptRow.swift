@@ -44,7 +44,7 @@ struct ReceiptRow: View {
         let name = Text(receipt.name).foregroundStyle(Theme.ink2).strikethrough(removed, color: Theme.ink3)
         // A tool without a title of its own is called by its name alone.
         let titleOnly = receipt.name.isEmpty || receipt.name == Self.title(receipt)
-        return ReceiptLine(symbol: removed ? "arrow.uturn.backward" : Self.symbol(receipt), tint: removed ? Theme.ink2 : done ? Theme.ok : Theme.need) {
+        return ReceiptLine(symbol: Self.symbol(receipt), tint: removed ? Theme.ink2 : done ? Theme.ok : Theme.need) {
             titleOnly ? title : Text("\(title)\(Text(verbatim: " · ").foregroundStyle(Theme.ink3))\(name)")
             if let note = Self.undoNote(receipt) { Text(note).foregroundStyle(Theme.need) }
         }
@@ -82,6 +82,7 @@ struct ReceiptRow: View {
     }
 
     static func symbol(_ receipt: PippaMCPWriteReceipt) -> String {
+        if receipt.undo == "removed" { return "arrow.uturn.backward" }
         switch receipt.action {
         case "calendarAdd": return "calendar.badge.plus"
         case "reminderAdd": return "checklist"

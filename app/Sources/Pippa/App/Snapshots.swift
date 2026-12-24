@@ -140,6 +140,7 @@ enum Snapshots {
         SidebarModel.shared.selection = []
         SidebarModel.shared.renaming = nil
         SavedFacts.shared.showForSnapshot([])
+        ContextPanel.unfolded = false
         chat.deletions = []
         chat.deletionProblem = nil
     }

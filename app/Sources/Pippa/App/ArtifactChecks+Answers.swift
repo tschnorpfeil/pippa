@@ -163,6 +163,27 @@ extension ArtifactChecks {
 
     // MARK: Speed
 
+    /// A drawing is measured only once it is loaded. The words around it make room for it then, and it covers none.
+    static func room(_ check: Check) async {
+        Snapshots.reset()
+        let stage = SidePanelChecks.Stage()
+        defer { stage.close(); Snapshots.reset() }
+        for tall in [120, 400, 700] {
+            let drawing = "```svg\n<svg viewBox='0 0 720 \(tall)'><rect width='720' height='\(tall)' fill='#dde'/></svg>\n```"
+            let answer = ChatMessage(role: .assistant, text: "Davor:\n\n\(drawing)\n\nDanach.")
+            ChatModel.shared.showSample([Conversation(id: "room", title: "Room", updated: Date(), messages: [ChatMessage(role: .user, text: "Frage"), answer])], current: "room", answering: false)
+            var said = ""
+            let isRight = await stage.holds {
+                guard let page = stage.views(ArtifactWebView.Page.self).first, page.contentHeight > 0, let body = stage.views(AnswerBodyView.self).first else { return false }
+                let texts = stage.views(AnswerTextView.self, in: body), drawing = page.convert(page.bounds, to: body)
+                said = "words to \(texts.first?.frame.maxY ?? 0), drawing \(drawing.minY) to \(drawing.maxY), words from \(texts.last?.frame.minY ?? 0) in \(body.frame.height)"
+                return texts.count == 2 && page.frame.height == min(page.contentHeight.rounded(.up), ArtifactWebView.tallest) && texts[0].frame.maxY <= drawing.minY
+                    && drawing.maxY <= texts[1].frame.minY && texts[1].frame.maxY <= body.frame.height + 1
+            }
+            check(isRight, "a drawing \(tall) high covers no words (\(said))")
+        }
+    }
+
     private enum Place: String { case chat, island }
 
     /// What one more word costs at this size, in this thread's own time: styling, reading and measuring it, and with `drawn`

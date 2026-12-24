@@ -59,3 +59,4 @@
 "Your question" = "Deine Frage";
 "They stand there with their titles, and anyone who sees your screen can read them. Pippa shows only what macOS already lets her read." = "Sie stehen dort mit ihren Titeln, und wer deinen Bildschirm sieht, kann sie lesen. Pippa zeigt nur, was macOS sie schon lesen lässt.";
 "To notice, Pippa keeps a scrambled code of each question with day and time on this Mac for four weeks, never your words. Turning this off deletes that record; only which offers you have seen stays, so none comes twice." = "Um das zu merken, behält Pippa vier Wochen lang auf diesem Mac einen unlesbaren Code jeder Frage mit Tag und Uhrzeit, nie deine Worte. Ausschalten löscht diese Aufzeichnung; nur welche Vorschläge du schon gesehen hast, bleibt, damit keiner zweimal kommt.";
+"Next: %@" = "Als Nächstes: %@";

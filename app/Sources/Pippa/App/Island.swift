@@ -661,14 +661,14 @@ final class Island: ObservableObject {
     /// A next step under the answer, as in the window. What waits for a Send waits there: the island shows no chips.
     func take(_ step: NextStep) {
         let chat = ChatModel.shared
-        guard SetupModel.shared.canAnswer || step.kind == .openFile else { return }
+        guard SetupModel.shared.canAnswer else { return }
         switch step.action {
         case .attach(let path):
             if chat.stillOffers(step) { askAboutFile(URL(fileURLWithPath: path)) }
         case .fill:
             chat.take(step)
             if chat.startForCheck == nil { openChat(in: chat.currentID) }
-        case .send, .open:
+        case .send:
             chat.take(step)
             if chat.isAnswering { (startsFresh, continuing) = (false, chat.currentID) }
         }
