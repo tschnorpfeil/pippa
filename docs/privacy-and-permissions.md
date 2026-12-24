@@ -125,9 +125,16 @@ With the AI on this Mac, or an online AI with **Mac access**, Pippa opens websit
 conversation keeps its own tab. Addresses on your Mac or your local network are never opened.
 
 **What is stored.** Cookies, sign-ins and other website data stay on your Mac, in macOS's web storage for Pippa. All
-conversations share them, so a sign-in is still there later, also after a restart. Pippa has no button to delete them
-yet: quit Pippa and remove the folders named under [Remove Pippa](#remove-pippa). Deleting a conversation closes its
-tab, not your sign-ins. A file from a page is saved to Downloads, with macOS's download mark, only after you saw its name
+conversations share them, so a sign-in is still there later, also after a restart. Deleting a conversation closes its
+tab, not your sign-ins.
+
+**Deleting it.** For the website that is open, choose **Delete Cookies and Sign-Ins…** in the **…** menu of the browser
+panel. For all websites, use **Settings → Permissions → Pippa's Browser → Delete…**. Pippa asks first and names the website
+the way macOS groups its data, which can be more than the address you see: `example.org` includes `shop.example.org`.
+Everything stored there is deleted, you're signed out, and open pages load again. You can't undo this. Only you can do it,
+never the AI. Your connection to an online AI stays as it is.
+
+**Files.** A file from a page is saved to Downloads, with macOS's download mark, only after you saw its name
 and said yes (or saved it yourself). Pippa never opens it.
 
 **What the AI reads.** The pages she uses: their text, links, buttons and what stands in their fields, also pages you are
@@ -381,6 +388,8 @@ Pippa fills them into a field of a website when you ask her to. The website then
 To open a hidden folder in Finder, choose **Go → Go to Folder…** (Shift-Command-G) and paste the path.
 
 ## Remove Pippa
+
+To delete only what websites stored, you don't need to remove Pippa: see [Pippa's browser](#pippas-browser).
 
 1. Quit Pippa and move `Pippa.app` to the Trash.
 2. Remove `~/Library/Application Support/Pippa`, `~/Library/Preferences/io.github.tschnorpfeil.pippa.plist`,

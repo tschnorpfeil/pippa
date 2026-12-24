@@ -33,6 +33,21 @@ enum BrowserLabPages {
         case "/go": return .redirect("http://shop.example.org/users/sign_out?r")
         case "/daily": return .html(daily, title: "Alltag")
         case "/suggestions": return .html("<ul role=listbox><li role=option tabindex=0 onclick=\"location.href='/list?q=lampe'\">Lampe rund</li></ul>")
+        // Keeps somebody signed in with all a page can: a cookie scripts cannot read, one they can, local storage and a database.
+        case "/signin":
+            var reply = BrowserLab.Reply.html("""
+            <p id=state>Lädt</p><script>document.cookie = 'js=1; path=/; max-age=86400'; localStorage.sid = '1';
+            const open = indexedDB.open('konto', 1); open.onupgradeneeded = () => open.result.createObjectStore('s').put('1', 'sid'); open.onsuccess = () => { state.textContent = 'Gespeichert' }</script>
+            """, title: "Anmelden")
+            reply.headers["Set-Cookie"] = "sid=1; HttpOnly; Path=/; Max-Age=86400"
+            return reply
+        // Signed in, it writes everything back as long as it can.
+        case "/account":
+            return .html("""
+            <p id=state></p><button>Mehr laden</button><script>const isIn = document.cookie.includes('js=1') || !!localStorage.sid; state.textContent = isIn ? 'Angemeldet' : 'Abgemeldet';
+            const keep = () => { document.cookie = 'js=1; path=/; max-age=86400'; localStorage.sid = '1' }; if (isIn) { setInterval(keep, 5); addEventListener('pagehide', keep); addEventListener('unload', keep) }</script>
+            """, title: "Konto")
+        case "/peek": return .html("<p id=state>Blick</p>", title: "Blick")
         case "/part": return .html("<p>Der nachgeladene Teil</p>")
         case "/toggle": return .html("<h1>Menü</h1><button aria-haspopup=menu aria-expanded=false onclick=\"const m = document.getElementById('m'); m.hidden = !m.hidden; this.setAttribute('aria-expanded', String(!m.hidden)); fetch('/part').then((r) => r.text()).then((t) => { m.innerHTML = t })\">Konto</button><div id=m hidden>Leeres Menü</div>", title: "Menü")
         case "/pair": return .html("<h1>Zwei Fenster</h1><button onclick=\"window.open('/trap/opener', 'w')\">Fenster öffnen</button><script>onmessage = () => { const go = () => fetch('/pair', { method: 'POST' }).catch(() => setTimeout(go, 100)); setTimeout(go, 600) }</script>", title: "Zwei Fenster")

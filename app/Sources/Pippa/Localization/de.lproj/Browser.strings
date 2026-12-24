@@ -91,3 +91,13 @@
 "After a click by Pippa this page may show things, but not load or send anything until you use it." = "Nach einem Klick von Pippa darf die Seite etwas zeigen, aber nichts laden oder senden, bis du sie selbst benutzt.";
 "This page isn’t answering." = "Diese Seite reagiert nicht.";
 "End Page" = "Seite beenden";
+"Delete Cookies and Sign-Ins…" = "Cookies und Anmeldungen löschen …";
+"Delete cookies and sign-ins of %@?" = "Cookies und Anmeldungen von %@ löschen?";
+"Delete cookies and sign-ins of all websites?" = "Cookies und Anmeldungen aller Websites löschen?";
+"Everything stored for it in Pippa’s browser is deleted, and you’ll be signed out there. You can’t undo this." = "Alles, was dafür in Pippas Browser gespeichert ist, wird gelöscht, und du bist dort abgemeldet. Das lässt sich nicht rückgängig machen.";
+"Everything websites stored in Pippa’s browser is deleted, and you’ll be signed out of all of them. You can’t undo this." = "Alles, was Websites in Pippas Browser gespeichert haben, wird gelöscht, und du bist auf allen abgemeldet. Das lässt sich nicht rückgängig machen.";
+"Not everything was deleted" = "Es wurde nicht alles gelöscht";
+"Quit Pippa, open her again and try once more." = "Beende Pippa, öffne sie wieder und versuche es noch einmal.";
+"Cookies and sign-ins of all websites" = "Cookies und Anmeldungen aller Websites";
+"They stay on this Mac, so you’re still signed in next time." = "Sie bleiben auf diesem Mac, damit du beim nächsten Mal noch angemeldet bist.";
+"Deleted. Websites you open from now on can store new ones." = "Gelöscht. Websites, die du ab jetzt öffnest, können neue speichern.";

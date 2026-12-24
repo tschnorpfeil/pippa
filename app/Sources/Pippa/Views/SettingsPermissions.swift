@@ -226,6 +226,8 @@ struct PermissionSettings: View {
             }
 
             SelectionAppsSettings()
+
+            BrowserDataSettings()
         }
         .onAppear {
             status.refresh()
