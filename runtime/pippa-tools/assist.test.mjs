@@ -53,7 +53,10 @@ function loopHarness() {
 	let aborted = 0;
 	assist({ registerTool: () => {},  on: (name, fn) => handlers[name] = fn, appendEntry: (type, data) => entries.push({ type, data }) });
 	const ctx = { abort: () => aborted++ };
-	return { handlers, entries, get aborted() { return aborted; }, async call(id, tool, input, { validates = true, isError = false, content = [] } = {}) {
+	return { handlers, entries, get aborted() { return aborted; },
+		/** What Pi sends for a message of the person. */
+		async answer() { await handlers.before_agent_start?.({ messageType: "user", prompt: "x" }); await handlers.agent_start?.({}); },
+		async call(id, tool, input, { validates = true, isError = false, content = [] } = {}) {
 		const event = { toolName: tool, toolCallId: id, input };
 		await handlers.tool_execution_start({ ...event, args: input }, ctx);
 		const blocked = validates ? await handlers.tool_call(event, ctx) : undefined;
@@ -80,8 +83,7 @@ test("uncertain native writes are terminal for this answer and never reported as
 			assert.match(blocked.reason, /Check the native app before trying again/);
 			assert.doesNotMatch(blocked.reason, /It is done|already worked|already running/);
 			assert.equal(await run.call("different", tool, { ...input, title: "Another fixture" }), undefined);
-			await run.handlers.agent_end({});
-			await run.handlers.agent_start({});
+			await run.answer();
 			assert.equal(await run.call("new-answer", tool, input), undefined, "uncertainty does not persist across answers");
 		}
 	}
@@ -193,7 +195,7 @@ test("executed results count once, and distinct invalid calls consume the same o
 	assert.equal(await run.call("fail2", "read", { path: "/fake/missing.txt" }, { isError: true }), undefined);
 	assert.match((await run.call("fail3", "read", { path: "/fake/missing.txt" })).reason, /already failed 2 times/);
 	assert.equal(run.aborted, 0);
-	await run.handlers.agent_start({});
+	await run.answer();
 	for (let i = 0; i < MAX_CALLS + 3; i++) await run.call(`invalid${i}`, `invented_${i}`, {}, { validates: false });
 	assert.equal(run.aborted, 1);
 });
@@ -203,7 +205,7 @@ test('call budget: different calls still stop after MAX_CALLS per answer, then t
  const handlers={},entries=[];let aborted=0;
  assist({ registerTool: () => {}, on:(name,fn)=>handlers[name]=fn,getAllTools:()=>tools,appendEntry:(type,data)=>entries.push({type,data})});
  const ctx={abort:()=>aborted++};
- await handlers.agent_start({});
+ await handlers.before_agent_start({});
  const blocked=[];
  for(let i=0;i<MAX_CALLS+3;i++){
   const event={toolName:'mcp__pippa__read_document',input:{path:`/fake/Downloads/beleg_${i}.pdf`},toolCallId:'r'+i};
@@ -214,7 +216,7 @@ test('call budget: different calls still stop after MAX_CALLS per answer, then t
  assert.match(blocked[0],/Answer the user now/);
  assert.equal(aborted,1);
  assert.equal(entries.filter(x=>x.type==='pippa-loop-stop').length,1);
- await handlers.agent_start({});
+ await handlers.before_agent_start({});
  assert.equal(await handlers.tool_call({toolName:'mcp__pippa__read_document',input:{path:'/fake/a.pdf'},toolCallId:'n1'},ctx),undefined);
 });
 
@@ -222,7 +224,7 @@ test("app_use: a table is filled without using up the answer's calls, then she s
 	const { APP_USE, APP_CALLS, MAX_CALLS } = await import("./pippa-assist.ts");
 	assert.ok(APP_CALLS >= 25 && APP_CALLS <= 100, "twelve cells fit; nothing runs on for ever");
 	const run = loopHarness(), done = [{ type: "text", text: JSON.stringify({ done: true, dispatched: true }) }];
-	await run.handlers.agent_start({});
+	await run.answer();
 	for (let i = 1; i <= APP_CALLS; i++) assert.equal(await run.call(`s${i}`, APP_USE, { action: "act", do: "set", ref: `@a${i}`, text: `${i}` }, { content: done }), undefined);
 	assert.equal(await run.call("other", "mcp__pippa__read_document", { path: "/fake/a.pdf" }), undefined, "steps in apps leave the other calls alone");
 	const over = await run.call("over", APP_USE, { action: "see" });
@@ -231,16 +233,40 @@ test("app_use: a table is filled without using up the answer's calls, then she s
 	await run.call("over2", APP_USE, { action: "see", app: "Numbers" });
 	assert.deepEqual(run.entries.filter((entry) => entry.data.steps).map((entry) => entry.data), [{ v: 1, tool: APP_USE, steps: APP_CALLS }], "the chat hears it once");
 	assert.equal(run.aborted, 0);
-	await run.handlers.agent_start({});
+	await run.answer();
 	assert.equal(await run.call("next", APP_USE, { action: "see" }), undefined, "Continue is a new answer");
 	// Other calls keep their own limit, and steps from a script count too.
 	for (let i = 1; i <= MAX_CALLS; i++) assert.equal(await run.call(`r${i}`, "mcp__pippa__read_document", { path: `/fake/${i}.pdf` }), undefined);
 	assert.match((await run.call("r-over", "mcp__pippa__read_document", { path: "/fake/z.pdf" })).reason, /already used 20 tool calls/);
 	const script = loopHarness();
-	await script.handlers.agent_start({});
+	await script.answer();
 	let blocked;
 	for (let i = 1; i <= APP_CALLS + 1; i++) blocked = await script.handlers.tool_call({ toolName: APP_USE, input: { action: "act", do: "press", ref: `@a${i}` }, toolCallId: `c${i}`, parentToolCallId: "s" }, {});
 	assert.match(blocked.reason, /press Continue/);
+});
+
+test("the limits count per answer of the person: a retry after a rate limit or a compaction starts nothing afresh", async () => {
+	const { APP_USE, APP_CALLS, MAX_CALLS } = await import("./pippa-assist.ts");
+	const run = loopHarness(), done = [{ type: "text", text: JSON.stringify({ done: true, dispatched: true }) }];
+	/** What Pi sends when it goes on by itself: the loop ends and starts again, without a new message. */
+	const again = async () => { await run.handlers.agent_end?.({ messages: [] }); await run.handlers.agent_start?.({}); };
+	const step = (i) => run.call(`s${i}`, APP_USE, { action: "act", do: "set", ref: `@a${i}`, text: `${i}` }, { content: done });
+	await run.answer();
+	for (let i = 1; i <= APP_CALLS; i++) { if (i % 20 === 0) await again(); assert.equal(await step(i), undefined, `step ${i}`); }
+	await again();
+	assert.match(JSON.parse((await step(APP_CALLS + 1)).reason).tell, /press Continue/, "step 61 of one answer");
+	await again();
+	assert.match(JSON.parse((await step(APP_CALLS + 2)).reason).tell, /press Continue/);
+	assert.equal(run.entries.filter((entry) => entry.data.steps).length, 1, "the chat hears it once");
+	// The other limits and the brake on repeating a change hold as long.
+	await run.answer();
+	assert.equal(await step(1), undefined, "Continue or a new question is a new answer");
+	const unclear = [{ type: "text", text: JSON.stringify({ done: false, state: "unclear" }) }];
+	assert.equal(await run.call("mail", "mcp__pippa__mail_send", { draft: "d1" }, { content: unclear }), undefined);
+	await again();
+	assert.match((await run.call("mail2", "mcp__pippa__mail_send", { draft: "d1" })).reason, /an unclear outcome/);
+	for (let i = 2; i < MAX_CALLS; i++) { if (i === 9) await again(); assert.equal(await run.call(`r${i}`, "mcp__pippa__read_document", { path: `/fake/${i}.pdf` }), undefined, `call ${i}`); }
+	assert.match((await run.call("r-over", "mcp__pippa__read_document", { path: "/fake/z.pdf" })).reason, /already used 20 tool calls/);
 });
 
 test("app_use: a step with an unclear outcome is not repeated; one that worked, a scroll or another look may be", async () => {
@@ -267,7 +293,7 @@ test('loop stop is distinct from manual Stop and preserves actual search locatio
  const handlers={},entries=[];let aborted=0;
   assist({ registerTool: () => {}, on:(name,fn)=>handlers[name]=fn,getAllTools:()=>tools,appendEntry:(type,data)=>entries.push({type,data})});
  const ctx={abort:()=>aborted++};
- await handlers.agent_start({});
+ await handlers.before_agent_start({});
  const input={command:'mdfind -onlyin ~/Documents Kaution'};
  for(let i=0;i<7;i++){
   const event={toolName:'bash',input,toolCallId:'search'+i};
@@ -278,7 +304,7 @@ test('loop stop is distinct from manual Stop and preserves actual search locatio
  assert.equal(aborted,1);assert.equal(stops.length,1);
  assert.deepEqual(stops[0].data.files,['/fake/Documents/beleg.pdf']);
  assert.equal(stops[0].data.searched,true);
- await handlers.agent_start({});
+ await handlers.before_agent_start({});
  for(let i=0;i<7;i++){
   const event={toolName:'bash',input,toolCallId:'empty'+i};
   const block=await handlers.tool_call(event,ctx);
@@ -326,7 +352,7 @@ test('loop stop preserves that a search left files out', async () => {
  const ctx={abort:()=>{}};
  const input={query:'Steuer'};
  for(const truncated of [true,false]){
-  await handlers.agent_start({});
+  await handlers.before_agent_start({});
   const files=truncated?Array.from({length:20},(_,i)=>({path:`/fake/Documents/${i}.pdf`})) : [];
   for(let i=0;i<7;i++){
    const event={toolName:'search_files',input,toolCallId:`cap-${truncated}-${i}`};
@@ -441,7 +467,7 @@ test('call budget: attempt keeps restricted online routes and handoffs at 20 eve
  const run=async(ctx)=>{
   const handlers={};
   assist({ registerTool: () => {}, on:(name,fn)=>handlers[name]=fn,getAllTools:()=>tools,appendEntry:()=>{}});
-  await handlers.agent_start({});
+  await handlers.before_agent_start({});
   let blockedAt=0;
   for(let i=1;i<=90&&!blockedAt;i++){
    const event={toolName:'mcp__pippa__read_document',input:{path:`/fake/Downloads/beleg_${i}.pdf`},toolCallId:'b'+i};
@@ -476,7 +502,7 @@ test("script calls: nested calls leave the answer's budget alone, have their own
 	const saved = process.env.PIPPA_MAX_CALLS;
 	delete process.env.PIPPA_MAX_CALLS;
 	try {
-		await handlers.agent_start({});
+		await handlers.before_agent_start({});
 		assert.equal(await handlers.tool_call({ toolName: "codemode", input: { code: "…" }, toolCallId: "s" }, ctx), undefined);
 		const blocked = [];
 		for (let i = 1; i <= MAX_SCRIPT_CALLS + 5; i++) {
@@ -497,7 +523,7 @@ test("script calls: nested calls leave the answer's budget alone, have their own
 		}
 		assert.match((await handlers.tool_call({ toolName: "read", input: { path: "/fake/last.txt" }, toolCallId: "top-last" }, ctx)).reason, /used 20 tool calls/);
 		// A new answer: the script bound starts fresh.
-		await handlers.agent_start({});
+		await handlers.before_agent_start({});
 		assert.equal(await handlers.tool_call({ toolName: "read", input: { path: "/x" }, toolCallId: "n/1", parentToolCallId: "n" }, ctx), undefined);
 	} finally {
 		if (saved === undefined) delete process.env.PIPPA_MAX_CALLS; else process.env.PIPPA_MAX_CALLS = saved;
@@ -508,7 +534,7 @@ test("script calls: the loop brake still stops an identical change a script repe
 	const handlers = {};
 	assist({ registerTool: () => {}, on: (name, fn) => handlers[name] = fn, getAllTools: () => tools, appendEntry: () => {} });
 	const ctx = { abort: () => {} };
-	await handlers.agent_start({});
+	await handlers.before_agent_start({});
 	const event = (id, parent) => ({ toolName: "mcp__pippa__reminder_add", input: { title: "Müll" }, toolCallId: `${parent}/${id}`, parentToolCallId: parent });
 	assert.equal(await handlers.tool_call(event(1, "a"), ctx), undefined);
 	await handlers.tool_result({ ...event(1, "a"), isError: false, content: [{ type: "text", text: '{"done":true}' }] }, ctx);

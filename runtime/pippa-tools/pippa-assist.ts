@@ -388,8 +388,9 @@ export default function (pi: ExtensionAPI) {
 		dateSent = line;
 		return { action: "transform", text: transformed };
 	});
-	pi.on("agent_start", async () => reset());
-	pi.on("agent_end", async () => reset());
+	// Once per message of the person. Pi also ends and starts its loop inside one answer, after a rate limit or a
+	// compaction (`agent_end`, `agent_start`); every limit here holds on through that.
+	pi.on("before_agent_start", async (event: any) => { if (event?.messageType !== "custom") reset(); });
 	// Pi replaces the finalized message in place before it runs the calls, so the renamed call runs and is saved.
 	pi.on("message_end", (event: any) => {
 		const message = withRepairedToolNames(event?.message, pi.getActiveTools?.() ?? []);
