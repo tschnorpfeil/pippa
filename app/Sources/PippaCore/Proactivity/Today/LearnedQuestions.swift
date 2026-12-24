@@ -31,8 +31,9 @@ public struct KeychainQuestionKey: LearnedQuestionKey {
 }
 
 /// Notices that the person asks the same thing on three separate days and offers once to make a routine of it. The file
-/// holds keyed digests with days and times, never a word: `Proactivity/questions.json`.
-public actor LearnedQuestions {
+/// holds keyed digests with days and times, never a word: `Proactivity/questions.json`. Not an actor, so that switching it
+/// off has deleted the counts before it returns, whatever happens to Pippa next.
+public final class LearnedQuestions: @unchecked Sendable {
     /// A routine to offer. The question lives only in memory, from the moment it was asked.
     public struct Offer: Sendable, Equatable {
         public let question: String
@@ -58,9 +59,10 @@ public actor LearnedQuestions {
         var questions: [String: [Ask]] = [:]
         /// Offered before, whatever the answer was: digests only, without a date.
         var settled: Set<String> = []
-        var isEmpty: Bool { questions.isEmpty && settled.isEmpty }
     }
 
+    /// Guards everything below, the file included.
+    private let lock = NSLock()
     private let file: URL
     private let keyStore: any LearnedQuestionKey
     private var isOn: Bool
@@ -74,11 +76,15 @@ public actor LearnedQuestions {
     }
 
     /// Counts a question that opened a conversation. Returns an offer from the third day on, until one was shown.
-    public func asked(_ question: String, at now: Date, calendar: Calendar) -> Offer? {
+    public func asked(_ question: String, at now: Date, calendar: Calendar) async -> Offer? {
+        lock.withLock { count(question, at: now, calendar: calendar) }
+    }
+
+    private func count(_ question: String, at now: Date, calendar: Calendar) -> Offer? {
         guard isOn, let text = QuestionDigest.countable(question), load(), let key, var book else { return nil }
         let digest = QuestionDigest.digest(text, key: key)
         guard !book.settled.contains(digest) else { return nil }
-        prune(&book, now: now, calendar: calendar)
+        book.questions = Self.recent(book.questions, now: now, calendar: calendar)
         let parts = calendar.dateComponents([.hour, .minute], from: now)
         let today = Ask(day: ProactiveMatterStore.dayKey(for: now, calendar: calendar), minute: (parts.hour ?? 0) * 60 + (parts.minute ?? 0))
         var asks = book.questions[digest] ?? []
@@ -94,22 +100,41 @@ public actor LearnedQuestions {
 
     /// Call before an offer is shown: from now on this question is never offered again. `false`: that could not be
     /// written down, so don't show it.
-    public func settle(_ offer: Offer) -> Bool {
-        guard isOn, load(), var book else { return false }
-        book.questions[offer.digest] = nil
-        book.settled.insert(offer.digest)
-        return save(book)
+    public func settle(_ offer: Offer) async -> Bool {
+        lock.withLock {
+            guard isOn, load(), var book else { return false }
+            book.questions[offer.digest] = nil
+            book.settled.insert(offer.digest)
+            return save(book)
+        }
+    }
+
+    /// At launch and at midnight: what is older than four weeks goes, also when nothing is asked any more.
+    public func tidy(now: Date, calendar: Calendar) async {
+        lock.withLock {
+            guard FileManager.default.fileExists(atPath: file.path) else { return }
+            if !isOn { return clear() }
+            guard load(), var book else { return }
+            book.questions = Self.recent(book.questions, now: now, calendar: calendar)
+            if book.questions != self.book?.questions { _ = save(book) }
+        }
     }
 
     /// Off deletes every count, day and time. What was already offered stays as bare digests, because a no stays a no;
     /// without any, the file and its key go too.
     public func setOn(_ on: Bool) {
-        isOn = on
-        guard !on else { return }
+        lock.withLock {
+            isOn = on
+            if !on { clear() }
+        }
+    }
+
+    private func clear() {
         guard FileManager.default.fileExists(atPath: file.path) else { book = nil; return }
-        if load(), var book {
-            book.questions = [:]
-            if !book.isEmpty, save(book) { return }
+        // Without the key: a locked Keychain must not keep the counts alive.
+        if var kept = (try? Data(contentsOf: file)).flatMap({ try? JSONDecoder().decode(Book.self, from: $0) }), kept.version == 1, !kept.settled.isEmpty {
+            kept.questions = [:]
+            if save(kept) { return }
         }
         // Unreadable, or nothing left worth keeping.
         try? FileManager.default.removeItem(at: file)
@@ -151,18 +176,18 @@ public actor LearnedQuestions {
     }
 
     /// Drops what is older than the window, and days still to come (the clock was wrong).
-    private func prune(_ book: inout Book, now: Date, calendar: Calendar) {
-        let oldest = calendar.date(byAdding: .day, value: -Self.window, to: now) ?? now
+    private static func recent(_ questions: [String: [Ask]], now: Date, calendar: Calendar) -> [String: [Ask]] {
+        let oldest = calendar.date(byAdding: .day, value: -window, to: now) ?? now
         let first = ProactiveMatterStore.dayKey(for: oldest, calendar: calendar), last = ProactiveMatterStore.dayKey(for: now, calendar: calendar)
-        book.questions = book.questions.mapValues { $0.filter { $0.day > first && $0.day <= last } }.filter { !$0.value.isEmpty }
+        return questions.mapValues { $0.filter { $0.day > first && $0.day <= last } }.filter { !$0.value.isEmpty }
     }
 
-    /// The counts and their key. A file without its key means nothing any more and starts over; a key that can't be read
-    /// now stops the counting instead.
+    /// The counts and their key. A file without its key means nothing any more and starts over; a file or a key that can't
+    /// be read now stops the counting instead, so nothing overwrites a no.
     private func load() -> Bool {
         if book != nil, key != nil { return true }
         do {
-            let stored = try? Data(contentsOf: file)
+            let stored = FileManager.default.fileExists(atPath: file.path) ? try Data(contentsOf: file) : nil
             if let bytes = try keyStore.read(), bytes.count == 32 {
                 key = SymmetricKey(data: bytes)
                 guard let stored else { book = Book(); return true }

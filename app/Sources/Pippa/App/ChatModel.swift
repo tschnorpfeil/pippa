@@ -372,6 +372,9 @@ final class ChatModel: ObservableObject {
         submit(input, front: front)
     }
 
+    /// Told about every message the person sends: its words, whether files go with it, whether it opens the conversation, and which.
+    var onSend: ((String, _ hasFiles: Bool, _ opensConversation: Bool, _ conversation: String) -> Void)?
+
     /// Only a send from this conversation consumes its composer. Retries and Island follow-ups
     /// have their own input but use the same sharing and queue checks.
     func submit(_ input: ShareComposer, front: String? = nil, clearComposer: Bool = false) {
@@ -389,7 +392,7 @@ final class ChatModel: ObservableObject {
             }
             return
         }
-        TodayModel.shared.sent(text, withFiles: !files.isEmpty, opensConversation: current?.messages.isEmpty != false, in: id)
+        onSend?(text, !files.isEmpty, current?.messages.isEmpty != false, id)
         if clearComposer { composer = ShareComposer(); frontApp = nil; problem = nil }
         if isAnswering {
             ensureConversation(id, text: text, files: files)

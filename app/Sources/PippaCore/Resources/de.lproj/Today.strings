@@ -14,8 +14,7 @@
 "%lld overdue" = "%lld überfällig";
 "Overdue since yesterday" = "Überfällig seit gestern";
 "Overdue since %@" = "Überfällig seit %@";
-"New document" = "Neues Dokument";
-"New documents" = "Neue Dokumente";
+"Until %@" = "Bis %@";
 "In For You" = "In „Für dich“";
 "(No title)" = "(Ohne Titel)";
 "%@ and %lld more" = "%@ und %lld weitere";
@@ -28,10 +27,10 @@
 "Nothing new in For You." = "Nichts Neues in „Für dich“.";
 
 /* Suggestions from the day */
-"Prepare for %@ at %@" = "Für %@ um %@ vorbereiten";
-"Prepare for %@ tomorrow" = "Für morgen vorbereiten: %@";
-"What do I need for %@ at %@?" = "Was brauche ich um %2$@ für %1$@?";
-"What do I need for %@ tomorrow?" = "Was brauche ich morgen für %@?";
+"Prepare for “%@” at %@" = "Für „%@“ um %@ vorbereiten";
+"Prepare for “%@” tomorrow" = "Für „%@“ morgen vorbereiten";
+"What do I need for “%@” at %@?" = "Was brauche ich um %2$@ für „%1$@“?";
+"What do I need for “%@” tomorrow?" = "Was brauche ich morgen für „%@“?";
 "Go through %lld due reminders" = "%lld fällige Erinnerungen durchgehen";
 "Go through my due and overdue reminders with me and help me decide what to do first." = "Geh mit mir meine fälligen und überfälligen Erinnerungen durch und hilf mir zu entscheiden, was zuerst dran ist.";
 "Help me prepare for my appointment today, %@, %@. Look it up in my calendar and see what my mail and reminders say about it." = "Hilf mir, mich auf meinen Termin heute, %@, %@, vorzubereiten. Sieh in meinem Kalender nach und schau, was meine Mails und Erinnerungen dazu sagen.";

@@ -27,6 +27,7 @@ extension SnapshotArea {
             .chat("welcome-from-safari") { chat.frontApp = "Safari" },
             .chat("today-full") { today(Snapshots.sampleDay()) },
             .chat("today-now") { today(Snapshots.sampleDay(minute: 13 * 60 + 52)) },
+            .chat("today-invited") { today(Snapshots.sampleDay(invited: true)) },
             .chat("today-one") { today(Snapshots.sampleDay(minute: 17 * 60, matters: [], reminders: [])) },
             .chat("today-quiet") { today(Snapshots.sampleDay(minute: 20 * 60, matters: [], events: [], reminders: [])) },
             .chat("today-failed") { today(Snapshots.sampleDay(matters: [], failed: true)) },
@@ -45,6 +46,9 @@ extension SnapshotArea {
             }) { Composer(chat: chat, setup: setup).background(Color(nsColor: Theme.chatTint)) },
             SnapshotScene("today-offer-editor", size: NSSize(width: 540, height: 640), chrome: false) {
                 RoutineEditorSheet(seed: .learned("Weather in Cologne tomorrow?", .weekdays(hour: 8, minute: 15)), onDismiss: {})
+            },
+            SnapshotScene("today-offer-editor-local", size: NSSize(width: 540, height: 640), chrome: false) {
+                RoutineEditorSheet(seed: .edit(Snapshots.sampleRoutines().first { $0.executionMode == .localAIReadOnly } ?? Snapshots.sampleRoutines()[0]), onDismiss: {})
             },
             SnapshotScene("today-settings", size: NSSize(width: 560, height: 400), chrome: false, fits: true) { StartPageSettings().padding(Space.x3).frame(width: 560) },
             // For You: first visit (calm notices off, starter routines), then every state of a morning.
@@ -73,7 +77,7 @@ extension SnapshotArea {
 private extension Snapshots {
     /// Thursday, 24 December 2026, made up. `minute`: of the day.
     static func sampleDay(minute: Int = 9 * 60 + 30, matters: [ProactiveMatter]? = nil, events: [CalendarEvent]? = nil, reminders: [ReminderItem]? = nil,
-                          failed: Bool = false, long: Bool = false) -> Day {
+                          failed: Bool = false, long: Bool = false, invited: Bool = false) -> Day {
         let calendar = Calendar.current, german = RoutineUI.language == "de"
         func at(_ minute: Int, day: Int = 24) -> Date {
             calendar.date(from: DateComponents(year: 2026, month: 12, day: day, hour: minute / 60, minute: minute % 60)) ?? Date()
@@ -87,20 +91,28 @@ private extension Snapshots {
             event(german ? "Elternabend" : "Parents’ evening", 17 * 60 + 30, 90, location: long ? "Primary School at the Old Market, Assembly Hall, Entrance B" : "Schule am Park"),
             event(dentist, 9 * 60 + 30, 45, day: 28, location: "Hauptstraße 12"), event(dentist, 9 * 60 + 30, 45, day: 25, location: "Hauptstraße 12"),
         ]
+        var stranger = event("Your account needs attention", 9 * 60 + 35, 30, url: "https://accounts.google.com.secure-login-session-4711.evil.example/x")
+        stranger.selfStatus = .pending
         let due = reminders ?? [
             ReminderItem(id: "1", title: german ? "Parkausweis verlängern" : "Renew the parking permit", list: "Home", due: at(0), priority: "high"),
             ReminderItem(id: "2", title: german ? "Paket abholen" : "Collect the parcel", list: "Home", due: at(0)),
             ReminderItem(id: "3", title: german ? "Heizung ablesen" : "Read the heating meter", list: "Home", due: at(0, day: 22)),
         ]
-        let facts = DayFacts(events: failed ? .failed : .items(made.filter { $0.start < at(0, day: 26) }), reminders: .items(failed ? [] : due), readAt: at(minute))
-        return Day.make(facts, matters: matters ?? sampleMatters(), now: at(minute), calendar: calendar, language: RoutineUI.language)
+        let prepared = (matters ?? sampleMatters()).map { matter in
+            var matter = matter
+            matter.preparedFiles = matter.preparedFiles.map { "/Users/sample/Downloads/" + ($0 as NSString).lastPathComponent }
+            matter.updatedAt = at(minute - 40)
+            return matter
+        }
+        let facts = DayFacts(events: failed ? .failed : .items((invited ? [stranger] : []) + made.filter { $0.start < at(0, day: 26) }), reminders: .items(failed ? [] : due), readAt: at(minute))
+        return Day.make(facts, matters: prepared, now: at(minute), calendar: calendar, language: RoutineUI.language)
     }
 
     static func manyMatters() -> [ProactiveMatter] {
         let now = Date()
         let files = (1...9).map { index in
             ProactiveMatter(kind: .watchedFile, matterKey: "snapshot-file-\(index)", sourceRef: "snapshot", sourceVersion: "1",
-                            title: index == 3 ? "New in Downloads: Letter-from-the-tax-office-about-the-advance-payments-for-2027-second-page.pdf" : "New in Downloads: Invoice-\(index).pdf",
+                            title: index == 3 ? "New document: Letter-from-the-tax-office-about-the-advance-payments-for-2027-second-page.pdf" : "New document: Invoice-\(index).pdf",
                             summary: "An invoice from Stadtwerke, \(index * 21).20 €, due on \(index) January.", preparedPrompt: "Look at this.",
                             preparedFiles: [fixture("Rechnung-Oktober.pdf").path], createdAt: now, updatedAt: now.addingTimeInterval(Double(-index) * 900))
         }
@@ -117,7 +129,7 @@ private extension Snapshots {
                             preparedPrompt: "Help me plan my Thursday.",
                             createdAt: now.addingTimeInterval(-2 * 3600), updatedAt: now.addingTimeInterval(-2 * 3600)),
             ProactiveMatter(kind: .watchedFile, matterKey: "snapshot-file", sourceRef: "snapshot", sourceVersion: "1",
-                            title: "New in Downloads: Rechnung-Oktober.pdf",
+                            title: "New document: Rechnung-Oktober.pdf",
                             summary: "An invoice from Stadtwerke for October, 84.20 €, due on 30 November.",
                             preparedPrompt: "Look at this invoice and tell me what I need to do.",
                             preparedFiles: [fixture("Rechnung-Oktober.pdf").path],

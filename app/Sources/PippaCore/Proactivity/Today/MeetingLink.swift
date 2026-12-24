@@ -9,6 +9,14 @@ public struct MeetingLink: Sendable, Equatable {
     public let host: String
     public let isKnownService: Bool
 
+    /// The host as a line shows it. Its end, which says where the link really leads, is always there; what a stranger puts in
+    /// front of it ("accounts.google.com.…") is what goes.
+    public var shownHost: String {
+        let labels = host.split(separator: ".")
+        let end = labels.suffix(3).joined(separator: "."), whole = end.count <= 32 ? end : "\(end.prefix(8))…\(end.suffix(23))"
+        return labels.count > 3 ? "…" + whole : whole
+    }
+
     /// Notes of an invitation can be long; the link to join stands near the top.
     private static let searched = 20_000
 

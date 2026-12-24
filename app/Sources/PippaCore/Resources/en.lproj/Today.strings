@@ -14,8 +14,7 @@
 "%lld overdue" = "%lld overdue";
 "Overdue since yesterday" = "Overdue since yesterday";
 "Overdue since %@" = "Overdue since %@";
-"New document" = "New document";
-"New documents" = "New documents";
+"Until %@" = "Until %@";
 "In For You" = "In For You";
 "(No title)" = "(No title)";
 "%@ and %lld more" = "%@ and %lld more";
@@ -28,10 +27,10 @@
 "Nothing new in For You." = "Nothing new in For You.";
 
 /* Suggestions from the day */
-"Prepare for %@ at %@" = "Prepare for %@ at %@";
-"Prepare for %@ tomorrow" = "Prepare for %@ tomorrow";
-"What do I need for %@ at %@?" = "What do I need for %@ at %@?";
-"What do I need for %@ tomorrow?" = "What do I need for %@ tomorrow?";
+"Prepare for “%@” at %@" = "Prepare for “%@” at %@";
+"Prepare for “%@” tomorrow" = "Prepare for “%@” tomorrow";
+"What do I need for “%@” at %@?" = "What do I need for “%@” at %@?";
+"What do I need for “%@” tomorrow?" = "What do I need for “%@” tomorrow?";
 "Go through %lld due reminders" = "Go through %lld due reminders";
 "Go through my due and overdue reminders with me and help me decide what to do first." = "Go through my due and overdue reminders with me and help me decide what to do first.";
 "Help me prepare for my appointment today, %@, %@. Look it up in my calendar and see what my mail and reminders say about it." = "Help me prepare for my appointment today, %@, %@. Look it up in my calendar and see what my mail and reminders say about it.";

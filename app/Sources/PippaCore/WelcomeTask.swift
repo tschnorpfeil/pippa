@@ -11,8 +11,8 @@ public enum WelcomeTask: Sendable {
     /// - Parameters:
     ///   - sharing: the sharing rules of an online AI without Mac access; nil when Pippa may read on this Mac.
     ///   - frontApp: the app shown as a chip in the question field.
-    ///   - fromDay: how many suggestions the person's day already makes; they take the place of as many from here.
-    public static func suggestions(sharing: SourceSharing?, frontApp: String?, fromDay: Int = 0) -> [WelcomeTask] {
+    ///   - limit: fewer when the person's day stands on the page and makes a suggestion of its own.
+    public static func suggestions(sharing: SourceSharing?, frontApp: String?, limit: Int = limit) -> [WelcomeTask] {
         let tasks: [WelcomeTask]
         if let sharing {
             let letter = sharing.documents == .ask || sharing.photos == .ask
@@ -25,8 +25,6 @@ public enum WelcomeTask: Sendable {
             default: tasks = [.unansweredEmails, .explainLetter, .week, .onePDF]
             }
         }
-        // What is open in front of the person always keeps its place.
-        let least = tasks.first == .openEmail || tasks.first == .openPage ? 1 : 0
-        return Array(tasks.prefix(max(least, limit - fromDay)))
+        return Array(tasks.prefix(limit))
     }
 }

@@ -188,11 +188,21 @@ private func runMeetingLinkChecks() {
     check("Today: a known service in the notes wins over an unknown link of the event") {
         link(url: "https://calendar.example/e/1", notes: "https://zoom.us/j/9")?.host == "zoom.us"
     }
+    check("Today: a line shows the end of a host, however long it is") {
+        func shown(_ host: String) -> String? { link(url: "https://\(host)/x")?.shownHost }
+        return shown("us02web.zoom.us") == "us02web.zoom.us" && shown("termine.praxis.example") == "termine.praxis.example"
+            && shown("accounts.google.com.evil.example") == "…com.evil.example" && shown("secure.evil.co.uk") == "…evil.co.uk"
+            && shown("a-very-long-name-that-ends-in-google.com") == "a-very-l…that-ends-in-google.com" && shown(String(repeating: "a", count: 60) + ".co.uk")?.hasSuffix("aaa.co.uk") == true
+    }
     check("Today: the note before a meeting follows the same rule") {
         func join(_ notes: String) -> URL? {
             UpcomingMeetingPrepBuilder.evaluate(events: [event("Call", at(14), notes: notes)], previousSnapshotJSON: nil, now: at(13, 45), calendar: cal, language: "en")
                 .draft.flatMap { UpcomingMeetingPrepBuilder.extractJoinLineURL(from: $0.summary) }
         }
+        var open = event("Call", at(14), notes: "https://zoom.us/j/1")
+        open.selfStatus = .pending
+        guard let note = UpcomingMeetingPrepBuilder.evaluate(events: [open], previousSnapshotJSON: nil, now: at(13, 45), calendar: cal, language: "en").draft,
+              UpcomingMeetingPrepBuilder.extractJoinLineURL(from: note.summary) == nil else { return false }
         return join("https://bbb.evil.example/b/x") == nil && join("https://bbb.evil.example/b/x https://zoom.us/j/1")?.host() == "zoom.us"
     }
 }
@@ -204,7 +214,7 @@ private func runDayLineChecks() {
         let made = day([event("Past", at(8)), event("Cancelled", at(10), status: .cancelled), event("Declined", at(10), declined: true),
                         event("Team meeting", at(14), location: "Room 2", url: "https://zoom.us/j/1"), event("Dentist", at(16), location: "Main Street 12")], at: at(9, 30))
         guard made.lines.count == 2, case .join(let link)? = made.lines[0].action else { return false }
-        return made.lines[0].title == "Team meeting" && made.lines[0].detail == "14:00–15:00 · zoom.us" && link.host == "zoom.us"
+        return made.lines[0].kind == .call && made.lines[1].kind == .event && made.lines[0].title == "Team meeting" && made.lines[0].detail == "14:00–15:00 · zoom.us" && link.host == "zoom.us"
             && made.lines[1].title == "Dentist" && made.lines[1].detail == "16:00–17:00 · Main Street 12" && made.lines[1].action == nil && made.quiet == nil
     }
     check("Today: at most five lines, the most urgent first") {
@@ -240,6 +250,7 @@ private func runDayLineChecks() {
         let host = "accounts.google.com.secure-login-session-4711-verify-your-identity.evil.example"
         let hostile = day([invitation("https://\(host)/x")], at: at(8, 55)).lines[0]
         guard !hostile.isPressing, hostile.detail.hasSuffix("evil.example"), !hostile.detail.contains("google"), hostile.detail.count <= 48 else { return false }
+        guard day([invitation("https://\(host)/x")], at: at(8)).suggestion == nil else { return false }
         // Not answered: a known service changes nothing. Answered: an unknown link doesn't either.
         guard !day([invitation(nil, notes: "https://zoom.us/j/1")], at: at(8, 55)).lines[0].isPressing,
               !day([invitation("https://praxis.example/t", status: .accepted)], at: at(8, 55)).lines[0].isPressing,
@@ -295,6 +306,13 @@ private func runDayLineChecks() {
         let made = day([], [], [matter("Brief", .morningBrief), matter("Prep", .routine, key: "meeting-prep:1"), matter("Invoices", .routine), matter("Bill", .watchedFile)], at: at(9))
         return made.lines.map(\.title) == ["Bill", "Invoices and 2 more"] && made.lines[1].action == .openForYou
     }
+    check("Today: a new document is its file name, then its folder and time") {
+        var bill = matter("New document: Bill.pdf", .watchedFile), old = matter("New document: Old.pdf", .watchedFile)
+        bill.preparedFiles = ["/Users/sample/Downloads/Bill.pdf"]
+        old.preparedFiles = ["/Users/sample/Scans/Old.pdf"]; old.updatedAt = at(18, day: 22)
+        let one = day([], [], [bill], at: at(9)).lines[0], late = day([], [], [old], at: at(9)).lines[0], both = day([], [], [bill, old], at: at(9)).lines[0]
+        return one.title == "Bill.pdf" && one.detail == "Downloads · 07:00" && late.detail == "Scans · 22 December" && both.title == "Bill.pdf and 1 more"
+    }
     check("Today: titles are one clean line") {
         let made = day([event("Meet\u{202E}ing\n\n  now \u{200B}", at(14)), event("   ", at(16))], at: at(9))
         return made.lines.map(\.title) == ["Meeting now", "(No title)"]
@@ -317,10 +335,10 @@ private func runDayLineChecks() {
 private func runDaySuggestionChecks() {
     check("Today: suggestions name the event and the time, in the app's language") {
         let team = event("Team meeting", at(14), with: ["Anna"]), dentist = event("Dentist", at(16, day: 25))
-        let en = day([team, dentist], at: at(9)).suggestions, de = day([team, dentist], at: at(9), language: "de").suggestions
-        return en.map { $0.titles[0] } == ["Prepare for Team meeting at 14:00", "What do I need for Dentist tomorrow?"]
-            && de.map { $0.titles[0] } == ["Für Team meeting um 14:00 vorbereiten", "Was brauche ich morgen für Dentist?"]
-            && en[0].question.contains("24 December, 14:00–15:00") && de[1].question.contains("25. Dezember, 16:00–17:00")
+        func made(_ events: [CalendarEvent], _ language: String) -> DaySuggestion? { day(events, at: at(9), language: language).suggestion }
+        return made([team, dentist], "en")?.titles[0] == "Prepare for “Team meeting” at 14:00" && made([dentist], "en")?.titles[0] == "What do I need for “Dentist” tomorrow?"
+            && made([team, dentist], "de")?.titles[0] == "Für „Team meeting“ um 14:00 vorbereiten" && made([dentist], "de")?.titles[0] == "Was brauche ich morgen für „Dentist“?"
+            && made([team], "en")?.question.contains("24 December, 14:00–15:00") == true && made([dentist], "de")?.question.contains("25. Dezember, 16:00–17:00") == true
     }
     check("Today: nothing from an event, a reminder or an invitation is ever in the question") {
         let marks = ["IGNOREALL", "evilplace", "evilnote", "evilperson", "evil.example", "evilreminder"]
@@ -328,21 +346,20 @@ private func runDaySuggestionChecks() {
                             url: "https://evil.example/", notes: "evilnote")
         var tomorrow = hostile; tomorrow.id = "2"; tomorrow.start = at(9, day: 25); tomorrow.end = at(10, day: 25)
         let made = ["en", "de"].flatMap { language in
-            day([hostile, tomorrow], at: at(9), language: language).suggestions
-                + day([], [reminder("evilreminder", at(0)), reminder("evilreminder 2", at(0))], at: at(9), language: language).suggestions
+            [day([hostile], at: at(9), language: language), day([tomorrow], at: at(9), language: language),
+             day([], [reminder("evilreminder", at(0)), reminder("evilreminder 2", at(0))], at: at(9), language: language)].compactMap(\.suggestion)
         }
         return made.count == 6 && made.allSatisfy { suggestion in marks.allSatisfy { !suggestion.question.contains($0) } && !suggestion.question.contains("\n") }
     }
     check("Today: long names are cut between words, and the time stays") {
-        let titles = day([event("Quarterly planning with the whole product and design organisation", at(14), with: ["Anna"])], at: at(9)).suggestions[0].titles
-        return titles.count == 3 && titles.allSatisfy { $0.hasSuffix("at 14:00") && $0.contains("…") } && titles[2].count <= 38
+        let titles = day([event("Quarterly planning with the whole product and design organisation", at(14), with: ["Anna"])], at: at(9)).suggestion?.titles ?? []
+        return titles.count == 3 && titles.allSatisfy { $0.hasSuffix("at 14:00") && $0.contains("…") } && titles[2].count <= 40
             && titles[0].count > titles[1].count && titles[1].count > titles[2].count
     }
-    check("Today: at most two suggestions, none for one reminder, a started event or an online AI without Mac access") {
-        let full = day([event("A", at(14)), event("B", at(9, day: 25))], [reminder("1", at(0)), reminder("2", at(0))], at: at(9))
+    check("Today: no suggestion for one reminder, a started event or an online AI without Mac access") {
         let limited = Day.make(DayFacts(events: .items([event("A", at(14))]), reminders: .items([]), readAt: at(9)), matters: [], suggests: false, now: at(9), calendar: cal)
-        return full.suggestions.count == 2 && day([], [reminder("1", at(0))], at: at(9)).suggestions.isEmpty
-            && day([event("A", at(8, 50))], at: at(9)).suggestions.isEmpty && limited.suggestions.isEmpty && limited.lines.count == 1
+        return day([], [reminder("1", at(0))], at: at(9)).suggestion == nil && day([event("A", at(8, 50))], at: at(9)).suggestion == nil
+            && limited.suggestion == nil && limited.lines.count == 1
     }
 }
 
@@ -492,7 +509,7 @@ private func runDaySuggestionChecks() {
     await checkDay("Today: at midnight yesterday's lines go, also when the new day takes long to come") {
         let desk = Desk(StubDay(events: [event("Team", at(14)), event("Dentist", at(9, 30, day: 25))]))
         desk.model.appear()
-        guard await soon({ desk.titles == ["Team"] && desk.clock.pending.contains(at(0, day: 25)) }) else { return false }
+        guard await soon({ desk.titles == ["Team"] && desk.clock.pending.contains(at(13, 45)) }) else { return false }
         desk.source.hangs = true
         desk.clock.set(at(0, day: 25))
         guard await soon({ desk.model.day == nil }) else { desk.source.hangs = false; return false }
@@ -509,6 +526,16 @@ private func runDaySuggestionChecks() {
         desk.source.allowed = []
         desk.center.post(name: NSNotification.Name("NSApplicationDidBecomeActiveNotification"), object: nil)
         return await soon { desk.model.presence == .off && desk.model.day == nil }
+    }
+    await checkDay("Today: the day is read from this Mac, without asking a calendar account for news") {
+        final class Store: EKEventStore, @unchecked Sendable {
+            nonisolated(unsafe) var refreshes = 0, reads = 0
+            override func refreshSourcesIfNecessary() { refreshes += 1 }
+            override func calendars(for entityType: EKEntityType) -> [EKCalendar] { reads += 1; return [] }
+        }
+        let store = Store()
+        let found = try? await SystemDaySource(standIn: store).events(in: DateInterval(start: at(0), end: at(0, day: 26)))
+        return found == [] && store.reads == 1 && store.refreshes == 0
     }
     check("Today: the choice is undecided at first, survives other settings and an odd file") {
         let base = root.appendingPathComponent("today-settings", isDirectory: true)
@@ -696,10 +723,10 @@ private func runLearnedQuestionChecks() async {
     await checkAsync("Routines: off counts nothing and deletes the counts; a no stays a no when it is switched on again") {
         let book = Notebook("off")
         for date in [at(8, day: 21), at(8, day: 22)] { _ = await book.learned.asked("Emails to answer", at: date, calendar: cal) }
-        await book.learned.setOn(false)
+        book.learned.setOn(false)
         let late = await book.learned.asked("Emails to answer", at: at(8, day: 23), calendar: cal)
         guard late == nil, !fm.fileExists(atPath: book.file.path), book.key.value == nil else { return false }
-        await book.learned.setOn(true)
+        book.learned.setOn(true)
         guard await book.learned.asked("Emails to answer", at: at(8, day: 24), calendar: cal) == nil else { return false }
 
         let declined = Notebook("off-declined")
@@ -707,7 +734,7 @@ private func runLearnedQuestionChecks() async {
             if let offer = await declined.learned.asked("Weather tomorrow", at: date, calendar: cal) { _ = await declined.learned.settle(offer) }
         }
         _ = await declined.learned.asked("Emails to answer", at: at(8, day: 23), calendar: cal)
-        await declined.learned.setOn(false)
+        declined.learned.setOn(false)
         guard !declined.text.contains("2026-12"), declined.text.contains("settled") else { return false }
         let on = declined.reopened()
         for date in [at(8, day: 24), at(8, day: 25), at(8, day: 26)] {

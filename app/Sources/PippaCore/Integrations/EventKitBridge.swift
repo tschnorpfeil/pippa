@@ -5,6 +5,10 @@ import Foundation
 final class EventKitBridge: @unchecked Sendable {
     private let lock = NSLock()
     private var cached: EKEventStore?
+    /// Checks only: used instead of the person's calendars, and allowed without asking macOS.
+    private let standIn: EKEventStore?
+
+    init(standIn: EKEventStore? = nil) { self.standIn = standIn; cached = standIn }
 
     /// Create fresh after a new permission (otherwise the old store sees nothing).
     var store: EKEventStore {
@@ -16,13 +20,14 @@ final class EventKitBridge: @unchecked Sendable {
         }
     }
 
-    /// The next read opens a new store: this one was opened before macOS allowed something more.
-    func renew() { lock.withLock { cached = nil } }
+    /// The next read opens a new store.
+    func renew() { lock.withLock { cached = standIn } }
 
     private static func type(_ i: Integration) -> EKEntityType { i == .reminders ? .reminder : .event }
 
     func access(_ i: Integration) -> IntegrationAccess {
-        switch EKEventStore.authorizationStatus(for: Self.type(i)) {
+        if standIn != nil { return .granted }
+        return switch EKEventStore.authorizationStatus(for: Self.type(i)) {
         case .fullAccess: .granted
         // "Add only" is not enough for undo: ask again.
         case .notDetermined, .writeOnly: .notDetermined

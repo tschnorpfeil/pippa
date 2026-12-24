@@ -666,6 +666,8 @@ public enum UpcomingMeetingPrepBuilder {
     }
 
     private static func extractJoinURL(from event: CalendarEvent) -> String? {
+        // For You makes this link its main button: not for an invitation the person has left open.
+        guard !event.isUnanswered else { return nil }
         if let eventURL = event.url.flatMap(validatedHTTPSURL) {
             return eventURL.string
         }

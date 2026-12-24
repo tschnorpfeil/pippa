@@ -2,17 +2,13 @@ import AppKit
 import PippaCore
 import SwiftUI
 
-/// The person's day on the start page: at most five lines, each with one thing to do. Stands below the composer, so
-/// nothing above it moves when the day arrives or changes.
+/// The person's day on the start page: at most five lines, each with one thing to do. Stands right below the
+/// composer, so nothing above it moves when the day arrives or changes.
 struct DayCard: View {
     @ObservedObject var today: TodayModel
     @ObservedObject var day: DayModel
-    /// Too narrow for a line's title and its details side by side.
-    var isNarrow: Bool
 
-    init(today: TodayModel, isNarrow: Bool) {
-        self.today = today; day = today.day; self.isNarrow = isNarrow
-    }
+    init(today: TodayModel) { self.today = today; day = today.day }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -45,7 +41,7 @@ struct DayCard: View {
             }
             ForEach(now.lines) { line in
                 SettingsDivider()
-                DayRow(line: line, isNarrow: isNarrow) { act(line) }
+                DayRow(line: line) { act(line) }
                     .transition(.opacity)
             }
         } else {
@@ -59,7 +55,7 @@ struct DayCard: View {
     private func row(symbol: String, title: String, detail: String) -> some View {
         VStack(spacing: 0) {
             SettingsDivider()
-            DayRow(line: DayLine(id: "note", kind: .allDay, title: title, detail: detail), symbol: symbol, isNarrow: isNarrow) {}
+            DayRow(line: DayLine(id: "note", kind: .allDay, title: title, detail: detail), symbol: symbol) {}
         }
     }
 
@@ -102,7 +98,6 @@ struct DayCard: View {
 private struct DayRow: View {
     var line: DayLine
     var symbol: String?
-    var isNarrow: Bool
     var act: () -> Void
 
     var body: some View {
@@ -110,13 +105,10 @@ private struct DayRow: View {
             Image(systemName: symbol ?? icon)
                 .font(Typo.callout.weight(.medium)).foregroundStyle(line.isPressing ? Theme.accent : Theme.ink2).frame(width: 18)
                 .accessibilityHidden(true)
-            let layout = isNarrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: 1)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Space.m))
-            layout {
-                Text(line.title).font(Typo.callout.weight(.medium)).foregroundStyle(Theme.ink)
-                if !line.detail.isEmpty {
-                    // The time and the host are short and always whole; a long title gives way.
-                    Text(line.detail).font(Typo.footnote).foregroundStyle(Theme.ink2).monospacedDigit().layoutPriority(1)
-                }
+            // Beside each other only when both fit whole: a long place or host never takes the title's room.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: Space.m) { words }
+                VStack(alignment: .leading, spacing: 1) { words }
             }
             .lineLimit(1)
             .help(line.detail.isEmpty ? line.title : line.title + "\n" + line.detail)
@@ -127,15 +119,21 @@ private struct DayRow: View {
                     .help(hint)
             }
         }
-        .padding(.horizontal, Space.card).padding(.vertical, isNarrow ? Space.m : 0)
+        .padding(.horizontal, Space.card).padding(.vertical, Space.s)
         .frame(minHeight: 40)
         .accessibilityElement(children: .contain)
     }
 
+    @ViewBuilder private var words: some View {
+        // The end of a file's name tells more than its middle.
+        Text(line.title).font(Typo.callout.weight(.medium)).foregroundStyle(Theme.ink).truncationMode(line.kind == .documents ? .middle : .tail)
+        if !line.detail.isEmpty { Text(line.detail).font(Typo.footnote).foregroundStyle(Theme.ink2).monospacedDigit() }
+    }
+
     private var icon: String {
         switch line.kind {
-        case .event: if case .join? = line.action { "video" } else { "calendar" }
-        case .allDay: "calendar"
+        case .call: "video"
+        case .event, .allDay: "calendar"
         case .reminders: "checklist"
         case .documents: "doc.text"
         case .forYou: "tray"

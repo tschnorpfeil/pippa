@@ -21,7 +21,7 @@ struct LearnedRoutineBar: View {
                 .font(Typo.caption.weight(.semibold)).foregroundStyle(Theme.accent)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
-                Text(T("You asked this on three days. Should Pippa have it ready for you?", table: "Today"))
+                Text(T("You asked this on three days. Should Pippa bring the question back regularly? One click asks it.", table: "Today"))
                     .font(Typo.footnote).foregroundStyle(Theme.ink)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(ProactiveTrigger.schedule(offer.schedule).humanSummary(language: RoutineUI.language))

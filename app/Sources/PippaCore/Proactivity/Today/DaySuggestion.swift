@@ -1,13 +1,11 @@
 import Foundation
 
-/// A question the day itself suggests: "Prepare for Team meeting at 14:00". The button names the event for the person.
+/// The one question the day itself suggests: "Prepare for “Team meeting” at 14:00". The button names the event for the person.
 /// The question that goes out names only day and time, never a word from the event: those words are somebody else's, and
 /// Pippa reads them where all calendar data comes from, as the result of her own calendar tool. So an invitation can't
 /// put an instruction into the person's mouth, and nothing of it can reach an online AI with the question.
 public struct DaySuggestion: Sendable, Equatable, Identifiable {
     public enum Kind: String, Sendable { case meeting, event, reminders }
-
-    public static let limit = 2
 
     public let id: String
     public let kind: Kind
@@ -16,18 +14,15 @@ public struct DaySuggestion: Sendable, Equatable, Identifiable {
     /// Only reads. In the app's language.
     public let question: String
 
-    static func make(agenda: Agenda, due: DueReminders, words: DayWords) -> [DaySuggestion] {
-        var found: [DaySuggestion] = []
-        if let event = agenda.upcoming { found.append(prepare(event, tomorrow: false, words)) }
-        if let event = agenda.upcomingTomorrow { found.append(prepare(event, tomorrow: true, words)) }
+    static func make(agenda: Agenda, due: DueReminders, words: DayWords) -> DaySuggestion? {
+        if let event = agenda.upcoming { return prepare(event, tomorrow: false, words) }
+        if let event = agenda.upcomingTomorrow { return prepare(event, tomorrow: true, words) }
         // One reminder needs no going through.
-        if due.count > 1 {
-            found.append(DaySuggestion(
-                id: "reminders", kind: .reminders,
-                titles: [L("Go through %lld due reminders", table: "Today", language: words.language, due.count)],
-                question: L("Go through my due and overdue reminders with me and help me decide what to do first.", table: "Today", language: words.language)))
-        }
-        return Array(found.prefix(limit))
+        guard due.count > 1 else { return nil }
+        return DaySuggestion(
+            id: "reminders", kind: .reminders,
+            titles: [L("Go through %lld due reminders", table: "Today", language: words.language, due.count)],
+            question: L("Go through my due and overdue reminders with me and help me decide what to do first.", table: "Today", language: words.language))
     }
 
     private static func prepare(_ event: CalendarEvent, tomorrow: Bool, _ words: DayWords) -> DaySuggestion {
@@ -36,10 +31,10 @@ public struct DaySuggestion: Sendable, Equatable, Identifiable {
         let titles = [40, 26, 16].map { limit in
             let name = shorten(clean, to: limit)
             return switch (others, tomorrow) {
-            case (true, false): L("Prepare for %@ at %@", table: "Today", language: language, name, clock)
-            case (true, true): L("Prepare for %@ tomorrow", table: "Today", language: language, name)
-            case (false, false): L("What do I need for %@ at %@?", table: "Today", language: language, name, clock)
-            case (false, true): L("What do I need for %@ tomorrow?", table: "Today", language: language, name)
+            case (true, false): L("Prepare for “%@” at %@", table: "Today", language: language, name, clock)
+            case (true, true): L("Prepare for “%@” tomorrow", table: "Today", language: language, name)
+            case (false, false): L("What do I need for “%@” at %@?", table: "Today", language: language, name, clock)
+            case (false, true): L("What do I need for “%@” tomorrow?", table: "Today", language: language, name)
             }
         }
         let day = words.day(event.start), span = words.span(event)

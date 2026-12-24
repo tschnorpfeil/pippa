@@ -110,7 +110,7 @@ public final class DayModel: ObservableObject {
         viewers += 1
         guard viewers == 1 else { return }
         rebuild()
-        look()
+        if reading == nil { look() }
     }
 
     public func disappear() {
@@ -118,21 +118,21 @@ public final class DayModel: ObservableObject {
         if viewers == 0 { next?.cancel(); next = nil }
     }
 
-    public func retry() { look() }
+    /// Gives up a look that hangs and starts over.
+    public func retry() { forget(); look() }
 
     // MARK: Presence
 
     private func settlePresence() {
         guard isStarted else { return }
         let something = calmNotices || source.allows(.calendar) || source.allows(.reminders)
-        let shows = TodaySettings(showsDay: choice).showsDay(calmNotices: calmNotices)
-        let now: Presence = !something ? .off : shows ? .on : choice == nil ? .asks : .off
+        let now: Presence = !something || choice == false ? .off : choice == true ? .on : .asks
         guard now != presence else { return }
         presence = now
         if now == .on { look() } else { forget() }
     }
 
-    /// Hidden means gone: no title stays in memory for a page that must not show it.
+    /// Back to the start: no title stays in memory for a page that must not show it, and a look under way counts no more.
     private func forget() {
         generation += 1
         reading?.cancel(); reading = nil; readAgain = false
@@ -149,6 +149,8 @@ public final class DayModel: ObservableObject {
         guard isStarted else { return }
         settlePresence()
         guard presence == .on, viewers > 0 else { return }
+        // Yesterday's lines never wait for today's.
+        if let facts, !calendar().isDate(facts.readAt, inSameDayAs: clock.now()) { forget() }
         guard reading == nil else { readAgain = true; return }
         generation += 1
         let turn = generation
@@ -188,12 +190,7 @@ public final class DayModel: ObservableObject {
         next?.cancel(); next = nil
         guard presence == .on, viewers > 0, let facts else { return }
         let now = clock.now(), calendar = calendar()
-        guard calendar.isDate(facts.readAt, inSameDayAs: now) else {
-            // Yesterday's facts never show as today's.
-            self.facts = nil
-            if day != nil { day = nil }
-            return
-        }
+        guard calendar.isDate(facts.readAt, inSameDayAs: now) else { return look() }
         let made = Day.make(facts, matters: matters, suggests: suggests, now: now, calendar: calendar, language: language)
         if made != day { day = made }
         if !isSettled { isSettled = true }
@@ -201,7 +198,7 @@ public final class DayModel: ObservableObject {
         next = Task { [weak self] in
             await clock.sleep(made.nextChange)
             guard !Task.isCancelled, let self else { return }
-            if calendar.isDate(clock.now(), inSameDayAs: now) { self.rebuild() } else { self.look() }
+            self.rebuild()
         }
     }
 

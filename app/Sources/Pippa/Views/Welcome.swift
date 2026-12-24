@@ -24,7 +24,10 @@ struct Welcome: View {
 
     /// Where the page starts when the day stands on it: from the window's height alone, never from what the day holds, so
     /// the greeting and the composer stay where they are while it fills in. About centred with a day of three lines.
-    static func top(in height: CGFloat) -> CGFloat { max(Space.x4, ((height - 610) / 2).rounded()) }
+    private static func top(in height: CGFloat) -> CGFloat { isLow(height) ? Space.l : max(Space.x4, ((height - 610) / 2).rounded()) }
+
+    /// In a low window the greeting is one line: the next event is what somebody opens Pippa for in the morning.
+    private static func isLow(_ height: CGFloat) -> Bool { height < 600 }
 
     private var isDownloading: Bool {
         if case .downloading = setup.state { return true }
@@ -38,7 +41,7 @@ struct Welcome: View {
                     if setup.isCheckingInitialState {
                         checkingState
                     } else {
-                        mainContent(width: geometry.size.width)
+                        mainContent(isLow: showsDay && Self.isLow(geometry.size.height))
                     }
                 }
                 .animation(Theme.arrive, value: setup.isCheckingInitialState)
@@ -68,9 +71,9 @@ struct Welcome: View {
         .transition(.opacity)
     }
 
-    private func mainContent(width: CGFloat) -> some View {
-        VStack(spacing: Space.x3) {
-            greeting
+    private func mainContent(isLow: Bool) -> some View {
+        VStack(spacing: isLow ? Space.l : Space.x3) {
+            if isLow { smallGreeting } else { greeting }
             if setup.needsAttention {
                 SetupCard(setup: setup, showsPDFHint: !hidesComposer)
                     .frame(maxWidth: Layout.cardMax)
@@ -85,23 +88,24 @@ struct Welcome: View {
             } else {
                 Composer(chat: chat, setup: setup, focusTrigger: focusTriggerState.wrappedValue)
             }
-            if setup.canAnswer && !setup.needsAttention {
-                // Keep the field in place while typing. A shortcut must never replace a draft or send its files.
-                let idle = chat.composer.isEmpty && !chat.isAnswering && chat.review == nil
-                suggestionGrid(limit: showsDay && isNarrow(width) ? 2 : WelcomeTask.limit)
-                    // The day's own suggestions arrive with it; until then their place stays empty instead of changing words.
-                    .opacity(idle && (day.presence != .on || day.isSettled) ? 1 : 0)
-                    .allowsHitTesting(idle)
-                    .accessibilityHidden(!idle)
-                    .disabled(!idle)
-                    .animation(Theme.quick, value: idle)
-                    .animation(Theme.arrive, value: day.isSettled)
-            }
             if showsDay {
-                DayCard(today: today, isNarrow: isNarrow(width))
+                DayCard(today: today)
                     .frame(maxWidth: Layout.cardMax)
                     .padding(.horizontal, Layout.gutter)
                     .transition(.opacity)
+            }
+            if setup.canAnswer && !setup.needsAttention {
+                // Keep the field in place while typing. A shortcut must never replace a draft or send its files.
+                let idle = chat.composer.isEmpty && !chat.isAnswering && chat.review == nil
+                // They stand below the day and come with it, so they never move away under the pointer.
+                let isThere = day.presence != .on || day.day != nil
+                suggestionGrid
+                    .opacity(idle && isThere ? 1 : 0)
+                    .allowsHitTesting(idle && isThere)
+                    .accessibilityHidden(!idle || !isThere)
+                    .disabled(!idle || !isThere)
+                    .animation(Theme.quick, value: idle)
+                    .animation(Theme.arrive, value: isThere)
             }
         }
         .animation(Theme.arrive, value: setup.needsAttention)
@@ -124,6 +128,14 @@ struct Welcome: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: 440)
             }
+        }
+        .padding(.horizontal, Space.x4)
+    }
+
+    private var smallGreeting: some View {
+        HStack(spacing: Space.ml) {
+            PippaMark(size: 28, state: .ruht)
+            Text(T("How can I help you today?", table: "App")).font(Typo.headline).foregroundStyle(Theme.ink)
         }
         .padding(.horizontal, Space.x4)
     }
@@ -191,23 +203,18 @@ struct Welcome: View {
         chat.send()
     }
 
-    /// One column: every line of the day needs two, and the shortcuts stand below each other.
-    private func isNarrow(_ width: CGFloat) -> Bool { width < 560 }
-
-    private func suggestionGrid(limit: Int) -> some View {
-        let fromDay = day.presence == .on && !settingsModel.isRestrictedOnline ? day.day?.suggestions ?? [] : []
+    /// The fixed list; with the day on the page two at most, one of them the day's own.
+    private var suggestionGrid: some View {
+        let hasDay = day.presence == .on, fromDay = hasDay ? day.day?.suggestion : nil
         let tasks = WelcomeTask.suggestions(sharing: settingsModel.isRestrictedOnline ? settingsModel.inferenceSettings.sharing : nil,
-                                            frontApp: chat.frontApp, fromDay: fromDay.count + WelcomeTask.limit - limit)
-        // What is open in front comes first, then the day, then what always helps.
-        let front = tasks.prefix { $0 == .openEmail || $0 == .openPage }
+                                            frontApp: chat.frontApp, limit: !hasDay ? WelcomeTask.limit : fromDay == nil ? 2 : 1)
         return LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: Space.m)], spacing: Space.m) {
-            ForEach(front, id: \.self) { suggestion($0) }
-            ForEach(fromDay) { found in
-                SuggestionButton(symbol: found.kind == .reminders ? "checklist" : found.kind == .meeting ? "person.2" : "calendar", titles: found.titles) {
-                    askNow(found.question)
+            if let fromDay {
+                SuggestionButton(symbol: fromDay.kind == .reminders ? "checklist" : fromDay.kind == .meeting ? "person.2" : "calendar", titles: fromDay.titles) {
+                    askNow(fromDay.question)
                 }
             }
-            ForEach(tasks.dropFirst(front.count), id: \.self) { suggestion($0) }
+            ForEach(tasks, id: \.self) { suggestion($0) }
         }
         .frame(maxWidth: Layout.cardMax)
         .padding(.horizontal, Layout.gutter)

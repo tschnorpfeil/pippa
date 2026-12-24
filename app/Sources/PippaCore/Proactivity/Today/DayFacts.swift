@@ -1,3 +1,4 @@
+import EventKit
 import Foundation
 
 /// Where the day comes from. It can say what macOS has already allowed and read that; it has no way to ask for more.
@@ -13,12 +14,14 @@ public protocol DaySource: Sendable {
 public final class SystemDaySource: DaySource, @unchecked Sendable {
     /// Far above a busy day, so nothing is cut before the lines are chosen.
     static let limit = 1000
-    private let eventKit = EventKitBridge()
+    private let eventKit: EventKitBridge
     private let lock = NSLock()
     /// What macOS allowed at the last read.
     private var known: Set<Integration> = []
+    private var isReading = false
 
-    public init() {}
+    /// `standIn`: checks only, instead of the person's calendars.
+    public init(standIn: EKEventStore? = nil) { eventKit = EventKitBridge(standIn: standIn) }
 
     /// A store opened before Reminders was allowed stays blind to them, so a new permission gets a new store.
     private func open() {
@@ -35,7 +38,16 @@ public final class SystemDaySource: DaySource, @unchecked Sendable {
 
     public func events(in interval: DateInterval) async throws -> [CalendarEvent] {
         open()
-        return try eventKit.read(interval, limit: Self.limit, refreshing: false).events
+        // A store whose last read never came back may never answer again.
+        lock.withLock { if isReading { eventKit.renew() }; isReading = true }
+        // Waits for macOS on a thread of its own, so a calendar that hangs takes none from the rest of the app.
+        return try await withCheckedThrowingContinuation { done in
+            DispatchQueue.global(qos: .userInitiated).async { [self] in
+                let found = Result { try eventKit.read(interval, limit: Self.limit, refreshing: false).events }
+                lock.withLock { isReading = false }
+                done.resume(with: found)
+            }
+        }
     }
 
     public func reminders(dueBefore: Date) async throws -> [ReminderItem] {

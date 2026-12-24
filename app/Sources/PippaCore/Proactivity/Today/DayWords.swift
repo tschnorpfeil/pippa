@@ -30,12 +30,10 @@ struct DayWords {
         switch key {
         case .allDay: L("All day", table: "Today", language: language)
         case .dueToday: L("Due today", table: "Today", language: language)
-        case .newDocument: L("New document", table: "Today", language: language)
-        case .newDocuments: L("New documents", table: "Today", language: language)
         case .inForYou: L("In For You", table: "Today", language: language)
         }
     }
-    enum Fixed { case allDay, dueToday, newDocument, newDocuments, inForYou }
+    enum Fixed { case allDay, dueToday, inForYou }
 
     func dueToday(_ count: Int) -> String {
         count == 1 ? L("1 due today", table: "Today", language: language) : L("%lld due today", table: "Today", language: language, count)
@@ -60,6 +58,12 @@ struct DayWords {
     func span(_ event: CalendarEvent) -> String {
         event.end > event.start && calendar.isDate(event.end, inSameDayAs: event.start) ? "\(clock(event.start))–\(clock(event.end))" : clock(event.start)
     }
+
+    /// The end of something that began on an earlier day.
+    func until(_ end: Date, today: Date) -> String { L("Until %@", table: "Today", language: language, moment(end, today: today)) }
+
+    /// The time when it is today, else the day.
+    func moment(_ date: Date, today: Date) -> String { calendar.isDate(date, inSameDayAs: today) ? clock(date) : day(date) }
 
     func tomorrow(_ start: Date) -> String { L("Tomorrow %@", table: "Today", language: language, clock(start)) }
     func dueAt(_ due: Date) -> String { L("Due at %@", table: "Today", language: language, clock(due)) }

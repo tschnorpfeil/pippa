@@ -42,6 +42,8 @@ struct MorningPageView<Header: View>: View {
         .overlay(alignment: .bottom) { undoBar }
         .background(KeyCatcher { event in
             guard let key = MorningDesk.key(for: event) else { return false }
+            // Held down, a key answers one item, not one after another; only the arrows go on.
+            if event.isARepeat, key != .next, key != .previous { return true }
             return desk.press(key) { MatterActions(matter: $0, coordinator: coordinator, canRun: canRun).main.run() }
         })
         .onDisappear { desk.leave() }
@@ -65,7 +67,7 @@ struct MorningPageView<Header: View>: View {
             part("needs", T("Needs you", table: "Today"), page.needsYou, isNarrow)
             part("prepared", T("Prepared for you", table: "Today"), page.prepared, isNarrow)
             watching
-            if !coordinator.snoozedMatters.isEmpty { later.padding(.top, Space.l).deskRow() }
+            if !coordinator.snoozedMatters.isEmpty { later.padding(.top, Space.xs).deskRow() }
         }
     }
 
@@ -125,29 +127,23 @@ struct MorningPageView<Header: View>: View {
 
     // MARK: What she watches
 
+    /// One line that leads to the routines, and says when one of them didn't work.
     @ViewBuilder private var watching: some View {
         let routines = coordinator.routines.filter(\.enabled)
+        let failed = routines.filter { $0.lastOutcome == .failed && !coordinator.runningRoutineIDs.contains($0.id) }.count
         if !routines.isEmpty {
-            sectionTitle(T("Pippa is watching", table: "Today"))
-            VStack(spacing: 0) {
-                ForEach(Array(routines.enumerated()), id: \.element.id) { index, routine in
-                    if index > 0 { SettingsDivider() }
-                    let running = coordinator.runningRoutineIDs.contains(routine.id), failed = routine.lastOutcome == .failed && !running
-                    HStack(spacing: Space.ml) {
-                        Image(systemName: failed ? "exclamationmark.triangle" : RoutineUI.icon(routine.template))
-                            .font(Typo.callout.weight(.medium)).foregroundStyle(failed ? Theme.need : Theme.ink2).frame(width: 18)
-                            .accessibilityHidden(true)
-                        Text(RoutineUI.displayTitle(for: routine)).font(Typo.callout).foregroundStyle(Theme.ink).lineLimit(1)
-                        Spacer(minLength: Space.m)
-                        Text(RoutineUI.status(routine, running: running))
-                            .font(Typo.footnote).foregroundStyle(failed ? Theme.need : Theme.ink2).monospacedDigit().lineLimit(1)
-                        if failed { ActionPill(title: T("Try Again", table: "App")) { coordinator.runRoutineNow(routine.id) } }
+            Button(action: showRoutines) {
+                HStack(spacing: Space.s) {
+                    Text(T("Pippa is watching (%lld)", table: "Today", routines.count))
+                    if failed > 0 {
+                        Label(T("%lld didn’t work last time", table: "Today", failed), systemImage: "exclamationmark.triangle").foregroundStyle(Theme.need)
                     }
-                    .padding(.horizontal, Space.card).frame(minHeight: 38)
-                    .accessibilityElement(children: .contain)
+                    Image(systemName: "chevron.right").font(Typo.caption.weight(.semibold)).accessibilityHidden(true)
                 }
+                .quietLine()
             }
-            .surface()
+            .buttonStyle(.plain)
+            .padding(.top, Space.l)
             .deskRow()
         }
     }
@@ -158,13 +154,12 @@ struct MorningPageView<Header: View>: View {
         VStack(alignment: .leading, spacing: Space.m) {
             Button { withAnimation(Theme.arrive) { laterOpen.wrappedValue.toggle() } } label: {
                 HStack(spacing: Space.s) {
-                    Text(T("Snoozed (%lld)", table: "Views", coordinator.snoozedMatters.count)).monospacedDigit()
+                    Text(T("Snoozed (%lld)", table: "Views", coordinator.snoozedMatters.count))
                     Image(systemName: "chevron.right").font(Typo.caption.weight(.semibold))
                         .rotationEffect(.degrees(laterOpen.wrappedValue ? 90 : 0))
                         .accessibilityHidden(true)
                 }
-                .font(Typo.callout.weight(.medium)).foregroundStyle(Theme.ink2)
-                .contentShape(Rectangle())
+                .quietLine()
             }
             .buttonStyle(.plain)
             .accessibilityValue(laterOpen.wrappedValue ? T("Open", table: "Today") : T("Closed", table: "Today"))
@@ -233,6 +228,11 @@ private extension View {
             .listRowBackground(Color.clear)
     }
 
+    /// A line below the items that opens something.
+    func quietLine() -> some View {
+        font(Typo.callout.weight(.medium)).monospacedDigit().foregroundStyle(Theme.ink2).contentShape(Rectangle())
+    }
+
     /// `raised` without its shadow: a list cuts it off at the edge of the row.
     func surface(lifted: Bool = false) -> some View {
         let shape = RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
@@ -271,11 +271,13 @@ struct MatterActions {
             main = ask(T("Explain simply", table: "Views"), T("Explain this document in plain words and tell me if I need to do anything.", table: "Views"))
             others = [ask(T("Find deadlines", table: "Views"), T("Find any dates, deadlines, amounts due, or notice periods in this document.", table: "Views")), open]
         } else if let link = Self.meetingLink(matter, coordinator) {
-            let known = UpcomingMeetingPrepBuilder.isKnownMeetingService(link.host() ?? "")
-            main = Action(title: known ? T("Join", table: "Today") : T("Open Link", table: "Today"), hint: T("Opens %@", table: "Today", link.host() ?? "")) {
+            // Anyone can put a link into an invitation: only a service Pippa knows gets the main button.
+            let isKnown = UpcomingMeetingPrepBuilder.isKnownMeetingService(link.host() ?? "")
+            let join = Action(title: isKnown ? T("Join", table: "Today") : T("Open Link", table: "Today"), hint: T("Opens %@", table: "Today", link.host() ?? "")) {
                 NSWorkspace.shared.open(link)
             }
-            others = [open]
+            main = isKnown ? join : open
+            others = isKnown ? [open] : [join]
         } else if coordinator.ownerRoutine(for: matter)?.executionMode == .prepareForChat {
             main = Action(title: T("Ask Pippa", table: "App")) { coordinator.openInChat(matter, autoSend: canRun, surface: .panel) }
             others = []

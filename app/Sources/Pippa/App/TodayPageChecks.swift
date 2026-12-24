@@ -20,9 +20,11 @@ enum TodayPageChecks {
         Snapshots.reset()
         await speed(check, folder)
         await stillness(check, folder)
+        await room(check)
         await keys(check)
         await desk(check, folder)
         await offer(check, folder)
+        await onlineAI(check, folder)
         Snapshots.reset()
         return failures == 0 ? 0 : 1
     }
@@ -87,6 +89,21 @@ enum TodayPageChecks {
         return ((root as? V).map { [$0] } ?? []) + root.subviews.flatMap { views(type, in: $0) }
     }
 
+    /// What VoiceOver finds in the window, each with its place there (as in `SidePanelChecks`).
+    private static func elements(in window: NSWindow) -> [(label: String, frame: NSRect)] {
+        NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true as NSNumber, with: "AXEnhancedUserInterface")
+        func get(_ object: NSObject, _ name: String) -> Any? { object.responds(to: NSSelectorFromString(name)) ? object.value(forKey: name) : nil }
+        var seen: Set<ObjectIdentifier> = [], open: [NSObject] = [window.contentView].compactMap(\.self), found: [(label: String, frame: NSRect)] = []
+        while let object = open.popLast() {
+            guard seen.insert(ObjectIdentifier(object)).inserted else { continue }
+            let words = ["accessibilityLabel", "accessibilityValue"].compactMap { get(object, $0) as? String }.first { !$0.isEmpty }
+            if let words, let frame = get(object, "accessibilityFrame") as? NSRect, !frame.isEmpty { found.append((words, window.convertFromScreen(frame))) }
+            open += (object as? NSView)?.subviews ?? []
+            open += ((get(object, "accessibilityChildren") as? [Any]) ?? []).compactMap { $0 as? NSObject }
+        }
+        return found
+    }
+
     private static func holds(_ condition: () -> Bool) async -> Bool {
         for _ in 0..<400 {
             if condition() { return true }
@@ -149,6 +166,45 @@ enum TodayPageChecks {
                 window.orderOut(nil); window.contentView = nil
             }
         }
+    }
+
+    /// The day stands right under the composer with its next event in sight, and nothing takes a title's room.
+    private static func room(_ check: Check) async {
+        let now = Calendar.current.date(bySettingHour: 13, minute: 55, second: 0, of: Date()) ?? Date()
+        func show(_ title: String, url: String, location: String? = nil) {
+            let start = now.addingTimeInterval(300)
+            let event = CalendarEvent(id: "e", title: title, start: start, end: start.addingTimeInterval(3600), calendar: "Work", location: location, url: url)
+            let facts = DayFacts(events: .items([event]), reminders: .items((0..<3).map { ReminderItem(id: "\($0)", title: "Reminder \($0)", list: "Home", due: now) }), readAt: now)
+            TodayModel.shared.day.show(.on, day: Day.make(facts, matters: [matter("Brief", .morningBrief), matter("Bill", .watchedFile)], now: now, calendar: .current, language: "en"))
+        }
+        func look(_ size: NSSize, _ read: ([(label: String, frame: NSRect)]) -> Void) async {
+            let window = window(ChatView(chat: .shared, setup: .shared), size)
+            _ = await holds { elements(in: window).contains { $0.label == T("My week ahead", table: "App") || $0.label.contains("“") } }
+            read(elements(in: window))
+            window.orderOut(nil); window.contentView = nil
+        }
+        show("Team meeting", url: "https://zoom.us/j/1")
+        for size in [NSSize(width: 900, height: 480), NSSize(width: 1240, height: 860)] {
+            await look(size) { found in
+                let name = "\(Int(size.width))×\(Int(size.height))"
+                let send = found.first { $0.label == T("Send", table: "App") }?.frame
+                let join = found.first { $0.label == T("Join", table: "Today") + ", Team meeting" }?.frame
+                let prepare = found.first { $0.label.hasPrefix("Prepare for “Team meeting”") }?.frame
+                guard let send, let join, let prepare else { return check(false, "\(name): the next event, its Join and one question about it are on the page") }
+                check(join.minY >= 0 && join.maxY < send.minY && prepare.maxY < join.minY, "\(name): the next event with Join is in sight under the composer, the questions below it")
+                let fixed = [T("Emails to answer", table: "App"), T("Explain a letter or bill…", table: "App"), T("My week ahead", table: "App"), T("Photos into 1 PDF…", table: "App")]
+                check(found.filter { fixed.contains($0.label) }.count == 1, "\(name): beside it one question from the fixed list")
+            }
+        }
+        let long = "Quarterly planning with the whole product organisation"
+        for (host, place) in [("https://a-very-long-name-of-a-practice.example/x", nil), ("", "Primary School at the Old Market, Assembly Hall, Entrance B")] {
+            show(long, url: host, location: place)
+            await look(NSSize(width: 900, height: 700)) { found in
+                let title = found.first { $0.label == long }?.frame.width ?? 0
+                check(title > 300, "a long \(place == nil ? "host" : "place") leaves the title its room (\(Int(title)) pt)")
+            }
+        }
+        Snapshots.reset()
     }
 
     // MARK: For You
@@ -298,6 +354,24 @@ enum TodayPageChecks {
         check(!FileManager.default.fileExists(atPath: file.path), "nothing is counted before the app has started (snapshots, checks, --ask)")
         today.start()
 
+        // What the chat itself says about a message: with a file, the first one, a later one.
+        let numbers = base.appendingPathComponent("numbers.pdf")
+        chat.startForCheck = { _, _, _ in }
+        for index in 0..<4 {
+            stand.now = day(index)
+            chat.showSample([], current: nil, answering: false)
+            chat.submit(ShareComposer(text: "Explain all the numbers", files: [numbers]))
+            conversation("a")
+            chat.submit(ShareComposer(text: "And the day after tomorrow"))
+            try? await Task.sleep(for: .milliseconds(60))
+        }
+        check(!FileManager.default.fileExists(atPath: file.path), "a message with a file or inside a conversation is not counted")
+        chat.showSample([], current: nil, answering: false)
+        chat.submit(ShareComposer(text: "Which trains go to the airport"))
+        check(await holds { FileManager.default.fileExists(atPath: file.path) }, "one that opens a conversation is")
+        try? FileManager.default.removeItem(at: file)
+        chat.startForCheck = nil
+
         // None of these is a habit: a file, a later message, a question For You prepared, a routine in the person's own words.
         today.prepared("What changes for my Friday?")
         for index in 0..<4 {
@@ -330,6 +404,17 @@ enum TodayPageChecks {
         if let offer = today.offer {
             let form = RoutineForm(seed: .learned(offer.question, offer.schedule))
             check(form.trigger == .schedule(offer.schedule) && form.instruction == question && form.canSave, "and the editor opens ready to save")
+            // This routine only brings the question back, so neither the bar nor the editor may promise an answer.
+            TodayModel.shared.showForSnapshot(offer: offer)
+            let bar = window(LearnedRoutineBar(chat: chat), NSSize(width: 700, height: 80))
+            let words = elements(in: bar).map(\.label).joined(separator: "\n")
+            bar.orderOut(nil); bar.contentView = nil
+            var quiet = form
+            quiet.executionMode = .localAIReadOnly
+            check(form.routine(language: "en").executionMode == .prepareForChat && words.contains("bring the question back") && !words.contains("ready for you")
+                  && form.outcome.contains("your question waits") && quiet.outcome.contains("without the web"),
+                  "the offer and the editor say what the routine does: it brings the question back, and the AI on this Mac has no web")
+            TodayModel.shared.showForSnapshot()
         }
         await ask("Thanks, and on Sunday", on: 2, opens: false)
         check(today.offer == nil, "it goes with the next message")
@@ -348,5 +433,26 @@ enum TodayPageChecks {
         let again = counts()
         today.setLearnsRoutines(false)
         check(again && !counts() && PippaSettings.load(from: base).today?.learnsRoutines == false, "the switch deletes the counts before it returns and is remembered")
+        chat.onSend = nil
+    }
+
+    /// An online AI that may not read this Mac can't answer a question about the day, so none is offered.
+    private static func onlineAI(_ check: Check, _ folder: URL) async {
+        let base = folder.appendingPathComponent("online", isDirectory: true)
+        try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        try? TodaySettings(showsDay: true).save(to: base)
+        let model = PiModelSelection(providerID: "openai", modelID: "gpt-fixture", providerName: "OpenAI"), online = ShareDestination(model, recipient: "account-a")
+        var settings = InferenceSettings(piModel: model)
+        SettingsModel.shared.showForSnapshot(settings, destination: online)
+        let today = TodayModel(day: DayModel(source: FullCalendar(), language: "en"), directory: base, key: NoKeychain())
+        today.start()
+        today.day.appear()
+        let arrived = await holds { today.day.day != nil }
+        check(arrived && today.day.day?.suggestion == nil && today.day.day?.lines.isEmpty == false, "beside an online AI without Mac access the day suggests nothing")
+        settings.macAccess = online
+        SettingsModel.shared.showForSnapshot(settings, destination: online)
+        check(await holds { today.day.day?.suggestion != nil }, "with Mac access it does")
+        today.day.disappear()
+        ChatModel.shared.onSend = nil
     }
 }

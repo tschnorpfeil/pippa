@@ -57,6 +57,12 @@ final class TodayModel: ObservableObject {
         chat.$isAnswering.map { _ in () }.merge(with: chat.$currentID.map { _ in () }, window)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] in MainActor.assumeIsolated { self?.offerIfSeen() } }.store(in: &watches)
+        chat.onSend = { [weak self] in self?.sent($0, withFiles: $1, opensConversation: $2, in: $3) }
+        NotificationCenter.default.publisher(for: .NSCalendarDayChanged).map { _ in () }.prepend(())
+            .sink { [learned, now] in
+                let now = now()
+                Task { await learned.tidy(now: now, calendar: .autoupdatingCurrent) }
+            }.store(in: &watches)
         day.start()
     }
 
@@ -67,8 +73,7 @@ final class TodayModel: ObservableObject {
     func setLearnsRoutines(_ on: Bool) {
         change { $0.learnsRoutines = on }
         if !on { waiting = nil; offer = nil }
-        guard isStarted else { return }
-        Task { await learned.setOn(on) }
+        if isStarted { learned.setOn(on) }
     }
 
     private func change(_ change: (inout TodaySettings) -> Void) {
@@ -110,7 +115,7 @@ final class TodayModel: ObservableObject {
     /// Written down as offered first, then shown: whatever happens next, it never comes a second time.
     private func offerIfSeen() {
         guard let (found, conversation) = waiting, offer == nil, !chat.isAnswering, chat.currentID == conversation, isInFront(),
-              chat.current?.messages.last?.role == .assistant else { return }
+              let answer = chat.current?.messages.last, answer.role == .assistant, answer.error == nil, answer.stopped != true else { return }
         waiting = nil
         Task {
             guard await learned.settle(found), settings.learnsRoutines else { return }
