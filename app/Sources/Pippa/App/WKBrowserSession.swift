@@ -176,7 +176,7 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
     var resolvesToPrivateAddress: @Sendable (String) async -> Bool = { await PippaMCPBrowserTool.resolvesToPrivateAddress($0) }
 
     /// Where the local tabs keep cookies and sign-ins; checks bring one of their own that remembers nothing.
-    private let localStore: WKWebsiteDataStore
+    let localStore: WKWebsiteDataStore
 
     private init(onlineConfiguration: WKWebViewConfiguration? = nil, localStore: WKWebsiteDataStore = .default()) {
         self.onlineConfiguration = onlineConfiguration

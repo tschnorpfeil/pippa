@@ -341,7 +341,7 @@ extension WKBrowserSession {
     }
 
     /// Without its view a page that hangs would go on turning in a process of its own. WebKit has no public word for ending it.
-    private func end(_ view: WKWebView) {
+    func end(_ view: WKWebView) {
         let end = Selector(("_killWebContentProcessAndResetState"))
         if view.responds(to: end) { view.perform(end) }
     }
