@@ -7,7 +7,7 @@
 /* The day on the start page */
 "Today" = "Today";
 "Looking at your day…" = "Looking at your day…";
-"Hide my day from the start page" = "Hide my day from the start page";
+"Hide My Day" = "Hide My Day";
 "Start with your day?" = "Start with your day?";
 "Your next event, due reminders and new documents would stand here, with their titles. Everything stays on this Mac." = "Your next event, due reminders and new documents would stand here, with their titles. Everything stays on this Mac.";
 "Show My Day" = "Show My Day";
@@ -40,17 +40,22 @@
 "“%@” is no longer where Pippa found it." = "“%@” is no longer where Pippa found it.";
 
 /* A question that comes back */
-"You asked this on three days. Should Pippa bring the question back regularly? One click asks it." = "You asked this on three days. Should Pippa bring the question back regularly? One click asks it.";
+"You asked this on three days. Should Pippa bring the question back regularly?" = "You asked this on three days. Should Pippa bring the question back regularly?";
 "Make It a Routine…" = "Make It a Routine…";
 "Pippa won’t offer this question again" = "Pippa won’t offer this question again";
 "Pippa brings back" = "Pippa brings back";
-"When it is time, your question waits in For You. One click asks it." = "When it is time, your question waits in For You. One click asks it.";
+"At that time your question waits in For You. Click it and Pippa answers." = "At that time your question waits in For You. Click it and Pippa answers.";
 "When it is time, the AI on this Mac answers, without the web. Nothing is sent or changed." = "When it is time, the AI on this Mac answers, without the web. Nothing is sent or changed.";
 "The AI on this Mac answers in the background from your mail, calendar, reminders, and files, without sending or changing anything. Pippa can’t look things up on the web then." = "The AI on this Mac answers in the background from your mail, calendar, reminders, and files, without sending or changing anything. Pippa can’t look things up on the web then.";
 
 /* Settings */
 "Start page" = "Start page";
 "Show my day" = "Show my day";
-"Your next events with time and place, due reminders, new documents and what waits in For You, all with their titles. Anyone who sees your screen can read them. Pippa shows only what macOS already lets her read, and it stays on this Mac." = "Your next events with time and place, due reminders, new documents and what waits in For You, all with their titles. Anyone who sees your screen can read them. Pippa shows only what macOS already lets her read, and it stays on this Mac.";
+"Shows your next events, due reminders and new documents on the start page." = "Shows your next events, due reminders and new documents on the start page.";
 "Suggest routines" = "Suggest routines";
-"When you ask the same thing on three days, Pippa offers once to bring the question back regularly. To notice, she keeps a scrambled code of each question with day and time on this Mac for four weeks, never the words. Turning this off deletes that record; only which offers you have seen stays, so none comes twice." = "When you ask the same thing on three days, Pippa offers once to bring the question back regularly. To notice, she keeps a scrambled code of each question with day and time on this Mac for four weeks, never the words. Turning this off deletes that record; only which offers you have seen stays, so none comes twice.";
+"When you ask the same thing on three days, Pippa offers to bring it back." = "When you ask the same thing on three days, Pippa offers to bring it back.";
+"More" = "More";
+"What Pippa brings back" = "What Pippa brings back";
+"Your question" = "Your question";
+"They stand there with their titles, and anyone who sees your screen can read them. Pippa shows only what macOS already lets her read." = "They stand there with their titles, and anyone who sees your screen can read them. Pippa shows only what macOS already lets her read.";
+"To notice, Pippa keeps a scrambled code of each question with day and time on this Mac for four weeks, never your words. Turning this off deletes that record; only which offers you have seen stays, so none comes twice." = "To notice, Pippa keeps a scrambled code of each question with day and time on this Mac for four weeks, never your words. Turning this off deletes that record; only which offers you have seen stays, so none comes twice.";

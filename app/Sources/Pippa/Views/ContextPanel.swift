@@ -68,7 +68,7 @@ struct ContextPanel: View {
                                  side: .remove { chat.along.quotes.removeAll { $0 == quote } })
                     }
                     if let skill { PanelRow(symbol: "wand.and.stars", title: skill.title, detail: T("Skill", table: "Composer"), side: .remove { chat.along.skill = nil }) }
-                    if let front { PanelRow(symbol: "macwindow", title: T("Looking at %@", table: "App", front), side: .remove { chat.frontApp = nil }) }
+                    if let front { PanelRow(symbol: "macwindow", title: T("You were in %@", table: "App", front), side: .remove { chat.frontApp = nil }) }
                 }
                 if settings.isRestrictedOnline { note(T("You check each part before it leaves this Mac.", table: "Composer")) }
             }

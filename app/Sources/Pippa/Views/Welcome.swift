@@ -229,16 +229,16 @@ struct Welcome: View {
     @ViewBuilder private func suggestion(_ task: WelcomeTask) -> some View {
         switch task {
         case .openEmail:
-            SuggestionButton(symbol: "envelope.open", titles: [T("Summarize this email", table: "App")]) {
-                askNow(T("Summarize the email I have open in Mail and tell me if anything needs a reply.", table: "Island"))
+            SuggestionButton(symbol: "envelope.open", titles: [T("Summarize this mail", table: "App")]) {
+                askNow(T("Summarize the mail I have open in Mail and tell me if anything needs a reply.", table: "Island"))
             }
         case .openPage:
             SuggestionButton(symbol: "safari", titles: [T("Summarize this page", table: "App")]) {
                 askNow(T("Summarize the web page I have open in Safari.", table: "Island"))
             }
         case .unansweredEmails:
-            SuggestionButton(symbol: "envelope", titles: [T("Emails to answer", table: "App")]) {
-                askNow(T("Which emails still need a reply from me?", table: "App"))
+            SuggestionButton(symbol: "envelope", titles: [T("Mails to answer", table: "App")]) {
+                askNow(T("Which mails still need a reply from me?", table: "App"))
             }
         case .week:
             SuggestionButton(symbol: "calendar", titles: [T("My week ahead", table: "App")]) {
@@ -261,7 +261,7 @@ struct Welcome: View {
                 focusTriggerState.wrappedValue &+= 1
             }
         case .selectedEmail:
-            SuggestionButton(symbol: "envelope", titles: [T("Check the email selected in Mail…", table: "App")]) { chat.share(.mail) }
+            SuggestionButton(symbol: "envelope", titles: [T("Check the mail selected in Mail…", table: "App")]) { chat.share(.mail) }
         }
     }
 }

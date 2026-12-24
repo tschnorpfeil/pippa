@@ -730,7 +730,7 @@ private func runQuestionDigestChecks() {
         let no = ["yes", "Danke!", "Hallo Pippa", "Good morning", "Guten Morgen, Pippa", "ok", "ok danke", "Summarize this email", "Was steht in diesem Brief?", "What does this mean?",
                   "Fass das zusammen", "What does it say?", "Try again", "Explain that to me", "Und nochmal bitte", "Was steht da drin?", "Translate the letter", "Fass die Mail zusammen",
                   "Was meint er damit?", "Is that right?", "Go on", "Mach weiter", "The second one please", "Übersetz das Dokument", "Schreib ihm eine Antwort",
-                  "Summarize the web page I have open in Safari.", "Summarize the email I have open in Mail and tell me if anything needs a reply.",
+                  "Summarize the web page I have open in Safari.", "Summarize the mail I have open in Mail and tell me if anything needs a reply.",
                   String(repeating: "long text ", count: 40), "12 34", ""]
         let yes = ["Weather tomorrow", "What's on my calendar this week?", "Was steht diese Woche an?", "Wetter morgen", "Gibt es neue Mails?", "Are there new emails?",
                    "Will it rain tomorrow?", "Wird es morgen regnen?", "Wie wird das Wetter morgen?", "Which emails are there that need a reply?", "Which trains go to the airport"]

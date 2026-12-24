@@ -53,7 +53,7 @@
 	<key>LSMinimumSystemVersion</key>
 	<string>26.2</string>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>When you ask, Pippa reads the email you selected in Mail and the table you’re looking at in Excel, opens Numbers tables you give her to read them, and searches your photos and notes. Nothing is sent without your approval.</string>
+	<string>When you ask, Pippa reads the mail you selected in Mail and the table you’re looking at in Excel, opens Numbers tables you give her to read them, and searches your photos and notes. Nothing is sent without your approval.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>When you ask, Pippa reads your appointments for the period you ask about, and adds deadlines from your letters to Calendar, which it can remove again.</string>
 	<key>NSContactsUsageDescription</key>

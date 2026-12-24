@@ -256,13 +256,13 @@ struct RunReceiptRow: View {
             if s.unclear > 0 {
                 let moved = s.checked
                 if moved == 0 {
-                    let unclear = s.unclear == 1 ? T("1 email needs checking", table: "App") : T("%lld emails need checking", table: "App", s.unclear)
+                    let unclear = s.unclear == 1 ? T("1 mail needs checking", table: "App") : T("%lld mails need checking", table: "App", s.unclear)
                     return (undoParts.joined(separator: ", "), unclear)
                 }
-                let base = moved == 1 ? T("1 email moved", table: "App") : T("%lld emails moved", table: "App", moved)
+                let base = moved == 1 ? T("1 mail moved", table: "App") : T("%lld mails moved", table: "App", moved)
                 return (([base] + undoParts).joined(separator: ", "), needsCheckingLabel(s.unclear))
             }
-            let base = s.changes == 1 ? T("1 email moved", table: "App") : T("%lld emails moved", table: "App", s.changes)
+            let base = s.changes == 1 ? T("1 mail moved", table: "App") : T("%lld mails moved", table: "App", s.changes)
             return (([base] + undoParts).joined(separator: ", "), nil)
         }
         if s.unclear > 0 {

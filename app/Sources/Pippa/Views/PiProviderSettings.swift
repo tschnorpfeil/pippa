@@ -418,13 +418,13 @@ struct ProviderLoginSheet: View {
                 Button(T("Open sign-in page", table: "Settings")) { NSWorkspace.shared.open(url) }.pippa(.secondary)
             }
             if let prompt = provider.prompt {
-                Text(Self.plain(prompt.message)).fixedSize(horizontal: false, vertical: true)
+                Text(Self.plain(prompt.message, T("Access key", table: "Settings"))).fixedSize(horizontal: false, vertical: true)
                 if prompt.type == "select" {
                     ForEach(prompt.options ?? []) { option in
                         Button(option.label) { provider.respond(option.id) }.pippa(.secondary)
                     }
                 } else if prompt.type == "secret" {
-                    SecureField(Self.plain(prompt.placeholder), text: answerState.projectedValue)
+                    SecureField(Self.plain(prompt.placeholder, T("Enter access key…", table: "Settings")), text: answerState.projectedValue)
                         .textFieldStyle(.roundedBorder)
                         .onSubmit(submit)
                 } else {
@@ -443,7 +443,7 @@ struct ProviderLoginSheet: View {
                 Spacer()
                 Button(T("Cancel", table: "Settings")) { answer = ""; provider.cancel() }
                     .keyboardShortcut(.cancelAction)
-                    .pippa(.quiet)
+                    .pippa(.secondary)
                 if let prompt = provider.prompt, prompt.type != "select" {
                     Button(T("Continue", table: "Settings"), action: submit)
                         .pippa(.primary)
@@ -460,9 +460,9 @@ struct ProviderLoginSheet: View {
     }
 
     /// Pi's own words, except its many forms of "Enter OpenRouter API key": those in the app's language and Pippa's word.
-    static func plain(_ text: String?) -> String {
+    static func plain(_ text: String?, _ key: String) -> String {
         guard let text else { return "" }
-        return text.hasSuffix("API key") ? T("Enter access key…", table: "Settings") : text
+        return text.hasSuffix("API key") ? key : text
     }
 
     private func submit() {

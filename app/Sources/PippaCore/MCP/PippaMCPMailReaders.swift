@@ -44,7 +44,7 @@ extension PippaMCPTools {
             let selected = try await host.integrations.selectedMail()
             guard MailReadScope.current?.live != false else { return Self.mailCancelled }
             guard let mail = selected else {
-                return blocked("nothing_selected", L("No email is selected in Mail. Select one and ask again.", table: "MCP"))
+                return blocked("nothing_selected", L("No mail is selected in Mail. Select one and ask again.", table: "MCP"))
             }
             let strictLocator = mail.locator.flatMap {
                 MailLocator(account: $0.account, path: $0.path, mailID: $0.mailID, accountID: $0.accountID, strict: true)
@@ -81,7 +81,7 @@ extension PippaMCPTools {
             else { found = try await host.integrations.findMail(subject: subject, sender: sender) }
             guard MailReadScope.current?.live != false else { return Self.mailCancelled }
             guard let mail = found else {
-                return blocked("not_found", L("I couldn’t find this email in the inbox.", table: "MCP"))
+                return blocked("not_found", L("I couldn’t find this mail in the inbox.", table: "MCP"))
             }
             return mailResult(mail, source: "Mail on this Mac (email from the inbox)")
         } catch is MailLookupAmbiguous {

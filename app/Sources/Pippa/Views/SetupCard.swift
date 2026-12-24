@@ -132,10 +132,10 @@ struct SetupCard: View {
                     .foregroundStyle(Theme.ink2)
                     .fixedSize(horizontal: false, vertical: true)
                 FlowRow(spacing: Space.m, maxItemWidth: 260) {
+                    ActionPill(title: T("Check Again", table: "App")) { setup.begin() }
                     ActionPill(title: T("Open Storage Settings…", table: "App"), primary: true) {
                         NSWorkspace.shared.open(Self.storageSettingsURL)
                     }
-                    ActionPill(title: T("Check Again", table: "App")) { setup.begin() }
                 }
                 if showsOnlineOption {
                     SettingsDivider()

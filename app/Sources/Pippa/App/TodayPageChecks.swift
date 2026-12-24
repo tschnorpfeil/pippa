@@ -192,7 +192,7 @@ enum TodayPageChecks {
                 let prepare = found.first { $0.label.hasPrefix("Prepare for “Team meeting”") }?.frame
                 guard let send, let join, let prepare else { return check(false, "\(name): the next event, its Join and one question about it are on the page") }
                 check(join.minY >= 0 && join.maxY < send.minY && prepare.maxY < join.minY, "\(name): the next event with Join is in sight under the composer, the questions below it")
-                let fixed = [T("Emails to answer", table: "App"), T("Explain a letter or bill…", table: "App"), T("My week ahead", table: "App"), T("Photos into 1 PDF…", table: "App")]
+                let fixed = [T("Mails to answer", table: "App"), T("Explain a letter or bill…", table: "App"), T("My week ahead", table: "App"), T("Photos into 1 PDF…", table: "App")]
                 check(found.filter { fixed.contains($0.label) }.count == 1, "\(name): beside it one question from the fixed list")
             }
         }
@@ -420,7 +420,7 @@ enum TodayPageChecks {
         chat.startForCheck = { _ = ($0, $2); asked.insert($1) }
         for index in 0..<4 {
             stand.now = day(index)
-            for name in ["Go through 3 due reminders", T("Emails to answer", table: "App")] {
+            for name in ["Go through 3 due reminders", T("Mails to answer", table: "App")] {
                 chat.showSample([], current: nil, answering: false)
                 let page = window(Welcome(chat: chat, setup: .shared, today: today), NSSize(width: 1000, height: 760))
                 _ = await holds { elements(in: page).contains { $0.label == name } }

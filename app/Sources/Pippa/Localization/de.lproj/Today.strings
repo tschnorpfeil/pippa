@@ -7,7 +7,7 @@
 /* The day on the start page */
 "Today" = "Heute";
 "Looking at your day…" = "Dein Tag wird geladen …";
-"Hide my day from the start page" = "Meinen Tag auf der Startseite ausblenden";
+"Hide My Day" = "Meinen Tag ausblenden";
 "Start with your day?" = "Mit deinem Tag beginnen?";
 "Your next event, due reminders and new documents would stand here, with their titles. Everything stays on this Mac." = "Hier stünden dein nächster Termin, fällige Erinnerungen und neue Dokumente, mit ihren Titeln. Alles bleibt auf diesem Mac.";
 "Show My Day" = "Meinen Tag zeigen";
@@ -40,17 +40,22 @@
 "“%@” is no longer where Pippa found it." = "„%@“ liegt nicht mehr dort, wo Pippa es gefunden hat.";
 
 /* A question that comes back */
-"You asked this on three days. Should Pippa bring the question back regularly? One click asks it." = "Das hast du an drei Tagen gefragt. Soll Pippa dir die Frage regelmäßig vorlegen? Ein Klick stellt sie.";
+"You asked this on three days. Should Pippa bring the question back regularly?" = "Das hast du an drei Tagen gefragt. Soll Pippa dir die Frage regelmäßig vorlegen?";
 "Make It a Routine…" = "Routine daraus machen …";
 "Pippa won’t offer this question again" = "Pippa schlägt diese Frage nicht noch einmal vor";
 "Pippa brings back" = "Pippa legt dir vor";
-"When it is time, your question waits in For You. One click asks it." = "Zur gewählten Zeit wartet deine Frage in „Für dich“. Ein Klick stellt sie.";
+"At that time your question waits in For You. Click it and Pippa answers." = "Zu dieser Zeit wartet deine Frage in „Für dich“. Klick sie an, dann antwortet Pippa.";
 "When it is time, the AI on this Mac answers, without the web. Nothing is sent or changed." = "Zur gewählten Zeit antwortet die KI auf diesem Mac, ohne Internet. Nichts wird gesendet oder geändert.";
 "The AI on this Mac answers in the background from your mail, calendar, reminders, and files, without sending or changing anything. Pippa can’t look things up on the web then." = "Die KI auf diesem Mac antwortet im Hintergrund aus deinen Mails, Terminen, Erinnerungen und Dateien, ohne etwas zu senden oder zu ändern. Ins Internet kann Pippa dabei nicht.";
 
 /* Settings */
 "Start page" = "Startseite";
 "Show my day" = "Meinen Tag zeigen";
-"Your next events with time and place, due reminders, new documents and what waits in For You, all with their titles. Anyone who sees your screen can read them. Pippa shows only what macOS already lets her read, and it stays on this Mac." = "Deine nächsten Termine mit Zeit und Ort, fällige Erinnerungen, neue Dokumente und was in „Für dich“ wartet, alles mit Titeln. Wer deinen Bildschirm sieht, kann sie lesen. Pippa zeigt nur, was macOS sie schon lesen lässt, und es bleibt auf diesem Mac.";
+"Shows your next events, due reminders and new documents on the start page." = "Zeigt deine nächsten Termine, fällige Erinnerungen und neue Dokumente auf der Startseite.";
 "Suggest routines" = "Routinen vorschlagen";
-"When you ask the same thing on three days, Pippa offers once to bring the question back regularly. To notice, she keeps a scrambled code of each question with day and time on this Mac for four weeks, never the words. Turning this off deletes that record; only which offers you have seen stays, so none comes twice." = "Wenn du an drei Tagen dasselbe fragst, bietet Pippa einmal an, dir die Frage regelmäßig vorzulegen. Um das zu merken, behält sie vier Wochen lang auf diesem Mac einen unlesbaren Code jeder Frage mit Tag und Uhrzeit, nie die Worte. Ausschalten löscht diese Aufzeichnung; nur welche Vorschläge du schon gesehen hast, bleibt, damit keiner zweimal kommt.";
+"When you ask the same thing on three days, Pippa offers to bring it back." = "Wenn du an drei Tagen dasselbe fragst, bietet Pippa an, dir die Frage wieder vorzulegen.";
+"More" = "Mehr";
+"What Pippa brings back" = "Was Pippa dir vorlegt";
+"Your question" = "Deine Frage";
+"They stand there with their titles, and anyone who sees your screen can read them. Pippa shows only what macOS already lets her read." = "Sie stehen dort mit ihren Titeln, und wer deinen Bildschirm sieht, kann sie lesen. Pippa zeigt nur, was macOS sie schon lesen lässt.";
+"To notice, Pippa keeps a scrambled code of each question with day and time on this Mac for four weeks, never your words. Turning this off deletes that record; only which offers you have seen stays, so none comes twice." = "Um das zu merken, behält Pippa vier Wochen lang auf diesem Mac einen unlesbaren Code jeder Frage mit Tag und Uhrzeit, nie deine Worte. Ausschalten löscht diese Aufzeichnung; nur welche Vorschläge du schon gesehen hast, bleibt, damit keiner zweimal kommt.";

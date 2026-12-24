@@ -2,19 +2,16 @@ import PiRPC
 import PippaCore
 import SwiftUI
 
-/// "New conversation", the same wherever it shows: the pencil with ⌘N written beside it, since tooltips rarely show on
-/// the island.
+/// "New conversation", the same wherever it shows: the pencil; ⌘N stands in its tooltip.
 struct IslandNewConversationButton: View {
     @ObservedObject var island: Island
 
     var body: some View {
         Button { island.startsFresh = true } label: {
-            // One line of text: the symbol sits on the same baseline as ⌘N (side by side in an HStack the pencil's box
-            // hung below the letters).
-            Text("\(Image(systemName: "square.and.pencil"))\u{2009}⌘N")
-                .font(.system(size: 11, weight: .medium, design: .rounded))
-            .foregroundStyle(IslandStyle.white(IslandStyle.secondary))
-            .padding(.horizontal, 4).frame(height: 28).contentShape(Rectangle())
+            Image(systemName: "square.and.pencil")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(IslandStyle.white(IslandStyle.secondary))
+                .frame(width: 26, height: 28).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .keyboardShortcut("n", modifiers: .command)
@@ -24,9 +21,8 @@ struct IslandNewConversationButton: View {
 }
 
 
-/// Which AI answers, beside the field: on this Mac (a laptop) or online (a cloud), its name on hover and for VoiceOver,
-/// as the sidebar names it (`AIBadge`); a click opens Settings → AI. Only the symbol: with the name the field
-/// had no room left.
+/// An online AI answers: a cloud beside the field, its name on hover and for VoiceOver, as the sidebar names it
+/// (`AIBadge`); a click opens Settings → AI. The AI on this Mac is what the person expects and needs no sign here.
 struct IslandAIBadge: View {
     @ObservedObject var setup: SetupModel
 
@@ -46,24 +42,16 @@ struct IslandAIBadge: View {
     }
 }
 
-/// "Open Pippa" (⌘↩). Beside a question it shows without the hint, so the shortcut cannot read as Allow's. `compact`:
-/// beside the question field, a window and the shortcut instead of the words, which left the field no room.
+/// "Open Pippa", always in words. `hint`: ⌘↩ in the tooltip; not beside a question, so the shortcut cannot read as Allow's.
 struct IslandOpenButton: View {
     var hint: Bool
-    var compact = false
     var action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                if compact { Image(systemName: "macwindow").font(.system(size: 12, weight: .medium)) } else { Text(T("Open Pippa", table: "Island")) }
-                if hint { Text("⌘↩").foregroundStyle(IslandStyle.white(IslandStyle.secondary)) }
-            }
-        }
-        .buttonStyle(IslandButtonStyle())
-        .keyboardShortcut(.return, modifiers: .command)
-        .help(compact ? T("Open Pippa", table: "Island") + " (⌘↩)" : "")
-        .accessibilityLabel(T("Open Pippa", table: "Island"))
+        Button(T("Open Pippa", table: "Island"), action: action)
+            .buttonStyle(IslandButtonStyle())
+            .keyboardShortcut(.return, modifiers: .command)
+            .help(hint ? T("Open Pippa", table: "Island") + " (⌘↩)" : "")
     }
 }
 

@@ -43,10 +43,10 @@ private struct MailCardRow: View {
                 .padding(.horizontal, Space.ml).padding(.vertical, 5)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, Space.xs)
-                .help(T("Find this email in Mail in the account shown. Pippa can’t open this exact copy for you.", table: "Views"))
+                .help(T("Find this mail in Mail in the account shown. Pippa can’t open this exact copy for you.", table: "Views"))
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(label)
-                .accessibilityHint(T("Find this email in Mail in the account shown. Pippa can’t open this exact copy for you.", table: "Views"))
+                .accessibilityHint(T("Find this mail in Mail in the account shown. Pippa can’t open this exact copy for you.", table: "Views"))
         }
     }
 
@@ -143,7 +143,7 @@ struct MailDraftCardView: View {
     private var title: String {
         switch card.status {
         case .saved: T("Draft in Mail, not sent", table: "Views")
-        case .opened: T("Email open in Mail, not sent", table: "Views")
+        case .opened: T("New mail open in Mail, not sent", table: "Views")
         case .needsPaste: T("Reply open in Mail — paste text", table: "Views")
         }
     }
