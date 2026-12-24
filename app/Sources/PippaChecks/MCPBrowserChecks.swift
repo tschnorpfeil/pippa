@@ -48,7 +48,7 @@ func runMCPBrowserChecks() async {
     func data(_ json: [String: Any]) -> [String: Any] { json["data"] as? [String: Any] ?? [:] }
     let page = "https://example.org/kontakt"
 
-    check("MCP browse: compact strict schema with the nine actions, ref pattern and open-world hints") {
+    check("MCP browse: compact strict schema with the twelve actions, ref pattern and open-world hints") {
         let tool = PippaMCPBrowserTool.toolList().first ?? [:]
         let schema = tool["inputSchema"] as? [String: Any] ?? [:]
         let properties = schema["properties"] as? [String: Any] ?? [:]
@@ -57,7 +57,7 @@ func runMCPBrowserChecks() async {
         return tool["name"] as? String == "browse" && schema["additionalProperties"] as? Bool == false
             && schema["required"] as? [String] == ["action"]
             && properties.keys.sorted() == ["action", "fields", "from", "ref", "snapshot_id", "submit", "text", "url", "value"]
-            && (properties["action"] as? [String: Any])?["enum"] as? [String] == ["open", "snapshot", "read", "click", "fill", "select", "form", "back", "close"]
+            && (properties["action"] as? [String: Any])?["enum"] as? [String] == ["open", "snapshot", "read", "click", "fill", "select", "form", "wait", "scroll", "press", "back", "close"]
             && (properties["submit"] as? [String: Any])?["pattern"] as? String == "^@e[1-9][0-9]*$"
             && (properties["ref"] as? [String: Any])?["pattern"] as? String == "^@e[1-9][0-9]*$"
             && a["openWorldHint"] as? Bool == true && a["destructiveHint"] as? Bool == false && a["readOnlyHint"] as? Bool == false

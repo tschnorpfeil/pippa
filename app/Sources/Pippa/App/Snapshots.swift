@@ -20,6 +20,8 @@ struct SnapshotScene {
     /// The side panel in the chat window.
     var panel: SidePanelContent?
     var prepare: @MainActor () -> Void
+    /// After `prepare`: what takes a moment to be there, such as a page.
+    var settle: (@MainActor () async -> Void)?
     var view: @MainActor () -> AnyView
 
     init<V: View>(_ name: String, size: NSSize, modes: [Mode] = [.light, .dark], chrome: Bool = true, fits: Bool = false,
@@ -58,6 +60,7 @@ enum Snapshots {
     static let areas: [SnapshotArea] = [
         .answers,
         .artifacts,
+        .browser,
         .composer,
         .files,
         .keyboard,
@@ -97,6 +100,7 @@ enum Snapshots {
                 reset()
                 scene.prepare()
                 if let panel = scene.panel { SidePanelModel.shared.showForSnapshot(panel) }
+                await scene.settle?()
                 // Let a question asked in `prepare` reach the list before drawing.
                 for _ in 0..<5 { await Task.yield() }
                 for mode in scene.modes {
@@ -130,6 +134,7 @@ enum Snapshots {
         TodayModel.shared.showForSnapshot()
         for item in ArtifactRegistry.shared.items { ArtifactRegistry.shared.remove(item.id) }
         for tab in WKBrowserSession.shared.tabs.keys { WKBrowserSession.shared.forgetConversation(tab) }
+        WKBrowserSession.shared.still = nil
         SidePanelModel.shared.showForSnapshot(nil)
         PaletteModel.shared.close(focus: false)
         ComposerMenu.shared.closeForSnapshot()

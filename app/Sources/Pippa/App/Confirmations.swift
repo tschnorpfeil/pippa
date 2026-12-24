@@ -81,8 +81,9 @@ enum Confirmations {
 
     /// The buttons of a `confirm`, no then yes: the request's own words when it names them ("Don’t Send", "Send"),
     /// otherwise Don’t Allow and Allow. The chat's card, the island and the alert all show these.
+    /// A third option is a yes that lasts longer (`standingLabel`).
     static func confirmLabels(_ request: PiUIRequest) -> (no: String, yes: String) {
-        request.options.count == 2 ? (request.options[0], request.options[1]) : (T("Don’t Allow", table: "App"), T("Allow", table: "App"))
+        [2, 3].contains(request.options.count) ? (request.options[0], request.options[1]) : (T("Don’t Allow", table: "App"), T("Allow", table: "App"))
     }
 
     /// No, then yes. No is the default button (Return) and has the focus (Space with keyboard navigation): a confirm
@@ -129,7 +130,11 @@ enum Confirmations {
         switch request.method {
         case "confirm":
             let yes = addConfirmButtons(alert, request)
-            return .confirmed(alert.runModal() == yes)
+            let standing = standingLabel(request)
+            if let standing { alert.addButton(withTitle: standing).keyEquivalent = "" }
+            let pressed = alert.runModal()
+            if let standing, pressed == .alertThirdButtonReturn { return .value(standing) }
+            return .confirmed(pressed == yes)
         case "select" where !request.options.isEmpty && request.options.count <= 3:
             for option in request.options { alert.addButton(withTitle: option) }
             let index = alert.runModal().rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue

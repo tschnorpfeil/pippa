@@ -1033,6 +1033,8 @@ private final class FixtureNavigationResponse: WKNavigationResponse {
     init(_ url: URL) { self.url = url; super.init(); Self.kept.append(self) }
     override var response: URLResponse { URLResponse(url: url, mimeType: "text/html", expectedContentLength: 0, textEncodingName: nil) }
     override var isForMainFrame: Bool { true }
+    /// WebKit shows HTML; without this the stand-in counts as a file to save.
+    override var canShowMIMEType: Bool { true }
 }
 
 extension ApprovalsChecks {

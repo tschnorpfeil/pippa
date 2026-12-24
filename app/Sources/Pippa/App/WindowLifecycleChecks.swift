@@ -64,7 +64,7 @@ enum WindowLifecycleChecks {
             let challenge = URLAuthenticationChallenge(protectionSpace: protectionSpace, proposedCredential: nil,
                                                        previousFailureCount: 0, failureResponse: nil, error: nil,
                                                        sender: FixtureChallengeSender())
-            let (result, credential) = await first.webView(first.webView, didReceive: challenge)
+            let (result, credential) = await first.webView(first.webView, respondTo: challenge)
             check("Online WebKit declines HTTP Basic authentication", result == .cancelAuthenticationChallenge && credential == nil)
         } else {
             print("– This WebKit cannot disable managed sign-in, so online browsing is unavailable")
