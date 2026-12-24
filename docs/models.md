@@ -32,6 +32,12 @@ the new one is verified.
   is one thing to test and one thing to fix.
 - **Ornith 1.5 9B** is built on Qwen 3.5 9B, the model Pippa used before on 16 and 24 GB. In Pi it runs at 25 to
   30 tokens per second on a 24 GB Mac and leaves the Mac usable.
+- **Qwen 4 at temperature 0.3, not the publisher's 1.0.** The 3-bit build slips English or garbled words into German
+  answers ("etwabeatmung", "gerçekten"). Three German questions, 12 answers per setting, words per 1,000 that macOS's
+  German dictionary doesn't know (rare but correct compounds are among them): 33 at 1.0, 27 at 0.6, 25 at 0.3. Without
+  multi-token prediction it was 45 and 25 at 1.0 and 0.6, and neither a minimum probability
+  of 0.1 nor thinking off or high helped. Some garbled words remain at every setting. Inkling 2 Mini, the model before,
+  had 9 at 0.6 in the same test, with shorter and plainer answers.
 - **oMLX instead of llama.cpp.** MLX is built for Apple silicon; oMLX serves an OpenAI-compatible API, keeps its own
   prompt cache on disk and unloads the model when idle. Pippa no longer builds or bundles an engine of her own.
 

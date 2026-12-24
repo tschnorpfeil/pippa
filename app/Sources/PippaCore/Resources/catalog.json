@@ -83,7 +83,7 @@
         "image"
       ],
       "sampling": {
-        "temperature": 1.0,
+        "temperature": 0.3,
         "topP": 0.95,
         "topK": 20
       },
