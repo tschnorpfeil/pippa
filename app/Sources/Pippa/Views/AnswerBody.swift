@@ -11,6 +11,7 @@ struct AnswerBody: NSViewRepresentable {
     var style: MarkdownStyle
     var live: Bool
     var words: LiveWords?
+    var message: UUID?
 
     func makeCoordinator() -> AnswerFlow { AnswerFlow() }
 
@@ -18,6 +19,7 @@ struct AnswerBody: NSViewRepresentable {
 
     func updateNSView(_ view: AnswerBodyView, context: Context) {
         context.coordinator.show(text, highlights: highlights, style: style, live: live, words: words)
+        view.message = message
         view.show(context.coordinator.parts, live: live)
     }
 
@@ -37,6 +39,7 @@ final class AnswerBodyView: NSView {
         var view: NSView
     }
 
+    var message: UUID?
     private let flow: AnswerFlow
     private let style: MarkdownStyle
     private var rows: [Row] = []

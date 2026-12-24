@@ -118,7 +118,7 @@ struct MessageView: View, Equatable {
             // There from the start of the answer, so its first words find their place.
             if live || !message.text.isEmpty {
                 MarkdownText(text: message.text, highlights: live ? [] : message.unsupportedDates ?? [], live: live,
-                             words: live ? chat.liveWords(of: message.id) : nil)
+                             words: live ? chat.liveWords(of: message.id) : nil, message: message.id)
             }
             if !live, let dates = message.unsupportedDates, !dates.isEmpty { DateNote(dates: dates) }
             if !message.cards.isEmpty { ResultCardsView(cards: message.cards, arrivingFrom: seen?.cards).environment(\.fileCardChat, chat) }
@@ -138,7 +138,7 @@ struct MessageView: View, Equatable {
             }
             // One receipt for the whole answer when it changed more than one thing, something is unclear, nothing else
             // under the answer names the change (Pi's file changes), or it can undo more than the receipts above (`RunSummary.shows`).
-            if !live, let run = message.run, run.shows(beside: message.receipts),
+            if !live, let run = message.run, run.shows(beside: message.receipts.filter { $0.turnID == nil || $0.turnID == run.run }),
                // One changed file whose card has its own Undo needs no second receipt.
                !(run.changes == 1 && run.unclear == 0 && message.cards.contains(where: \.offersUndo)) {
                 RunReceiptRow(summary: run, undoing: undoing.contains(ChatModel.undoKey(message.id, -1)),

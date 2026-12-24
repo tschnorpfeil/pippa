@@ -60,6 +60,25 @@ enum PippaMCPService {
         return (note.card, note.line, result.isError)
     }
 
+    /// A reminder from a passage the person selected, without the model: the same tool Pi calls, with its journal and
+    /// Undo, in a turn registry of its own like `makePDF`. `tell`: what stood in the way, in a sentence for the person.
+    static func addReminder(_ reminder: AnswerSelection.Reminder, conversation: String) async -> (receipt: PippaMCPWriteReceipt?, tell: String?) {
+        let turn = PippaMCPTurn(conversation: conversation)
+        var host = currentHost
+        host.turns = PippaMCPTurns()
+        host.onWrite = nil
+        host.onRead = nil
+        host.turns.begin(turn)
+        defer { host.turns.end(turn) }
+        var input = ["title": reminder.title]
+        input["date"] = reminder.date
+        input["notes"] = reminder.notes
+        // Its receipt carries its own turn: there, not under the answer's, Undo finds it in the journal.
+        let result = await PippaMCPWriteTools(host: host, scope: turn.writes).call("reminder_add", input)
+        let said = (try? JSONSerialization.jsonObject(with: Data(result.text.utf8))) as? [String: Any]
+        return (result.receipt, said?["tell"] as? String)
+    }
+
     final class Notes<Note: Sendable>: @unchecked Sendable {
         private let lock = NSLock()
         private var notes: [Note] = []

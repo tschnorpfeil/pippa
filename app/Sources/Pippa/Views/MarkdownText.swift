@@ -15,6 +15,8 @@ struct MarkdownText: View {
     var live = false
     /// Where the words of a `live` answer come from.
     var words: LiveWords?
+    /// The answer this is, for what a selected passage can become.
+    var message: UUID?
     private let renderState = State(initialValue: MarkdownRender())
 
     var body: some View {
@@ -28,7 +30,7 @@ struct MarkdownText: View {
             .foregroundStyle(Theme.ink)
             .textSelection(.enabled)
         } else {
-            AnswerBody(text: text, highlights: highlights, style: style, live: live, words: words)
+            AnswerBody(text: text, highlights: highlights, style: style, live: live, words: words, message: message)
         }
     }
 

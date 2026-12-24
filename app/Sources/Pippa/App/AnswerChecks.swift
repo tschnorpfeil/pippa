@@ -16,7 +16,27 @@ enum AnswerChecks {
         defer { AnswerFlow.showsEverywhere = false; Snapshots.reset() }
         await arriving(check)
         await hidden(check)
+        await nextSteps(check)
+        await selection(check)
         return failures == 0 ? 0 : 1
+    }
+
+    /// Reminders that live in memory, with the list and the read-back the journal asks for.
+    private final class MadeUpReminders: HostWriting, @unchecked Sendable {
+        let demo = DemoIntegrations(granted: true)
+        func addEvent(_ event: NewCalendarEvent) async throws -> HostWrite { throw PippaError.notAvailable }
+        func addReminder(_ reminder: NewReminder) async throws -> HostWrite { throw PippaError.notAvailable }
+        func reminderTarget(for reminder: NewReminder) async throws -> NativeReminderTarget { .init(identifier: "made-up", title: "Made up") }
+        func addReminder(_ reminder: NewReminder, target: NativeReminderTarget, marker: URL) async throws -> HostWrite {
+            var write = try await demo.addReminder(reminder)
+            write.containerIdentifier = target.identifier; write.container = target.title
+            return write
+        }
+        func lookupReminder(marker: URL, target: NativeReminderTarget, identifier: String?) async -> NativeReminderLookup { .unavailable }
+        func readBack(_ item: CreatedItem) async -> CreatedItemReadBack {
+            guard case .found(let title, let start, let end, _, let fingerprint) = await demo.readBack(item) else { return .gone }
+            return .found(title: title, start: start, end: end, container: "made-up", fingerprint: fingerprint)
+        }
     }
 
     /// The chat window with one question and the answer to it.
@@ -164,5 +184,152 @@ enum AnswerChecks {
         stage.chat.showEndForCheck()
         await stage.wait(0.1)
         check(stage.text.contains("[Quelle](https://example.org/lang"), "stopped in the middle, the text is what came in")
+    }
+
+    /// Next year: a day that is not over yet.
+    private static let deadline = "15. November \(Calendar.current.component(.year, from: Date()) + 1)"
+    private static let question = ChatMessage(role: .user, text: "Was steht in der Abrechnung?")
+
+    /// An answer that names a deadline Pippa read, below enough text to scroll.
+    private static func ended(paragraphs: Int = 1) -> ChatMessage {
+        var answer = ChatMessage(role: .assistant, text: (0..<paragraphs).map { _ in sentence + sentence }.joined(separator: "\n\n")
+            + "\n\n- Du musst den Betrag bis zum \(deadline) überweisen.\n- Einwände sind **zwölf Monate** lang möglich.")
+        answer.checkedDates = [deadline]
+        answer.duration = 4
+        return answer
+    }
+
+    private static func nextSteps(_ check: (Bool, String) -> Void) async {
+        let answer = ended()
+        let stage = Stage([question, answer], answering: false)
+        let chat = stage.chat
+        defer { chat.startForCheck = nil; chat.draft = ""; chat.offeredSteps = nil; stage.close() }
+        await stage.wait(0.8)
+        chat.offerNextSteps(in: "check")
+        await stage.wait(0.2)
+        let offered = chat.nextSteps(under: answer.id), top = stage.texts.first.map { $0.convert($0.bounds, to: nil).maxY }
+        check(offered.map(\.kind) == [.reminder], "a deadline under the latest answer offers a reminder")
+        check(chat.nextSteps(under: question.id).isEmpty && chat.nextSteps(under: UUID()).isEmpty, "steps stand under the latest answer only")
+        chat.draft = "Und"
+        await stage.wait(0.2)
+        check(chat.nextSteps(under: answer.id).isEmpty && stage.texts.first.map { $0.convert($0.bounds, to: nil).maxY } == top, "they leave when the person writes, and nothing moves")
+        chat.draft = ""
+        var sent: [String] = []
+        chat.startForCheck = { _, text, _ in sent.append(text) }
+        if let step = offered.first { chat.take(step) }
+        check(sent.isEmpty && chat.draft.contains(deadline), "a step that changes something waits in the message field")
+        chat.draft = ""
+        chat.take(NextStep(kind: .chart, title: "Als Diagramm", action: .send("Zeig mir diese Tabelle als Diagramm.")))
+        await stage.wait(0.3)
+        check(sent == ["Zeig mir diese Tabelle als Diagramm."] && chat.draft.isEmpty, "a step that only reads is sent at once")
+    }
+
+    private static func selection(_ check: (Bool, String) -> Void) async {
+        let savedBase = PippaMCPService.baseHost
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("pippa-answer-checks-\(UUID().uuidString)")
+        guard let journal = try? Executor(baseDirectory: folder) else { return check(false, "a journal opens in a temporary folder") }
+        let reminders = MadeUpReminders()
+        PippaMCPService.baseHost = { var host = PippaMCPHost.demo(); host.writer = reminders; host.integrations = reminders.demo; host.reminderJournal = journal; host.requiresReminderJournal = true; return host }
+        defer { PippaMCPService.baseHost = savedBase; try? FileManager.default.removeItem(at: folder) }
+        var answer = ended(paragraphs: 14)
+        let run = RunSummary(run: UUID())
+        answer.run = run
+        let stage = Stage([question, answer], answering: false)
+        let chat = stage.chat
+        defer { SelectionBar.shared.hide(); chat.draft = ""; stage.close() }
+        await stage.wait(1.0)
+        guard let text = stage.texts.first, let root = stage.window.contentView else { return check(false, "the answer is one text") }
+        var bar: SelectionBarHost? { stage.views(SelectionBarHost.self).first }
+        func select(_ words: String) { stage.window.makeFirstResponder(text); text.setSelectedRange((text.string as NSString).range(of: words, options: .backwards)) }
+        func frame(_ view: NSView, _ rect: NSRect) -> NSRect { root.convert(rect, from: view) }
+
+        select("bis zum \(deadline)")
+        let came = await stage.holds { bar != nil }
+        guard came, let shown = bar, let lines = text.selectedLines else { return check(false, "a bar stands at the selection") }
+        let place = frame(shown, shown.bounds), words = frame(text, lines.first)
+        check(!place.intersects(words) && abs(place.midX - words.midX) < 200 && min(abs(place.maxY - words.minY), abs(place.minY - words.maxY)) < 12, "the bar stands beside the selection and covers none of it")
+        let hit = root.hitTest(root.superview?.convert(NSPoint(x: place.midX, y: place.midY), from: root) ?? .zero)
+        check(hit.map { $0 === shown || $0.isDescendant(of: shown) } ?? false, "the bar gets the click, not the text under it")
+        check(stage.window.firstResponder === text, "the text keeps the keyboard")
+
+        // The page moves, the bar with it; out of sight it is not there.
+        stage.scrollUp(40)
+        await stage.wait(0.2)
+        let place2 = frame(shown, shown.bounds), words2 = frame(text, lines.first)
+        check(abs(words2.minY - words.minY) == 40 && abs((place2.minY - words2.minY) - (place.minY - words.minY)) < 1, "it moves with the text (\(Int(place.minY - words.minY)) → \(Int(place2.minY - words2.minY)))")
+        stage.scrollUp(900)
+        await stage.wait(0.2)
+        check(shown.isHidden && text.selectedText == "bis zum \(deadline)", "it is not in the way when the selection is out of sight")
+
+        // Esc puts it away, the selection stays; without a selection there is none.
+        text.cancelOperation(nil)
+        check(!SelectionBar.shared.isShown && !text.selectedText.isEmpty, "Esc puts the bar away and keeps the selection")
+        select("zwölf Monate")
+        let again = await stage.holds { SelectionBar.shared.isShown }
+        text.setSelectedRange(NSRange(location: 0, length: 0))
+        check(again && !SelectionBar.shared.isShown, "it goes with the selection")
+
+        // The menu of a right click, and the Edit menu.
+        select("zwölf Monate")
+        let point = text.convert(NSPoint(x: text.selectedLines?.first.midX ?? 0, y: text.selectedLines?.first.midY ?? 0), to: nil)
+        let click = NSEvent.mouseEvent(with: .rightMouseDown, location: point, modifierFlags: [], timestamp: 0, windowNumber: stage.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+        let menu = click.flatMap(text.menu(for:))
+        let actions = menu?.items.compactMap(\.action) ?? []
+        check(actions.starts(with: [#selector(AnswerTextView.askAboutSelection(_:)), #selector(AnswerTextView.addSelectionToReminders(_:))]) && actions.contains(#selector(NSText.copy(_:))) && !SelectionBar.shared.isShown,
+              "a right click has the two steps on top of the system's own menu, without the bar")
+        let edit = AnswerTextView.menuItems().filter { !$0.isSeparatorItem }
+        let on = edit.allSatisfy(text.validateUserInterfaceItem)
+        text.setSelectedRange(NSRange(location: 0, length: 0))
+        check(edit.count == 2 && on && !edit.contains(where: text.validateUserInterfaceItem), "the Edit menu offers them while something is selected")
+
+        // Copied: words and formatted text, never the chat's colours or tabs. Not on the person's own pasteboard.
+        let pasteboard = NSPasteboard(name: .init("pippa-answer-checks"))
+        text.setSelectedRange((text.string as NSString).range(of: "\t•\tEinwände sind zwölf Monate lang möglich."))
+        pasteboard.declareTypes(text.writablePasteboardTypes, owner: nil)
+        let wrote = text.writeSelection(to: pasteboard, types: text.writablePasteboardTypes)
+        let rich = pasteboard.data(forType: .rtf).flatMap { NSAttributedString(rtf: $0, documentAttributes: nil) }
+        let html = pasteboard.data(forType: .html).map { String(decoding: $0, as: UTF8.self) } ?? ""
+        var bold = "", coloured = false
+        rich?.enumerateAttributes(in: NSRange(location: 0, length: rich?.length ?? 0)) { attributes, range, _ in
+            if (attributes[.font] as? NSFont)?.fontDescriptor.symbolicTraits.contains(.bold) == true { bold += (rich!.string as NSString).substring(with: range) }
+            if attributes[.foregroundColor] != nil || attributes[.backgroundColor] != nil { coloured = true }
+        }
+        pasteboard.releaseGlobally()
+        check(wrote && pasteboard.name.rawValue != NSPasteboard.general.name.rawValue && rich?.string.hasPrefix("• Einwände") == true && bold == "zwölf Monate" && !coloured && html.contains("<b>zwölf Monate</b>"),
+              "a copied passage keeps its bold words and leaves the chat's colours behind (\(bold), \(coloured))")
+
+        // Ask about this.
+        chat.draft = "Vorweg"
+        let focus = chat.composerFocus
+        select("zwölf Monate")
+        text.askAboutSelection(nil)
+        check(chat.draft == "Vorweg\n\n> zwölf Monate\n\n" && chat.composerFocus == focus + 1, "asking about a passage quotes it below what was typed")
+        chat.draft = ""
+
+        // Add to Reminders, with its receipt and Undo.
+        select("Du musst den Betrag bis zum \(deadline) überweisen.")
+        text.addSelectionToReminders(nil)
+        func receipts() -> [PippaMCPWriteReceipt] { chat.current?.messages.last?.receipts ?? [] }
+        let added = await stage.holds { receipts().first?.outcome == "done" }
+        if !added { print("  \(receipts()) \(chat.problem ?? "-")") }
+        check(added && receipts().first?.name.contains("Du musst den Betrag") == true && receipts().first?.name.contains("15") == true && receipts().first?.canUndo == true, "a passage becomes a reminder with the day Pippa read, and can be undone")
+        chat.undo(receiptAt: 0, in: answer.id)
+        let undone = await stage.holds { receipts().first?.undo == "removed" }
+        check(undone && chat.current?.messages.last?.run?.run == run.run, "its Undo takes it back and leaves the answer's own record alone")
+
+        // Reminders says no: the person reads why, and no receipt claims anything.
+        reminders.demo.set(.reminders, .denied)
+        select("zwölf Monate")
+        text.addSelectionToReminders(nil)
+        let told = await stage.holds { chat.problem != nil }
+        check(told && receipts().count == 1 && chat.problem?.contains("{") == false, "without access to Reminders she says so (\(chat.problem ?? "-"))")
+        chat.problem = nil
+
+        // Another conversation: nothing is left over.
+        select("zwölf Monate")
+        _ = await stage.holds { SelectionBar.shared.isShown }
+        chat.showSample([Conversation(id: "other", title: "Other", updated: Date(), messages: [question])], current: "other", answering: false)
+        let gone = await stage.holds { !SelectionBar.shared.isShown }
+        check(gone, "in another conversation the bar is gone")
     }
 }

@@ -646,7 +646,8 @@ final class ChatModel: ObservableObject {
             if refused { end(); save(id); return }
             update(last, in: id) { message in
                 message.cards = FileSearchCard.focused(MailCard.focused(cards, on: message.text), on: message.text)
-                message.receipts = receipts
+                // The person may have made a reminder from the text while it came in.
+                message.receipts += receipts
                 message.run = run
                 let dates = evidence.unsupported(in: message.text)
                 message.unsupportedDates = dates.isEmpty ? nil : dates

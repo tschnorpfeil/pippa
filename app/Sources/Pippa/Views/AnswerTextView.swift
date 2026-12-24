@@ -145,7 +145,7 @@ final class AnswerTextView: NSTextView {
         setContentHuggingPriority(.required, for: .vertical)
     }
 
-    func detach() { model.detach(self) }
+    func detach() { SelectionBar.shared.hide(for: self); model.detach(self) }
 
     /// The size in a column of `width`. Laid out again only for another width; new words extend what is there.
     func fittingSize(width: CGFloat?) -> CGSize {
@@ -174,14 +174,78 @@ final class AnswerTextView: NSTextView {
         return Self.plain(storage.attributedSubstring(from: selectedRange()))
     }
 
-    static func plain(_ text: NSAttributedString) -> String {
+    static func plain(_ text: NSAttributedString) -> String { withSigns(text).string.replacingOccurrences(of: "\u{2028}", with: "\n") }
+
+    /// The signs of lists as part of the text instead of tabs.
+    static func withSigns(_ text: NSAttributedString) -> NSAttributedString {
         let result = NSMutableAttributedString(attributedString: text)
         text.enumerateAttribute(.answerMarker, in: NSRange(location: 0, length: text.length), options: .reverse) { marker, range, _ in
             guard marker != nil else { return }
             let sign = (text.string as NSString).substring(with: range).trimmingCharacters(in: .whitespaces)
             result.replaceCharacters(in: range, with: sign.isEmpty ? "" : sign + " ")
         }
-        return result.string.replacingOccurrences(of: "\u{2028}", with: "\n")
+        return result
+    }
+
+    // MARK: Selection
+
+    override var writablePasteboardTypes: [NSPasteboard.PasteboardType] { [.rtf, .html, .string] }
+
+    override func writeSelection(to pasteboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
+        guard let storage = textStorage, selectedRange().length > 0 else { return false }
+        let passage = storage.attributedSubstring(from: selectedRange())
+        switch type {
+        case .string: return pasteboard.setString(Self.plain(passage), forType: type)
+        case .rtf, .html:
+            guard let data = AnswerCopy.data(AnswerCopy.formatted(passage), type == .rtf ? .rtf : .html) else { return false }
+            return pasteboard.setData(data, forType: type)
+        default: return false
+        }
+    }
+
+    /// The button is down: the bar waits until the selection is made.
+    private var selecting = false
+
+    override func mouseDown(with event: NSEvent) {
+        selecting = true
+        SelectionBar.shared.hide()
+        super.mouseDown(with: event)
+        selecting = false
+        if selectedRange().length > 0 { SelectionBar.shared.offer(for: self) }
+    }
+
+    override func setSelectedRanges(_ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting: Bool) {
+        let before = selectedRange()
+        super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelecting)
+        guard !selecting, !stillSelecting, selectedRange() != before else { return }
+        if selectedRange().length == 0 { SelectionBar.shared.hide(for: self) } else { SelectionBar.shared.offer(for: self) }
+    }
+
+    /// The system's menu keeps all it has; ours come first and the bar makes way for it.
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let menu = super.menu(for: event)
+        SelectionBar.shared.hide()
+        if let menu, selectedRange().length > 0 { addSteps(to: menu) }
+        return menu
+    }
+
+    override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
+        switch item.action {
+        case #selector(askAboutSelection(_:)): selectedRange().length > 0
+        case #selector(addSelectionToReminders(_:)): selectedRange().length > 0 && answer != nil
+        default: super.validateUserInterfaceItem(item)
+        }
+    }
+
+    /// Esc puts the bar away and leaves the selection.
+    override func cancelOperation(_ sender: Any?) {
+        if SelectionBar.shared.isShown { SelectionBar.shared.hide() } else { nextResponder?.tryToPerform(#selector(cancelOperation(_:)), with: sender) }
+    }
+
+    override func accessibilityCustomActions() -> [NSAccessibilityCustomAction]? {
+        guard selectedRange().length > 0 else { return super.accessibilityCustomActions() }
+        return [NSAccessibilityCustomAction(name: T("Ask About This", table: "Answers"), target: self, selector: #selector(askAboutSelection(_:))),
+                NSAccessibilityCustomAction(name: T("Add to Reminders", table: "Answers"), target: self, selector: #selector(addSelectionToReminders(_:)))]
     }
 
     override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: fittingSize(width: nil).height) }

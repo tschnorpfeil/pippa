@@ -145,4 +145,34 @@ func runNextStepChecks() async {
     check("Next steps: without the on-device model there are no proposals, and nothing takes its place") {
         proposed?.count == 1 && without == nil && nothing == nil && apple == nil
     }
+
+    // A passage the person selected.
+    check("Selected passage: the quote keeps its lines, and a long one is cut between words to its beginning and end") {
+        let long = String(repeating: "Einwände sind zwölf Monate lang möglich. ", count: 60) + "Das ist der Schluss."
+        let quote = AnswerSelection.quote(long) ?? ""
+        return AnswerSelection.quote("  • Heizung: 812,40 €\u{2028}• Wasser: 301,15 €\n\n\n\nEnde ") == "> • Heizung: 812,40 €\n> • Wasser: 301,15 €\n>\n> Ende"
+            && AnswerSelection.quote(" \n ") == nil
+            && quote.hasPrefix("> Einwände sind") && quote.hasSuffix("Das ist der Schluss.") && quote.contains(" … ")
+            && quote.count < AnswerSelection.longestQuote + 20 && !quote.contains("\n") && !quote.contains("  ")
+    }
+
+    check("Selected passage: a reminder has its first line as title, and the rest in its notes") {
+        let one = AnswerSelection.reminder("2. Den Betrag überweisen\n", checkedDates: [], now: now, calendar: calendar)
+        let more = AnswerSelection.reminder("Belege einsehen\nBetrag überweisen", checkedDates: [], now: now, calendar: calendar)
+        let long = AnswerSelection.reminder(String(repeating: "Heizkosten ", count: 40), checkedDates: [], now: now, calendar: calendar)
+        return one == .init(title: "Den Betrag überweisen", date: nil, notes: nil) && more == .init(title: "Belege einsehen", date: nil, notes: "Belege einsehen\nBetrag überweisen")
+            && (long?.title.count ?? 0) <= 120 && long?.title.hasSuffix("Heizkosten…") == true && long?.notes != nil
+            && AnswerSelection.reminder("\n", checkedDates: [], now: now, calendar: calendar) == nil
+    }
+
+    check("Selected passage: only one day that Pippa read, from today on, becomes the reminder's date") {
+        func date(_ text: String, _ checked: [String]) -> String? { AnswerSelection.reminder(text, checkedDates: checked, now: now, calendar: calendar)?.date }
+        return date("Bis zum 15. November 2026 überweisen", ["15.11.2026"]) == "2026-11-15"
+            && date("Heute, am 2. November 2026, anrufen", ["2.11.2026"]) == "2026-11-02"
+            && date("Bis zum 29. November 2026 überweisen", ["15.11.2026"]) == nil
+            && date("Vom 15. November 2026 bis zum 20. November 2026", ["15.11.2026", "20.11.2026"]) == nil
+            && date("Am 15. November 2026, vielleicht erst am 29. November 2026", ["15.11.2026"]) == nil
+            && date("Bis zum 15. November 2099", ["15.11.2099"]) == nil
+            && date("Die Rechnung vom 1. Oktober 2026", ["1.10.2026"]) == nil && date("Überweisen", ["15.11.2026"]) == nil
+    }
 }

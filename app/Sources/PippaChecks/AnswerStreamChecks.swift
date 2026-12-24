@@ -182,4 +182,23 @@ func runAnswerStreamChecks() {
         _ = reveal.finish("Neu")
         return early && hidden && goesOn && ended && reveal.restarts == 1 && reveal.blocks == [.paragraph("Neu")]
     }
+
+    check("Reading place: the end is followed until the reader moves up, and again once they are back there") {
+        func at(_ top: Double, content: Double = 3000, height: Double = 700, width: Double = 900) -> ReadingPlace.Geometry {
+            .init(content: content, top: top, height: height, width: width)
+        }
+        var place = ReadingPlace(), right = place.follows
+        // More text, a smaller window and the bounce at the end are not the reader's.
+        place.moved(from: at(2300), to: at(2300, content: 3400)); right = right && place.follows
+        place.moved(from: at(2300), to: at(2100, height: 900)); right = right && place.follows
+        place.moved(from: at(2310), to: at(2300)); right = right && place.follows
+        // Up, by however little; then more text and a little down again leave it where it is.
+        place.moved(from: at(2300), to: at(2296)); right = right && !place.follows
+        place.moved(from: at(2296), to: at(2296, content: 3400)); right = right && !place.follows
+        place.moved(from: at(1000), to: at(1400)); right = right && !place.follows
+        place.moved(from: at(1400), to: at(2290)); right = right && place.follows
+        place.moved(from: at(2290), to: at(2000)); right = right && !place.follows
+        place.toEnd()
+        return right && place.follows
+    }
 }

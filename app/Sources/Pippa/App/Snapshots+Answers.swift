@@ -22,6 +22,9 @@ extension SnapshotArea {
             .chat("answer-text-narrow", width: 640, height: 1180) { chat.showSample(Snapshots.sampleLongAnswer() + Snapshots.sampleConversations(), current: "long", answering: false) },
             // In the middle of a word in bold, with room for the next lines.
             .chat("answer-arriving") { chat.showSample(Snapshots.sampleLongAnswer(upTo: "zahlbar innerhalb von **vier Wo") + Snapshots.sampleConversations(), current: "long", answering: true, writing: true) },
+            // A passage is selected: what can be done with it stands beside it.
+            .chat("selection") { chat.showSample(Snapshots.sampleLongAnswer() + Snapshots.sampleConversations(), current: "long", answering: false); Snapshots.select("Den Betrag bis zum 15. November überweisen") },
+            .chat("selection-narrow", width: 640) { chat.showSample(Snapshots.sampleLongAnswer() + Snapshots.sampleConversations(), current: "long", answering: false); Snapshots.select("Einwände gegen die Abrechnung müssen innerhalb von zwölf Monaten") },
             // What could come next: from the facts of the answer, on one line; in the smallest window fewer.
             .chat("next-steps") { chat.showSample(Snapshots.sampleNextSteps() + Snapshots.sampleConversations(), current: "next", answering: false) },
             .chat("next-steps-narrow", width: 640) { chat.showSample(Snapshots.sampleNextSteps() + Snapshots.sampleConversations(), current: "next", answering: false) },
@@ -161,6 +164,23 @@ private extension Snapshots {
         return [Conversation(id: "long", title: "Nebenkosten 2025", updated: Date(), messages: [
             ChatMessage(role: .user, text: "Was steht in der Nebenkostenabrechnung, und was muss ich tun?"), answer,
         ])]
+    }
+
+    /// Selects `words` in the answer as soon as it is on screen.
+    static func select(_ words: String) {
+        func find(in view: NSView) -> AnswerTextView? {
+            if let text = view as? AnswerTextView, text.string.contains(words) { return text }
+            for child in view.subviews { if let found = find(in: child) { return found } }
+            return nil
+        }
+        Task { @MainActor in
+            for _ in 0..<40 {
+                try? await Task.sleep(for: .milliseconds(40))
+                guard let text = NSApp.windows.lazy.compactMap({ $0.contentView.flatMap(find) }).first else { continue }
+                text.window?.makeFirstResponder(text)
+                return text.setSelectedRange((text.string as NSString).range(of: words))
+            }
+        }
     }
 
     /// Pi asks to search the web while the answer runs. The question goes to Pippa's own list (never the alert): a

@@ -186,7 +186,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             edit(T("Copy", table: "App"), #selector(NSText.copy(_:)), "c"),
             edit(T("Paste", table: "App"), #selector(NSText.paste(_:)), "v"),
             edit(T("Select All", table: "App"), #selector(NSText.selectAll(_:)), "a"),
-        ])
+        ] + AnswerTextView.menuItems())
         submenu(T("Window", table: "App"), [
             MenuAction.item(T("Show Pippa", table: "App")) { ChatWindow.shared.show() },
             .separator(),
