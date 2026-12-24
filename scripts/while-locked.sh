@@ -18,6 +18,7 @@ locked || { echo "NOT RUN: the screen is unlocked, someone may be using this Mac
 set -m # The command gets a process group of its own, so its children end with it.
 "$@" &
 job=$!
+set +m
 trap 'kill -TERM -- "-$job" 2>/dev/null; exit 130' INT TERM HUP
 
 while kill -0 "$job" 2>/dev/null; do
