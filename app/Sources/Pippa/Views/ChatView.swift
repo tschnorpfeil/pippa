@@ -57,7 +57,8 @@ struct ChatView: View {
                     Welcome(chat: chat, setup: setup)
                 }
             }
-            .frame(minWidth: SidePanelModel.minConversation, maxWidth: .infinity)
+            .frame(width: isCovered ? SidePanelModel.minConversation : nil)
+            .frame(minWidth: isCovered ? 0 : shownTab == nil ? 320 : SidePanelModel.minConversation, maxWidth: .infinity, alignment: .leading)
             .background(Color(nsColor: Theme.chatTint))
             .overlay { if dropFeedback.targeted { DropOverlay() } }
             .navigationTitle(title)
@@ -71,8 +72,8 @@ struct ChatView: View {
             // nothing: only a panel on screen can be closed.
             .inspector(isPresented: Binding(get: { shownTab != nil }, set: { if !$0, shownTab != nil { panel.close() } })) {
                 let limit = SidePanelModel.limit(window: windowWidth)
-                SidePanel(model: panel, chat: chat, setup: setup, tab: shownTab ?? panel.tab, limit: limit)
-                    .inspectorColumnWidth(min: SidePanelModel.minWidth, ideal: min(panel.width, limit), max: limit)
+                SidePanel(model: panel, chat: chat, setup: setup, tab: shownTab ?? panel.tab, limit: limit, covers: isCovered)
+                    .inspectorColumnWidth(min: isCovered ? limit : SidePanelModel.minWidth, ideal: isCovered ? limit : min(panel.width, limit), max: limit)
                     .toolbar {
                         // At the trailing end, so both sit above the panel however wide it is.
                         ToolbarSpacer(.flexible)
@@ -126,7 +127,7 @@ struct ChatView: View {
             forYouState.wrappedValue = false
             panel.browser.selectConversation(id)
         }
-        .followsArtifacts(of: chat)
+        .worksWithAnswers(of: chat)
         .onChange(of: setup.needsAttention) { _, _ in syncSidebar() }
         .onChange(of: chat.conversations.isEmpty) { _, _ in syncSidebar() }
         .onChange(of: proactivity.openChatToken) { _, _ in forYouState.wrappedValue = false }
@@ -150,6 +151,9 @@ struct ChatView: View {
         .accessibilityLabel(T("Show or hide the panel", table: "App"))
         .accessibilityValue(count > 0 ? T("%lld read or changed", table: "App", count) : "")
     }
+
+    /// The panel stands where the conversation was: the window is too small for both.
+    private var isCovered: Bool { shownTab != nil && SidePanelModel.covers(window: windowWidth) }
 
     /// The panel took the list's room in a narrow window.
     private var panelNeedsRoom: Bool { shownTab != nil && windowWidth < SidePanelModel.compactBelow }

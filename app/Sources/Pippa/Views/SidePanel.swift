@@ -39,8 +39,9 @@ final class SidePanelModel: ObservableObject {
     static let minWidth: CGFloat = 320
     static let idealWidth: CGFloat = 400
     static let maxWidth: CGFloat = 760
-    /// The conversation beside the open panel never gets narrower.
-    static let minConversation: CGFloat = 320
+    /// The conversation beside the open panel never gets narrower. In a window too small for both, the panel covers it.
+    static let minConversation: CGFloat = 420
+    static func covers(window: CGFloat) -> Bool { window < minConversation + minWidth }
 
     @Published private(set) var isOpen: Bool
     @Published private(set) var tab: SidePanelTab = .details
@@ -146,7 +147,7 @@ final class SidePanelModel: ObservableObject {
     /// The panel's widest in a window: the conversation keeps its minimum, and so does the list where both are shown.
     static func limit(window: CGFloat) -> CGFloat {
         let others = minConversation + (window < compactBelow ? 0 : Layout.sidebarIdeal)
-        return max(minWidth, min(maxWidth, window - others))
+        return covers(window: window) ? window : min(maxWidth, window - others)
     }
 
     private func open(_ tab: SidePanelTab) {
@@ -245,6 +246,8 @@ struct SidePanel: View {
     var tab: SidePanelTab
     /// The widest the panel can be in this window.
     var limit: CGFloat
+    /// There is no room for the conversation beside it.
+    var covers = false
 
     var body: some View {
         Group {
@@ -266,7 +269,7 @@ struct SidePanel: View {
         // window's content grew by that, with the composer below the edge.
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top)
         .background(Theme.sideTint)
-        .background { PanelWidth(wanted: min(model.width, limit)) { model.remember(width: $0, limit: limit) } }
+        .background { PanelWidth(wanted: covers ? limit : min(model.width, limit)) { if !covers { model.remember(width: $0, limit: limit) } } }
     }
 
     /// The latest public page the conversation read, offered by the empty browser ("Open … in Pippa").
