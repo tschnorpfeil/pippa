@@ -247,21 +247,23 @@ Instead of the App Sandbox, Pippa has her own controls:
   ordinary Mac apps. It is off by default, and while it is off the AI doesn't even know the tool. When it is on:
   - She asks before she first looks at an app in an answer. You can allow only looking, one step, or the app for this
     answer. That last yes covers only this: filling in plain fields, selecting rows and cells in lists and tables,
-    scrolling, opening a tab or a disclosure triangle, and the menu commands Copy, Find, Select All and Zoom. Undo
-    always asks, because the last change in that app may be your own.
+    scrolling, opening a tab or a disclosure triangle, and the menu commands Find, Select All and Zoom. Undo
+    always asks, because the last change in that app may be your own, and so does Copy, because it replaces your clipboard.
   - Every button, every other menu command, checkbox, choice in a pop-up menu, link and key asks each time, also in an app
-    you allowed. So do fields in a dialog, where an app may ask for a recipient, replacing longer text, tabs whose name sounds like sharing or signing out, and formulas: a formula
-    in a table can send the content of other cells to a website. The title of the card says what happens, such as
+    you allowed. So do filling in and selecting in a dialog, where an app may ask for a recipient, replacing longer text,
+    tabs whose name sounds like sharing or signing out, and formulas: a formula in a table can send the content of other
+    cells to a website. For a button in a dialog the card also shows what is filled in and selected there, in a few lines
+    and with a count of the rest. She opens only links to web pages, and the card shows the website's address. The title of the card says what happens, such as
     "Turn on “Play sounds” in Numbers?". Below it stands the window, for a button in a table the row, and a reason where
     there is a special one.
   - A name is only what the app says. A button may do more than its name on the card tells you.
-  - She does exactly what the card said or nothing. If the window, the row, the switch or the menu command is another one
-    by the time you answer, she looks again and asks again.
+  - She does exactly what the card said or nothing. If the window, the row, the switch, the menu command or what a
+    dialog holds is another one by the time you answer, she looks again and asks again.
   - She never uses password fields, password managers, browsers, terminals and code editors, System Settings, the
     Finder, automation tools, app stores, screen sharing and remote control, virtual machines, tools that erase disks or
     install software, or her own windows. She doesn't use apps for mail, messages and calls either: she writes you a mail
     draft with her own tools, or a text to copy. The app checks this in code, before each step.
-  - You see a frame around what she uses and one line with what she does. Stop, or Esc in another app, ends it, also in the
+  - You see a frame around what she uses and one line with what she does. Stop, or Esc in that app, ends it, also in the
     middle of a step. If you use the mouse or keyboard in that app, she waits for you to press Continue. After two
     minutes without it she leaves that step and tells you. Nothing runs while your Mac is locked.
   - After 60 looks and steps in one answer she stops, says so, and goes on only when you press Continue. A pause for an

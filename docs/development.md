@@ -92,8 +92,10 @@ whose route may use Mac tools; without it the tool is neither listed nor known. 
 rules are pure code in `app/Sources/PippaCore/ComputerUse/`: `AppUseWalk` (the bounded element list), `AppUseRules` (what
 a yes for the answer covers, everything else asks), `AppUseRules+Apps` (apps she never uses, by bundle ID and by what the
 bundle declares), `AppUseSession` (refs and what was allowed in this answer). The yes for the answer is an allow list
-(`AppUseRules.covers`). Menu commands are told by the action behind them (`AXIdentifier`, such as `copy:`), never by their
-title. Undo always asks: the app's last step may be the person's. Tabs and disclosure triangles with a word
+(`AppUseRules.covers`). Menu commands are told by the action behind them (`AXIdentifier`, such as `selectAll:`), never by their
+title, and run only while the window and sheet that were seen are in front (`AppWindowView.front`). Undo and Copy always ask:
+the app's last step and the clipboard may be the person's. A button in a dialog, or Return there, asks with what is filled in
+and selected (`DialogContent`), read anew and compared after the yes. Tabs and disclosure triangles with a word
 from the word list ask too; elsewhere that list only makes the warning on a card stronger. Only `SystemAppOperator` talks to macOS,
 behind `AppOperating`, and inside it only `Hand` acts: it asks right before every action whether Stop or a pause came in
 between. Checks use `DemoAppOperator`. The tool (`PippaMCPAppUse.swift`) compares app, window, element, row, value and menu

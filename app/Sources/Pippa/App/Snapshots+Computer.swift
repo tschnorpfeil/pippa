@@ -44,14 +44,14 @@ extension SnapshotArea {
 extension Snapshots {
     /// The steps whose cards are drawn, in the invented Numbers window.
     enum AppUseSample: String, CaseIterable {
-        case look, step, send, `switch`, choice, menu, formula
+        case look, step, send, `switch`, choice, menu, formula, dialog
 
         /// What the step does, how the list names its element, and its text. `nil`: the first look.
         var step: (kind: String, element: String, text: String?)? {
             switch self {
             case .look: nil
             case .step: ("set", "“Strom”", "64,20")
-            case .send: ("press", "“Senden”", nil)
+            case .send, .dialog: ("press", "“Senden”", nil)
             case .switch: ("press", "“Summe anzeigen”", nil)
             case .choice: ("pick", "“Währung”", "Dollar")
             case .menu: ("pick", "menu bar", "Ablage > Exportieren > PDF …")
@@ -59,6 +59,18 @@ extension Snapshots {
             }
         }
     }
+
+    /// More than the card of its button can list.
+    private static let shareSheet: DemoAppOperator.Node = {
+        typealias Node = DemoAppOperator.Node
+        func field(_ id: Int, _ name: String, _ value: String) -> Node { Node(id, AppNode(role: "AXTextField", name: name, value: value, settable: ["AXValue"])) }
+        let people = ["Anna Beispiel", "Ben Muster", "Clara Berger"].enumerated().map { index, name in
+            Node(20 + index * 2, AppNode(role: "AXRow", selected: true, settable: ["AXSelected"], index: index), [Node(21 + index * 2, AppNode(role: "AXStaticText", value: name))])
+        }
+        return Node(1, AppNode(role: "AXWindow", name: "Haushalt 2026"), [Node(2, AppNode(role: "AXSheet"), [
+            field(3, "An", (1...6).map { "person\($0)@example.org" }.joined(separator: ", ")), field(4, "Betreff", "Haushalt 2026"), Node(5, AppNode(role: "AXTable", name: "Kontakte"), people),
+            Node(6, AppNode(role: "AXPopUpButton", name: "Zugriff", value: "Darf ändern", actions: ["AXPress"])), Node(7, AppNode(role: "AXButton", name: "Senden", actions: ["AXPress"]))])])
+    }()
 
     /// The card the tool really builds, waiting in Pippa's own list. Nothing happens after an answer (`Stage`).
     static func askAppUse(_ sample: AppUseSample) {
@@ -71,7 +83,7 @@ extension Snapshots {
         for _ in 0..<20 where approvals.hasPresenter { approvals.dismiss("chat") }
         approvals.present("snapshot")
         var host = PippaMCPHost.demo()
-        host.appUse = DemoAppOperator(); host.appUseStage = Stage(); host.appUseSession = AppUseSession()
+        host.appUse = sample == .dialog ? DemoAppOperator(root: shareSheet) : DemoAppOperator(); host.appUseStage = Stage(); host.appUseSession = AppUseSession()
         host.turns = PippaMCPTurns(); host.turns.begin(PippaMCPTurn())
         let look = PippaMCPAppUseTool.lookTitle(DemoAppOperator.numbers.name)
         host.confirmAppUse = { card in

@@ -117,16 +117,19 @@ declared while off. Needs Accessibility. Only the AI on this Mac or an online AI
   item, scrolls or sends a named key. A ref belongs to one `see`; a stale ref fails before anything happens.
 - **Consent.** The first step in an app asks, and the card offers "Allow in Numbers for This Answer". That yes is an allow
   list: setting text in a plain field, selecting a row or cell, scrolling, a tab or disclosure triangle without a warning
-  word, and a few menu commands macOS knows by identity (Copy, Find, Select All, Zoom).
-  Every button, other menu item (also Undo: the last change may be the person's), pop-up choice, checkbox, link, key and
-  formula asks each time. The title of the card says what happens; a reason stands there only when it is a special one.
+  word, and a few menu commands macOS knows by identity (Find, Select All, Zoom).
+  Every button, other menu item (also Undo: the last change may be the person's; and Copy: the clipboard is theirs), pop-up
+  choice, checkbox, link, key and formula asks each time, and so does filling in and selecting in a dialog. The title of the
+  card says what happens; a reason stands there only when it is a special one. The card of a dialog's button shows what is
+  filled in and selected there.
+- **Links.** Only to web pages, and the card shows the host. Any other scheme can start a shortcut, a call or another app.
 - **No Vault.** She fills in nothing from the Vault here, and what a window shows doesn't pass its filter: the Vault protects
   what she fills in on websites, and nothing else.
 - **Never:** Pippa herself, terminals, System Settings, password managers, Keychain Access, Script Editor, Automator,
   Shortcuts, stores, screen sharing and virtual machines, Finder (file tools do that with Undo), web browsers
   (`browse` does that with its guards) and apps for mail, messages and calls (`mail_send` shows recipients and text).
   Never a secure field. Never coordinates or synthetic clicks outside the element's own action.
-- **Visible.** A frame around the element she uses, one line that says what she does, and Stop. Esc in another app
+- **Visible.** A frame around the element she uses, one line that says what she does, and Stop. Esc in that app
   stops her too. The person using the mouse or keyboard in that app pauses her.
 
 ### E Files

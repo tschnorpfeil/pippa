@@ -1088,10 +1088,10 @@ final class ChatModel: ObservableObject {
         case .textDelta, .thinkingDelta, .toolStarted: if retryWait != nil { waitForRetry(nil) }
         default: break
         }
-        // The line over another app says what she does there: it goes with the next other tool, and "Pippa waits" once she writes.
+        // The line over another app says what she does there: it goes with the next other tool, and as soon as she writes.
         switch event {
         case .toolStarted(_, let name, _, _) where !name.hasSuffix(PippaMCPAppUseTool.name): AppUsePresenter.shared.rest()
-        case .textDelta where AppUsePresenter.shared.paused: AppUsePresenter.shared.rest()
+        case .textDelta: AppUsePresenter.shared.rest()
         default: break
         }
         let writing = Self.writing(isWriting, after: event)

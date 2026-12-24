@@ -54,7 +54,7 @@ struct AppUseLineView: View {
                 .fixedSize()
             if paused { ActionPill(title: T("Continue", table: "Computer"), primary: true, action: onContinue) }
             ActionPill(title: T("Stop", table: "Computer"), action: onStop)
-                .help(T("Esc stops Pippa too", table: "Computer"))
+                .help(T("Esc in %@ stops Pippa too", table: "Computer", AppUseText.line(moment.app.name, 40)))
         }
         .padding(.leading, Space.l).padding(.trailing, Space.m).padding(.vertical, Space.m)
         .background(Theme.chatCard, in: Capsule(style: .circular))
@@ -83,7 +83,7 @@ struct AppUseSettings: View {
                             ?? T("Never in password fields, password managers, mail and message apps, browsers, Terminal, the Finder or System Settings. She can’t undo what she does in other apps.", table: "Computer")) {
             SettingsRow(title: T("Let Pippa use other apps", table: "Computer"),
                         detail: T("Reads the window, fills in fields and clicks buttons in apps you ask her to use.", table: "Computer"),
-                        info: T("She asks before she starts, and you see every step. Esc stops her.", table: "Computer")) {
+                        info: T("She asks before she starts, and you see every step. Stop, or Esc in that app, ends it.", table: "Computer")) {
                 Toggle(T("Let Pippa use other apps", table: "Computer"), isOn: binding).labelsHidden().toggleStyle(.switch)
             }
             if on, access != .granted {

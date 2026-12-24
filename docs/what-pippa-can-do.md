@@ -109,7 +109,7 @@ A few more things she can do when you ask:
 - **Working in other apps.** Off by default, under Settings → Permissions. "Put these three numbers into the open Numbers
   table": she fills in fields, clicks buttons and chooses menu items, one visible step at a time. She asks before she
   starts. If you allow the app for the answer, filling in fields and selecting rows need no further question. Buttons,
-  pop-up menus and other commands still do. She never touches passwords, and Stop or Esc in that app ends it. Apps for
+  dialogs, pop-up menus and other commands still do. She never touches passwords, and Stop or Esc in that app ends it. Apps for
   mail and messages she leaves to you: she writes a draft, or a text to copy.
 - **Remembering.** Tell her a fact about yourself, such as your doctor's name, and she keeps it for later
   conversations. Ask her to forget it, and it's gone. She never keeps account, card or ID numbers

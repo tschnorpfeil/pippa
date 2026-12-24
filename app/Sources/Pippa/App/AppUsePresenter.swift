@@ -4,8 +4,7 @@ import PippaCore
 import SwiftUI
 
 /// What the person sees while Pippa works in another app: a frame around the element in use, one line with what she
-/// does, and Stop. It also keeps the person first: Esc in another app stops her, and their own mouse or keyboard in that
-/// app pauses her.
+/// does, and Stop. It also keeps the person first: in that app Esc stops her, and their own mouse or keyboard pauses her.
 ///
 /// Neither window ever takes the keyboard. The frame lets every click through; the line stands beside the element.
 @MainActor
@@ -30,6 +29,7 @@ final class AppUsePresenter: ObservableObject {
     private var following: Timer?
     /// Checks replace it with invented windows.
     var windows: () -> [AppUseWindow] = AppUseWindow.onScreen
+    var frontmost: () -> pid_t? = { NSWorkspace.shared.frontmostApplication?.processIdentifier }
     private var monitor: Any?
     /// The app of the last step. The person's hand there pauses her also while she does something else and no line is shown.
     private var app: AppUseApp?
@@ -131,7 +131,7 @@ final class AppUsePresenter: ObservableObject {
 
     private func watch() {
         guard isLive, monitor == nil else { return }
-        // Other apps only. In Pippa's own windows Esc belongs to what is open there, and the chat has its own Stop.
+        // Never in Pippa's own windows: there Esc belongs to what is open, and the chat has its own Stop.
         monitor = NSEvent.addGlobalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel]) { event in
             // Pippa's own named keys carry her mark.
             if event.type == .keyDown, event.cgEvent?.getIntegerValueField(.eventSourceUserData) == SystemAppOperator.keyMark { return }
@@ -140,11 +140,11 @@ final class AppUsePresenter: ObservableObject {
         }
     }
 
-    private func observed(escape: Bool, key: Bool) {
+    func observed(escape: Bool, key: Bool) {
         guard let app else { return }
-        // Without the line nothing on screen says that Esc stops her.
-        if escape, moment != nil { return stop() }
-        let front = NSWorkspace.shared.frontmostApplication?.processIdentifier == app.pid
+        let front = frontmost() == app.pid
+        // Esc in any other app belongs to that app, and without the line nothing on screen says that it stops her.
+        if escape, front, moment != nil { return stop() }
         if key { if front { personUsesApp() }; return }
         let point = AppUsePlacement.flipped(CGRect(origin: NSEvent.mouseLocation, size: .zero), mainHeight: Self.mainHeight).origin
         guard let under = AppUseWindow.top(at: point, in: windows(), except: own) else { return }
