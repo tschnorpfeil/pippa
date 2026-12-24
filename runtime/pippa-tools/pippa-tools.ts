@@ -241,7 +241,7 @@ export default function (pi: ExtensionAPI) {
 	if (!readOnlyGuard) pi.registerTool(guarded({
 		name: "move_files",
 		label: "Dateien einsortieren",
-		description: "Rename or move one item: from, to (new name, folder, or \"trash\" for the Trash). Sort many: folder, groups (subfolders, created if missing). Never overwrites.",
+		description: "Rename or move one item: from, to (new name, folder, or \"trash\" for the Trash). Sort many: folder (where they are now), groups (its subfolders, created if missing). Never overwrites.",
 		parameters: Type.Object({
 			from: Type.Optional(Type.String()),
 			to: Type.Optional(Type.String()),
@@ -261,7 +261,7 @@ export default function (pi: ExtensionAPI) {
 			if (params?.from && isTrash(params?.to) && !params?.groups) return trashOne(params.from, cwd, check);
 			if (params?.from && params?.to && !params?.groups) return moveOne(params.from, params.to, cwd, check);
 			const plan = await planMoves(params?.folder, params?.groups, cwd);
-			if (!(await exists(plan.folder))) throw new Error(`There is no folder at ${plan.folder}. Nothing was changed.`);
+			if (!(await exists(plan.folder))) throw new Error(`There is no folder at ${plan.folder}. folder is where the files are now; groups name its subfolders, new ones too. Nothing was changed.`);
 			const moved: { from: string; to: string }[] = [];
 			const failed: { name: string; error: string }[] = [];
 			for (const item of plan.items) {

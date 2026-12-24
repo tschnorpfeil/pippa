@@ -61,6 +61,29 @@ test("move_files: a folder that is only named lies beside the person's files, ne
 	assert.equal((await planMoves(undefined, [{ into: "X", files: ["Archiv/c.pdf"] }], work)).folder, work);
 });
 
+test("move_files: the target named as folder is where the files belong, when they lie beside it", async () => {
+	const { moveArguments } = await import("./files.ts");
+	const theirs = await mkdtemp(join(root, "downloads-")), work = await mkdtemp(join(root, "work-"));
+	const names = ["r1.pdf", "r2.pdf"], target = join(theirs, "Rechnungen");
+	for (const f of names) await writeFile(join(theirs, f), f);
+	const goals = async (raw) => {
+		const { folder, groups } = moveArguments(raw), plan = await planMoves(folder, groups, work);
+		return [plan.folder, ...plan.items.map((i) => i.error ?? i.to)];
+	};
+	const right = [theirs, join(target, "r1.pdf"), join(target, "r2.pdf")];
+	// What Qwen 4 wrote for "put all invoices into a subfolder Rechnungen".
+	assert.deepEqual(await goals({ files: JSON.stringify(names), folder: target }), right);
+	assert.deepEqual(await goals({ folder: target, groups: [{ files: names, into: "Rechnungen" }] }), right);
+	assert.deepEqual(await goals({ groups: [{ files: names, into: target }] }), right);
+	await mkdir(target);
+	assert.deepEqual(await goals({ folder: target, groups: [{ files: names, into: "Rechnungen" }] }), right, "also when it is there already");
+	// Not clear: a file of that name in there, one that is nowhere, two targets. Nothing is guessed.
+	await writeFile(join(target, "r1.pdf"), "another");
+	assert.equal((await goals({ folder: target, groups: [{ files: names, into: "Rechnungen" }] }))[0], target);
+	assert.equal((await goals({ folder: target, groups: [{ files: ["r2.pdf", "r3.pdf"], into: "Rechnungen" }] }))[0], target);
+	assert.equal((await goals({ folder: target, groups: [{ files: ["r2.pdf"], into: "Rechnungen" }, { files: ["r2.pdf"], into: "Alt" }] }))[0], target);
+});
+
 test("result cap follows the context window; bash keeps the end, MCP results stay whole, short ones untouched", () => {
 	assert.deepEqual([resultLimit(16_384), resultLimit(32_768), resultLimit(8_192), resultLimit(undefined)], [12_288, 24_000, 6_144, 12_288]);
 	const long = "x".repeat(20_000);

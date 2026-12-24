@@ -85,6 +85,8 @@ export function moveArguments(raw: any): any {
 	if (!raw || typeof raw !== "object") return raw;
 	let { files, ...args } = raw;
 	if (files !== undefined) {
+		// Some files and only one folder: that is where they belong (`besideTarget`).
+		if (args.to === undefined && args.from === undefined) args.to = args.folder;
 		if (args.groups !== undefined || typeof args.to !== "string" || isTrash(args.to)) return raw;
 		const { from, to, ...rest } = args;
 		args = { ...rest, folder: from ?? args.folder, groups: [{ into: to, files }] };
@@ -92,6 +94,24 @@ export function moveArguments(raw: any): any {
 	if (typeof args.groups === "string") args.groups = listOf(args.groups);
 	if (Array.isArray(args.groups)) args.groups = args.groups.map((group: any) => group && typeof group === "object" ? { ...group, files: listOf(group.files) } : group);
 	return args;
+}
+
+/**
+ * Models also give the target as `folder`, or no `folder` at all: the files lie beside the new subfolder, not in it.
+ * Returns that target when it is the only one and every file is found next to it and none in it; otherwise nothing.
+ */
+async function besideTarget(rawFolder: unknown, groups: [unknown, unknown][], cwd: string): Promise<string | undefined> {
+	const intos = groups.map(([into]) => String(into ?? "").trim());
+	if (!intos.length || intos.some((into) => !into)) return undefined;
+	const target = resolvePath(rawFolder || intos[0], cwd);
+	if (!rawFolder && !/^[/~]/.test(intos[0])) return undefined;
+	if (intos.some((into) => ![target, join(target, basename(target))].includes(resolvePath(into, target)))) return undefined;
+	const names = groups.flatMap(([, files]) => (Array.isArray(files) ? files : [files])).map((name) => String(name ?? "").trim());
+	for (const name of names) {
+		const inside = resolvePath(name, target), beside = resolvePath(name, dirname(target));
+		if (!name || dirname(beside) !== dirname(target) || beside === target || !(await exists(beside)) || (inside !== beside && (await exists(inside)))) return undefined;
+	}
+	return names.length ? target : undefined;
 }
 
 /** One planned item of `move_files`: `from` → `to` (target folder `into`), or why it cannot move. */
@@ -111,7 +131,7 @@ export interface PlannedMove {
  * an untyped object and wrote comma-separated strings (r7 sort). A map is still accepted. A target is a subfolder of
  * `folder`: relative (may be nested) or a path that lands inside `folder`; a target outside `folder` gets a per-item
  * error (other places: `from`/`to`). A name is a file or folder in `folder`.
- * Without `folder` it is the one the first file lies in. Never overwrites: an existing target, a missing source or a second item with the same target gets an `error`.
+ * Without `folder` it is the one the first file lies in; `folder` may also name the target itself (`besideTarget`). Never overwrites: an existing target, a missing source or a second item with the same target gets an `error`.
  * `created`: target folders (and folders in between) that do not exist yet and will be created; `folders`: the topmost
  * of those, like a plain `mkdir -p`.
  */
@@ -119,10 +139,12 @@ export async function planMoves(rawFolder: unknown, rawGroups: unknown, cwd: str
 	const targets = new Set<string>();
 	const folders: string[] = [];
 	const created: string[] = [];
-	const groups: [unknown, unknown][] = Array.isArray(rawGroups)
+	let groups: [unknown, unknown][] = Array.isArray(rawGroups)
 		? rawGroups.map((group: any) => [group?.into, group?.files])
 		: rawGroups && typeof rawGroups === "object" ? Object.entries(rawGroups as Record<string, unknown>) : [];
-	const folder = resolvePath(rawFolder || base(resolvePath(groups.flatMap(([, names]) => names)[0], cwd), cwd), cwd);
+	const target = await besideTarget(rawFolder, groups, cwd);
+	if (target) groups = groups.map(([, files]) => [target, files]);
+	const folder = target ? dirname(target) : resolvePath(rawFolder || base(resolvePath(groups.flatMap(([, names]) => names)[0], cwd), cwd), cwd);
 	const items: PlannedMove[] = [];
 	for (const [rawTarget, rawNames] of groups) {
 		const intoText = String(rawTarget ?? "").trim();
