@@ -28,7 +28,8 @@ final class ConversationIndex {
         await sync(conversations)
         let found = await search.hits(for: query, limit: limit)
         guard !Task.isCancelled else { return ([], 0) }
-        let here = Dictionary(conversations.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let wanted = Set(found.hits.map(\.id))
+        let here = Dictionary(conversations.lazy.filter { wanted.contains($0.id) }.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return (await Self.passages(found.hits, text, here), found.total)
     }
 

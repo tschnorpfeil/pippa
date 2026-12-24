@@ -20,6 +20,8 @@ final class ComposerMenu: ObservableObject {
     /// Escape: this "@" stays a sign. Another one opens the list again.
     private var dismissed: Int?
     private var updating: Task<Void, Never>?
+    /// Collected once per opening, not for every key.
+    private var files: [RecentFile]?
     /// Snapshots: the list stays, wherever the picture's field has its cursor.
     private var isSample = false
 
@@ -52,7 +54,7 @@ final class ComposerMenu: ObservableObject {
         guard !isSample else { return }
         updating?.cancel()
         guard trigger != nil else { return }
-        trigger = nil; sections = []; chosen = nil; note = nil; loading = false
+        trigger = nil; files = nil; sections = []; chosen = nil; note = nil; loading = false
     }
 
     func step(_ by: Int) { chosen = sections.step(from: chosen, by) }
@@ -98,7 +100,9 @@ final class ComposerMenu: ObservableObject {
             let best = typed ? rows.sorted { $0.score > $1.score } : rows
             if let first = best.first { ranked.append((typed ? first.score : -order, PickSection(title: title, rows: best.prefix(limit).map(\.row)))) }
         }
-        let recent = RecentFile.all(in: chat.conversations).compactMap { file -> (Double, URL, String)? in
+        let known = files ?? RecentFile.all(in: chat.conversations)
+        files = known
+        let recent = known.compactMap { file -> (Double, URL, String)? in
             let url = URL(fileURLWithPath: file.path)
             guard typed else { return (0, url, file.folder) }
             return SearchEntry(id: file.path, title: file.name, recent: file.used).score(query).map { ($0, url, file.folder) }

@@ -17,12 +17,15 @@ final class PaletteModel: ObservableObject {
     var openRoutine: (RoutineEditorSeed) -> Void = { _ in }
     private let chat: ChatModel
     private var searching: Task<Void, Never>?
+    /// Collected once per opening, not for every key: it goes through all conversations.
+    private var files: [RecentFile]?
 
     init(chat: ChatModel = .shared) { self.chat = chat }
 
     func toggle() { isOpen ? close() : open() }
 
     func open(_ words: String = "") {
+        files = nil
         query = words
         isOpen = true
         sections = words.isEmpty ? recent() : sections
@@ -36,6 +39,7 @@ final class PaletteModel: ObservableObject {
         guard isOpen else { return }
         searching?.cancel()
         isOpen = false
+        files = nil
         if focus { chat.composerFocus += 1 }
     }
 
@@ -88,7 +92,7 @@ final class PaletteModel: ObservableObject {
         add(T("Settings", table: "Composer"), SettingsTab.allCases.compactMap { tab in
             SearchEntry(id: tab.rawValue, title: tab.title, more: tab.searchWords).score(query).map { ($0, row(tab)) }
         }, limit: 4)
-        add(T("Files", table: "Composer"), RecentFile.all(in: chat.conversations).compactMap { file in
+        add(T("Files", table: "Composer"), recentFiles().compactMap { file in
             SearchEntry(id: file.path, title: file.name, recent: file.used).score(query).map { ($0, row(file)) }
         }, limit: 5)
         let found = await ConversationIndex.shared.matches(words, in: chat.conversations, limit: 6)
@@ -106,10 +110,16 @@ final class PaletteModel: ObservableObject {
         return ranked.sorted { $0.score > $1.score }.map(\.section)
     }
 
+    private func recentFiles() -> [RecentFile] {
+        let found = files ?? RecentFile.all(in: chat.conversations)
+        files = found
+        return found
+    }
+
     /// Before anything is typed: what the person was at last, and the actions worth knowing.
     func recent() -> [PickSection] {
         let conversations = chat.conversations.filter { $0.id != chat.currentID }.prefix(5).map { row($0, nil, "") }
-        let files = RecentFile.all(in: chat.conversations, limit: 4).map(row)
+        let files = recentFiles().prefix(4).map(row)
         let known = ["new", "files", "search", "details", "undelete"]
         let actions = AppCommands.all(chat).filter { known.contains($0.id) && $0.enabled() }.map(row)
         return [PickSection(title: T("Recent Conversations", table: "Composer"), rows: Array(conversations)),
@@ -159,6 +169,7 @@ final class PaletteModel: ObservableObject {
 
     /// Snapshots and checks: the list as it is after typing `words`.
     func showForSnapshot(_ words: String) async {
+        files = nil
         query = words
         isOpen = true
         sections = await results(for: words)
