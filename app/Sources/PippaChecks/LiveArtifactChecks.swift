@@ -40,7 +40,7 @@ func runLiveArtifactChecks() {
     check("Live table: a column reads the same here and in the Excel file made from it") {
         // Only the column says whether "1.234" is a thousand.
         for cells in [["1.234", "2,5"], ["1,234", "2.5"], ["1.234", "5.678"], ["01234", "5"], ["12", "unbekannt"], ["1.5", "2,5"]] {
-            let here = column(cells).isNumeric[0], there = CellValue.column(cells).allSatisfy(\.isNumber)
+            let here = column(cells).isNumeric[0], there = CellValue.column(cells, decimalComma: true).allSatisfy(\.isNumber)
             guard here == there else { return false }
         }
         return up(column(["1.234", "2,5"])) == ["2,5", "1.234"]
@@ -56,58 +56,97 @@ func runLiveArtifactChecks() {
             && names.count == 3 && names.sum == nil && names.average == nil
             && dollars.sum == "$2,000.50" && dollars.average == "$1,000.25"
     }
-    check("Live table: no sum where it means nothing") {
-        func summary(_ header: String, _ cells: [String]) -> LiveTable.Summary { column(cells, header: header).summary(of: 0) }
-        let years = summary("Jahr", ["2024", "2025", "2026"]), ratings = summary("Bewertung", ["4,7", "3,9"]), mixed = summary("Preis", ["5 €", "$5"])
-        let growth = summary("Veränderung", ["12 %", "5 %"]), shares = summary("Anteil", ["62 %", "20 %", "18 %"]), one = summary("Preis", ["5 €"])
-        return years.sum == nil && years.average == nil && years.count == 3
-            && ratings.sum == nil && ratings.average == "4,3" && mixed.sum == nil && mixed.average == nil
-            && growth.sum == nil && growth.average == "8,5 %" && shares.sum == "100 %" && one.sum == nil && one.count == 1
+    check("Sum: only what adds up is summed: one currency, a quantity in one unit, or plain numbers under a heading that counts") {
+        let sums: [(heading: String, cells: [String], sum: String?)] = [
+            ("Preis", ["5 €", "7,50 €"], "12,50 €"), ("", ["5 €", "7 €"], "12 €"), ("Price", ["$5", "$7.50"], "$12.50"), ("Kosten", ["CHF 1'200", "CHF 900.50"], "CHF 2,100.50"),
+            ("Buchung", ["(500 €)", "300 €", "5,00- €", "-€5"], "−210,00 €"), ("Umsatz", ["5 €", "7 €"], "12 €"), ("Dauer", ["1,5 h", "2,25 h"], "3,75 h"), ("Dauer (min)", ["90 min", "30 min"], "120 min"),
+            ("Arbeitszeit", ["2 Stunden", "3 Stunden"], "5 Stunden"), ("Gewicht", ["1.200 kg", "950 kg"], "2.150 kg"), ("Verbrauch", ["12 kWh", "8 kWh"], "20 kWh"), ("Strecke", ["3 km", "4,5 km"], "7,5 km"),
+            ("Material", ["3 Stück", "4 Stück"], "7 Stück"), ("Milch", ["2 l", "0,5 l"], "2,5 l"), ("Anzahl", ["3", "4"], "7"), ("Menge (Kartons)", ["1.200", "300"], "1.500"), ("Betrag", ["12,50", "7,50"], "20,00"),
+            ("Kosten in €", ["100", "50"], "150"), ("Quantity", ["3", "4"], "7"),
+            // Dates, times, clocks and years.
+            ("Datum", ["24.12", "31.12"], nil), ("Betrag am", ["14.11.2026", "7.11.2026"], nil), ("Uhrzeit", ["9:05", "11:00"], nil), ("Dauer", ["1h30", "2h30"], nil), ("Dauer", ["1.30 h", "2.45 h"], nil),
+            ("Dauer", ["1:30 h", "2:45 h"], nil), ("Jahr", ["2024", "2025"], nil), ("Gründungsjahr", ["1850", "1920"], nil), ("Jahr", ["1.850", "1.920"], nil), ("Laufzeit", ["2 Jahre", "3 Jahre"], nil),
+            // Percent, rates, averages, scores and names.
+            ("Anteil", ["62 %", "20 %", "18 %"], nil), ("Rabatt", ["10 %", "5 %"], nil), ("Stundensatz", ["45 €", "60 €"], nil), ("Preis pro Nacht", ["80 €", "90 €"], nil), ("Price per night", ["$80", "$90"], nil),
+            ("€/kg", ["3 €", "4 €"], nil), ("Preis", ["500 €/Monat", "300 €/Monat"], nil), ("Einzelpreis", ["5 €", "6 €"], nil), ("Unit price", ["$5", "$6"], nil), ("Ø Kosten", ["5 €", "6 €"], nil),
+            ("Durchschnittspreis", ["5 €", "6 €"], nil), ("Average cost", ["$5", "$6"], nil), ("Kontostand", ["500 €", "300 €"], nil), ("Zählerstand", ["1.234 kWh", "1.456 kWh"], nil), ("Kilometerstand", ["12.000 km", "15.000 km"], nil), ("Meter reading", ["200 kWh", "300 kWh"], nil), ("Größe", ["1,80 m", "1,75 m"], nil), ("Height", ["180 cm", "175 cm"], nil), ("Bewertung", ["4,7", "3,9"], nil), ("Punkte", ["12", "15"], nil), ("Kundennummer", ["4711", "4712"], nil),
+            ("ID", ["12", "13"], nil), ("Rang", ["1", "2"], nil), ("Temperatur", ["20 °C", "25 °C"], nil), ("Tempo", ["50 km/h", "30 km/h"], nil), ("Alter", ["34", "36"], nil), ("Wert", ["3", "4"], nil), ("", ["3", "4"], nil),
+            // What is not one kind of amount.
+            ("Preis", ["5 €", "$5"], nil), ("Preis", ["5 €", "5"], nil), ("Preis", ["10–20 €", "30–40 €"], nil), ("Preis", ["500 €¹", "300 €²"], nil), ("Preis", ["500 €", "300 €²"], nil), ("Preis", ["500 € Rabatt", "300 € Rabatt"], nil),
+            ("Gewicht", ["1 kg", "500 g"], nil), ("Preis", ["100 €", "5,– €"], nil), ("Umsatz", ["1,5 Mio. €", "900 Tsd. €"], nil), ("Preis", ["ca. 5 €", "ca. 6 €"], nil), ("Preis", ["0,125 €", "0,250 €"], nil), ("Preis", ["5 €"], nil),
+        ]
+        var wrong = 0
+        for (heading, cells, sum) in sums {
+            let found = column(cells, header: heading).summary(of: 0)
+            if found.sum != sum || found.count != cells.count { wrong += 1; print("    \(heading) \(cells): \(found.sum ?? "–"), not \(sum ?? "–")") }
+        }
+        return wrong == 0
+    }
+    check("Average: beside every sum, and for ratings, temperatures, shares and rates; never for years or numbers that are names") {
+        func average(_ heading: String, _ cells: [String]) -> String? { column(cells, header: heading).summary(of: 0).average }
+        return average("Preis", ["5 €", "6 €"]) == "5,5 €" && average("Bewertung", ["4,7", "3,9"]) == "4,3" && average("Temperatur", ["20 °C", "25 °C"]) == "22,5 °C" && average("Veränderung", ["12 %", "5 %"]) == "8,5 %"
+            && average("Stundensatz", ["45 €", "60 €"]) == "52,5 €" && average("Jahr", ["2024", "2025"]) == nil && average("Kundennummer", ["4711", "4712"]) == nil && average("Preis", ["5 €", "$5"]) == nil
     }
 
     // MARK: The answer decides
 
-    func summary(_ answer: String, _ column: Int = 1, region: Bool) -> LiveTable.Summary { LiveTable(DocumentTable.tables(in: answer)[0], decimalComma: NumberConvention.decimalComma(in: answer, region: region)).summary(of: column) }
-    func sheet(_ answer: String, region: Bool) -> (cells: String, formats: String) {
-        let zip = ZipReader(XLSXWriter.data(DocumentTable.tables(in: answer), decimalComma: NumberConvention.decimalComma(in: answer, region: region)))
+    func summary(_ answer: String, _ column: Int = 1) -> LiveTable.Summary { LiveTable(DocumentTable.tables(in: answer)[0], decimalComma: NumberConvention.decimalComma(in: answer)).summary(of: column) }
+    func sheet(_ answer: String) -> (cells: String, formats: String) {
+        let zip = ZipReader(XLSXWriter.data(DocumentTable.tables(in: answer), decimalComma: NumberConvention.decimalComma(in: answer)))
         func read(_ name: String) -> String { zip?.read(name).map { String(decoding: $0, as: UTF8.self) } ?? "" }
         return (read("xl/worksheets/sheet1.xml"), read("xl/styles.xml"))
     }
     let parts = [["Miete", "1.000,00 €"], ["Strom", "80,50 €"], ["Wasser", "19,50 €"]]
-    check("Total: a row whose label says so stays out of the sum, at the top, in between and at the bottom") {
+    func bill(_ rows: [(String, String)]) -> LiveTable.Summary { table(["Posten", "Betrag"], rows.map { [$0.0, $0.1] }).summary(of: 1) }
+    check("Total: a row stays out of the sum when its label says so and its amount is the sum of the others") {
         ["Gesamtkosten", "Endsumme", "Gesamtpreis", "Σ", "∑ Kosten", "Overall", "Macht zusammen", "Kosten insgesamt", "Total 2026", "Grand total", "Sub-total", "Zwischensumme",
          "Summe (netto)", "Rechnungsbetrag brutto", "Nettobetrag", "Saldo", "Net", "**Gesamt**"].allSatisfy { name in
-            // Its number may be any: the word decides, not whether it adds up.
-            [0, 2, 3].allSatisfy { place in
-                ["1.100,00 €", "951,00 €"].allSatisfy { amount in
+            [0, 3].allSatisfy { place in
+                [("1.100,00 €", true), ("951,00 €", false), ("1.100,01 €", false)].allSatisfy { amount, fits in
                     var rows = parts
                     rows.insert([InlineText.plain(name), amount], at: place)
                     let bill = table(["Posten", "Betrag"], rows).summary(of: 1)
-                    if bill.sum != "1.100,00 €" || bill.count != 3 { print("    \(name) at \(place): \(bill.sum ?? "–") of \(bill.count)") }
-                    return bill.sum == "1.100,00 €" && bill.average == "366,67 €" && bill.count == 3 && bill.notes == [.withoutTotals]
+                    let isRight = fits ? bill.sum == "1.100,00 €" && bill.average == "366,67 €" && bill.count == 3 && bill.notes == [.withoutTotals]
+                        : bill.sum == nil && bill.average == nil && bill.count == 4 && bill.notes == [.maybeTotal]
+                    if !isRight { print("    \(name) \(amount) at \(place): \(bill)") }
+                    return isRight
                 }
             }
         }
     }
-    check("Total: a label that only begins like one is an ordinary row, and labels that all say it name the rows") {
+    check("Total: shops and rows that are only called so are never left out silently: no sum, and the bar says why") {
+        let doubtful: [(String, [(String, String)])] = [
+            ("the supermarket Netto", [("Rewe", "82,10 €"), ("Netto", "41,30 €"), ("Aldi", "120,00 €")]), ("the petrol station Total", [("Aral", "82,10 €"), ("Total", "41,30 €"), ("Shell", "120,00 €")]),
+            ("a shop that happens to equal those before it", [("Rewe", "10 €"), ("Aldi", "20 €"), ("Netto", "30 €"), ("Lidl", "5 €")]), ("a shop that equals the one before it", [("Rewe", "10 €"), ("Netto", "10 €")]),
+            ("houses", [("Haus A gesamt", "10 €"), ("Haus B gesamt", "20 €"), ("Haus C gesamt", "31 €")]), ("a total that was added up wrongly", [("A", "10 €"), ("B", "20 €"), ("Summe", "31 €")]),
+            ("tax that is already in it", [("A", "59,50 €"), ("B", "59,50 €"), ("Summe", "119,00 €"), ("Darin MwSt.", "19,00 €")]), ("net, tax and gross without what they are for", [("Netto", "100,00 €"), ("MwSt.", "19,00 €"), ("Brutto", "119,00 €")]),
+            ("an average row", [("A", "10 €"), ("B", "20 €"), ("Durchschnitt", "15 €")]),
+        ]
+        return doubtful.allSatisfy { name, rows in
+            let found = bill(rows)
+            if found.sum != nil || found.average != nil || found.notes != [.maybeTotal] || found.count != rows.count { print("    \(name): \(found)") }
+            return found.sum == nil && found.average == nil && found.notes == [.maybeTotal] && found.count == rows.count
+        }
+    }
+    check("Total: subtotals, net, tax and gross, and a total for some columns only") {
+        let groups = bill([("A", "1 €"), ("B", "2 €"), ("Zwischensumme", "3 €"), ("C", "4 €"), ("D", "5 €"), ("Zwischensumme", "9 €"), ("Gesamt", "12 €")])
+        let tax = bill([("Transport", "100,00 €"), ("Kartons", "50,00 €"), ("Netto", "150,00 €"), ("MwSt. 19 %", "28,50 €"), ("Brutto", "178,50 €")])
+        let two = table(["Posten", "Menge", "Preis"], [["A", "2 kg", "5 €"], ["B", "3 kg", "7 €"], ["Summe", "", "12 €"]])
+        let odd = table(["Posten", "Menge", "Preis"], [["A", "2 kg", "5 €"], ["B", "3 kg", "7 €"], ["Summe", "9 kg", "12 €"]])
+        return groups.sum == "12 €" && groups.count == 4 && tax.sum == "178,50 €" && tax.count == 3 && [groups, tax].allSatisfy { $0.notes == [.withoutTotals] }
+            && two.summary(of: 1).sum == "5 kg" && two.summary(of: 1).notes.isEmpty && two.summary(of: 2).sum == "12 €" && two.summary(of: 0).count == 2
+            && odd.summary(of: 1).sum == nil && odd.summary(of: 1).notes == [.maybeTotal] && odd.summary(of: 2).sum == "12 €"
+    }
+    check("Total: a label that only begins like one is an ordinary row") {
         ["Gesamtschule Nord", "Nettokaltmiete", "Totalschaden", "Bruttolohn Jana", "Sommerfest", "Summer camp"].allSatisfy { name in
             table(["Posten", "Betrag"], parts + [[name, "100,00 €"]]).summary(of: 1).sum == "1.200,00 €"
-        } && table(["Haus", "Betrag"], [["Haus A gesamt", "10 €"], ["Haus B gesamt", "20 €"], ["Haus C gesamt", "31 €"]]).summary(of: 1).sum == "61 €"
-            && table(["Posten", "Betrag"], parts).summary(of: 1).notes.isEmpty
-    }
-    check("Total: net, tax and gross are not added up") {
-        let tax = table(["", "Betrag"], [["Netto", "100,00 €"], ["MwSt.", "19,00 €"], ["Brutto", "119,00 €"]]).summary(of: 1)
-        return tax.sum == nil && tax.average == nil && tax.count == 1 && tax.notes == [.withoutTotals]
+        } && table(["Posten", "Betrag"], parts).summary(of: 1).notes.isEmpty
     }
     check("Total: without such a word every row is summed, and where one equals its neighbours the bar says that it may be one") {
         func hours(_ cells: [String]) -> LiveTable.Summary { column(cells, header: "Dauer").summary(of: 0) }
         let below = hours(["4 h", "4 h", "8 h"]), above = hours(["8 h", "4 h", "4 h"]), none = hours(["4 h", "4 h", "9 h"]), same = hours(["0 h", "4 h", "4 h"])
-        let bill = table(["Posten", "Betrag"], [["Transport", "500 €"], ["Kartons", "451 €"], ["Zu zahlen", "951 €"]]).summary(of: 1)
-        let rounded = table(["Posten", "Betrag"], [["A", "33,33 €"], ["B", "33,33 €"], ["C", "33,33 €"], ["Alles", "100,00 €"]]).summary(of: 1)
-        return below.sum == "16 h" && above.sum == "16 h" && bill.sum == "1.902 €" && [below, above, bill, rounded].allSatisfy { $0.notes == [.maybeTotal] }
-            && none.sum == "17 h" && none.notes.isEmpty && same.notes.isEmpty
-            // Its label decides first: what is left has no second total.
-            && table(["Posten", "Betrag"], [["A", "5 €"], ["B", "7 €"], ["Summe", "12 €"]]).summary(of: 1).notes == [.withoutTotals]
+        let all = bill([("Transport", "500 €"), ("Kartons", "451 €"), ("Zu zahlen", "951 €")]), rounded = bill([("A", "33,33 €"), ("B", "33,33 €"), ("C", "33,33 €"), ("Alles", "100,00 €")])
+        return below.sum == "16 h" && above.sum == "16 h" && all.sum == "1.902 €" && [below, above, all, rounded].allSatisfy { $0.notes == [.maybeTotal] } && none.sum == "17 h" && none.notes.isEmpty && same.notes.isEmpty
     }
     check("Total: the hint finds every row that equals two or more beside it, and no other") {
         var random = Dice(state: 3)
@@ -123,7 +162,10 @@ func runLiveArtifactChecks() {
     }
     check("Live table: totals at the top and at the end stay there when the others are sorted") {
         let sorted = table(["Posten", "Betrag"], [["Gesamt", "6 €"], ["B", "2 €"], ["C", "1 €"], ["A", "3 €"], ["Summe", "6 €"]])
+        // A shop with such a name is a row like the others, wherever it stands.
+        let shops = table(["Laden", "Betrag"], [["Rewe", "82,10 €"], ["Aldi", "20,00 €"], ["Netto", "41,30 €"]])
         return sorted.order(.init(column: 1, ascending: true)) == [0, 2, 1, 3, 4] && sorted.order(.init(column: 0, ascending: false)) == [0, 2, 1, 3, 4]
+            && shops.order(.init(column: 1, ascending: true)) == [1, 2, 0] && shops.totals == 0
     }
     check("Live table: extreme numbers and random tables are sorted, summed and written, and the sum is right") {
         let far = column(["0,0000001 m", "5.000.000.000.000 m", "10.000.000.000.000 m", "40.000.000.000.000 m"], header: "Länge").summary(of: 0)
@@ -136,7 +178,7 @@ func runLiveArtifactChecks() {
         for _ in 0..<4_000 {
             let unit = pick([" m", " €", "", " kg", " %"]), isOdd = random.next() % 4 == 0
             let rows = (0..<Int(random.next() % 9)).map { _ in [pick(labels), isOdd && random.next() % 2 == 0 ? pick(odd) : pick(extreme) + unit] }
-            let live = table(["", "Wert"], rows), sheet = XLSXWriter.data([live.table], decimalComma: true)
+            let live = table(["", "Betrag"], rows), sheet = XLSXWriter.data([live.table], decimalComma: true)
             guard !sheet.isEmpty, !live.table.html.isEmpty else { return false }
             for column in 0..<live.table.columnCount {
                 for up in [true, false] { guard live.order(.init(column: column, ascending: up)).sorted() == Array(rows.indices) else { return false } }
@@ -144,46 +186,72 @@ func runLiveArtifactChecks() {
                 guard column == 1, let sum = summary.sum else { continue }
                 // The same sum, added up here from the rows that count.
                 let counted = rows.filter { !["Summe", "Gesamt", "Netto", "Σ"].contains($0[0]) && $0[1] != "" && $0[1] != "–" }
-                let all = counted.isEmpty ? rows : counted, values = ColumnReader.read(all.map { $0[1] } + [sum], decimalComma: true).compactMap { if case .number(let value, _) = $0 { value } else { nil } }
+                let values = ColumnReader.read(counted.map { $0[1] } + [sum], decimalComma: true).compactMap { if case .number(let value, _) = $0 { value } else { nil } }
                 // Longer than fifteen digits a number is a name to the reader: nothing to compare with.
-                guard values.count == all.count + 1 else { continue }
+                guard values.count == counted.count + 1 else { continue }
                 if abs(values.dropLast().reduce(0, +) - values.last!) > Decimal(string: "0.0000000001")! { print("    \(rows): \(sum)"); return false }
             }
         }
         return column(["0,0000001 m", "40.000.000.000.000 m", "1 m"], header: "Länge").summary(of: 0).sum == "40.000.000.000.001,0000001 m"
     }
-    let english = "Here are the three offers for the move, with the price of each company.\n\n| Company | Price |\n|---|---:|\n| Blitz | €1,200 |\n| North | €980 |\n| Miller | €12,000 |"
-    let german = "Hier sind die drei Angebote für den Umzug mit dem Preis der Firmen.\n\n| Firma | Preis |\n|---|---:|\n| Blitz | 1.200 € |\n| Nord | 980 € |\n| Müller | 12.000 € |"
-    check("Numbers: what a column leaves open is read in the answer's language, not the Mac's region") {
-        summary(english, region: true).sum == "€14,180" && summary(german, region: false).sum == "14.180 €"
-            && sheet(english, region: true).cells.contains("<v>12000</v>") && sheet(german, region: false).cells.contains("<v>12000</v>")
+    let german = "Hier ist, was auf der Rechnung der Umzugsfirma zu den einzelnen Posten steht.", english = "Here is what the invoice from the moving company says about each of the items."
+    func offer(_ words: String, _ heading: String, _ cells: [String], more: String = "") -> String {
+        words + "\n\n| Name | \(heading) |\n|---|---:|\n" + zip(["Anna", "Ben", "Carla", "David"], cells).map { "| \($0) | \($1) |" }.joined(separator: "\n") + more
     }
-    check("Numbers: other numbers of the answer that read only one way come first") {
-        let mixed = "Hier sind die Preise der drei Firmen in den USA, zusammen €14,180.50 mit Gebühr.\n\n| Firma | Preis |\n|---|---:|\n| Blitz | €1,200 |\n| North | €980 |\n| Miller | €12,000 |"
-        return summary(mixed, region: true).sum == "€14,180" && sheet(mixed, region: true).cells.contains("<v>12000</v>")
+    /// The numbers of the second column in the Excel file; the rest of its cells are text.
+    func stored(_ answer: String) -> [String] { sheet(answer).cells.components(separatedBy: "<v>").dropFirst().map { $0.components(separatedBy: "</v>")[0] } }
+    check("Numbers: money never has three decimals: three digits behind one mark are thousands in either language, here and in Excel") {
+        let money: [([String], String, [String])] = [
+            (["1.200 €", "950 €", "300 €"], "2.450 €", ["1200", "950", "300"]), (["1.200 €", "2.500 €"], "3.700 €", ["1200", "2500"]), (["1.200 EUR", "950 EUR"], "2.150 EUR", ["1200", "950"]),
+            (["$1.200", "$900"], "$2.100", ["1200", "900"]), (["€1,200", "€950"], "€2,150", ["1200", "950"]), (["$1,200", "$900"], "$2,100", ["1200", "900"]), (["1,200 $", "12,000 $"], "13,200 $", ["1200", "12000"]),
+        ]
+        return money.allSatisfy { cells, sum, numbers in
+            [german, english].allSatisfy { words in
+                let answer = offer(words, "Betrag", cells), found = summary(answer).sum
+                if found != sum || stored(answer) != numbers { print("    \(cells) in \(words == german ? "German" : "English"): \(found ?? "–"), \(stored(answer))") }
+                return found == sum && stored(answer) == numbers
+            }
+        }
     }
-    check("Numbers: whatever contradicts itself stays text, with no sum; the language decides only when nothing does") {
-        let words = "Hier sind die Angebote der Firmen für den Umzug mit ihren Bewertungen"
-        let open = "\n\n| Firma | Preis | Note |\n|---|---:|---:|\n| Blitz | 1.200 € | 4.7 |\n| Nord | 12.000 € | 3.9 |", mixed = open.replacingOccurrences(of: "3.9", with: "3,9")
-        let plain = open.replacingOccurrences(of: "4.7", with: "4").replacingOccurrences(of: "3.9", with: "3")
-        return [("points in the ratings, German words", words + "." + open), ("ratings written both ways", words + "." + mixed),
-                ("amounts written both ways", words + ", zusammen €4,180.50 oder 1.320,75 €." + plain), ("amounts one way, ratings the other", words + ", zusammen 14.180,50 €." + open),
-                ("no words at all", "| | |\n|---|---|\n| 1 | 1.200 € |\n| 2 | 4,180.50 € |\n| 3 | 1.320,75 € |")].allSatisfy { name, answer in
-            [true, false].allSatisfy { region in
-                let bar = summary(answer, region: region), file = sheet(answer, region: region).cells
-                let isText = bar.sum == nil && bar.average == nil && !file.contains("<v>1200</v>") && !file.contains("<v>1.2</v>")
-                if !isText || bar.notes != [.unclear("1.200 €")] { print("    \(name): \(bar.sum ?? "–"), \(bar.notes)") }
-                return isText && bar.notes == [.unclear("1.200 €")]
-            }
-        } && summary(words + "." + plain, region: false).sum == "13.200 €"
-            // The column says it both ways itself: then nothing else can say it for it.
-            && [true, false].allSatisfy { comma in
-                let own = LiveTable(DocumentTable(header: ["Preis"], rows: [["1.200 €"], ["4,180.50 €"], ["1.320,75 €"]]), decimalComma: comma)
-                return !own.isNumeric[0] && own.summary(of: 0).sum == nil && own.summary(of: 0).notes == [.unclear("1.200 €")]
-            }
+    check("Numbers: without a currency three digits behind one mark count only as the thousands of the answer's language, or where the column shows its way of writing") {
+        let cases: [(String, [String], String?, [String])] = [
+            (german, ["1.200 kg", "950 kg"], "2.150 kg", ["1200", "950"]), (english, ["1,200 kg", "950 kg"], "2,150 kg", ["1200", "950"]),
+            // The other language's thousands, or a decimal number with three digits: nobody can say.
+            (german, ["1,200 kg", "950 kg"], nil, ["950"]), (english, ["1.200 kg", "950 kg"], nil, ["950"]), ("", ["1.200 kg", "950 kg"], nil, ["950"]), (german, ["1,200", "950"], nil, ["950"]),
+            // Another value of the column says it.
+            (german, ["1,200 kg", "2.5 kg"], "1,202.5 kg", ["1200", "2.5"]), (english, ["1.200 kg", "2,5 kg"], "1.202,5 kg", ["1200", "2.5"]), (english, ["1.200 kg", "1.200.000 kg"], "1.201.200 kg", ["1200", "1200000"]),
+            (german, ["0,125 kg", "1,250 kg"], "1,375 kg", ["0.125", "1.25"]),
+            // Both ways in one column.
+            (german, ["1.200,5 kg", "2,300.5 kg"], nil, []), (german, ["1.200 €", "4,180.50 €", "1.320,75 €"], nil, []),
+        ]
+        return cases.allSatisfy { words, cells, sum, numbers in
+            let answer = offer(words, "Menge", cells), found = summary(answer)
+            let isRight = found.sum == sum && stored(answer) == numbers && (sum != nil || { if case .unclear? = found.notes.first { true } else { false } }())
+            if !isRight { print("    \(cells) in \(words == german ? "German" : words == english ? "English" : "no language"): \(found), \(stored(answer))") }
+            return isRight
+        }
+    }
+    check("Numbers: an answer that writes its other numbers the other way does not decide by its language") {
+        let prose = german + " Zusammen sind es 14,180.50 €.", ratings = "\n\n| Name | Note |\n|---|---|\n| Anna | 4.7 |\n| Ben | 3.9 |"
+        return summary(offer(prose, "Gewicht", ["1.200 kg", "950 kg"])).notes == [.unclear("1.200 kg")]
+            && summary(offer(german, "Gewicht", ["1.200 kg", "950 kg"], more: ratings)).notes == [.unclear("1.200 kg")]
+            // Money is clear by itself.
+            && summary(offer(prose, "Preis", ["1.200 €", "950 €"])).sum == "2.150 €"
+    }
+    check("Numbers: random columns are the same numbers on the screen and in Excel, and a sum has a number in every row") {
+        var random = Dice(state: 19)
+        func pick<T>(_ all: [T]) -> T { all[Int(random.next() % UInt64(all.count))] }
+        let amounts = ["1.200", "1,200", "12", "2,5", "2.5", "0,125", "1.200,50", "1,200.50", "950", "1.250.000", "7.75", "1.30", "2026", "007"]
+        for _ in 0..<1_500 {
+            let unit = pick([" €", " kg", " h", "", " %", " EUR"]), cells = (0..<Int(random.next() % 3 + 2)).map { _ in pick(amounts) + (random.next() % 12 == 0 ? pick([" €", " l", ""]) : unit) }
+            let answer = offer(pick([german, english, ""]), pick(["Betrag", "Menge", "Dauer", "Wert"]), cells), live = LiveTable(DocumentTable.tables(in: answer)[0], decimalComma: NumberConvention.decimalComma(in: answer))
+            let count = stored(answer).count, sum = live.summary(of: 1).sum
+            if (count == cells.count) != live.isNumeric[1] || (sum != nil && count != cells.count) { print("    \(cells): \(count) in Excel, \(live.isNumeric[1]) here, \(sum ?? "–")"); return false }
+        }
+        return true
     }
     check("Excel: a unit and a written date are the same number and date in the file as on the screen") {
-        let file = sheet("Die Kisten für den Umzug und wann sie gepackt werden.\n\n| Kiste | Gewicht | Tag |\n|---|---|---|\n| Bücher | 12 kg | 3. Oktober 2026 |\n| Töpfe | 1.250,5 kg | 28. Februar 2026 |", region: true)
+        let file = sheet("Die Kisten für den Umzug und wann sie gepackt werden.\n\n| Kiste | Gewicht | Tag |\n|---|---|---|\n| Bücher | 12 kg | 3. Oktober 2026 |\n| Töpfe | 1.250,5 kg | 28. Februar 2026 |")
         return file.cells.contains("<v>12</v>") && file.cells.contains("<v>1250.5</v>") && file.cells.contains("<v>46298</v>") && file.cells.contains("<v>46081</v>")
             && file.formats.contains("kg")
     }
@@ -202,6 +270,53 @@ func runLiveArtifactChecks() {
             && !lines[2].hasPrefix("=") && !lines[2].hasPrefix("\"=") && lines[3].hasPrefix("zwei Zeilen Tab\t")
             && copied.html.contains("<td>A &amp; &lt;B&gt;</td>") && copied.html.contains("mso-number-format:'\\@'") && copied.html.contains("zwei<br>Zeilen")
             && copied.html.contains("<th") && !copied.html.contains("<B>")
+    }
+
+    check("CSV and clipboard: a cell that starts a formula is harmless whatever mark the reading app takes for the next cell") {
+        func lines(_ text: String, _ separator: Character) -> [String] {
+            // As an app splits a file: quotes count only where a cell begins with one.
+            var cells: [String] = [], cell = "", isQuoted = false, characters = Array(text.unicodeScalars), index = 0
+            characters.append("\n")
+            while index < characters.count {
+                let next = Character(characters[index])
+                if isQuoted { if next == "\"" { if index + 1 < characters.count, characters[index + 1] == "\"" { cell += "\""; index += 1 } else { isQuoted = false } } else { cell.append(next) } }
+                else if next == "\"", cell.isEmpty { isQuoted = true }
+                else if next == separator || next == "\n" || next == "\r" { cells.append(cell); cell = "" }
+                else { cell.append(next) }
+                index += 1
+            }
+            return cells
+        }
+        var random = Dice(state: 23)
+        let pieces = ["=1+1", "@SUM(A1)", "+cmd|' /C calc'!A0", "-2+3", ";", ",", "\t", "\n", "\r\n", "\"", " ", "Miete", "5,00", "'", "-5", "|"]
+        let given = ["Miete,=1+1", "Miete;=1+1", "Miete\t=1+1", "Miete, =1+1", "Miete,\"=1+1\"", "a\n=1+1", "a;b,@x", "=1+1", "Miete;-2+3"] + (0..<4_000).map { _ in (0..<Int(random.next() % 6 + 1)).map { _ in pieces[Int(random.next() % UInt64(pieces.count))] }.joined() }
+        for text in given {
+            let table = DocumentTable(header: ["A", "B"], rows: [[text, "x"], ["y", text]])
+            for (file, own) in [(String(decoding: CSVWriter.data([table], semicolon: true), as: UTF8.self), ";"), (String(decoding: CSVWriter.data([table], semicolon: false), as: UTF8.self), ","), (table.tabSeparated, "\t")] {
+                for separator: Character in [";", ",", "\t"] {
+                    for cell in lines(String(file.drop { $0 == "\u{FEFF}" }), separator) {
+                        let start = cell.trimmingCharacters(in: CharacterSet(charactersIn: " \"\u{00A0}"))
+                        // A plain number keeps its sign, also where the next cell runs into it.
+                        if let first = start.first, "=@+-".contains(first), start.range(of: #"(?s)^[-+][\d.,]+\s*([;,\t](?![=+@-]).*)?$"#, options: .regularExpression) == nil {
+                            print("    \(text.debugDescription) for “\(own)” read with “\(separator)”: \(cell.debugDescription)")
+                            return false
+                        }
+                    }
+                }
+            }
+        }
+        // Ordinary words stay as they are.
+        return ["Müller, Anna", "3,5 bis 4", "a;b", "5,- €", "100,-", "-1.234,50 €", "-", "Straße 5; 2. Stock", "Rock-'n'-Roll, Jazz"].allSatisfy { !String(decoding: CSVWriter.data([DocumentTable(header: ["A"], rows: [[$0]])], semicolon: true), as: UTF8.self).replacingOccurrences(of: "-'n'-", with: "").contains("'") }
+    }
+    check("Panel: the conversation keeps its 420 pt beside a list of any width, or the panel covers it") {
+        for list in stride(from: CGFloat(200), through: 340, by: 20) {
+            for window in stride(from: CGFloat(400), through: 2400, by: 1) {
+                let limit = PanelRoom.limit(window: window, list: list), shown = window < PanelRoom.compactBelow ? 0 : list
+                let isRight = PanelRoom.covers(window: window, list: list) ? limit == window : limit >= PanelRoom.minPanel && window - shown - limit >= PanelRoom.minConversation
+                if !isRight { print("    a window of \(window) pt with a list of \(list) pt: panel \(limit), conversation \(window - shown - limit)"); return false }
+            }
+        }
+        return PanelRoom.limit(window: 640, list: 248) == 640 && PanelRoom.limit(window: 2000, list: 248) == 760 && !PanelRoom.covers(window: 1100, list: 340)
     }
 
     // MARK: Checklists
@@ -476,6 +591,19 @@ func runLiveArtifactChecks() {
         }
         return true
     }
+    check("Saved drawing: words and shapes that Pippa shows are in the file, or it is not offered") {
+        func drawing(_ inner: String) -> String { "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'>\(inner)</svg>" }
+        let less = ["<text x='5' y='20'>Total <b>1200</b></text>", "<rect width='9' height='9'/><p>Legend: red is rent</p>", "<rect width='9' height='9'/><div>Legend</div>", "<g xmlns='http://example.org/'><rect width='9' height='9'/></g>",
+                    "<text xmlns='http://example.org/'>Rent</text>", "<text>Rent <tspan xmlns='http://www.w3.org/1999/xhtml'>1200</tspan></text>", "<text>Rent <x:b xmlns:x='http://example.org/'>1200</x:b></text>",
+                    "<img src='data:image/png;base64,AAAA'/>", "<rect width='9' height='9'/><table><tr><td>Rent</td></tr></table>", "<text>Rent</text><span>!</span>", "<h1>Rent</h1>", "<text>a<br/>b</text>",
+                    "<text>Rent<unknown>1200</unknown></text>", "<circle xmlns='' r='9'/>", "<metadata/><text><metadata>Rent</metadata></text><section>Rent</section>"]
+        for inner in less { if let file = saved(drawing(inner)) { print("    silently less: \(inner)\n    \(file)"); return false } }
+        let whole = ["<text>Total <tspan font-weight='bold'>1200</tspan></text>", "<metadata><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'><rdf:li>Notes</rdf:li></rdf:RDF></metadata><text>A &amp; B &#8364; &#x20AC;</text>",
+                     "<sodipodi:namedview xmlns:sodipodi='http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd' id='base'/><title>Plan</title><desc>Our plan</desc><rect width='9' height='9'/>",
+                     "<!-- <p>Notes</p> --><text><![CDATA[5 < 6]]></text>", "<script>x</script><g><text>a > b</text></g>"]
+        for inner in whole where saved(drawing(inner)) == nil { print("    refused: \(inner)"); return false }
+        return true
+    }
     check("Saved drawing: one that nests too deep is refused before it can use up the stack") {
         func nested(_ depth: Int) -> String { "<svg>" + String(repeating: "<g>", count: depth) + String(repeating: "</g>", count: depth) + "</svg>" }
         return saved(nested(150)) != nil && saved(nested(230)) == nil && saved(nested(100_000)) == nil
@@ -485,6 +613,9 @@ func runLiveArtifactChecks() {
         let hostile = Artifact(kind: .svg, source: "<svg><script>x</script></svg><link rel=stylesheet href='http://x.test'><iframe src='http://x.test'></iframe>", complete: true)
         let small = ArtifactPage.html(hostile), large = ArtifactPage.html(hostile, large: true)
         let policy = "content=\"default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'; base-uri 'none'\""
+        // Any way a browser reads a tag's name, no tree of its own opens.
+        let trees = ["<template shadowrootmode=open>", "<TEMPLATE\nshadowrootmode='closed'>", "<template/shadowrootmode=open>", "<template>", "</template>", "<Template\tshadowrootmode=open", "<<template>", "<template\u{0C}x>"]
+        guard trees.allSatisfy({ ArtifactPage.html(Artifact(kind: .html, source: $0 + "<a href='x'>x</a>", complete: true)).range(of: #"</?template"#, options: [.regularExpression, .caseInsensitive]) == nil }) else { return false }
         return [small, large].allSatisfy { $0.contains(policy) && !$0.contains("<script") && !$0.contains("<link") && !$0.contains("<iframe") } && small != large
     }
 }

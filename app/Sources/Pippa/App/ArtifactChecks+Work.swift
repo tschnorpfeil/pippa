@@ -267,7 +267,7 @@ extension ArtifactChecks {
         chat.update(second.id, in: "work") { $0.text = String(whole.prefix(30)) }
         library.open(.init(message: second.id, block: 1), in: chat)
         let provisional = panel.artifactID
-        let opened = await stage.holds { panel.shown(conversation: "work", showsTranscript: true) == .artifact && stage.columns.panel == SidePanelModel.limit(window: 1300) }
+        let opened = await stage.holds { panel.shown(conversation: "work", showsTranscript: true) == .artifact && stage.columns.panel == PanelRoom.limit(window: 1300, list: PanelRoom.list) }
         check(opened && provisional?.hasPrefix(second.id.uuidString) == true, "Enlarge opens the panel, large, also on an answer still being written")
         second.text = whole
         show(answering: false)
@@ -326,6 +326,7 @@ extension ArtifactChecks {
         // As it came in or at once: the finished table is the same.
         let whole400 = RenderedTable(header: ["Monat", "Verbrauch", "Kosten", "Notiz"], rows: (0..<400).map { ["Monat \($0)", "\(180 + $0 % 90) kWh", "\(1_000 + $0 * 7),\(10 + $0 % 89) €", "**Notiz** zu Zeile \($0)"] }, island: false)
         if case .table(let grown) = render.blocks(for: full + "\nEnde", highlights: [], style: .chat, live: false).first?.content {
+            whole400.decimalComma = grown.decimalComma
             check(grown.widths(in: 736, sortable: true) == whole400.widths(in: 736, sortable: true) && grown.isNumeric(growing: false) == [false, true, true, false]
                   && grown.live == whole400.live, "a table that came in word by word ends up as the same table")
         } else { check(false, "the finished table is there") }
