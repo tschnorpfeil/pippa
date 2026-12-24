@@ -11,7 +11,7 @@ import SwiftUI
 /// it from Pippa's own windows, which needs no Screen Recording permission. Only a 2-point edge of each window shows.
 @MainActor
 enum Snapshots {
-    private static var fixtureDirectory: URL?
+    static var fixtureDirectory: URL?
     static let live = ProcessInfo.processInfo.environment["PIPPA_SNAPSHOT_LIVE"] == "1"
     /// Live captures that failed: the run then ends with 1, and no older PNG stands in for them.
     private static var failed: [String] = []
@@ -188,7 +188,7 @@ enum Snapshots {
                 chat.showSample(sampleConversations(), current: nil, answering: false)
                 chat.attachments = [fixtures.appendingPathComponent("Rechnung-Oktober.pdf"), fixtures.appendingPathComponent("IMG-2041.png")]
             }, 760, false, false),
-        ]
+        ] + fileScenes(chat)
         // PIPPA_SNAPSHOT_ONLY=artifacts draws just the chat scenes whose name starts that way.
         let only = ProcessInfo.processInfo.environment["PIPPA_SNAPSHOT_ONLY"]
         for (name, prepare, height, expandsWork, inspector) in scenes where only.map(name.hasPrefix) ?? true {

@@ -42,7 +42,7 @@ struct FileChangeCardView: View {
             }
         }
         .padding(.vertical, Space.xs)
-        .background(Theme.chatInset)
+        .background { Rectangle().fill(Theme.chatInset) }
         .textSelection(.enabled)
     }
 }
@@ -70,7 +70,7 @@ private struct DiffLine: View {
             }
             .font(.system(size: 12, design: .monospaced))
             .padding(.horizontal, Space.card).padding(.vertical, 1.5)
-            .background(row.kind == .added ? Theme.okTint : row.kind == .removed ? Theme.badTint : .clear)
+            .background { Rectangle().fill(row.kind == .added ? Theme.okTint : row.kind == .removed ? Theme.badTint : .clear) }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(label)
         }

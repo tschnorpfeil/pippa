@@ -33,9 +33,9 @@ Pippa.app (Swift, SwiftUI)
 |---|---|
 | Pi | `read` (documents come back as text in the same call), `bash`, `write` |
 | pi-web-access (`runtime/pippa-web`) | `web_search`, `fetch_content` |
-| `runtime/pippa-tools/pippa-tools.ts` | `search_files` (Spotlight), `list_folder`, `move_files` (`to: "trash"` moves to the Trash), `ask` (one question to the person) |
+| `runtime/pippa-tools/pippa-tools.ts` | `search_files` (Spotlight), Pi's `write` and `edit` behind the guard with a copy of the old file (the app shows the diff), `list_folder`, `move_files` (`to: "trash"` moves to the Trash), `ask` (one question to the person) |
 | `runtime/pippa-tools/pippa-memory.ts` | `remember` (facts in `memory.md`, at most 30 lines) |
-| App MCP server (`mcp__pippa__*`) | `calendar_read`, `reminders_read`, `mail_search`, `mail_read`, `mail_folders`, `photos_search`, `front_read`, `read_document`, `calendar_add`, `reminder_add`, `mail_draft`, `mail_move`, `mail_send`, `prepare_files` |
+| App MCP server (`mcp__pippa__*`) | `calendar_read`, `reminders_read`, `mail_search`, `mail_read`, `mail_folders`, `photos_search`, `front_read`, `read_document`, `calendar_add`, `reminder_add`, `mail_draft`, `mail_move`, `mail_send`, `prepare_files`, `save_document` (a new PDF, Word, RTF, CSV or Excel file; writers in `PippaCore/Documents`) |
 | Pi, Mac-access route only | `codemode`: a short script that calls the same tools through the same hooks and gates |
 
 `mail_folders` lists an account's folders with counts and sample mails. `mail_move` moves inbox mails into one existing

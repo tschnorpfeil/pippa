@@ -32,7 +32,7 @@ public struct FileSearchCard: Codable, Sendable, Equatable {
     public init?(result: String, home: URL = ExistingModels.realHome) {
         guard let json = (try? JSONSerialization.jsonObject(with: Data(result.utf8))) as? [String: Any],
               let files = json["files"] as? [[String: Any]] else { return nil }
-        let words = Self.stems(json["query"] as? String ?? "")
+        let words = Self.wordStems(json["query"] as? String ?? "")
         var items: [Item] = []
         let dates = ISO8601DateFormatter()
         for file in files.prefix(Self.maxItems) {
@@ -70,7 +70,7 @@ public struct FileSearchCard: Codable, Sendable, Equatable {
     }
 
     /// The same stems search.mjs looks for, so what matched is what gets marked.
-    static func stems(_ query: String) -> [String] {
+    public static func wordStems(_ query: String) -> [String] {
         query.split { !$0.isLetter && !$0.isNumber }.map { raw in
             let word = raw.lowercased()
             if word.contains(where: \.isNumber) { return word }
