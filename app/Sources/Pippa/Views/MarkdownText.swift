@@ -15,6 +15,7 @@ struct MarkdownText: View {
     private let renderState = State(initialValue: MarkdownRender())
 
     var body: some View {
+        let _ = AnswerStreamBench.shown?(text.utf8.count)
         VStack(alignment: .leading, spacing: style.blockSpacing) {
             ForEach(renderState.wrappedValue.blocks(for: text, highlights: highlights, style: style, live: live)) { block in
                 MarkdownBlockView(block: block, style: style).equatable()

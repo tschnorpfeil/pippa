@@ -1,0 +1,185 @@
+import Foundation
+import PippaCore
+
+/// How an answer appears while it comes in: evenly, never far behind, and nothing on screen is ever taken back.
+func runAnswerStreamChecks() {
+    /// What a reader sees: every character with its look. Two states compare as text on screen, not as Markdown.
+    struct Glyph: Equatable { var character: Character; var look: String }
+    func glyphs(_ blocks: [MarkdownBlock]) -> [Glyph] {
+        func inline(_ text: String, _ kind: String) -> [Glyph] {
+            let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+            guard let styled = try? AttributedString(markdown: text, options: options) else { return [] }
+            return styled.runs.flatMap { run in
+                let intent = run.inlinePresentationIntent ?? []
+                let look = kind + (intent.contains(.stronglyEmphasized) ? " bold" : "") + (intent.contains(.emphasized) ? " italic" : "")
+                    + (intent.contains(.code) ? " code" : "") + (run.link != nil ? " link" : "")
+                return styled[run.range].characters.map { Glyph(character: $0, look: look) }
+            }
+        }
+        var seen: [Glyph] = []
+        for (index, block) in blocks.enumerated() {
+            let kind: [Glyph] = switch block {
+            case .paragraph(let text): inline(text, "text")
+            case .heading(let level, let text): inline(text, "h\(level)")
+            case .quote(let text): inline(text, "quote")
+            case .list(let items, let ordered): items.flatMap { [Glyph(character: "•", look: "mark\($0.indent)\(ordered)")] + inline($0.text, "item") }
+            case .table(let header, let rows): header.flatMap { inline($0, "head") + [Glyph(character: "|", look: "")] }
+                + rows.flatMap { $0.flatMap { inline($0, "cell") + [Glyph(character: "|", look: "")] } }
+            case .code(let text): text.map { Glyph(character: $0, look: "code") }
+            case .artifact(let artifact): [Glyph(character: "▣", look: artifact.kind.rawValue)]
+            case .rule: [Glyph(character: "―", look: "rule")]
+            }
+            seen += (index == 0 ? [] : [Glyph(character: "\n", look: "")]) + kind
+        }
+        return seen
+    }
+    /// The first state is still there in the second; blanks and an open cell's edge at the end do not count.
+    func keeps(_ before: [Glyph], _ after: [Glyph]) -> Bool {
+        var end = before.count
+        while end > 0, before[end - 1].character.isWhitespace || before[end - 1].character == "|" { end -= 1 }
+        return after.count >= end && before[..<end].elementsEqual(after[..<end])
+    }
+
+    let answers = [
+        """
+        ## Überblick
+
+        Die **Hausverwaltung Berger** nennt *184,37 €*, siehe die [Seite der Zentrale](https://www.example.org/a_(b)/c) und `Brief.pdf`. Danach \
+        kommt **noch fett** mit 5*3 und 2 * 3, [1] und [Ihr Name] in Klammern, dazu ***sehr wichtig*** und __auch fett__.
+
+        - **Heizung:** 812,40 €
+          - davon `Grundkosten`
+        - Wasser: 12 % mehr
+        1. Prüfen
+        12. Überweisen, bis zum 15. November
+
+        > Einwände **innerhalb** von vier Wochen.
+
+        | Jahr | **Ergebnis** | Seite |
+        |---|---:|---|
+        | 2024 | 90,55 € | [Seite 2](https://example.org/2) |
+        | 2025 | **184,37 €** | – |
+
+        ```swift
+        let total = 184.37 // **kein** [Link](x)
+
+        | auch | keine Tabelle |
+        ```
+
+        ---
+        Zum Schluss: -5 °C, #Hashtag und 2026 ist ein Jahr.
+        """,
+        "```chart\n{\"type\":\"bar\",\"labels\":[\"A\"],\"values\":[1]}\n```\nDazu **zwei Sätze**. Und einer.\n\n```\nnur Text\n```",
+        "Ein Satz ohne alles, dann `code mit **Sternen**` und **fett mit `code` darin** am Ende.\nZweite Zeile\\* mit [Link](https://a.example) direkt am Schluss",
+    ]
+    struct Dice { var state: UInt64; mutating func roll(_ range: ClosedRange<Int>) -> Int { state = state &* 6364136223846793005 &+ 1442695040888963407; return range.lowerBound + Int(state >> 33) % range.count } }
+
+    check("Answer stream: nothing on screen is taken back or changes its look, however the text arrives") {
+        var problems: [String] = []
+        for (number, answer) in answers.enumerated() {
+            for (least, most, gap) in [(1, 1, 0.012), (1, 9, 0.03), (3, 60, 0.05), (200, 400, 0.4)] {
+                for seed in 1...4 {
+                    var reveal = AnswerReveal(), dice = Dice(state: UInt64(seed * 7919 + number)), now = 0.0, sent = "", rest = Substring(answer), next = 0.0
+                    var before: [Glyph] = []
+                    while reveal.shown < answer.utf8.count, now < 200 {
+                        while now >= next, !rest.isEmpty {
+                            let piece = rest.prefix(dice.roll(least...most))
+                            sent += piece; rest = rest.dropFirst(piece.count); next += gap
+                        }
+                        if rest.isEmpty, now > next + 1 { _ = reveal.finish(sent) } else { _ = reveal.update(sent, at: now) }
+                        let after = glyphs(reveal.blocks)
+                        if !keeps(before, after) {
+                            let same = zip(before, after).prefix { $0 == $1 }.count
+                            problems.append("\(number) pieces \(least)-\(most): “\(String(before.suffix(from: max(0, same - 12)).map(\.character)))” became “\(String(after.suffix(from: min(after.count, max(0, same - 12))).prefix(40).map(\.character)))” \(before.indices.contains(same) ? before[same].look : "") → \(after.indices.contains(same) ? after[same].look : "")")
+                        }
+                        before = after
+                        now += AnswerPace.step
+                    }
+                    if reveal.blocks != MarkdownBlock.parse(answer) { problems.append("\(number): the end differs from the whole text") }
+                    if reveal.restarts != 0 { problems.append("\(number): started over") }
+                }
+            }
+        }
+        for problem in Set(problems).sorted().prefix(6) { print("  \(problem)") }
+        return problems.isEmpty
+    }
+
+    check("Answer stream: never more than 250 ms behind, one word at a time or 400 characters at once") {
+        var worst = 0.0
+        for (size, gap) in [(6, 0.03), (400, 0.45), (1, 0.1), (3000, 1.0)] {
+            var reveal = AnswerReveal(), now = 0.0, sent = "", rest = Substring(answers[0] + "\n\n" + answers[2]), next = 0.0
+            var waiting: [(end: Int, at: Double)] = []
+            while !(rest.isEmpty && waiting.isEmpty), now < 300 {
+                while now >= next, !rest.isEmpty {
+                    let piece = rest.prefix(size)
+                    sent += piece; rest = rest.dropFirst(size); waiting.append((sent.utf8.count, now)); next += gap
+                }
+                _ = reveal.update(sent, at: now)
+                while let first = waiting.first, first.end <= reveal.accounted {
+                    if now - first.at > 0.25 { print("  \(size) at \(gap): \(Int((now - first.at) * 1000)) ms before “\(sent.utf8.prefix(first.end).suffix(30).map { String(UnicodeScalar($0)) }.joined())”") }
+                    worst = max(worst, now - first.at); waiting.removeFirst()
+                }
+                // Signs at the very end wait for what follows them.
+                if rest.isEmpty, now > next + 2 { break }
+                worst = max(worst, waiting.first.map { reveal.accounted < sent.utf8.count && $0.end - reveal.accounted > 3 ? now - $0.at : 0 } ?? 0)
+                now += AnswerPace.step
+            }
+        }
+        print("  worst: \(Int(worst * 1000)) ms")
+        return worst <= 0.25
+    }
+
+    check("Answer stream: a burst of 400 characters flows in, it does not jump") {
+        var pace = AnswerPace(), steps: [Int] = [], before = 0
+        pace.arrived(400, at: 0)
+        for tick in 0...8 {
+            let wanted = pace.advance(to: Double(tick) * AnswerPace.step).wanted
+            steps.append(wanted - before); before = wanted
+        }
+        // One word every 30 ms: every step brings some of it, none brings a heap.
+        var words = AnswerPace(), flow: [Int] = [], at = 0
+        for tick in 0..<120 {
+            let now = Double(tick) / 30
+            if Double(at / 6) * 0.03 <= now { while Double(at / 6) * 0.03 <= now { at += 6 }; words.arrived(at, at: now) }
+            let wanted = words.advance(to: now).wanted
+            flow.append(wanted - (flow.reduce(0, +)))
+        }
+        let steady = flow.dropFirst(10)
+        print("  burst: \(steps) · words: \(steady.min() ?? 0)–\(steady.max() ?? 0) per step")
+        return before == 400 && (steps.max() ?? 400) <= 80 && (steady.min() ?? 0) >= 4 && (steady.max() ?? 99) <= 10
+    }
+
+    check("Answer stream: open bold, links, code and a table's head look finished while they are typed") {
+        func shows(_ typed: String, _ expected: [MarkdownBlock]) -> Bool {
+            var reveal = AnswerReveal()
+            // Long enough for every wait to be over, never ended.
+            for tick in 0...20 { _ = reveal.update(typed, at: Double(tick) / 30) }
+            if reveal.blocks != expected { print("  \(typed.debugDescription): \(reveal.blocks)") }
+            return reveal.blocks == expected
+        }
+        return shows("Das ist **sehr wich", [.paragraph("Das ist **sehr wich**")])
+            && shows("Das ist **sehr wichtig*", [.paragraph("Das ist **sehr wichtig**")])
+            && shows("Siehe [die Seite](https://exam", [.paragraph("Siehe [die Seite](pending:link)")])
+            && shows("Siehe [die Seite", [.paragraph("Siehe [die Seite](pending:link)")])
+            && shows("Siehe [1]", [.paragraph("Siehe")]) && shows("Siehe [1],", [.paragraph("Siehe [1],")])
+            && shows("Datei `Brief", [.paragraph("Datei `Brief`")])
+            && shows("Text\n- ", [.paragraph("Text")]) && shows("Text\n12.", [.paragraph("Text")])
+            && shows("Text\n\n``", [.paragraph("Text")]) && shows("```swi", [])
+            && shows("| Jahr | Betrag", [.table(["Jahr", "Betrag"], [])]) && shows("| Jahr | Betrag |\n|--", [.table(["Jahr", "Betrag"], [])])
+            && shows("| Jahr | Betrag |\n|---|---|\n| 2025 | **18", [.table(["Jahr", "Betrag"], [["2025", "**18**"]])])
+            && shows("5*3 und 2 * 3", [.paragraph("5*3 und 2 * 3")])
+    }
+
+    check("Answer stream: ended, stopped or out of sight, all of it is there at once") {
+        var reveal = AnswerReveal()
+        _ = reveal.update(answers[0], at: 0)
+        let early = reveal.shown < answers[0].utf8.count
+        let hidden = reveal.finish(answers[0], ended: false) && reveal.shown == answers[0].utf8.count && !reveal.finished
+        _ = reveal.update(answers[0] + " Und weiter", at: 1)
+        let goesOn = reveal.shown >= answers[0].utf8.count && reveal.restarts == 0
+        let ended = reveal.finish(answers[0] + " Und weiter") && reveal.blocks == MarkdownBlock.parse(answers[0] + " Und weiter")
+        // Ask Again: another text in the same place.
+        _ = reveal.finish("Neu")
+        return early && hidden && goesOn && ended && reveal.restarts == 1 && reveal.blocks == [.paragraph("Neu")]
+    }
+}

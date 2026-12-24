@@ -94,7 +94,7 @@ public struct MarkdownStream: Sendable {
     }
 
     /// `new` starts with the first `count` UTF-8 bytes of `old`.
-    private static func continues(_ new: String, _ old: String, count: Int) -> Bool {
+    static func continues(_ new: String, _ old: String, count: Int) -> Bool {
         guard count > 0 else { return true }
         guard new.utf8.count >= count, old.utf8.count >= count else { return false }
         let fast = new.utf8.withContiguousStorageIfAvailable { a in

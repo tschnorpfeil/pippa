@@ -86,6 +86,11 @@ if CommandLine.arguments.dropFirst().contains("--check-approvals") {
     }
     app.run()
 }
+// `Pippa --bench-answer`: how evenly and how cheaply an answer streams in, measured in the chat window off screen.
+if CommandLine.arguments.dropFirst().contains("--bench-answer") {
+    Task { @MainActor in exit(await AnswerStreamBench.run()) }
+    app.run()
+}
 // Isolated acceptance run: the harness clones the app under a different bundle ID to keep real preferences intact.
 if CommandLine.arguments.dropFirst().contains("--check-window-lifecycle") {
     app.setActivationPolicy(.regular)
