@@ -155,8 +155,7 @@ export default function (pi: ExtensionAPI) {
 								const created = !(await exists(resolved));
 								try {
 									const copy = await backUp(resolved, backups, undefined, () => { target(path); });
-									// What is about to be written: the app tells a save by the person apart from a second change by Pippa.
-									before = { file: resolved, copy, created, after: createHash("sha256").update(content, "utf8").digest("hex") };
+									before = { file: resolved, copy, created };
 								} catch {
 									throw new Error("Not changed: Pippa could not keep a copy of the old version first.");
 								}
@@ -164,7 +163,13 @@ export default function (pi: ExtensionAPI) {
 							signal?.throwIfAborted();
 							const destination = target(path);
 							attempted = true;
-							await writeFile(destination, content, "utf8");
+							try {
+								await writeFile(destination, content, "utf8");
+							} finally {
+								// What is on disk now, also after a write that failed halfway: the app tells a later save
+								// by the person apart from Pippa's own by it.
+								if (before) before.after = await readFile(destination).then((bytes) => createHash("sha256").update(bytes).digest("hex"), () => undefined);
+							}
 						},
 					} });
 					try {
