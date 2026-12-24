@@ -119,7 +119,6 @@
 "Read" = "Gelesen";
 "Rename Conversation" = "Gespräch umbenennen";
 "Rename…" = "Umbenennen …";
-"Show or hide what Pippa read and did" = "Zeigen oder ausblenden, was Pippa gelesen und getan hat";
 "Unpin" = "Nicht mehr anheften";
 "Whole document" = "Ganzes Dokument";
 "Whole page" = "Ganze Seite";
@@ -194,7 +193,6 @@
 "Browsing a web page" = "Webseite im Browser";
 "Working through the list" = "Gehe die Liste durch";
 "Browser" = "Browser";
-"Show or hide Pippa’s browser" = "Pippas Browser ein- oder ausblenden";
 "Please sign in or finish the check here. Pippa never sees your password. Click Done, then tell Pippa to continue." = "Bitte melde dich hier an oder schließ die Prüfung ab. Pippa sieht dein Passwort nie. Klick auf „Fertig“ und sag Pippa dann, dass sie weitermachen soll.";
 /* First-run choice: the AI on this Mac or an online AI (SetupCard, OnlineSetupSheet). */
 "Online AI" = "Online-KI";
@@ -414,3 +412,7 @@
 "Drawing a chart …" = "Zeichnet ein Diagramm …";
 "Drawing a picture …" = "Zeichnet ein Bild …";
 "%lld more rows – Copy has them all" = "%lld weitere Zeilen – Kopieren nimmt alle mit";
+"Show or hide the panel" = "Seitenbereich ein- oder ausblenden";
+"%lld read or changed" = "%lld gelesen oder geändert";
+"Result" = "Ergebnis";
+"Panel" = "Seitenbereich";

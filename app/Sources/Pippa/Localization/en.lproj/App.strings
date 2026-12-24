@@ -119,7 +119,6 @@
 "Read" = "Read";
 "Rename Conversation" = "Rename Conversation";
 "Rename…" = "Rename…";
-"Show or hide what Pippa read and did" = "Show or hide what Pippa read and did";
 "Unpin" = "Unpin";
 "Whole document" = "Whole document";
 "Whole page" = "Whole page";
@@ -194,7 +193,6 @@
 "Browsing a web page" = "Browsing a web page";
 "Working through the list" = "Working through the list";
 "Browser" = "Browser";
-"Show or hide Pippa’s browser" = "Show or hide Pippa’s browser";
 "Please sign in or finish the check here. Pippa never sees your password. Click Done, then tell Pippa to continue." = "Please sign in or finish the check here. Pippa never sees your password. Click Done, then tell Pippa to continue.";
 /* First-run choice: the AI on this Mac or an online AI (SetupCard, OnlineSetupSheet). */
 "Online AI" = "Online AI";
@@ -414,3 +412,7 @@
 "Drawing a chart …" = "Drawing a chart …";
 "Drawing a picture …" = "Drawing a picture …";
 "%lld more rows – Copy has them all" = "%lld more rows – Copy has them all";
+"Show or hide the panel" = "Show or hide the panel";
+"%lld read or changed" = "%lld read or changed";
+"Result" = "Result";
+"Panel" = "Panel";

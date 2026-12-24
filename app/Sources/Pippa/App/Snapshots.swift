@@ -54,7 +54,7 @@ enum Snapshots {
             for (name, state) in firstRun {
                 setup.showForSnapshot(state)
                 for dark in [false, true] {
-                    await render(ChatView(chat: chat, setup: setup, inspector: false), size: NSSize(width: 1240, height: 760), dark: dark,
+                    await render(ChatView(chat: chat, setup: setup), size: NSSize(width: 1240, height: 760), dark: dark,
                                  to: folder.appendingPathComponent("\(name)-\(dark ? "dark" : "light").png"))
                 }
             }
@@ -196,7 +196,8 @@ enum Snapshots {
             // Let a question asked in `prepare` reach the list before drawing.
             for _ in 0..<5 { await Task.yield() }
             for dark in [false, true] {
-                let view = ChatView(chat: chat, setup: setup, inspector: inspector).environment(\.expandsWork, expandsWork)
+                SidePanelModel.shared.showForSnapshot(inspector ? .details : nil)
+                let view = ChatView(chat: chat, setup: setup).environment(\.expandsWork, expandsWork)
                 let file = folder.appendingPathComponent("\(name)-\(dark ? "dark" : "light").png")
                 await render(view, size: NSSize(width: 1240, height: height), dark: dark, to: file)
             }
@@ -224,7 +225,7 @@ enum Snapshots {
         for (name, forYou, prepare) in deskScenes {
             prepare()
             for dark in [false, true] {
-                await render(ChatView(chat: chat, setup: setup, inspector: false, showingForYou: forYou),
+                await render(ChatView(chat: chat, setup: setup, showingForYou: forYou),
                              size: NSSize(width: 1240, height: forYou ? 1180 : 760), dark: dark,
                              to: folder.appendingPathComponent("\(name)-\(dark ? "dark" : "light").png"))
             }
@@ -250,7 +251,7 @@ enum Snapshots {
         setup.showForSnapshot(.ready(adoptedFrom: nil))
         chat.attachments = [fixtures.appendingPathComponent("Rechnung-Oktober.pdf"), fixtures.appendingPathComponent("IMG-2041.png")]
         for width: CGFloat in [640, 860] {
-            await render(ChatView(chat: chat, setup: setup, inspector: false), size: NSSize(width: width, height: 520), dark: false,
+            await render(ChatView(chat: chat, setup: setup), size: NSSize(width: width, height: 520), dark: false,
                          to: folder.appendingPathComponent("attachments-narrow-\(Int(width)).png"))
         }
         chat.attachments = []
@@ -289,7 +290,7 @@ enum Snapshots {
                 await render(SettingsView(tab: .ai, settings: .shared, setup: setup),
                              size: NSSize(width: SettingsWindow.width, height: 400), dark: dark, chrome: false, fits: true,
                              to: folder.appendingPathComponent("settings-ai-\(suffix)"))
-                await render(ChatView(chat: chat, setup: setup, inspector: false), size: NSSize(width: 1080, height: 740),
+                await render(ChatView(chat: chat, setup: setup), size: NSSize(width: 1080, height: 740),
                              dark: dark, to: folder.appendingPathComponent("welcome-\(suffix)"))
             }
         }

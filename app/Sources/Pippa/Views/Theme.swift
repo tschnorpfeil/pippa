@@ -197,7 +197,6 @@ enum Layout {
     static let column: CGFloat = 736
     /// Space left and right of the column.
     static let gutter: CGFloat = 20
-    static let inspector: CGFloat = 280
     static let sidebarIdeal: CGFloat = 248
     /// Cards, receipts and questions share the column's left and right edge.
     static let cardMax = column

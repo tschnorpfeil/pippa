@@ -3,21 +3,19 @@ import PippaCore
 import SwiftUI
 
 /// The one window: conversations on the left (`Sidebar`), the chat in the middle (`Transcript`, or `Welcome` before
-/// the first question), "About this answer" on the right (`ContextPanel`).
+/// the first question), and one panel on the right (`SidePanel`: details, artifact, browser).
 struct ChatView: View {
     @ObservedObject var chat: ChatModel
     @ObservedObject var setup: SetupModel
     private let searchState = State(initialValue: "")
     @ObservedObject private var dropFeedback = DropFeedback.chat
-    /// Pippa's browser panel, a drawer on the right while open (closed by default and in snapshots).
-    @ObservedObject private var browser = WKBrowserSession.shared
-    /// Keep the conversation spacious by default; remember an explicit choice to show the inspector.
-    private let panelState: State<Bool>
-    /// Hide the sidebar on a brand-new first run so Setup feels spacious and calm; reveal once ready or a chat exists.
+    @ObservedObject private var panel = SidePanelModel.shared
+    @ObservedObject private var artifacts = SidePanelModel.shared.artifacts
+    /// Hidden on a brand-new first run, so Setup feels spacious and calm, and while the open panel needs its room.
     private let columnVisibilityState: State<NavigationSplitViewVisibility>
+    /// The list was hidden here, not by the person: it comes back by itself.
     private let autoHiddenSidebarState: State<Bool>
-    /// Tracks window width so opening Browser and Details never crush the reading column below 1260 pt.
-    private let windowWidthState = State<CGFloat>(initialValue: 1260)
+    private let windowWidthState = State<CGFloat?>(initialValue: nil)
     @ObservedObject private var proactivity = ProactivityCoordinator.shared
     /// "For You" instead of the conversation in the middle.
     private let forYouState: State<Bool>
@@ -25,12 +23,10 @@ struct ChatView: View {
     /// across streaming tokens and never invalidates `MessageView.equatable()`.
     @StateObject private var editorPresenter = RoutineEditorPresenter()
 
-    /// `inspector`: snapshots show or hide "About this answer" whatever the saved choice is. `showingForYou`: snapshots
-    /// start on "For You".
-    init(chat: ChatModel, setup: SetupModel, inspector: Bool? = nil, showingForYou: Bool = false) {
+    /// `showingForYou`: snapshots start on "For You".
+    init(chat: ChatModel, setup: SetupModel, showingForYou: Bool = false) {
         self.chat = chat
         self.setup = setup
-        panelState = State(initialValue: inspector ?? UserDefaults.standard.object(forKey: "contextPanel") as? Bool ?? false)
         forYouState = State(initialValue: showingForYou)
         let firstRunHidden = chat.conversations.isEmpty && setup.needsAttention && !showingForYou
         columnVisibilityState = State(initialValue: firstRunHidden ? .detailOnly : .automatic)
@@ -39,112 +35,66 @@ struct ChatView: View {
 
     private var showingForYou: Bool { forYouState.wrappedValue }
     private var isShowingTranscript: Bool { !showingForYou && (chat.current?.messages.isEmpty == false) }
-    private var hasConversationBrowserTab: Bool {
-        guard let id = chat.currentID else { return false }
-        return browser.tabItems.contains { $0.id == id }
-    }
-    private var showsBrowserToggle: Bool {
-        isShowingTranscript && (browser.isOpen || browserSuggestion != nil || hasConversationBrowserTab)
-    }
-    private var inspectorBinding: Binding<Bool> {
-        Binding(
-            get: { isShowingTranscript && panelState.wrappedValue },
-            set: { open in
-                guard isShowingTranscript else { return }
-                panelState.wrappedValue = open
-            }
-        )
-    }
+    private var offeredTabs: [SidePanelTab] { panel.offered(conversation: chat.currentID, showsTranscript: isShowingTranscript) }
+    private var shownTab: SidePanelTab? { panel.shown(conversation: chat.currentID, showsTranscript: isShowingTranscript) }
+    private var windowWidth: CGFloat { windowWidthState.wrappedValue ?? SidePanelModel.compactBelow }
+    /// The conversation's title only: which AI answers lives quietly in the sidebar footer.
+    private var title: String { showingForYou ? T("For You", table: "App") : chat.current?.title ?? "Pippa" }
 
     var body: some View {
         NavigationSplitView(columnVisibility: columnVisibilityState.projectedValue) {
             Sidebar(chat: chat, setup: setup, search: searchState.projectedValue, showingForYou: forYouState.projectedValue)
                 .navigationSplitViewColumnWidth(min: 200, ideal: Layout.sidebarIdeal, max: 340)
         } detail: {
-            HStack(spacing: 0) {
-                Group {
-                    if showingForYou {
-                        ProactiveDeskView(chat: chat, setup: setup)
-                    } else if let conversation = chat.current, !conversation.messages.isEmpty {
-                        Transcript(chat: chat, setup: setup, conversation: conversation)
-                    } else {
-                        Welcome(chat: chat, setup: setup)
+            Group {
+                if showingForYou {
+                    ProactiveDeskView(chat: chat, setup: setup)
+                } else if let conversation = chat.current, !conversation.messages.isEmpty {
+                    Transcript(chat: chat, setup: setup, conversation: conversation)
+                } else {
+                    Welcome(chat: chat, setup: setup)
+                }
+            }
+            .frame(minWidth: SidePanelModel.minConversation, maxWidth: .infinity)
+            .background(Color(nsColor: Theme.chatTint))
+            .overlay { if dropFeedback.targeted { DropOverlay() } }
+            .navigationTitle(title)
+            // The system greys its own title out in a window behind another one, far below readable. Ours stays.
+            .toolbar(removing: .title)
+            .overlay {
+                WindowTitle(text: title, leading: columnVisibilityState.wrappedValue == .detailOnly ? 144 : Layout.gutter,
+                            trailing: shownTab == nil ? 88 : Layout.gutter)
+            }
+            .inspector(isPresented: Binding(get: { shownTab != nil }, set: { if !$0 { panel.close() } })) {
+                let limit = SidePanelModel.limit(window: windowWidth)
+                SidePanel(model: panel, chat: chat, setup: setup, tab: shownTab ?? panel.tab, limit: limit)
+                    .inspectorColumnWidth(min: SidePanelModel.minWidth, ideal: min(panel.width, limit), max: SidePanelModel.maxWidth)
+                    .toolbar {
+                        // At the trailing end, so both sit above the panel however wide it is.
+                        ToolbarSpacer(.flexible)
+                        if let shownTab {
+                            ToolbarItem { SidePanelTabs(tabs: offeredTabs, shown: shownTab) { panel.choose($0) } }
+                                .sharedBackgroundVisibility(.hidden)
+                        }
+                        if isShowingTranscript || shownTab != nil { ToolbarItem { panelButton } }
                     }
-                }
-                .background(Color(nsColor: Theme.chatTint))
-                .overlay { if dropFeedback.targeted { DropOverlay() } }
-                if browser.isOpen {
-                    Divider()
-                    BrowserPanelView(browser: browser, suggestion: browserSuggestion, conversation: chat.currentID) { key in
-                        // A tab belongs to its conversation: choosing it opens that conversation, which shows the tab.
-                        if chat.conversations.contains(where: { $0.id == key }) { chat.select(key) }
-                        else { browser.selectConversation(key == WKBrowserSession.defaultKey ? nil : key) }
-                    }
-                        .frame(minWidth: 360, idealWidth: 480, maxWidth: 720)
-                        .transition(.move(edge: .trailing))
-                }
-            }
-            .animation(Theme.quick, value: browser.isOpen)
-            // The conversation's title only: which AI answers lives quietly in the sidebar footer.
-            .navigationTitle(showingForYou ? T("For You", table: "App") : chat.current?.title ?? "Pippa")
-            .inspector(isPresented: inspectorBinding) {
-                ContextPanel(chat: chat, setup: setup)
-                    .inspectorColumnWidth(min: 240, ideal: Layout.inspector, max: 340)
-            }
-            .onChange(of: panelState.wrappedValue) { _, open in
-                UserDefaults.standard.set(open, forKey: "contextPanel")
-                if open && windowWidthState.wrappedValue < 1260 && browser.isOpen {
-                    browser.isOpen = false
-                }
-            }
-            .onChange(of: browser.isOpen) { _, open in
-                if open && windowWidthState.wrappedValue < 1260 && panelState.wrappedValue {
-                    panelState.wrappedValue = false
-                }
             }
             .onChange(of: forYouState.wrappedValue) { _, showing in
                 if showing, !Island.shared.isOpen, VoiceInputModel.shared.isActive {
                     VoiceInputModel.shared.stop()
                 }
-                syncFirstRunSidebar()
-            }
-            .toolbar {
-                if showsBrowserToggle {
-                    ToolbarItem {
-                        Button { toggleBrowser() } label: {
-                            Label { Text(T("Browser", table: "App")) } icon: { Image(systemName: "globe") }
-                        }
-                        .help(T("Show or hide Pippa’s browser", table: "App"))
-                    }
-                }
-                if isShowingTranscript {
-                    ToolbarItem {
-                        Button { toggleDetails() } label: {
-                            Label { Text(T("Details", table: "App")) } icon: {
-                                Image(systemName: "sidebar.right")
-                                    .overlay(alignment: .topTrailing) {
-                                        if contextCount > 0 && !panelState.wrappedValue {
-                                            Text(verbatim: "\(min(contextCount, 99))")
-                                                .font(.system(size: 8, weight: .bold)).monospacedDigit()
-                                                .contentTransition(.numericText())
-                                                .foregroundStyle(Theme.ink2)
-                                                .padding(.horizontal, 3)
-                                                .frame(minWidth: 12, minHeight: 12)
-                                                .background(Theme.fill3, in: Capsule())
-                                                .offset(x: 7, y: -6)
-                                        }
-                                    }
-                            }
-                        }
-                        .animation(Theme.quick, value: contextCount)
-                        .help(T("Show or hide what Pippa read and did", table: "App"))
-                    }
-                }
+                syncSidebar()
             }
         }
+        // The window's own width, also while its columns still want more than that.
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { _, width in
+            let first = windowWidthState.wrappedValue == nil
             windowWidthState.wrappedValue = width
+            syncSidebar(animated: !first)
         }
+        .onChange(of: shownTab != nil) { _, _ in syncSidebar() }
+        .onChange(of: columnVisibilityState.wrappedValue) { _, visibility in sidebarChanged(visibility) }
         .sheet(isPresented: Binding(get: { chat.review != nil }, set: { if !$0 { chat.dismissReview() } })) {
             ShareReviewSheet(chat: chat)
         }
@@ -165,59 +115,120 @@ struct ChatView: View {
         // Any explicit chat activation (sidebar conversation, ⌘N, Open in Chat, Island, file drop) leaves "For You".
         // Each conversation has its own browser tab: the panel follows the chat.
         .onAppear {
-            browser.selectConversation(chat.currentID)
-            syncFirstRunSidebar()
+            panel.browser.selectConversation(chat.currentID)
+            syncSidebar(animated: false)
         }
         .onChange(of: chat.currentID) { _, id in
             forYouState.wrappedValue = false
-            browser.selectConversation(id)
+            panel.browser.selectConversation(id)
         }
-        .onChange(of: setup.needsAttention) { _, _ in syncFirstRunSidebar() }
-        .onChange(of: chat.conversations.isEmpty) { _, _ in syncFirstRunSidebar() }
+        .onChange(of: setup.needsAttention) { _, _ in syncSidebar() }
+        .onChange(of: chat.conversations.isEmpty) { _, _ in syncSidebar() }
         .onChange(of: proactivity.openChatToken) { _, _ in forYouState.wrappedValue = false }
     }
 
-    private func toggleBrowser() {
-        let opening = !browser.isOpen
-        if opening && windowWidthState.wrappedValue < 1260 && panelState.wrappedValue {
-            panelState.wrappedValue = false
-        }
-        browser.isOpen = opening
-    }
-
-    private func toggleDetails() {
-        let opening = !panelState.wrappedValue
-        if opening && windowWidthState.wrappedValue < 1260 && browser.isOpen {
-            browser.isOpen = false
-        }
-        panelState.wrappedValue = opening
-    }
-
-    private func syncFirstRunSidebar() {
-        let shouldHide = chat.conversations.isEmpty && setup.needsAttention && !showingForYou
-        if shouldHide {
-            if !autoHiddenSidebarState.wrappedValue {
-                autoHiddenSidebarState.wrappedValue = true
-                withAnimation(Theme.arrive) { columnVisibilityState.wrappedValue = .detailOnly }
+    private var panelButton: some View {
+        let count = shownTab == nil ? contextCount : 0
+        return Button { panel.toggle(shown: shownTab, offered: offeredTabs) } label: {
+            // The count stands beside the symbol: over its corner the bar's round glass cut it off.
+            HStack(spacing: Space.xs) {
+                Image(systemName: "sidebar.right")
+                if count > 0 {
+                    Text(verbatim: "\(min(count, 99))")
+                        .font(Typo.figure).foregroundStyle(Theme.ink2)
+                        .contentTransition(.numericText())
+                }
             }
-        } else if autoHiddenSidebarState.wrappedValue {
-            autoHiddenSidebarState.wrappedValue = false
-            withAnimation(Theme.arrive) { columnVisibilityState.wrappedValue = .automatic }
+        }
+        .animation(Theme.move, value: count)
+        .help(T("Show or hide the panel", table: "App"))
+        .accessibilityLabel(T("Show or hide the panel", table: "App"))
+        .accessibilityValue(count > 0 ? T("%lld read or changed", table: "App", count) : "")
+    }
+
+    /// The panel took the list's room in a narrow window.
+    private var panelNeedsRoom: Bool { shownTab != nil && windowWidth < SidePanelModel.compactBelow }
+
+    /// Hides the list on a first run and while the panel needs its room, and brings it back afterwards.
+    private func syncSidebar(animated: Bool = true) {
+        let firstRun = chat.conversations.isEmpty && setup.needsAttention && !showingForYou
+        let hides = firstRun || panelNeedsRoom
+        let hidden = autoHiddenSidebarState.wrappedValue
+        guard hides != hidden, !(hides && columnVisibilityState.wrappedValue == .detailOnly) else { return }
+        autoHiddenSidebarState.wrappedValue = hides
+        withAnimation(!animated ? nil : hides ? Theme.leave : Theme.arrive) {
+            columnVisibilityState.wrappedValue = hides ? .detailOnly : .automatic
         }
     }
 
-    /// The latest public page the conversation read, offered by the empty browser panel ("Open … in Pippa").
-    private var browserSuggestion: URL? {
-        for message in (chat.current?.messages ?? []).reversed() {
-            if let url = (message.sources ?? []).reversed().lazy.compactMap(SourceChips.browsable).first { return url }
-        }
-        return nil
+    /// The person brought the list back while it was hidden for them: it stays, and a panel without room for both goes.
+    private func sidebarChanged(_ visibility: NavigationSplitViewVisibility) {
+        guard visibility != .detailOnly, panelNeedsRoom else { return }
+        autoHiddenSidebarState.wrappedValue = false
+        panel.close()
     }
 
     /// What the latest answer read and did: shown on the panel button while the panel is closed.
     private var contextCount: Int {
         guard !showingForYou, let answer = chat.current?.messages.last(where: { $0.role == .assistant }) else { return 0 }
         return (answer.sources?.count ?? 0) + answer.receipts.count
+    }
+}
+
+/// The conversation's title in the window's bar, above the conversation it names and in the ink of its text.
+private struct WindowTitle: View {
+    var text: String
+    /// Past the window's own buttons while the list is hidden.
+    var leading: CGFloat
+    /// Before the panel's button.
+    var trailing: CGFloat
+
+    var body: some View {
+        GeometryReader { geometry in
+            let bar = geometry.safeAreaInsets.top
+            Text(text)
+                .font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink)
+                .lineLimit(1).truncationMode(.tail)
+                .accessibilityAddTraits(.isHeader)
+                .padding(.leading, leading).padding(.trailing, trailing)
+                .frame(width: geometry.size.width, height: bar, alignment: .leading)
+                .offset(y: -bar)
+        }
+        .animation(Theme.move, value: leading)
+        // The bar still moves the window here.
+        .allowsHitTesting(false)
+    }
+}
+
+/// Details, Result and Browser above the panel. Drawn here because the system's segments lose their contrast in a window
+/// behind another one.
+private struct SidePanelTabs: View {
+    var tabs: [SidePanelTab]
+    var shown: SidePanelTab
+    var choose: (SidePanelTab) -> Void
+    @Namespace private var highlight
+
+    var body: some View {
+        HStack(spacing: Space.xxs) {
+            ForEach(tabs) { tab in
+                Button { choose(tab) } label: {
+                    Text(tab.title)
+                        .font(Typo.footnote.weight(.medium)).foregroundStyle(tab == shown ? Theme.ink : Theme.ink2)
+                        .lineLimit(1)
+                        .padding(.horizontal, Space.ml).frame(height: 26)
+                        .background {
+                            if tab == shown { Capsule().fill(Theme.fill3).matchedGeometryEffect(id: "shown", in: highlight) }
+                        }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(tab == shown ? .isSelected : [])
+            }
+        }
+        .fixedSize()
+        .animation(Theme.move, value: shown)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(T("Panel", table: "App"))
     }
 }
 
