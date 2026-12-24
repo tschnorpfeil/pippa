@@ -29,11 +29,11 @@
 "Customer number" = "Kundennummer";
 "ID, passport or tax number" = "Ausweis-, Pass- oder Steuernummer";
 "Something else" = "Etwas anderes";
-"Give the entry a name. The AI sees this name." = "Gib dem Eintrag einen Namen. Die KI sieht diesen Namen.";
-"Please choose a shorter name, up to 40 characters." = "Bitte wähle einen kürzeren Namen mit höchstens 40 Zeichen.";
-"Please use a name without brackets, quotes or backslashes." = "Bitte nimm einen Namen ohne Klammern, Anführungszeichen und Backslash.";
-"There’s already an entry with this name." = "Es gibt schon einen Eintrag mit diesem Namen.";
-"Leave numbers and your entry out of the name: the AI sees the name." = "Lass Nummern und deine Angabe aus dem Namen weg: Den Namen sieht die KI.";
+"Give the entry a label. The AI sees it." = "Gib dem Eintrag eine Bezeichnung. Die KI sieht sie.";
+"Please choose a shorter label, up to 40 characters." = "Bitte wähle eine kürzere Bezeichnung mit höchstens 40 Zeichen.";
+"Please use a label without brackets, quotes or backslashes." = "Bitte nimm eine Bezeichnung ohne Klammern, Anführungszeichen und Backslash.";
+"There’s already an entry with this label." = "Es gibt schon einen Eintrag mit dieser Bezeichnung.";
+"Leave numbers and your entry out of the label: the AI sees it." = "Lass Nummern und deine Angabe aus der Bezeichnung weg: Die KI sieht sie.";
 "Enter what Pippa should keep." = "Gib ein, was Pippa aufbewahren soll.";
 "Too short for this kind of number. Choose “Something else” to keep it anyway; the AI may read it once a website shows it." = "Zu kurz für diese Art von Nummer. Mit „Etwas anderes“ kannst du sie trotzdem ablegen. Die KI kann sie dann lesen, sobald eine Website sie zeigt.";
 "That’s too long. An entry holds up to 500 characters." = "Das ist zu lang. Ein Eintrag fasst bis zu 500 Zeichen.";

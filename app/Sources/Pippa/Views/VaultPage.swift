@@ -117,6 +117,8 @@ final class SavedPasswords: ObservableObject {
     static let shared = SavedPasswords()
     @Published private(set) var entries: [DocumentPasswords.Saved] = []
     @Published private(set) var problem: String?
+    /// The person is asked whether this one goes.
+    @Published var removing: DocumentPasswords.Saved?
 
     func refresh() { Task { entries = await DocumentPasswords.shared.saved(); problem = nil } }
 

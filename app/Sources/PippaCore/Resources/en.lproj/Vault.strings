@@ -29,11 +29,11 @@
 "Customer number" = "Customer number";
 "ID, passport or tax number" = "ID, passport or tax number";
 "Something else" = "Something else";
-"Give the entry a name. The AI sees this name." = "Give the entry a name. The AI sees this name.";
-"Please choose a shorter name, up to 40 characters." = "Please choose a shorter name, up to 40 characters.";
-"Please use a name without brackets, quotes or backslashes." = "Please use a name without brackets, quotes or backslashes.";
-"There’s already an entry with this name." = "There’s already an entry with this name.";
-"Leave numbers and your entry out of the name: the AI sees the name." = "Leave numbers and your entry out of the name: the AI sees the name.";
+"Give the entry a label. The AI sees it." = "Give the entry a label. The AI sees it.";
+"Please choose a shorter label, up to 40 characters." = "Please choose a shorter label, up to 40 characters.";
+"Please use a label without brackets, quotes or backslashes." = "Please use a label without brackets, quotes or backslashes.";
+"There’s already an entry with this label." = "There’s already an entry with this label.";
+"Leave numbers and your entry out of the label: the AI sees it." = "Leave numbers and your entry out of the label: the AI sees it.";
 "Enter what Pippa should keep." = "Enter what Pippa should keep.";
 "Too short for this kind of number. Choose “Something else” to keep it anyway; the AI may read it once a website shows it." = "Too short for this kind of number. Choose “Something else” to keep it anyway; the AI may read it once a website shows it.";
 "That’s too long. An entry holds up to 500 characters." = "That’s too long. An entry holds up to 500 characters.";

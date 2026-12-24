@@ -23,8 +23,8 @@
 "Edit entry" = "Eintrag bearbeiten";
 "What is it?" = "Was ist es?";
 "Your entry" = "Deine Angabe";
-"Name" = "Name";
-"The AI sees this name, so leave private details out of it." = "Diesen Namen sieht die KI. Lass private Angaben also heraus.";
+"Label" = "Bezeichnung";
+"The AI sees this label. Keep private details out." = "Die KI sieht diese Bezeichnung. Schreib nichts Privates hinein.";
 "Save" = "Sichern";
 "Street and number, postcode, town" = "Straße und Nummer, Postleitzahl, Ort";
 "Numbers like this belong in the Vault" = "Solche Nummern gehören in den Tresor";
@@ -34,5 +34,10 @@
 "show “%@” from your Vault" = "„%@“ aus deinem Tresor anzuzeigen";
 "change “%@” in your Vault" = "„%@“ in deinem Tresor zu ändern";
 "The Vault needs a password for your Mac. Set one in System Settings, then try again." = "Der Tresor braucht ein Passwort für deinen Mac. Leg es in den Systemeinstellungen fest und versuch es dann noch einmal.";
-"Keep your address, your IBAN or a customer number here. Then say “Fill in my IBAN on this page”. The AI needs only its name, and the website gets it as if you had typed it. Once a website shows your address, the AI may read that. It also reads numbers in letters, mails and files you give Pippa." = "Leg hier deine Adresse, deine IBAN oder eine Kundennummer ab. Dann sag „Setz meine IBAN auf dieser Seite ein“. Die KI braucht nur den Namen, und die Website bekommt die Angabe, als hättest du sie getippt. Zeigt eine Website deine Adresse an, kann die KI sie lesen. Auch Nummern in Briefen, Mails und Dateien, die du Pippa gibst, liest sie.";
-"In your macOS Keychain. Before Pippa fills something in, she asks you, and your Mac asks for Touch ID or your password. The website then gets it as if you had typed it. In her browser, Pippa hides the complete long numbers saved here from the AI. It can read names, home and email addresses, birthdays, short numbers and last digits there. The AI reads numbers in letters, mails and files you give Pippa." = "Im Schlüsselbund von macOS. Bevor Pippa etwas einsetzt, fragt sie dich, und dein Mac fragt nach Touch ID oder deinem Passwort. Die Website bekommt es dann, als hättest du es getippt. In ihrem Browser verbirgt Pippa die ganzen langen Nummern, die hier gesichert sind, vor der KI. Namen, Post- und E-Mail-Adressen, Geburtstage, kurze Nummern und letzte Ziffern kann sie dort lesen. Nummern in Briefen, Mails und Dateien, die du Pippa gibst, liest die KI.";
+"Keep your address, your IBAN or a customer number here. Then say “Fill in my IBAN on this page”. The AI needs only its label, and the website gets it as if you had typed it. Once a website shows your address, the AI may read that. It also reads numbers in letters, mails and files you give Pippa." = "Leg hier deine Adresse, deine IBAN oder eine Kundennummer ab. Dann sag „Setz meine IBAN auf dieser Seite ein“. Die KI braucht nur die Bezeichnung, und die Website bekommt die Angabe, als hättest du sie getippt. Zeigt eine Website deine Adresse an, kann die KI sie lesen. Auch Nummern in Briefen, Mails und Dateien, die du Pippa gibst, liest sie.";
+"Kept in your Mac’s Keychain. Pippa asks before filling anything in. In her browser she hides long numbers from the AI, but not names and addresses." = "Liegt im Schlüsselbund deines Macs. Pippa fragt vor jedem Einsetzen. Lange Nummern verbirgt sie in ihrem Browser vor der KI, Namen und Adressen nicht.";
+"Your Mac also asks for Touch ID or your password. The website then gets the entry as if you had typed it. In her browser, Pippa hides only the complete long numbers saved here. The AI can read birthdays, short numbers and last digits there, as well as names, home and email addresses. It also reads numbers in letters, mails and files you give Pippa." = "Dein Mac fragt zusätzlich nach Touch ID oder deinem Passwort. Die Website bekommt die Angabe dann, als hättest du sie getippt. In ihrem Browser verbirgt Pippa nur die ganzen langen Nummern, die hier gesichert sind. Geburtstage, kurze Nummern und letzte Ziffern kann die KI dort lesen, ebenso Namen, Post- und E-Mail-Adressen. Auch Nummern in Briefen, Mails und Dateien, die du Pippa gibst, liest sie.";
+"Remove…" = "Entfernen …";
+"Remove the password for “%@”?" = "Passwort für „%@“ entfernen?";
+"Remove" = "Entfernen";
+"The next time Pippa needs this PDF, she asks you for its password." = "Braucht Pippa diese PDF wieder, fragt sie dich nach dem Passwort.";

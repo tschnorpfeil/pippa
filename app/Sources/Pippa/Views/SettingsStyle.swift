@@ -26,13 +26,18 @@ struct SettingsScroll<Content: View>: View {
 struct SettingsSection<Content: View>: View {
     var title: String?
     var footer: String?
+    /// What the footer leaves out, behind an info button beside the title.
+    var info: String?
     @ViewBuilder var content: Content
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.m) {
             if let title {
-                Text(title).font(Typo.callout.weight(.semibold)).foregroundStyle(Theme.ink)
-                    .accessibilityAddTraits(.isHeader)
+                HStack(spacing: Space.xxs) {
+                    Text(title).font(Typo.callout.weight(.semibold)).foregroundStyle(Theme.ink)
+                        .accessibilityAddTraits(.isHeader)
+                    if let info { InfoButton(title: title, text: info) }
+                }
             }
             VStack(alignment: .leading, spacing: 0) { content }
                 .padding(.horizontal, Space.xl).padding(.vertical, Space.xs)
