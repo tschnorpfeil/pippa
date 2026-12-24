@@ -192,7 +192,7 @@
 "Reading open windows" = "Offene Fenster lesen";
 "Reads emails you ask about and saves drafts. Never sends without asking." = "Liest E-Mails, nach denen du fragst, und speichert Entwürfe. Sendet nie ohne deine Bestätigung.";
 "Reads or organizes folders you choose. macOS asks the first time for each folder." = "Liest oder ordnet Ordner deiner Wahl. macOS fragt beim ersten Mal pro Ordner.";
-"Reads text in the open app when you ask. Never clicks, types, or reads passwords." = "Liest Text in der geöffneten App, wenn du fragst. Klickt nie, tippt nie und liest keine Passwörter.";
+"Reads text in the open app when you ask. Changes selected text only when you press Replace. Never reads passwords." = "Liest Text in der geöffneten App, wenn du fragst. Ändert markierten Text nur, wenn du „Ersetzen“ drückst. Liest nie Passwörter.";
 "Ready with the recommended setting" = "Bereit mit der empfohlenen Einstellung";
 "Ready · Chosen automatically for your Mac" = "Bereit · Automatisch passend zu deinem Mac gewählt";
 "Refresh list" = "Liste aktualisieren";
@@ -257,3 +257,10 @@
 "In your macOS Keychain. Pippa tries them on locked PDFs; the AI never sees them." = "In deinem macOS-Schlüsselbund. Pippa probiert sie bei geschützten PDFs aus, die KI bekommt sie nie zu sehen.";
 "Remove the password for %@" = "Passwort für %@ entfernen";
 "The password couldn’t be removed. Please try again." = "Das Passwort ließ sich nicht entfernen. Versuch es bitte noch einmal.";
+"Next event in Pippa Island" = "Nächster Termin in Pippa Island";
+"From ten minutes before it starts, with a button to join. Only if you show your day on the start page." = "Ab zehn Minuten vor Beginn, mit einem Knopf zum Teilnehmen. Nur wenn du deinen Tag auf der Startseite zeigst.";
+"Names in the closed island" = "Namen in der geschlossenen Island";
+"Selected text" = "Markierter Text";
+"Apps Pippa asked you about. In common apps such as Mail, Notes and Word she reads selected text without asking; in password managers, terminals and remote desktops never." = "Apps, nach denen Pippa dich gefragt hat. In verbreiteten Apps wie Mail, Notizen und Word liest sie markierten Text ohne Nachfrage, in Passwort-Managern, Terminals und Fernsteuerungen nie.";
+"Read selected text in %@" = "Markierten Text in %@ lesen";
+"Off: closed, it never names an event, a file or a search, because others may see your screen. macOS doesn’t tell Pippa when it is shared or recorded." = "Aus: Geschlossen nennt sie keinen Termin, keine Datei und keine Suche, denn andere könnten deinen Bildschirm sehen. macOS sagt Pippa nicht, wann er geteilt oder aufgenommen wird.";

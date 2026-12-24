@@ -152,6 +152,7 @@ extension ChatModel {
             for file in message.files {
                 sources.formUnion(SharingSource.sources(forFile: URL(fileURLWithPath: file)))
             }
+            sources.formUnion(message.selection?.sources ?? [])
         }
         return sources
     }

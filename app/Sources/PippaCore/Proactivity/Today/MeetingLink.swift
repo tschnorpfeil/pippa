@@ -41,7 +41,17 @@ public struct MeetingLink: Sendable, Equatable {
     /// One https address on the public internet without a name or password in it.
     static func link(_ raw: String) -> MeetingLink? {
         guard let (url, host) = UpcomingMeetingPrepBuilder.publicHTTPSURL(raw) else { return nil }
-        return MeetingLink(url: url, host: host, isKnownService: UpcomingMeetingPrepBuilder.isKnownMeetingService(host))
+        let isKnown = UpcomingMeetingPrepBuilder.isKnownMeetingService(host)
+        guard !isKnown || isMeeting(url, at: host) else { return nil }
+        return MeetingLink(url: url, host: host, isKnownService: isKnown)
+    }
+
+    /// Not the service's front page, and no page of it that only leads on (`meet.google.com/linkredirect?dest=…`): its host
+    /// would stand for wherever that goes.
+    private static func isMeeting(_ url: URL, at host: String) -> Bool {
+        guard let page = url.path.split(separator: "/").first else { return false }
+        let leadsOn = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.contains { $0.value?.contains("//") == true } == true
+        return !leadsOn && (host != "meet.google.com" || page == "lookup" || page.wholeMatch(of: /[a-z]{3}-[a-z]{4}-[a-z]{3}/) != nil)
     }
 
     private static func firstKnown(in text: String) -> MeetingLink? {

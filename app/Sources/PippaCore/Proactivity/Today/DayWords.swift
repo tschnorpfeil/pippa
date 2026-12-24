@@ -44,7 +44,7 @@ struct DayWords {
     }
 
     /// The place, when it is one: not a web address, which Join shows with its host.
-    func place(_ event: CalendarEvent) -> String? {
+    static func place(_ event: CalendarEvent) -> String? {
         let clean = RoutineText.cleanLine(event.location ?? "", fallback: "", limit: 60)
         return clean.isEmpty || clean.contains("://") ? nil : clean
     }

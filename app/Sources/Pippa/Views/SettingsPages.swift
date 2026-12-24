@@ -25,6 +25,7 @@ private struct MoveToApplicationsCard: View {
 /// General: Applications nudge (if needed), shortcut, login item, Pippa Island, and Calm notices.
 struct GeneralSettings: View {
     @ObservedObject var island = Island.shared
+    @ObservedObject private var activities = IslandActivities.shared
     @ObservedObject private var hotkeys = HotkeyCenter.shared
     private let hotkeyState = State(initialValue: Hotkey.current)
     private let loginStatusState = State(initialValue: SMAppService.mainApp.status)
@@ -89,6 +90,22 @@ struct GeneralSettings: View {
                     Toggle(T("Show Pippa Island", table: "Settings"), isOn: $island.isShown)
                         .labelsHidden()
                         .toggleStyle(.switch)
+                }
+                if island.isShown {
+                    SettingsDivider()
+                    SettingsRow(title: T("Next event in Pippa Island", table: "Settings"),
+                                detail: T("From ten minutes before it starts, with a button to join. Only if you show your day on the start page.", table: "Settings")) {
+                        Toggle(T("Next event in Pippa Island", table: "Settings"), isOn: $activities.showsEvents)
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                    }
+                    SettingsDivider()
+                    SettingsRow(title: T("Names in the closed island", table: "Settings"),
+                                detail: T("Off: closed, it never names an event, a file or a search, because others may see your screen. macOS doesn’t tell Pippa when it is shared or recorded.", table: "Settings")) {
+                        Toggle(T("Names in the closed island", table: "Settings"), isOn: $activities.namesWhenClosed)
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                    }
                 }
             }
             StartPageSettings()

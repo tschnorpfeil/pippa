@@ -66,7 +66,12 @@ await focused("PIPPA_DOWNLOAD_CHECKS", "Download") { await runDownloadChecks() }
 await focused("PIPPA_LIVE_DOWNLOAD_CHECKS", "Live download") { await runLiveDownloadChecks() }
 await focused("PIPPA_MARKDOWN_CHECKS", "Markdown") { runMarkdownChecks() }
 // Pippa Island's geometry, spring and choreography; no windows.
-await focused("PIPPA_ISLAND_CHECKS", "Island") { runIslandChecks() }
+await focused("PIPPA_ISLAND_CHECKS", "Island") {
+    runIslandChecks()
+    runSelectionChecks()
+    runIslandActivityChecks()
+    await runIslandEventChecks()
+}
 // Mail identity, readback and insertion decisions; no native app actions.
 await focused("PIPPA_LETTER_CHECKS", "Letter") { await runLetterChecks() }
 // Installer only (PiSetup, fake HOME under .build/fake-home-*).
@@ -476,6 +481,9 @@ await runCalendarChecks()
 runCalendarStoreChecks()
 await runResultCardChecks()
 runIslandChecks()
+runSelectionChecks()
+runIslandActivityChecks()
+await runIslandEventChecks()
 await runSetupChecks()
 await runMCPActionClassChecks()
 await runMCPMailSendChecks()

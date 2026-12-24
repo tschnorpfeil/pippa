@@ -195,7 +195,7 @@ struct Agenda {
             let isPressing = rank == 0 && !hasAccent && !event.isUnanswered && (link == nil || isCall)
             hasAccent = hasAccent || isPressing
             return DayLine(id: "event:\(event.id)|\(event.start.timeIntervalSince1970)", kind: event.allDay ? .allDay : isCall ? .call : .event,
-                           title: words.title(event.title), detail: [when, hasButton ? nil : words.place(event)].compactMap(\.self).joined(separator: " · "),
+                           title: words.title(event.title), detail: [when, hasButton ? nil : DayWords.place(event)].compactMap(\.self).joined(separator: " · "),
                            action: hasButton ? link.map(DayLine.Action.join) : nil, isPressing: isPressing, rank: rank)
         }
     }
