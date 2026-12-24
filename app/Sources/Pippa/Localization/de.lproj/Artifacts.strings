@@ -59,7 +59,7 @@
 "This is too long for one picture. Please choose PDF." = "Das ist zu lang für ein einzelnes Bild. Bitte nimm PDF.";
 "your ticks" = "deine Häkchen";
 "your changes to the draft" = "deine Änderungen am Entwurf";
-"Undo for what Pippa changed on your Mac (it stays)" = "das Rückgängig für das, was Pippa auf deinem Mac geändert hat (es bleibt)";
+"the option to undo Pippa’s changes on your Mac (the changes stay)" = "die Möglichkeit, Pippas Änderungen auf deinem Mac rückgängig zu machen (die Änderungen bleiben)";
 "Ask again?" = "Noch einmal fragen?";
 "The new answer takes the place of this one." = "Die neue Antwort ersetzt diese.";
 "The new answer takes the place of this one. You lose %@." = "Die neue Antwort ersetzt diese. Verloren gehen: %@.";

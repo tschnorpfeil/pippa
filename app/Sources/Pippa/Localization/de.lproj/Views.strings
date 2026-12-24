@@ -30,15 +30,15 @@
 
 "Website address" = "Webadresse";
 
-"Open a website" = "Webseite öffnen";
+"Open a website" = "Website öffnen";
 
 "Enter a web address above." = "Gib oben eine Webadresse ein.";
 
-"Enter a public website address, such as https://example.com." = "Gib die Adresse einer öffentlichen Webseite ein, etwa https://example.com.";
+"Enter a public website address, such as https://example.com." = "Gib die Adresse einer öffentlichen Website ein, etwa https://example.com.";
 
-"The website couldn’t be loaded. Try again." = "Die Webseite konnte nicht geladen werden. Versuche es erneut.";
+"The website couldn’t be loaded. Try again." = "Die Website konnte nicht geladen werden. Versuche es erneut.";
 
-"Wait for Pippa to finish before opening a website." = "Warte, bis Pippa fertig ist, bevor du eine Webseite öffnest.";
+"Wait for Pippa to finish before opening a website." = "Warte, bis Pippa fertig ist, bevor du eine Website öffnest.";
 
 /* Browser tabs per conversation, sign-in windows, opening a page the answer read (BrowserPanelView, SourceChips). */
 "Open in Pippa’s Browser" = "In Pippas Browser öffnen";

@@ -2,7 +2,7 @@
 "About %@ left" = "Noch etwa %@";
 "Adding a reminder" = "Legt eine Erinnerung an";
 "Adding to Calendar" = "Trägt in den Kalender ein";
-"After each answer you see here what Pippa read, what she changed on your Mac and which dates she checked." = "Nach jeder Antwort siehst du hier, was Pippa gelesen, was sie auf deinem Mac geändert und welche Daten sie geprüft hat.";
+"After each answer you see here what Pippa read, what she changed on your Mac and which dates she checked." = "Nach jeder Antwort siehst du hier, was Pippa gelesen, was sie auf deinem Mac geändert und welche Datumsangaben sie geprüft hat.";
 "Allow" = "Erlauben";
 "Allow for This Conversation" = "Für dieses Gespräch erlauben";
 "Allow for This Answer" = "Für diese Antwort erlauben";
@@ -112,7 +112,7 @@
 "Not in what I read: %@. I worked this out myself, so please check it." = "Steht nicht in dem, was ich gelesen habe: %@. Das habe ich selbst ausgerechnet – bitte prüf es.";
 "That was too much at once for the AI on this Mac. Ask for a smaller part, for example one document at a time." = "Das war zu viel auf einmal für die KI auf diesem Mac. Frag nach einem kleineren Teil, zum Beispiel einem Dokument nach dem anderen.";
 "Beginning only" = "Nur der Anfang";
-"Dates checked" = "Daten geprüft";
+"Dates checked" = "Datumsangaben geprüft";
 "Details" = "Details";
 "In what I read" = "Steht in dem, was ich gelesen habe";
 "Pages %@ of %lld" = "Seiten %1$@ von %2$lld";
@@ -190,13 +190,13 @@
 "Why this takes a moment" = "Warum das einen Moment dauert";
 "My AI runs on this Mac, not on the internet. Before the first answer I load it into memory, which is several gigabytes. That takes a few seconds, or up to a minute when your Mac is busy. After ten minutes without a question I free the memory again." = "Meine KI läuft auf diesem Mac, nicht im Internet. Vor der ersten Antwort lade ich sie in den Arbeitsspeicher, das sind mehrere Gigabyte. Das dauert ein paar Sekunden, auf einem ausgelasteten Mac bis zu einer Minute. Nach zehn Minuten ohne Frage gebe ich den Speicher wieder frei.";
 "%@ · Part %lld of %lld" = "%@ · Teil %lld von %lld";
-"%@ · merging the notes" = "%@ · fasse die Notizen zusammen";
+"%@ · merging the notes" = "%@ · fasst die Notizen zusammen";
 "Notes on %@" = "Notizen zu %@";
 "Long document, read in parts" = "Langes Dokument, in Teilen gelesen";
 
 /* Pippa's browser panel (WKBrowserSession.swift, ChatView.swift) */
 "Browsing a web page" = "Webseite im Browser";
-"Working through the list" = "Gehe die Liste durch";
+"Working through the list" = "Geht die Liste durch";
 "Browser" = "Browser";
 "Please sign in or finish the check here. Pippa never sees your password. Click Done, then tell Pippa to continue." = "Bitte melde dich hier an oder schließ die Prüfung ab. Pippa sieht dein Passwort nie. Klick auf „Fertig“ und sag Pippa dann, dass sie weitermachen soll.";
 /* First-run choice: the AI on this Mac or an online AI (SetupCard, OnlineSetupSheet). */
@@ -261,8 +261,8 @@
 "Adding the reminder “%@”" = "Legt die Erinnerung „%@“ an";
 "Searching Mail for “%@”" = "Sucht in Mail nach „%@“";
 "Reading the Mail folders of %@" = "Liest die Mail-Ordner von %@";
-"Planning mail moves" = "Plane, Mails zu verschieben";
-"Planning mail moves to %@" = "Plane, Mails nach %@ zu verschieben";
+"Planning mail moves" = "Plant, Mails zu verschieben";
+"Planning mail moves to %@" = "Plant, Mails nach %@ zu verschieben";
 "Moving mails to %@" = "Verschiebt Mails nach %@";
 "Writing a Mail draft: %@" = "Schreibt einen Mail-Entwurf: %@";
 "Writing a Mail draft to %@" = "Schreibt einen Mail-Entwurf an %@";
@@ -354,11 +354,11 @@
 "My week ahead" = "Meine Woche";
 "Check the mail selected in Mail…" = "Ausgewählte Mail prüfen …";
 "Mails to answer" = "Unbeantwortete Mails";
-"Explain a letter or bill…" = "Brief oder Rechnung erklären…";
-"Photos into 1 PDF…" = "Fotos in 1 PDF…";
+"Explain a letter or bill…" = "Brief oder Rechnung erklären …";
+"Photos into 1 PDF…" = "Fotos in 1 PDF …";
 "Summarize this mail" = "Diese Mail zusammenfassen";
 "Summarize this page" = "Diese Seite zusammenfassen";
-"Write a polite reply…" = "Höfliche Antwort schreiben…";
+"Write a polite reply…" = "Höfliche Antwort schreiben …";
 "Nothing read or changed yet." = "Noch nichts gelesen oder geändert.";
 "One-time download of %1$@ (%2$@)." = "Einmaliger Download von %1$@ (%2$@).";
 "Only your message and the selected items go to %@. You can edit both before sending." = "Nur deine Nachricht und die ausgewählten Inhalte gehen an %@. Du kannst beides vor dem Senden bearbeiten.";
