@@ -1,0 +1,5 @@
+/*
+  Files.strings (de): German
+  Module PippaCore, looked up with L("…", table: "Files"): finding, editing and making files.
+  Key = the English text itself. Format: "English key" = "Translation";
+*/

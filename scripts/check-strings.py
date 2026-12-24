@@ -30,8 +30,10 @@ SOURCES = ROOT / "app" / "Sources"
 
 # Funktion -> (Modulordner, Ressourcenordner, Tabellen)
 MODULES = {
-    "L": ("PippaCore", SOURCES / "PippaCore" / "Resources", ("Core", "Analysis", "Tools", "TrayCore", "Sheet", "Calendar", "Thought", "Setup", "MCP", "FilePreparation")),
-    "T": ("Pippa", SOURCES / "Pippa" / "Localization", ("App", "Views", "Settings", "CalendarUI", "Island")),
+    "L": ("PippaCore", SOURCES / "PippaCore" / "Resources", ("Core", "Analysis", "Tools", "TrayCore", "Sheet", "Calendar", "Thought", "Setup", "MCP", "FilePreparation",
+                                                               "Vault", "Computer", "Files", "Today")),
+    "T": ("Pippa", SOURCES / "Pippa" / "Localization", ("App", "Views", "Settings", "CalendarUI", "Island",
+                                                          "Answers", "Artifacts", "Browser", "Computer", "Vault", "Files", "Today", "Composer")),
 }
 LANGUAGES = ("en", "de")
 

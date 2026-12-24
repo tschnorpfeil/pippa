@@ -1,0 +1,5 @@
+/*
+  Browser.strings (en): English (development language)
+  Module Pippa, looked up with T("…", table: "Browser"): Pippa's browser.
+  Key = the English text itself. Format: "English key" = "Translation";
+*/

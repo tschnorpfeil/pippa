@@ -1,0 +1,5 @@
+/*
+  Today.strings (en): English (development language)
+  Module Pippa, looked up with T("…", table: "Today"): the start page and For You.
+  Key = the English text itself. Format: "English key" = "Translation";
+*/

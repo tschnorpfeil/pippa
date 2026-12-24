@@ -1,0 +1,5 @@
+/*
+  Today.strings (de): German
+  Module PippaCore, looked up with L("…", table: "Today"): the day on the start page and learned routines.
+  Key = the English text itself. Format: "English key" = "Translation";
+*/
