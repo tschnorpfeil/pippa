@@ -367,13 +367,18 @@ extension Executor {
     /// is what that row wrote, so nobody else saved in between. The row then expects what was written now.
     private func absorbFileChange(run: UUID, path: String, identity: DurableFileIdentity, copy: String, wrote: String) throws -> Bool {
         try runTransaction {
-            guard var row = try rows("WHERE run=? AND object_key=? ORDER BY seq DESC", [.text(run.uuidString), .text(path)]).first,
-                  row.state == .done, ["file.restore", "file.create"].contains(row.object.kind), row.object.fields["wrote"] == copy else { return false }
+            // By the real path: a saved document's row and Pi's change may spell the same folder differently.
+            func real(_ path: String) -> String { URL(fileURLWithPath: path).resolvingSymlinksInPath().path }
+            let target = real(path)
+            // A row Pippa's own tools added (`save_document`) names what it wrote by the file's hash.
+            guard var row = try rows("WHERE run=? ORDER BY seq DESC", [.text(run.uuidString)]).first(where: { $0.object.fields["path"].map(real) == target }),
+                  row.state == .done, ["file.restore", "file.create"].contains(row.object.kind),
+                  (row.object.fields["wrote"] ?? row.object.fields["sha256"]) == copy, let kept = row.object.fields["path"] else { return false }
             var extra = ["wrote": wrote]
             extra["copy"] = row.object.fields["copy"]
             let expected = DurableFileIdentity(size: identity.size, modified: identity.modified, device: identity.device,
                                                inode: identity.inode, sha256: wrote)
-            row.object = .file(kind: row.object.kind, path: path, identity: expected, extra: extra)
+            row.object = .file(kind: row.object.kind, path: kept, identity: expected, extra: extra)
             try save(row)
             return true
         }
