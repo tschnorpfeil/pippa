@@ -94,4 +94,4 @@
 "This is in a dialog and may complete it." = "This is in a dialog and may complete it.";
 "Return can send or confirm something here." = "Return can send or confirm something here.";
 "This replaces text that is already there." = "This replaces text that is already there.";
-"For this answer: Pippa fills in fields, selects rows, switches tabs and scrolls in %@ without asking. Buttons and choices still ask." = "For this answer: Pippa fills in fields, selects rows, switches tabs and scrolls in %@ without asking. Buttons and choices still ask.";
+"If you allow it for this answer, Pippa fills in fields, selects rows, switches tabs and scrolls in %@ without asking. Buttons and choices still ask." = "If you allow it for this answer, Pippa fills in fields, selects rows, switches tabs and scrolls in %@ without asking. Buttons and choices still ask.";

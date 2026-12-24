@@ -1034,7 +1034,7 @@ public struct PippaMCPBrowserTool: Sendable {
         guard let longer, let ask = host.confirmBrowserClicks else { return (await confirm(action, title, message), nil) }
         let words = longer == .clicks
             ? (L("Allowing clicks on this site covers links, tabs, menus, further pages and refusing cookies. Everything else still asks.", table: "Tools"), L("Allow clicks on this site for this answer", table: "Tools"))
-            : (L("For this answer: Pippa clicks and types here without asking, and the page may load and send. Forms, buying, booking, deleting and signing out still ask.", table: "Tools"), L("Allow on %@ for This Answer", table: "Tools", page))
+            : (L("If you allow it for this answer, Pippa clicks and types here without asking, and the page may load and send. Forms, buying, booking, deleting and signing out still ask.", table: "Tools"), L("Allow on %@ for This Answer", table: "Tools", page))
         switch await ask(action, title, message + "\n" + words.0, words.1) {
         case .once: return (nil, nil)
         case .forThisAnswer: return (nil, longer)

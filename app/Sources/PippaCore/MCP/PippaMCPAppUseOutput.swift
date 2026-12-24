@@ -21,7 +21,7 @@ extension PippaMCPAppUseTool {
     static func standing(_ app: String) -> String { L("Allow in %@ for This Answer", table: "Computer", app) }
 
     private static func standingNote(_ app: String) -> String {
-        L("For this answer: Pippa fills in fields, selects rows, switches tabs and scrolls in %@ without asking. Buttons and choices still ask.", table: "Computer", app)
+        L("If you allow it for this answer, Pippa fills in fields, selects rows, switches tabs and scrolls in %@ without asking. Buttons and choices still ask.", table: "Computer", app)
     }
 
     /// The step in Pippa's words: the title says what happens, below it stands where. What the app wrote stands in quotes,

@@ -94,4 +94,4 @@
 "This is in a dialog and may complete it." = "Das steht in einem Dialog und kann ihn abschließen.";
 "Return can send or confirm something here." = "Die Eingabetaste kann hier etwas senden oder bestätigen.";
 "This replaces text that is already there." = "Das ersetzt Text, der schon dasteht.";
-"For this answer: Pippa fills in fields, selects rows, switches tabs and scrolls in %@ without asking. Buttons and choices still ask." = "Für diese Antwort: Pippa füllt in %@ Felder aus, wählt Zeilen aus, wechselt Tabs und scrollt ohne Nachfrage. Bei Knöpfen und Auswahlmenüs fragt sie weiter.";
+"If you allow it for this answer, Pippa fills in fields, selects rows, switches tabs and scrolls in %@ without asking. Buttons and choices still ask." = "Wenn du es für diese Antwort erlaubst, füllt Pippa in %@ Felder aus, wählt Zeilen aus, wechselt Tabs und scrollt ohne Nachfrage. Bei Knöpfen und Auswahlmenüs fragt sie weiter.";
