@@ -103,6 +103,9 @@ extension SnapshotArea {
             SnapshotScene("starting-info", size: NSSize(width: 312, height: 160), chrome: false, fits: true) { StartingExplanation() },
         ]
     }
+            // Each change behind them, what needs the person first.
+            .chat("run-receipt-open", height: 1300, expandsWork: true, panel: .details) { chat.showSample(Snapshots.sampleRuns() + Snapshots.sampleConversations(), current: "runs", answering: false) },
+            .chat("run-receipt-open-narrow", width: 640, height: 1300, expandsWork: true) { chat.showSample(Snapshots.sampleRuns() + Snapshots.sampleConversations(), current: "runs", answering: false) },
 }
 
 @MainActor
@@ -440,5 +443,14 @@ private extension Snapshots {
         return [Conversation(id: "script", title: "Was liegt im Posteingang?", updated: Date(), messages: [
             ChatMessage(role: .user, text: "Was liegt in meinem Posteingang, und was muss ich beantworten?"), answer,
         ])]
+        func made(_ summary: RunSummary?, _ changes: [RunChange]) { summary.map { PippaMCPService.sampleChanges[$0.run] = changes } }
+        let dentist = "Mo., 24. Nov., 09:00 – Zahnarzt", parents = "Di., 25. Nov., 18:00 – Elternabend"
+        made(tidy.run, [RunChange(name: dentist, standing: .done, place: .calendar), RunChange(name: parents, standing: .done, place: .calendar),
+                        RunChange(name: "Rechnung Stadtwerke 2026.pdf", standing: .done, place: .file(path: "/Archiv/Rechnung Stadtwerke 2026.pdf"))])
+        made(cut.run, [RunChange(name: "Mi., 3. Dez., 17:30 – Zahnarzt", standing: .unclear, place: .calendar), RunChange(name: "Fr., 5. Dez., 16:00 – Nikolausfeier", standing: .done, place: .calendar)])
+        made(undone.run, [RunChange(name: "Steuerbescheid heraussuchen", standing: .left, place: .reminders), RunChange(name: "Belege sortieren", standing: .undone, place: .reminders),
+                          RunChange(name: "Steuerberatung anrufen", standing: .undone, place: .reminders)])
+        made(sorted.run, [RunChange(name: "Posteingang → Rechnungen", standing: .unclear, place: .mail(message: "snapshot@example.org")),
+                          RunChange(name: "Posteingang → Rechnungen", standing: .done, place: .mail(message: nil), mails: 17)])
     }
 }

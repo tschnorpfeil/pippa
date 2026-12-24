@@ -173,8 +173,7 @@ public struct RunSummary: Codable, Sendable, Equatable {
 
     public init(run: UUID, rows: [RunAction], canUndo: (String) -> Bool) {
         self.init(run: run)
-        // A row found never carried out (`not_moved`) changed nothing.
-        for row in rows where row.state != .planned && row.note != "not_moved" {
+        for row in rows where row.happened {
             if row.tool == PippaMCPAppUseTool.name {
                 appSteps = (appSteps ?? 0) + 1
                 if row.state != .done { appUnclear = (appUnclear ?? 0) + 1 }
@@ -206,6 +205,62 @@ public struct RunSummary: Codable, Sendable, Equatable {
         if appSteps != nil { return true }
         let offered = receipts.filter { $0.outcome == "done" && $0.created != nil }.count
         return changes > 0 && (changes > 1 || unclear > 0 || receipts.isEmpty || undoable + undone + left + failed > offered)
+    }
+}
+
+private extension RunAction {
+    /// It did, or may have done, something. A row found never carried out (`not_moved`) changed nothing.
+    var happened: Bool { state != .planned && note != "not_moved" }
+}
+
+/// One change of an answer, for the list under its receipt: what it touched, how it stands and where to look at it.
+public struct RunChange: Sendable, Equatable, Identifiable {
+    /// In the order of the list: what the person should look at comes first.
+    public enum Standing: Int, Sendable { case unclear, failed, left, done, undone }
+    public enum Place: Sendable, Equatable { case calendar, reminders, mail(message: String?), file(path: String) }
+    public var id: UUID
+    public var name: String
+    public var standing: Standing
+    /// `nil`: nothing Pippa could open (a step on a website, in another app or in the shell).
+    public var place: Place?
+    /// Mails moved between the same two folders are one line.
+    public var mails = 0
+
+    public init(id: UUID = UUID(), name: String, standing: Standing, place: Place? = nil, mails: Int = 0) {
+        self.id = id; self.name = name; self.standing = standing; self.place = place; self.mails = mails
+    }
+
+    init(_ row: RunAction) {
+        let fields = row.object.fields
+        let standing: Standing = switch row.state {
+        case .undone: .undone
+        case .undoFailed: .failed
+        case .done: row.note == "changed" ? .left : .done
+        case .planned, .dispatched, .unclear: .unclear
+        }
+        let place: Place? = switch row.object.kind.split(separator: ".").first {
+        case "event": .calendar
+        case "reminder": .reminders
+        case "mail": .mail(message: fields["messageID"])
+        case "file": fields["path"].map { .file(path: $0) }
+        default: nil
+        }
+        self.init(id: row.id, name: row.label, standing: standing, place: place, mails: row.object.kind == MailMover.kind ? 1 : 0)
+    }
+
+    public static func list(_ rows: [RunAction]) -> [RunChange] { sorted(rows.filter(\.happened).map(RunChange.init)) }
+
+    /// What needs the person first, else in the order it happened.
+    public static func sorted(_ changes: [RunChange]) -> [RunChange] {
+        var list: [RunChange] = []
+        for change in changes {
+            // Each unclear mail keeps its own line: it can be opened and looked at.
+            if change.mails > 0, change.standing != .unclear, let same = list.firstIndex(where: { $0.mails > 0 && $0.name == change.name && $0.standing == change.standing }) {
+                list[same].mails += 1
+                list[same].place = .mail(message: nil)
+            } else { list.append(change) }
+        }
+        return list.enumerated().sorted { ($0.element.standing.rawValue, $0.offset) < ($1.element.standing.rawValue, $1.offset) }.map(\.element)
     }
 }
 

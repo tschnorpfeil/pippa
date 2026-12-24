@@ -362,6 +362,13 @@ enum PippaMCPService {
         return await currentHost.runSummaries([run])[run]
     }
 
+    /// The single changes behind a receipt; made-up ones for the sample windows, which have no journal.
+    static func runChanges(_ run: UUID) async -> [RunChange] {
+        if let sample = sampleChanges[run] { return sample }
+        return await currentHost.runChanges(run)
+    }
+    static var sampleChanges: [UUID: [RunChange]] = [:]
+
     static func runSummaries(_ runs: [UUID]) async -> [UUID: RunSummary] { await currentHost.runSummaries(runs) }
 
     /// Undo for a whole answer. `nil` report: the journal could not be read or another Undo of it is running.

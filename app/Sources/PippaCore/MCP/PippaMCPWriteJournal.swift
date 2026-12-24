@@ -155,6 +155,12 @@ extension PippaMCPHost {
         await journal.endRunUndo(run)
     }
 
+    /// What one receipt stands for, change by change. Empty once the journal has forgotten the run.
+    public func runChanges(_ run: UUID) async -> [RunChange] {
+        guard let journal = reminderJournal, let rows = try? await journal.runActions(run: run) else { return [] }
+        return RunChange.list(rows)
+    }
+
     /// The receipts for these runs, from the journal. A run without rows (or pruned) is missing.
     public func runSummaries(_ runs: [UUID]) async -> [UUID: RunSummary] {
         guard let journal = reminderJournal, let rows = try? await journal.runActions(runs: runs) else { return [:] }

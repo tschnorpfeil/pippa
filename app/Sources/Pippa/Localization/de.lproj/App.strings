@@ -36,6 +36,7 @@
 "On this Mac" = "Auf diesem Mac";
 "Open" = "Öffnen";
 "Open Mail" = "Mail öffnen";
+"Show each change" = "Jede Änderung zeigen";
 "Open at login" = "Mit dem Mac starten";
 "Paste" = "Einsetzen";
 "Pippa couldn't start her Mac tools. Quit Pippa and open her again." = "Pippa konnte ihre Mac-Werkzeuge nicht starten. Beende Pippa und öffne sie erneut.";
@@ -180,6 +181,8 @@
 "Reminder removed" = "Erinnerung entfernt";
 "Not undone: it was already deleted." = "Nicht rückgängig gemacht: Es war schon gelöscht.";
 "Not undone: it was changed since, so it stays." = "Nicht rückgängig gemacht: Es wurde inzwischen geändert und bleibt deshalb.";
+"Undone" = "Rückgängig gemacht";
+"Couldn’t be undone" = "Ließ sich nicht rückgängig machen";
 "Couldn’t undo it. You can delete it in the app." = "Das ließ sich nicht rückgängig machen. Du kannst es in der App löschen.";
 "Open Storage Settings…" = "Speichereinstellungen öffnen …";
 "Copy Details" = "Details kopieren";
@@ -239,6 +242,7 @@
 
 /* Run receipt: everything one answer changed (ReceiptRow.swift) */
 "Unclear, please check" = "Unklar, bitte nachsehen";
+"Unclear. Please look in %@." = "Unklar. Sieh bitte in „%@“ nach.";
 "1 change undone" = "1 Änderung rückgängig gemacht";
 "%lld changes undone" = "%lld Änderungen rückgängig gemacht";
 "1 left because it changed since" = "1 bleibt, weil sie seitdem geändert wurde";

@@ -11,6 +11,7 @@ struct ContextPanel: View {
     @ObservedObject private var settings = SettingsModel.shared
     @ObservedObject private var saved = SavedFacts.shared
     private let showsAllState = State(initialValue: false)
+    private let changesState = State<[RunChange]>(initialValue: [])
     private let conversationState = State(initialValue: Self.unfolded)
     /// For a snapshot of what is folded.
     static var unfolded = false
@@ -40,6 +41,10 @@ struct ContextPanel: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { footer }
         .onAppear { saved.reload() }
+        .task(id: answer?.run) {
+            let run = answer?.run
+            changesState.wrappedValue = if let run { await PippaMCPService.runChanges(run.run) } else { [] }
+        }
         .onChange(of: chat.isAnswering) { _, answering in if !answering { saved.reload() } }
         .onChange(of: chat.currentID) { _, _ in showsAllState.wrappedValue = false }
     }
@@ -269,8 +274,10 @@ struct ContextPanel: View {
         let unsupported = answer?.unsupportedDates ?? []
         if !unsupported.isEmpty { dates }
         let sources = answer?.sources ?? []
-        let receipts = answer?.receipts ?? []
-        if sources.isEmpty && receipts.isEmpty {
+        // The journal knows every change of the answer; a receipt of its own only has what it has not.
+        let changes = changesState.wrappedValue
+        let receipts = (answer?.receipts ?? []).filter { changes.isEmpty || !["done", "unclear"].contains($0.outcome) }
+        if sources.isEmpty && receipts.isEmpty && changes.isEmpty {
             HStack(alignment: .top, spacing: Space.m) {
                 Image(systemName: running ? "ellipsis.circle" : "checkmark.circle")
                     .font(Typo.footnote)
@@ -301,8 +308,11 @@ struct ContextPanel: View {
                     }
                 }
             }
-            if !receipts.isEmpty {
+            if !receipts.isEmpty || !changes.isEmpty {
                 section(T("Changed", table: "App")) {
+                    ForEach(changes) { change in
+                        PanelRow(symbol: change.symbol, title: change.name, detail: change.words, tint: change.tint, action: change.open?.run)
+                    }
                     ForEach(Array(receipts.enumerated()), id: \.offset) { _, receipt in
                         PanelRow(symbol: ReceiptRow.symbol(receipt), title: ReceiptRow.title(receipt),
                                  detail: receipt.name.isEmpty ? nil : receipt.name,

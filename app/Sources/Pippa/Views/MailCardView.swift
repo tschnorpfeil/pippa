@@ -20,6 +20,15 @@ struct MailCardView: View {
         .accessibilityElement(children: .contain)
     }
 
+    /// The mail itself by its Message-ID; without one, Mail opens. With PIPPA_DEMO=1 nothing (no real apps).
+    static func open(message: String?) {
+        guard ProcessInfo.processInfo.environment["PIPPA_DEMO"] != "1" else { return }
+        if let id = message?.trimmingCharacters(in: CharacterSet(charactersIn: "<>")), !id.isEmpty,
+           let encoded = "<\(id)>".addingPercentEncoding(withAllowedCharacters: .alphanumerics),
+           let url = URL(string: "message://" + encoded), NSWorkspace.shared.open(url) { return }
+        Task { await PippaMCPService.showMail() }
+    }
+
     private var title: String {
         if !card.query.isEmpty { return T("“%@” in Mail", table: "Views", card.query) }
         if card.unanswered == true { return T("Waiting for your reply", table: "Views") }
@@ -75,13 +84,7 @@ private struct MailCardRow: View {
         .padding(.vertical, 2)
     }
 
-    /// The mail itself by its Message-ID; without one, Mail opens. With PIPPA_DEMO=1 nothing (no real apps).
-    private func open() {
-        guard ProcessInfo.processInfo.environment["PIPPA_DEMO"] != "1" else { return }
-        if item.opensByMessageID, let id = item.messageID, let encoded = "<\(id)>".addingPercentEncoding(withAllowedCharacters: .alphanumerics),
-           let url = URL(string: "message://" + encoded), NSWorkspace.shared.open(url) { return }
-        Task { await PippaMCPService.showMail() }
-    }
+    private func open() { MailCardView.open(message: item.opensByMessageID ? item.messageID : nil) }
 }
 
 /// The cards of one answer, in the order the tools ran. Cards from `arrivingFrom` on came in while the answer was on

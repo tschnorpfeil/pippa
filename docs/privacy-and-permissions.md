@@ -299,8 +299,9 @@ given. Check results, especially for actions you didn't expect.
 - **One record per answer.** Every change is written down before it starts and checked against Mail, Calendar,
   Reminders or the file afterwards. Under the answer one line says what was done and checked, with one **Undo** for the
   whole answer. Undo leaves alone what you changed since. If Pippa was interrupted in the middle, the line says
-  "unclear, please check" and she does not repeat that step. Steps in other apps are counted separately, without Undo. Records are kept for 30 days. Web searches, pages she read
-  and personal notes are not part of it.
+  so and she does not repeat that step; a click on it lists every change, the unclear ones first. Steps in other apps
+  are counted separately, without Undo. Records are kept for 30 days. Web searches, pages she read and personal notes
+  are not part of it.
 - **Copies before changes.** Before she edits or overwrites an existing file (up to 1 GB), a copy goes to
   `~/Library/Application Support/Pippa/Backups`. Copies are kept for 30 days, also when a task failed or you pressed
   Stop. Moves never overwrite another file, and a file she removes goes to the Trash.

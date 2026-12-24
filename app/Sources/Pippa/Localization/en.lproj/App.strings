@@ -36,6 +36,7 @@
 "On this Mac" = "On this Mac";
 "Open" = "Open";
 "Open Mail" = "Open Mail";
+"Show each change" = "Show each change";
 "Open at login" = "Open at login";
 "Paste" = "Paste";
 "Pippa couldn't start her Mac tools. Quit Pippa and open her again." = "Pippa couldn't start her Mac tools. Quit Pippa and open her again.";
@@ -180,6 +181,8 @@
 "Reminder removed" = "Reminder removed";
 "Not undone: it was already deleted." = "Not undone: it was already deleted.";
 "Not undone: it was changed since, so it stays." = "Not undone: it was changed since, so it stays.";
+"Undone" = "Undone";
+"Couldn’t be undone" = "Couldn’t be undone";
 "Couldn’t undo it. You can delete it in the app." = "Couldn’t undo it. You can delete it in the app.";
 "Open Storage Settings…" = "Open Storage Settings…";
 "Copy Details" = "Copy Details";
@@ -239,6 +242,7 @@
 
 /* Run receipt: everything one answer changed (ReceiptRow.swift) */
 "Unclear, please check" = "Unclear, please check";
+"Unclear. Please look in %@." = "Unclear. Please look in %@.";
 "1 change undone" = "1 change undone";
 "%lld changes undone" = "%lld changes undone";
 "1 left because it changed since" = "1 left because it changed since";

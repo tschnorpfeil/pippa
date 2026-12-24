@@ -127,7 +127,8 @@ A few more things she can do when you ask:
 - **Pippa acts, then tells you.** What she can undo, such as adding a reminder, saving a draft, moving files or sorting
   mails, she does without asking. The line under her answer says what she did and what she checked in Mail, Calendar,
   Reminders or your files. **Undo** takes back the whole answer and leaves alone what you changed since. If she was
-  interrupted, the line says "unclear, please check" for that step, and she does not repeat it.
+  interrupted, the line says so, and she does not repeat that step. A click on the line lists each change, the unclear
+  ones first, and leads to it.
 - **Pippa asks in the conversation.** Before sending a mail, before her first web search in a conversation, before new
   websites and most steps on them, before each command that goes online, and before a command that changes your files, a
   card in the conversation asks you. The
