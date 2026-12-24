@@ -149,11 +149,9 @@
 "Draft in Mail, not sent" = "Draft in Mail, not sent";
 "New mail open in Mail, not sent" = "New mail open in Mail, not sent";
 "Reply open in Mail — paste text" = "Reply open in Mail — paste text";
-"Not sent" = "Not sent";
-"Paste in Mail" = "Paste in Mail";
 "To" = "To";
 "Subject" = "Subject";
-"Mail didn’t confirm the text. Copy it below and paste it into the open reply." = "Mail didn’t confirm the text. Copy it below and paste it into the open reply.";
+"The text may not have reached Mail. If it’s missing from the open reply, copy it and paste it there." = "The text may not have reached Mail. If it’s missing from the open reply, copy it and paste it there.";
 "Show full draft" = "Show full draft";
 "Copy text" = "Copy text";
 "Copied" = "Copied";

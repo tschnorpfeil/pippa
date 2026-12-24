@@ -87,9 +87,19 @@ final class RenderedTable {
 
     /// Per column: numbers, flush right. `growing`: as far as the finished rows say, each cell for itself.
     func isNumeric(growing: Bool) -> [Bool] {
-        guard growing, rows.count > 1 else { return live.isNumeric }
-        settle()
-        return settled.columns.map { $0.isNumeric && $0.filled > 0 }
+        var numeric: [Bool]
+        if growing, rows.count > 1 {
+            settle()
+            numeric = settled.columns.map { $0.isNumeric && $0.filled > 0 }
+        } else { numeric = live.isNumeric }
+        // Years in front name their rows: they stand on the left like any name. They still sort and sum as numbers.
+        if numeric.first == true, source.rows.allSatisfy({ $0.first.map(Self.isYear) ?? true }) { numeric[0] = false }
+        return numeric
+    }
+
+    private static func isYear(_ cell: String) -> Bool {
+        let cell = cell.trimmingCharacters(in: CharacterSet(charactersIn: " *"))
+        return cell.isEmpty || cell.count == 4 && (cell.hasPrefix("19") || cell.hasPrefix("20")) && cell.allSatisfy { ("0"..."9").contains($0) }
     }
 
     /// The numbers of a chart: plain text, whatever signs it holds.

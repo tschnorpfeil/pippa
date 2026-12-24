@@ -1186,7 +1186,7 @@ final class ChatModel: ObservableObject {
                   let messages = conversations.first(where: { $0.id == id })?.messages, messages.count >= 2,
                   messages[messages.count - 2].shared == nil else { break }
             updateLast(in: id) {
-                $0.error = T("The online AI is still at its limit. Wait a minute, then continue where it stopped.", table: "App")
+                $0.error = T("The online AI needs a short break. Then click Continue.", table: "App")
                 $0.resumeAfter = Date().addingTimeInterval(Self.resumeDelay)
                 $0.resumeScope = scope
             }

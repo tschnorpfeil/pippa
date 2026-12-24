@@ -99,6 +99,7 @@ extension SnapshotArea {
             SnapshotScene("site-stack", size: NSSize(width: 220, height: 50), chrome: false, fits: true) {
                 let hosts = ["wetter.com", "dwd.de", "kvb.koeln", "stadt-koeln.de"]
                 HStack(spacing: Space.xl) { SiteStack(hosts: hosts, fanned: false); SiteStack(hosts: hosts, fanned: true) }.padding(Space.l)
+            .chat("web-sources-open-narrow", width: 640, expandsWork: true) { chat.showSample(Snapshots.sampleWeb() + Snapshots.sampleConversations(), current: "web", answering: false) },
             },
             SnapshotScene("starting-info", size: NSSize(width: 312, height: 160), chrome: false, fits: true) { StartingExplanation() },
         ]

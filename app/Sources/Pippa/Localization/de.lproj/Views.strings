@@ -149,11 +149,9 @@
 "Draft in Mail, not sent" = "Entwurf in Mail, nicht gesendet";
 "New mail open in Mail, not sent" = "Neue Mail in Mail offen, nicht gesendet";
 "Reply open in Mail — paste text" = "Antwort in Mail offen – Text einfügen";
-"Not sent" = "Nicht gesendet";
-"Paste in Mail" = "In Mail einfügen";
 "To" = "An";
 "Subject" = "Betreff";
-"Mail didn’t confirm the text. Copy it below and paste it into the open reply." = "Mail hat den Text nicht bestätigt. Kopier ihn unten und füg ihn in die offene Antwort ein.";
+"The text may not have reached Mail. If it’s missing from the open reply, copy it and paste it there." = "Der Text ist vielleicht nicht in Mail angekommen. Fehlt er in der offenen Antwort, kopier ihn und füg ihn dort ein.";
 "Show full draft" = "Ganzen Entwurf zeigen";
 "Copy text" = "Text kopieren";
 "Copied" = "Kopiert";

@@ -122,7 +122,7 @@ struct ResultCardsView: View {
 }
 
 /// Expandable preview of an unsent Mail draft created by `mail_draft`: recipient, subject, collapsible draft body,
-/// status badge, copy button, and "Open in Mail". Never offers a direct Send button.
+/// copy button, and "Open in Mail". Never offers a direct Send button.
 struct MailDraftCardView: View {
     var card: MailDraftCard
     /// On the island the card itself scrolls with the answer, and a long text starts folded so the buttons stay in reach.
@@ -149,10 +149,6 @@ struct MailDraftCardView: View {
         case .opened: T("New mail open in Mail, not sent", table: "Views")
         case .needsPaste: T("Reply open in Mail — paste text", table: "Views")
         }
-    }
-
-    private var badgeText: String {
-        needsPaste ? T("Paste in Mail", table: "Views") : T("Not sent", table: "Views")
     }
 
     var body: some View {
@@ -185,14 +181,7 @@ struct MailDraftCardView: View {
                 .font(Typo.headline)
                 .foregroundStyle(Theme.ink)
                 .lineLimit(1)
-            Spacer(minLength: Space.s)
-            Text(badgeText)
-                .font(Typo.caption.weight(.medium))
-                .foregroundStyle(needsPaste ? Theme.need : Theme.ok)
-                .padding(.horizontal, Space.s)
-                .padding(.vertical, 2)
-                .background(needsPaste ? Theme.needTint : Theme.okTint, in: Capsule())
-                .fixedSize()
+            Spacer(minLength: 0)
         }
         .padding(.horizontal, Space.card).padding(.top, Space.l).padding(.bottom, Space.s)
         .accessibilityElement(children: .combine)
@@ -239,7 +228,7 @@ struct MailDraftCardView: View {
     }
 
     private var pasteNote: some View {
-        Text(T("Mail didn’t confirm the text. Copy it below and paste it into the open reply.", table: "Views"))
+        Text(T("The text may not have reached Mail. If it’s missing from the open reply, copy it and paste it there.", table: "Views"))
             .font(Typo.footnote)
             .foregroundStyle(Theme.need)
             .fixedSize(horizontal: false, vertical: true)
