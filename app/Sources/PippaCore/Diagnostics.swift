@@ -29,12 +29,9 @@ public final class DiagnosticsLog: @unchecked Sendable {
 
     /// Writes a line. `fields` only with short values (code, model, duration, version); everything is shortened and stripped of paths, addresses and keys.
     public func event(_ name: String, _ fields: [String: String] = [:]) {
-        let date = Date()
-        queue.async {
-            let line = Self.format(name: name, fields: fields.mapValues { Vault.shared.clean($0) }, date: date)
-            self.logger.notice("\(line, privacy: .public)")
-            self.append(line)
-        }
+        let line = Self.format(name: name, fields: fields, date: Date())
+        logger.notice("\(line, privacy: .public)")
+        queue.async { self.append(line) }
     }
 
     /// Waits until everything is written (for checks and before quitting).

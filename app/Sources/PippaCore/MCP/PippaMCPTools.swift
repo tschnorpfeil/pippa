@@ -26,8 +26,6 @@ public struct PippaMCPTools: Sendable {
         + PippaMCPWriteTools.names
         + [PippaMCPFilePreparation.name, PippaMCPSaveDocument.name, PippaMCPBrowserTool.name, PippaMCPMailSend.name]
 
-    static let cleanMethod = "pippa/clean"
-
     let host: PippaMCPHost
     public init(host: PippaMCPHost) { self.host = host }
 
@@ -57,15 +55,10 @@ public struct PippaMCPTools: Sendable {
         if let batch = json as? [Any] {
             guard !batch.isEmpty else { return Self.encode(Self.error(id: NSNull(), code: -32600, message: "Invalid Request")) }
             var replies: [[String: Any]] = []
-            for item in batch { if let reply = await message(item, context: context) { replies.append(clean(reply)) } }
+            for item in batch { if let reply = await message(item, context: context) { replies.append(reply) } }
             return replies.isEmpty ? nil : Self.encode(replies)
         }
-        return await message(json, context: context).map { Self.encode(clean($0)) }
-    }
-
-    /// The one way out of this server: whatever a tool read, no reply has a complete number of the Vault in it.
-    private func clean(_ reply: [String: Any]) -> [String: Any] {
-        reply.reduce(into: [:]) { $0[$1.key] = $1.key == "id" ? $1.value : host.vault.clean(json: $1.value, named: host.egress == nil) }
+        return await message(json, context: context).map(Self.encode)
     }
 
     private func message(_ json: Any, context: PippaMCPRequestContext) async -> [String: Any]? {
@@ -99,10 +92,6 @@ public struct PippaMCPTools: Sendable {
             ])
         case "ping":
             return Self.result(id: id, [:])
-        case Self.cleanMethod:
-            // What Pi is about to send to an AI, from wherever it has it (runtime/pippa-tools/vault.ts): `clean` does it on the
-            // way out. Without texts: only whether there is anything to take out.
-            return Self.result(id: id, ["active": host.vault.hasNumbers, "texts": params["texts"] as? [String] ?? []])
         case "tools/list":
             if let egress = host.egress {
                 // Restricted sessions have no readers. An overlapping read-only policy leaves no tools.

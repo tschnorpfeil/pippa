@@ -245,7 +245,7 @@ You's item in hand, its keys and Undo (`ProactiveMatterStore.applyUndoable` and 
 - `pippa-memory.ts`: "what Pippa knows about you", one fact per line in `memory.md` (`PIPPA_MEMORY_FILE`), added to the
   system prompt as its own section. `remember` refuses account, card, ID, tax and phone numbers and passwords. The end of a
   refusal for a number names its kind (`[vault:iban]`), and the app offers to open the Vault with it (`VaultPage.offer`).
-- `vault.ts`: complete numbers of the Vault never go to an AI; see **Vault** below.
+- `vault.ts` refuses the Vault's placeholder in every tool of this process; see **Vault** below.
 - `pippa-mcp.ts` registers the app's MCP server for this Pi session with `pi.registerMcpServer`, from `PIPPA_MCP_URL`
   and `PIPPA_MCP_TOKEN` (loopback only, a new key per Pi process, removed from `process.env` afterwards). Nothing is
   written to `~/.pi/agent/mcp.json`, so the terminal Pi never sees the server.
@@ -264,17 +264,13 @@ per tool (`PippaMCPCalendarAdd`, `PippaMCPReminderAdd`, `PippaMCPMailDraft`; onl
 **Vault (`app/Sources/PippaCore/Vault`).** Private details in the Keychain (service `de.pippa.vault`; name and kind are attributes,
 so listing reads no value). Two rules, each in one place:
 
-- *Pages must not teach anyone a number.* `VaultFilter.page` (text in, text out) stands in `browse` for the whole page before it is cut into
-  parts (`seen`), and for names of downloads. It replaces every number that has the length of one in the Vault, letters and digits in
+- *A page hands no number of the Vault to an AI.* `VaultFilter.page` (text in, text out) runs on the whole page before `browse` cuts it into
+  parts (`seen` in `PippaMCPBrowser.swift`), and on the names of downloads. Nothing else passes it: letters, mails, files, other
+  tools and Pi's requests stay as they are. It replaces every number that has the length of one in the Vault, letters and digits in
   the same places and the same first half (without the check digits of an IBAN) with `[private]`. The second half never decides
   anything. Counting equal places wherever they are would let a page set known digits wrong and try the others one at a time;
-  `VaultChecks` does exactly that. `VaultKind.numbers(in:)` leaves out words and a phone number's country code and zero.
-- *Everywhere else the very number goes.* `VaultFilter.clean` replaces it with `[Vault <name>]` (`[private]` for an online AI without
-  Mac access), whatever spaces, marks, case, width, invisible characters, percent signs, JSON or HTML escapes or tags stand in
-  between: every reply of the MCP server (`PippaMCPTools.clean`); requests Pi sends to an AI (`vault.ts`, which hands the texts to
-  the app over the MCP method `pippa/clean`, hence requests of up to 8 MB); Apple's on-device model; `DiagnosticsLog`; the labels of the
-  run journal. For Pi, `vault.ts` stands in `before_provider_request` and in the guarded `fetch`. When the Keychain or the app does
-  not answer, texts that could hold a number are held back.
+  `VaultChecks` does exactly that. `VaultKind.numbers(in:)` leaves out words and a phone number's country code and zero. While the
+  Keychain does not answer, `pageByShape` takes out every long number instead.
 - *A value leaves only through a field.* The AI writes `{{vault:Name}}` as the text of a field in `browse` (`fill` or `form`);
   anywhere else it is refused. `Vault+Browse.swift` shows one card and unlocks once per answer (`VaultUnlocking`). Only then does it read
   the value. Right before typing, the page script checks that the field is the one on the card and in sight
@@ -413,8 +409,7 @@ scripts/while-locked.sh app/.build/debug/Pippa --check-approvals        # questi
 PIPPA_KEYBOARD_CHECKS=1 scripts/while-locked.sh app/.build/debug/Pippa --check-approvals        # only ⌘K, @, /, what may leave the Mac, deleting with Undo
 scripts/while-locked.sh app/.build/debug/Pippa --check-artifacts [files|guards|dark|work|panel|answers|speed|reading|list|reminders]    # its artifact part alone (list: beside a wide conversation list); PIPPA_ARTIFACT_PICTURES=<folder> keeps the pictures
 scripts/while-locked.sh app/.build/debug/Pippa --check-browser          # only the browser part of it: invented and hostile pages, no network, and filling in from the Vault
-PIPPA_VAULT_CHECKS=1 app/.build/debug/PippaChecks                       # only the Vault: the filter, every road to the AI, each way a filling can go wrong
-PIPPA_PI_CLI=<pi>/dist/bundle/cli.js node --experimental-strip-types --test runtime/pippa-tools/real-pi-vault.test.mjs  # no request of a real Pi carries a complete number
+PIPPA_VAULT_CHECKS=1 app/.build/debug/PippaChecks                       # only the Vault: the filter, every road out of a page, each way a filling can go wrong
 app/.build/debug/Pippa --snapshot <folder>                              # sample windows as PNGs, no system glass
 PIPPA_TODAY_CHECKS=1 app/.build/debug/Pippa --check-approvals           # only the start page and For You; the same switch works for PippaChecks
 PIPPA_SNAPSHOT_LIVE=1 app/.build/debug/Pippa --snapshot <folder>        # the same, drawn by the window server with Liquid Glass

@@ -11,7 +11,7 @@ extension MCPCheckContext {
             let partial = PippaHTTPRequest.parse(Data((head + "{").utf8))
             let full = PippaHTTPRequest.parse(Data((head + "{}").utf8))
             let chunked = PippaHTTPRequest.parse(Data("POST /mcp HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n".utf8))
-            let huge = PippaHTTPRequest.parse(Data("POST /mcp HTTP/1.1\r\nContent-Length: 9000000\r\n\r\n".utf8))
+            let huge = PippaHTTPRequest.parse(Data("POST /mcp HTTP/1.1\r\nContent-Length: 5000000\r\n\r\n".utf8))
             let twice = PippaHTTPRequest.parse(Data("POST /mcp HTTP/1.1\r\nAuthorization: a\r\nAuthorization: b\r\n\r\n".utf8))
             guard case .complete(let request) = full else { return false }
             return partial == .incomplete && request.body == Data("{}".utf8) && request.headers["content-type"] == "application/json"

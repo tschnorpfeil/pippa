@@ -226,7 +226,7 @@ extension Executor {
             return try drafts.map { draft in
                 seq += 1
                 let row = RunAction(id: draft.id, run: run, order: seq, tool: draft.tool, actionClass: draft.actionClass, object: draft.object,
-                                    before: draft.before, after: draft.after, state: dispatched ? .dispatched : .planned, label: Vault.shared.clean(draft.label),
+                                    before: draft.before, after: draft.after, state: dispatched ? .dispatched : .planned, label: draft.label,
                                     verified: nil, note: nil, created: now, updated: now)
                 try db.run("""
                     INSERT INTO run_actions(id,run,seq,tool,class,kind,object_key,object,before,after,state,label,verified,note,process_session,created,updated)

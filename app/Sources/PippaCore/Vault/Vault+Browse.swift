@@ -4,10 +4,11 @@ import Foundation
 // shows label, masked value, website and field; after the person's yes and Touch ID or the password the app types the value.
 // - The yes belongs to this one step: the values go into it and are not kept, so doing it again asks again.
 // - The field is on the page itself (`browse` sees no frames), and its form sends to the page's own host.
-// - The page checks once more, right before typing, that the field is the same, visible and not covered
+// - The page checks once more, right before typing, that the field is the same and in sight
 //   (`BrowserFormField.isPrivate`, WKBrowserSession.actionScript).
-// - What an AI gets to read afterwards goes through `VaultFilter`, like everything else. Entries that are not kept from
-//   the AI (`VaultKind.isKeptFromAI`) can be read once the page shows them, and the card says so.
+// - What the page hands to the AI afterwards goes through `VaultFilter` (`seen` in PippaMCPBrowser.swift), and nothing else does.
+//   The rest (`VaultKind.isKeptFromAI`) an AI can read once the page shows it, and the card says so.
+// - What the app writes about a filling (card, journal, notes) has the label and a mask at most, never the value.
 // - A `tell` never has a word of the page in it.
 
 extension Vault {
@@ -79,7 +80,8 @@ extension PippaMCPBrowserTool {
                     guard let entry = entries.first(where: { Vault.same($0.label, name) }) else { throw VaultProblem.gone }
                     if !used.contains(entry) { used.append(entry) }
                     names.append(entry.label)
-                    return try entry.label + " (" + entry.kind.masked(host.vault.value(entry.id)) + ")"
+                    guard let value = try? host.vault.value(entry.id) else { throw VaultProblem.storage }
+                    return entry.label + " (" + entry.kind.masked(value) + ")"
                 }
             } catch VaultProblem.storage { throw Self.vaultUnreadable } catch {
                 let known = host.vault.labels.joined(separator: ", ")

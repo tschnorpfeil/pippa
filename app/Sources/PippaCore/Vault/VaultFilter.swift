@@ -1,22 +1,18 @@
 import Foundation
 
-/// Takes the numbers of the Vault out of what an AI is about to read, whatever spaces, marks, case or invisible characters
-/// stand between or in their characters. Text in, text out; it knows nothing of who asks. Two rules:
+/// Takes the numbers of the Vault out of what a website hands to an AI (`browse`), whatever spaces, marks, case or invisible
+/// characters stand between or in their characters. Text in, text out. Nothing else passes it: letters, mails and files are
+/// read as they are.
 ///
-/// - `page`, for everything a website wrote (`browse`, names of downloads). A website may be guessing, and must not learn from
-///   what is missing. So a number goes when it is as long as one of the Vault, has letters and digits in the same places, and
-///   begins like it. The second half never decides anything, and every replacement reads the same. "Alike in half of the places,
-///   wherever they are" would be no such rule: a page could set known digits wrong and try the others one at a time.
-///   The price: an AI doesn't read some numbers of other people either, such as an account at the same bank.
-/// - `clean`, for all other doors: only the very number, with the entry's name in its place.
+/// A website may be guessing, and must not learn from what is missing. So a number goes when it is as long as one of the Vault,
+/// has letters and digits in the same places, and begins like it. The second half never decides anything, and every
+/// replacement reads the same. "Alike in half of the places, wherever they are" would be no such rule: a page could set known
+/// digits wrong and try the others one at a time. The price: the AI doesn't read some numbers of other people either, such as
+/// an account at the same bank.
 ///
-/// What neither sees: a number in a picture, in words, backwards, or with other letters or digits between its characters.
+/// What it cannot see: a number in a picture, in words, backwards, or with other letters or digits between its characters.
 struct VaultFilter: Sendable {
-    /// `plain`: only letters and digits (`Stream.fold`).
-    struct Number: Sendable {
-        let label: String, plain: [UInt32]
-    }
-    /// What `page` looks for: a letter or digit where there is one, any other of its kind elsewhere.
+    /// A letter or digit where there is one, any other of its kind elsewhere.
     struct Look: Sendable, Equatable {
         fileprivate let places: [(value: UInt32, isFixed: Bool)]
         /// The first half counts, but not the check digits of an IBAN: they would tell about the second.
@@ -26,47 +22,51 @@ struct VaultFilter: Sendable {
         }
         static func == (a: Look, b: Look) -> Bool { a.places.elementsEqual(b.places, by: ==) }
         fileprivate func fits(_ text: ArraySlice<UInt32>) -> Bool {
-            zip(places, text).allSatisfy { place, value in place.isFixed ? place.value == value : (48...57).contains(place.value) == (48...57).contains(value) }
+            zip(places, text).allSatisfy { place, value in place.isFixed ? place.value == value : VaultFilter.isDigit(place.value) == VaultFilter.isDigit(value) }
         }
     }
-    let numbers: [Number]
-    var looks: [Look] = []
+    let looks: [Look]
 
+    /// The letters and digits of a text, without case, accents, width or script of digits.
     static func plain(_ text: String) -> [UInt32] { Stream([Array(text.unicodeScalars)], .asWritten).plain }
+    static func isDigit(_ value: UInt32) -> Bool { (48...57).contains(value) }
 
     /// `texts` belong together, in this order: a number spread over several of them is found too.
     func page(_ texts: [String]) -> [String] {
-        looks.isEmpty ? texts : Self.replacing(texts) { plain in
+        looks.isEmpty ? texts : Self.replacing(texts) { stream in
             looks.flatMap { look in
-                plain.indices.dropLast(look.places.count - 1).filter { look.fits(plain[$0..<($0 + look.places.count)]) }.map { ($0..<($0 + look.places.count), "[private]") }
+                stream.plain.indices.dropLast(look.places.count - 1).map { $0..<($0 + look.places.count) }.filter { look.fits(stream.plain[$0]) }
             }
         }
     }
 
-    /// `named`: the replacement says which entry it was.
-    func clean(_ texts: [String], named: Bool) -> [String] {
-        Self.replacing(texts) { plain in
-            numbers.flatMap { number in Self.occurrences(of: number.plain, in: plain).map { ($0..<($0 + number.plain.count), named ? "[Vault \(number.label)]" : "[private]") } }
+    /// While the Keychain doesn't answer, nobody knows the numbers. Then every long one goes: nine digits or more with only
+    /// marks between them, and every word of eight or more characters with at least four digits.
+    static func pageByShape(_ texts: [String]) -> [String] {
+        replacing(texts) { stream in
+            func runs(least: Int, _ goesOn: (Int) -> Bool, _ counts: (Range<Int>) -> Bool) -> [Range<Int>] {
+                var found: [Range<Int>] = [], start = 0
+                for at in stream.plain.indices.map({ $0 + 1 }) where at == stream.plain.count || !goesOn(at) {
+                    if at - start >= least, counts(start..<at) { found.append(start..<at) }
+                    start = at
+                }
+                return found
+            }
+            let digits = runs(least: 9) { isDigit(stream.plain[$0]) && isDigit(stream.plain[$0 - 1]) } _: { isDigit(stream.plain[$0.lowerBound]) }
+            let words = runs(least: 8) { stream.places[$0].text == stream.places[$0 - 1].text && stream.places[$0].range.lowerBound <= stream.places[$0 - 1].range.upperBound }
+                _: { stream.plain[$0].count(where: isDigit) >= 4 }
+            return digits + words
         }
     }
 
-    private static func occurrences(of wanted: [UInt32], in plain: [UInt32]) -> [Int] {
-        guard let first = wanted.first, plain.count >= wanted.count else { return [] }
-        var found: [Int] = [], at = 0
-        while at <= plain.count - wanted.count {
-            if plain[at] == first, plain[at..<(at + wanted.count)].elementsEqual(wanted) { found.append(at); at += wanted.count } else { at += 1 }
-        }
-        return found
-    }
-
-    /// `find` says which letters and digits go, and what stands there instead.
-    private static func replacing(_ texts: [String], _ find: ([UInt32]) -> [(Range<Int>, String)]) -> [String] {
+    /// `find` says which letters and digits go.
+    private static func replacing(_ texts: [String], _ find: (Stream) -> [Range<Int>]) -> [String] {
         let scalars = texts.map { Array($0.unicodeScalars) }
         var found: [(text: Int, range: Range<Int>, mark: String)] = []
         for way in Stream.Way.allCases where way == .asWritten || texts.contains(where: { $0.utf8.contains(where: way.signs.contains) }) {
             let stream = Stream(scalars, way)
-            for (range, words) in find(stream.plain) {
-                var mark = words
+            for range in find(stream) {
+                var mark = "[private]"
                 // One place per text it stands in; only the first gets the words.
                 for (text, places) in Dictionary(grouping: stream.places[range], by: \.text).sorted(by: { $0.key < $1.key }) {
                     found.append((text, places[0].range.lowerBound..<places[places.count - 1].range.upperBound, mark))

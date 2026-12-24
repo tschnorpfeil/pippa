@@ -131,7 +131,10 @@ func runVaultChecks() async {
             ("HTML spaces", groups("&nbsp;")), ("HTML numbers", iban.unicodeScalars.map { "&#\($0.value);" }.joined()), ("HTML hex", iban.unicodeScalars.map { "&#x\(String($0.value, radix: 16));" }.joined()),
             ("tags", groups("</b><b>")), ("tags with attributes", groups("</span><span class=\"x\" data-n=\"17\">")), ("words around it", "Konto\(iban)Ende"), ("a field", "\"iban\":\"\(iban)\""),
         ]
-        let missed = forms.filter { vault.clean("Vor " + $0.1 + " nach") != "Vor [Vault IBAN] nach" && holds(vault.clean("Vor " + $0.1 + " nach")) || vault.clean("Vor " + $0.1 + " nach").contains("0130") || !vault.clean($0.1).contains("[Vault IBAN]") }
+        let missed = forms.filter { form in
+            let text = vault.cleanPage(["Vor " + form.1 + " nach"])[0]
+            return holds(text) || text.contains("0130") || !text.contains("[private]") || !text.hasPrefix("Vor ") || !text.hasSuffix(" nach")
+        }
         if !missed.isEmpty { print("  missed: \(missed.map(\.0).joined(separator: ", "))") }
         return missed.isEmpty
     }
@@ -139,18 +142,16 @@ func runVaultChecks() async {
     check("Vault filter: nothing partial is touched, and what is not a number of the Vault stays word for word") {
         let vault = Vault(store: MemoryVaultStore(), unlock: NothingToUnlock())
         try filled(vault)
-        let kept = ["endet auf 3000", "DE89 3704 0044 0532 0130", "DE89 3704 0044 0532 0130 01", "DE89 **** **** **** **** 00", "4111 1111 1111 1112", "Erika Beispiel", "K-4711",
+        let kept = ["endet auf 3000", "DE89 3704 0044 0532 0130", "DE89 1203 0000 0000 2020 51", "DE89 **** **** **** **** 00", "4111 2222 1111 1111", "Erika Beispiel", "K-4711",
                     "Umsatz 1.234,56 € \u{200B}am 24.12.2026 👩‍👩‍👧 a\u{0301} \r\n<b>x</b> %20 &amp; \\u00e4", ""]
-        return kept.allSatisfy { Array(vault.clean($0).unicodeScalars) == Array($0.unicodeScalars) }
+        return kept.allSatisfy { Array(vault.cleanPage([$0])[0].unicodeScalars) == Array($0.unicodeScalars) }
     }
 
     check("Vault filter: twice in a text, two numbers side by side, and one spread over several texts") {
         let vault = Vault(store: MemoryVaultStore(), unlock: NothingToUnlock())
         try filled(vault)
-        let both = vault.clean("\(iban) \(ibanInGroups), \(card)")
-        let spread = vault.clean(["Konto DE89 3704", "0044 0532", "0130 00 Ende"])
-        return both == "[Vault IBAN] [Vault IBAN], [Vault Karte]" && spread == ["Konto [Vault IBAN]", "", " Ende"]
-            && vault.clean(iban, named: false) == "[private]" && vault.clean(["a", "b"]) == ["a", "b"]
+        let both = vault.cleanPage(["\(iban) \(ibanInGroups), \(card)"]), spread = vault.cleanPage(["Konto DE89 3704", "0044 0532", "0130 00 Ende"])
+        return both == ["[private] [private], [private]"] && spread == ["Konto [private]", "", " Ende"] && vault.cleanPage(["a", "b"]) == ["a", "b"]
     }
 
     check("Vault filter: a long text takes no time worth mentioning") {
@@ -158,16 +159,22 @@ func runVaultChecks() async {
         try filled(vault)
         let text = String(repeating: "Zeile mit 4111 und DE89 %20 &nbsp; <b>Wort</b> ", count: 20_000) + iban
         let start = ContinuousClock.now
-        let cleaned = vault.clean(text)
+        let cleaned = vault.cleanPage([text])[0]
         let took = ContinuousClock.now - start
         if took > .seconds(8) { print("  took \(took) for \(text.utf8.count) bytes") }
-        return cleaned.hasSuffix("[Vault IBAN]") && took < .seconds(8)
+        return cleaned.hasSuffix("[private]") && took < .seconds(8)
     }
 
-    check("Vault filter: a Keychain that doesn't answer holds back every text with a long number, not the rest") {
+    await checkAsync("Vault filter: while the Keychain doesn't answer, pages are read without long numbers, nothing is filled in, and no answer stops") {
         for store in [SilentStore(), SilentStore(lists: true)] {
-            let vault = Vault(store: store, unlock: NothingToUnlock())
-            guard vault.clean("Konto " + iban).contains("not passed on"), vault.clean("Guten Tag") == "Guten Tag", vault.clean("Seite 3") == "Seite 3" else { return false }
+            let numbers = [iban, ibanInGroups, card, "4111-1111-1111-1111", "+49 170 1234567", "217/5950/0021", "L01X00T47", "A123456780", "GB82WEST12345698765432"]
+            let w = VaultWorld(store: store, isFilled: false, page: page([field(value: ibanInGroups)], text: numbers.joined(separator: " Text ") + " Am 24.12.2026 kostet es 1.234,56 Euro, Seite 3."))
+            let opened = await w.browse(["action": "open", "url": address])
+            let refused = await w.browse(["action": "fill", "ref": "@e1", "text": useIBAN])
+            let after = await w.browse(["action": "fill", "ref": "@e1", "text": "Guten Tag"])
+            let text = opened.data["text"] as? String ?? ""
+            guard opened.json["done"] as? Bool == true, after.json["done"] as? Bool == true, numbers.allSatisfy({ !holds(w.wire.value, $0) }), text.hasSuffix(" Am 24.12.2026 kostet es 1.234,56 Euro, Seite 3."),
+                  refused.json["status"] as? String == "unavailable", w.vaultCards.isEmpty, w.typed.isEmpty, w.unlock.asked.value.isEmpty else { print("  \(opened.text)\n  \(refused.text)"); return false }
         }
         return true
     }
@@ -202,11 +209,12 @@ func runVaultChecks() async {
         }
         guard problem("Konto 370400440") == .labelHoldsNumber, problem("Konto ٣٧٠٤٠٠") == .labelHoldsNumber, problem("Der Muster-Verein") == .labelHoldsNumber, problem("a}}b") == .labelCharacters,
               problem("Kon\u{200B}to") == .labelCharacters, problem("iban") == .labelTaken, problem(" ") == .emptyLabel, problem(String(repeating: "x", count: 41)) == .labelTooLong else { return false }
-        guard vault.clean(iban) == "[Vault IBAN]" else { return false }
+        func shows(_ text: String) -> Bool { vault.cleanPage([text]) == [text] }
+        guard !shows(iban) else { return false }
         try vault.save(entry.id, label: "Sparbuch", kind: .iban, value: "GB82 WEST 1234 5698 7654 32")
-        guard vault.clean(iban) == iban, vault.clean("GB82WEST12345698765432") == "[Vault Sparbuch]" else { return false }
+        guard shows(iban), !shows("GB82WEST12345698765432") else { return false }
         try vault.delete(entry.id)
-        return try vault.clean("GB82WEST12345698765432") == "GB82WEST12345698765432" && vault.entries().isEmpty
+        return try shows("GB82WEST12345698765432") && vault.entries().isEmpty
     }
 
     // MARK: What a page can find out
@@ -282,7 +290,7 @@ func runVaultChecks() async {
             && VaultKind.other.isKeptFromAI("Vertrag 12345-6789") && VaultKind.phone.isKeptFromAI("0170 1234567")
     }
 
-    // MARK: Every road to the AI
+    // MARK: Every road out of a page
 
     await checkAsync("Vault roads: address, title, text, parts, names, values, what is on screen and what is new: no complete number in any reply of browse") {
         let spaced = "&"
@@ -308,52 +316,35 @@ func runVaultChecks() async {
         // Cut into parts only after the filter: no piece of a number is left at a seam.
         let isWhole = !whole.contains("DE89") && !whole.contains("3704") && !whole.contains("0130") && !bare(whole).contains("41111111")
         return first.json["done"] as? Bool == true && parts > 2 && isWhole && w.wire.value.contains("[private]")
-            && !holds(w.wire.value) && !holds(w.wire.value, card) && !w.wire.value.contains("[Vault")
+            && !holds(w.wire.value) && !holds(w.wire.value, card)
     }
 
-    await checkAsync("Vault roads: a saved file read back, every other tool, an unknown tool and method, and structured content") {
+    await checkAsync("Vault roads: letters and files are read as they are, and so is what other tools answer") {
         let w = VaultWorld(page: page([]))
-        let folder = dir("vault-files"), pdf = folder.appendingPathComponent("Auszug.pdf"), txt = folder.appendingPathComponent("umsaetze.csv")
+        let folder = dir("vault-files"), pdf = folder.appendingPathComponent("Auszug \(iban).pdf"), table = folder.appendingPathComponent("umsaetze.csv")
         makePDF(["Kontoauszug\nIBAN \(ibanInGroups)\nSaldo 12,00 Euro"], at: pdf)
-        write("Konto;Betrag\n\(iban);12,00\n", txt)
-        let read = await w.call("read_document", ["path": pdf.path]), table = await w.call("read_document", ["path": txt.path])
-        for (tool, arguments) in [("compute", ["op": iban]), (iban, [:]), ("calendar_read", ["period": iban]), ("mail_search", ["query": iban]), ("notes_read", ["query": iban]), ("contacts_search", ["query": iban]),
-                                  ("read_document", ["path": "/tmp/\(iban).pdf"]), ("reminder_add", ["title": "Zahlen an \(iban)"])] as [(String, [String: Any])] { await w.call(tool, arguments) }
-        _ = await w.rpc(iban, [:])
-        let list = await w.rpc("tools/list", [:])
-        return read.text.contains("[Vault IBAN]") && read.text.contains("12,00") && table.text.contains("[Vault IBAN]") && !holds(w.wire.value)
-            && ((list["result"] as? [String: Any])?["tools"] as? [Any])?.isEmpty == false
+        write("Konto;Betrag\n\(iban);12,00\n", table)
+        let letter = await w.call("read_document", ["path": pdf.path]), sheet = await w.call("read_document", ["path": table.path])
+        return letter.text.contains(ibanInGroups) && letter.text.contains(iban) && sheet.text.contains(iban) && !w.wire.value.contains("[private]")
     }
 
-    await checkAsync("Vault roads: what Pi is about to send, with earlier turns: the app cleans it, and says when there is nothing to take out") {
-        let w = VaultWorld(page: page([])), empty = VaultWorld(isFilled: false, page: page([])), silent = VaultWorld(store: SilentStore(), page: page([]))
-        func result(_ world: VaultWorld, _ texts: [String]) async -> (Bool?, [String]) {
-            let result = await world.rpc("pippa/clean", ["texts": texts])["result"] as? [String: Any]
-            return (result?["active"] as? Bool, result?["texts"] as? [String] ?? [])
-        }
-        let turns = await result(w, ["Meine IBAN ist \(ibanInGroups).", "Gut.", "{\"path\":\"/tmp/\(iban).txt\"}"]), none = await result(empty, [iban]), withheld = await result(silent, [iban, "Hallo"])
-        return turns == (true, ["Meine IBAN ist [Vault IBAN].", "Gut.", "{\"path\":\"/tmp/[Vault IBAN].txt\"}"]) && none == (false, [iban])
-            && withheld.0 == true && withheld.1.first?.contains("not passed on") == true && withheld.1.last == "Hallo"
-    }
-
-    await checkAsync("Vault roads: run journal, diagnostics log and the name of a saved file") {
-        // These three use the app's own Vault, which is in memory in a check.
+    await checkAsync("Vault roads: after a filling, journal, log and notes have the name of the entry, not the value; a saved file's name has none either") {
+        // The name of a saved file uses the app's own Vault, which is in memory in a check.
         let entry = try Vault.shared.save(label: "IBAN", kind: .iban, value: iban)
         defer { try? Vault.shared.delete(entry.id) }
-        let journal = try Executor(baseDirectory: root.appendingPathComponent("vault-journal-" + UUID().uuidString))
-        let button = BrowserElementRef(ref: "@e1", role: "button", name: "Senden", submitsForm: true)
-        let w = VaultWorld(journal: journal, page: page([field("@e2", "Notiz"), button]))
+        let folder = root.appendingPathComponent("vault-journal-" + UUID().uuidString), journal = try Executor(baseDirectory: folder)
+        let w = VaultWorld(journal: journal, page: page([field("@e2", "Notiz")]))
         await w.browse(["action": "open", "url": address])
-        await w.browse(["action": "fill", "ref": "@e2", "text": "An " + ibanInGroups])
         await w.browse(["action": "fill", "ref": "@e2", "text": useIBAN])
         let rows = try await journal.runActions(run: w.turn.value.id)
-        let marker = UUID().uuidString.prefix(8)
-        DiagnosticsLog.shared.event("vault-check", ["note": "\(marker) \(ibanInGroups)"])
         DiagnosticsLog.shared.flush()
         let log = (try? String(contentsOf: DiagnosticsLog.shared.fileURL, encoding: .utf8)) ?? ""
+        // The database as it is on the disk, whatever column it might be in.
+        let files = (try? FileManager.default.subpathsOfDirectory(atPath: folder.path)) ?? []
+        let isInFiles = files.contains { ((try? Data(contentsOf: folder.appendingPathComponent($0))) ?? Data()).range(of: Data(iban.utf8)) != nil }
         let name = BrowserDownloads.fileName("Auszug_\(iban).pdf", fallback: "Datei")
-        return rows.count == 2 && rows.allSatisfy { !holds($0.label) } && rows[1].label.contains("IBAN") && !rows[1].label.contains("3000")
-            && log.contains(marker) && !holds(log) && !holds(name) && name.hasSuffix(".pdf")
+        return w.typed == [[iban]] && rows.count == 1 && rows[0].label.contains("IBAN") && !rows[0].label.contains("3000") && !files.isEmpty && !isInFiles
+            && !holds("\(rows)") && !holds(log) && !holds(w.notes.value.joined()) && !holds(name) && name.hasSuffix(".pdf")
     }
 
     // MARK: Filling in
@@ -519,7 +510,6 @@ func runVaultChecks() async {
         let w = VaultWorld(egress: egress, online: online, page: page([]))
         let opened = await w.browse(["action": "open", "url": address])
         await w.browse(["action": "fill", "ref": "@e1", "text": useIBAN])
-        _ = await w.rpc("pippa/clean", ["texts": [iban]])
         return opened.json["done"] as? Bool == true && opened.json["vault"] == nil && w.typed.isEmpty && w.vaultCards.isEmpty && !holds(w.wire.value) && !w.wire.value.contains("[Vault") && w.wire.value.contains("[private]")
     }
 

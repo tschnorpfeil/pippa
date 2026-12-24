@@ -73,7 +73,7 @@ public struct PippaMCPHost: Sendable {
     public var askDocumentPassword: DocumentPasswords.Ask?
     /// Checks only: extra tools that pass the same class gate. The app never sets any.
     public var extraTools: [PippaMCPHostTool] = []
-    /// What `browse` may fill in, and the filter everything this server says goes through.
+    /// What `browse` may fill in, and what it takes out of a page.
     public var vault = Vault.shared
     /// A login, 2FA or CAPTCHA page is the person's to finish: the app reveals its browser panel.
     public var onBrowserHandoff: (@Sendable (_ reason: String, _ url: String?) -> Void)?

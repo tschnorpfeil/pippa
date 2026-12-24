@@ -9,7 +9,7 @@ import Network
 // - loopback only: bound to 127.0.0.1 (`requiredLocalEndpoint`) and `acceptLocalOnly`;
 // - key per endpoint (32 random bytes), only in the environment of Pippa's own Pi; without it 401;
 // - no browser: requests with `Origin` -> 403, `Host` must be 127.0.0.1/localhost with our port (DNS rebinding);
-// - requests at most 8 MB, one request per connection (`Connection: close`), connection closes after 330 s.
+// - requests at most 1 MB, one request per connection (`Connection: close`), connection closes after 330 s.
 // Answers are plain `application/json` answers (the specification allows that); GET (server stream) -> 405.
 
 /// An HTTP/1.1 request, as far as the server needs it.
@@ -30,8 +30,7 @@ public struct PippaHTTPRequest: Sendable, Equatable {
         case complete(PippaHTTPRequest)
     }
 
-    /// A whole request to an AI fits (`pippa/clean`).
-    public static let maxBytes = 8_000_000
+    public static let maxBytes = 1_000_000
 
     /// Reads a complete request from `buffer`. Only `Content-Length`; `chunked` -> 411.
     public static func parse(_ buffer: Data) -> Parse {

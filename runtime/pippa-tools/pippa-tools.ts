@@ -72,8 +72,8 @@ export const BUILTIN_DESCRIPTIONS: Record<string, string> = {
 
 export default function (pi: ExtensionAPI) {
 	// A provider request is never replayed to another address (transport.ts).
-	// Nor does one carry a complete number of the Vault (vault.ts).
-	refuseRedirects(globalThis, guardVault(pi));
+	refuseRedirects();
+	guardVault(pi);
 	// An online AI answers: only `ask`, every other call blocked, no working-folder path (egress.ts).
 	// If both online egress and read-only mode are set, fail closed and register no tools.
 	const online = egress();

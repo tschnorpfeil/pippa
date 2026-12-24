@@ -81,8 +81,8 @@ public struct NothingToUnlock: VaultUnlocking {
     public func unlock(reason: String) async -> VaultUnlockOutcome { .unlocked }
 }
 
-/// The details a person keeps with Pippa to have them filled in, and the one filter that keeps complete numbers from every
-/// AI (`VaultFilter`). `value(_:)` is for the unlocked Settings page and for a field after the person's yes, nothing else.
+/// The details a person keeps with Pippa to have them filled in on websites, and the filter for what those websites hand to an
+/// AI afterwards (`VaultFilter`). `value(_:)` is for the unlocked Settings page and for a field after the person's yes, nothing else.
 public final class Vault: @unchecked Sendable {
     /// The person's own. A check, a picture run and PIPPA_DEMO=1 never reach the Keychain or Touch ID.
     public static let shared = CheckHome.isActive || ProcessInfo.processInfo.environment["PIPPA_DEMO"] == "1"
@@ -135,8 +135,8 @@ public final class Vault: @unchecked Sendable {
         guard label.count <= VaultEntry.maxLabel else { throw VaultProblem.labelTooLong }
         guard !label.contains(where: { "{}[]<>\"\\".contains($0) }), BrowserWords.visible(label) == label else { throw VaultProblem.labelCharacters }
         guard !others.contains(where: { same($0.label, label) }) else { throw VaultProblem.labelTaken }
-        let digits = VaultFilter.plain(label).count { (48...57).contains($0) }
-        guard digits < 6, VaultFilter(numbers: [.init(label: "", plain: VaultFilter.plain(value))]).clean([label], named: false) == [label] else { throw VaultProblem.labelHoldsNumber }
+        func plain(_ text: String) -> String { String(String.UnicodeScalarView(VaultFilter.plain(text).compactMap(Unicode.Scalar.init))) }
+        guard plain(label).count(where: \.isNumber) < 6, !plain(label).contains(plain(value)) else { throw VaultProblem.labelHoldsNumber }
         return label
     }
 
@@ -152,58 +152,22 @@ public final class Vault: @unchecked Sendable {
         return outcome
     }
 
-    // MARK: What an AI may read
+    // MARK: What a website may hand to an AI
 
-    /// Stands for a text while the Keychain doesn't answer: then nobody knows what is in it.
-    static let withheld = "[not passed on: Pippa’s Vault can’t be read right now]"
-
-    /// `named`: the replacement says which entry it was. An online AI without Mac access doesn't learn the names.
-    public func clean(_ text: String, named: Bool = true) -> String { clean([text], named: named)[0] }
-
-    /// Texts that belong together, in this order.
-    public func clean(_ texts: [String], named: Bool = true) -> [String] {
-        guard let filter = current() else { return withheld(texts) }
-        return filter.numbers.isEmpty ? texts : filter.clean(texts, named: named)
-    }
-
-    /// The same for texts of a website, which must not learn anything from what is missing (`VaultFilter.page`).
-    func cleanPage(_ texts: [String]) -> [String] {
-        guard let filter = current() else { return withheld(texts) }
-        return filter.page(texts)
-    }
-
-    private func withheld(_ texts: [String]) -> [String] { texts.map { $0.contains(where: \.isNumber) && VaultFilter.plain($0).count >= 8 ? Self.withheld : $0 } }
-
-    /// Every text and number in a JSON value, the names of its fields included.
-    func clean(json value: Any, named: Bool = true) -> Any {
-        switch value {
-        case let text as String: return clean(text, named: named)
-        case let list as [String]: return clean(list, named: named)
-        case let list as [Any]: return list.map { clean(json: $0, named: named) }
-        case let object as [String: Any]:
-            return Dictionary(object.map { (clean($0.key, named: named), clean(json: $0.value, named: named)) }) { $1 }
-        case let number as NSNumber where CFGetTypeID(number) != CFBooleanGetTypeID():
-            let text = number.stringValue, cleaned = clean(text, named: named)
-            return cleaned == text ? number : cleaned
-        default: return value
-        }
-    }
-
-    /// Whether anything has to be taken out of what an AI reads. An unreadable Vault counts.
-    var hasNumbers: Bool { current()?.numbers.isEmpty != true }
+    /// Texts of a website that belong together, in this order, without the numbers kept here (`VaultFilter`).
+    public func cleanPage(_ texts: [String]) -> [String] { current()?.page(texts) ?? VaultFilter.pageByShape(texts) }
 
     private func current() -> VaultFilter? {
         lock.withLock {
             if let filter { return filter }
             guard let entries = try? store.entries() else { return nil }
-            var numbers: [VaultFilter.Number] = [], looks: [VaultFilter.Look] = []
+            var looks: [VaultFilter.Look] = []
             for entry in entries {
                 guard let value = try? store.value(entry.id) else { return nil }
                 guard entry.kind.isFiltered(value) else { continue }
-                numbers.append(.init(label: entry.label, plain: VaultFilter.plain(value)))
                 for text in [value] + entry.kind.numbers(in: value) where !looks.contains(.init(text)) { looks.append(.init(text)) }
             }
-            filter = VaultFilter(numbers: numbers, looks: looks)
+            filter = VaultFilter(looks: looks)
             return filter
         }
     }
