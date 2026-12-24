@@ -62,10 +62,11 @@ A few more things she can do when you ask:
   zoom into a drawing, and switch between versions when she makes it again. A chart also shows its numbers as a table.
   Drawings and pages are shown without scripts and without internet access. The island shows charts; drawings open in
   her window.
-- **Tables to work with.** Click a heading to sort by it and to see the column's sum, average and count. Rows
-  labelled as a total stay out of the sum, and she says so; when another row looks like one, she says that too. When a
-  number could be read two ways, she shows no sum. Copy a table
-  into Numbers or Excel, or save it as an Excel or CSV file.
+- **Tables to work with.** Click a heading to sort by it and to see the column's sum, average and count. She sums only
+  what adds up: money in one currency, quantities in one unit, counted things. Percentages, rates, years and ratings get no
+  sum. A total row stays out when its amount really is the total of the others; if it is only called one, there is no sum and
+  she says why. The same goes for a number that could be read two ways. Copy a table into Numbers or Excel, or save it as an
+  Excel or CSV file.
 - **Checklists.** Tick items off right in the answer; the ticks stay. **Add to Reminders** hands over what is still open,
   with Undo.
 - **Drafts to correct.** A draft she only writes into her answer stands on a card with recipient and subject. Correct it

@@ -154,16 +154,26 @@ dimmed read-only `AnsweredQuestion` rows on `ChatMessage`.
 or a table that clearly goes on; when unsure, separate. `ArtifactWorkspace` is the panel's view.
 
 - *Shut.* A page has no scripts, no network and no navigation: the policy and renamed tags in `ArtifactPage`, and a
-  second time the rule list and delegates in `ArtifactWebView`. Zoom, the ground for dark windows (`ArtifactPage.dress`)
-  and measuring are Pippa's own scripts in a content world of their own. Links lose their address: pressing one would
-  already look it up. `ArtifactChecks` proves with a listener on this Mac that nothing connects, and tries each guard alone.
+  second time the rule list and delegates in `ShutPage`. Pressing a link would already look its address up, so
+  `ArtifactPage.shut` takes every address out. A page can name its parts like what a script asks for
+  (`<img name="querySelectorAll">`): that script asks nothing of the page directly, and nobody takes its word. `ShutPage` accepts
+  a click, a key or VoiceOver only after a second look made another way (`ArtifactPage.look`, judged in Swift) found nothing;
+  otherwise a picture of the page stands there with a sentence. `ShutPageChecks` proves it with a listener on this Mac and
+  without a window, `ArtifactChecks` in the real view, each guard alone. Zoom, the ground for dark windows
+  (`ArtifactPage.dress`) and measuring are Pippa's own scripts in a content world of their own.
 - *Saved as SVG or HTML*, a file has none of these guards. `CleanMarkup` reads it as a tree and writes it anew from lists of
   allowed elements, attributes and CSS properties; never patch its text. A drawing it cannot read, or whose file would show less
-  than Pippa does (animations, an embedded page), is not offered as SVG. A saved page may be plainer than the one shown.
-- *Tables.* `ColumnReader` is the one reader for the screen, `LiveTable` and Excel. What a column leaves open ("1.200") is
-  decided by the answer (`NumberConvention`): its other numbers, then its language, then the Mac's region. If they contradict
-  each other the cells stay text. The label decides which rows are totals (`LiveTable.isTotal`), never their numbers alone:
-  those only add the hint that one row may be a total.
+  than Pippa does (animations, HTML inside it, any element it does not know), is not offered as SVG; words and shapes are
+  counted once more in the source and in the file. A saved page may be plainer than the one shown.
+- *Tables.* `ColumnReader` is the one reader for the screen, `LiveTable` and Excel. Money never has three decimals: "1.200 €"
+  and "€1,200" are thousands in any answer. Otherwise three digits behind one mark count only as the thousands of the answer's
+  language (`NumberConvention`), or where another cell of the column shows how it writes; else the cell is text in both.
+- *A sum has to prove itself* (`LiveTable.meaning`): one currency, a unit from a short list of quantities, or plain numbers
+  under a heading that counts, and no heading that says a rate or an average. Add to these lists, never an exception for what
+  must not be summed. A row is a total only if its label says so and its amount is the exact sum of the rows it closes; if
+  only the label says so, there is no sum and a hint.
+- *A finished table is read once*: `MarkdownRender` and `RenderedTable` keep what they read until the answer changes.
+  `--check-artifacts reading` counts it.
 - *While a table grows*, a word costs the cell it is in: `RenderedTable` keeps its finished rows, and only the columns in
   sight are laid out. `--check-artifacts speed` holds this under 8 ms.
 - *What the person changes* changes the answer's text, so there is one text for the screen, the island, Copy, exports and a
@@ -360,7 +370,7 @@ node --test runtime/pippa-auth/*.test.mjs                               # Provid
 node --experimental-strip-types --test runtime/pippa-local-server/test/autostart.test.mjs   # terminal autostart, fake server
 scripts/check-downloads.sh                                              # downloader fixtures; build PippaChecks first
 app/.build/debug/Pippa --check-approvals                                # questions, conversation files, the side panel, the start page and For You, no window on screen
-scripts/while-locked.sh app/.build/debug/Pippa --check-artifacts [files|guards|dark|work|panel|answers|speed|reminders]    # its artifact part alone; PIPPA_ARTIFACT_PICTURES=<folder> keeps the pictures
+scripts/while-locked.sh app/.build/debug/Pippa --check-artifacts [files|guards|dark|work|panel|answers|speed|reading|list|reminders]    # its artifact part alone (list: beside a wide conversation list); PIPPA_ARTIFACT_PICTURES=<folder> keeps the pictures
 app/.build/debug/Pippa --snapshot <folder>                              # sample windows as PNGs, no system glass
 PIPPA_TODAY_CHECKS=1 app/.build/debug/Pippa --check-approvals           # only the start page and For You; the same switch works for PippaChecks
 PIPPA_SNAPSHOT_LIVE=1 app/.build/debug/Pippa --snapshot <folder>        # the same, drawn by the window server with Liquid Glass
