@@ -181,9 +181,10 @@ func runAppUseScript(_ target: any AppUseTarget, quiet: Bool = false) async -> (
         let done = await a.world.act("key", a.seen.ref("“Nachricht”"), "return"), events = await target.events()
         return (!typed.isError && before == 0 && !done.isError && a.asked.count == 1 && a.says(.submits) && events == ["sent Hallo"], (typed.text, done.text, events, a.asked))
     }
-    await guardCheck("scrolling asks nothing") {
-        let a = await Answer(target), done = await a.world.act("scroll", a.seen.ref("scroll area"), "down")
-        return (!done.isError && a.asked.isEmpty, (done.text, a.seen.elements))
+    await guardCheck("scrolling asks nothing and goes where it was told to") {
+        let a = await Answer(target), done = await a.world.act("scroll", a.seen.ref("scroll area"), "down"), down = Set(await target.events())
+        let back = await a.world.act("scroll", (await a.world.use(["action": "see"])).ref("scroll area"), "up"), up = Set(await target.events())
+        return (!done.isError && !back.isError && a.asked.isEmpty && down == ["scrolled down"] && up == ["scrolled up"], (done.text, down, back.text, up, a.seen.elements))
     }
     await guardCheck("another window title while the card was open: nothing is pressed") {
         let a = await Answer(target, answer: .once, meanwhile: "title"), done = await a.world.act("press", a.seen.ref("“Aktualisieren”")), events = await target.events()
@@ -305,13 +306,13 @@ func runAppUseRealChecks(_ bundle: String) async -> Int32 {
     return failed == 0 ? 0 : 1
 }
 
-/// Ends the run at the first key, click or movement, and when the screen locks. macOS counts here only what a keyboard or
-/// mouse sends; the keys of `app_use` go straight to the test app and are none.
+/// Ends the run at the first key, click or movement, and when the screen locks. The clock of the session counts what a person
+/// does; `.hidSystemState` also starts anew when `app_use` sends a key to the test app alone.
 private func stopForThePerson(_ testApp: Process) -> DispatchSourceTimer {
     let start = Date(), timer = DispatchSource.makeTimerSource(queue: .global(qos: .userInteractive))
     timer.schedule(deadline: .now(), repeating: .milliseconds(50))
     timer.setEventHandler {
-        let input = CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: CGEventType(rawValue: ~0)!) < Date().timeIntervalSince(start)
+        let input = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!) < Date().timeIntervalSince(start)
         guard input || SystemAppOperator.isLocked else { return }
         print("NOT RUN TO THE END: \(input ? "someone used the mouse or keyboard" : "the screen was locked"). The run stopped there.")
         // No guard reports a failure only because its app is gone.
@@ -356,10 +357,11 @@ final class InventedTestApp: AppUseTarget, @unchecked Sendable {
             case (.press, 20): say("pressed Aktualisieren")
             case (.press, 24): say("pressed nameless")
             case (.press, 21): app.change(1) { $0.children = [DemoAppOperator.Node(50, AppNode(role: "AXSheet"), [AppUseWorld.button(51, "Next"), AppUseWorld.button(52, "Senden")])] }
-            case (.press, 22): app.change(1) { $0.children.append(DemoAppOperator.Node(60, AppNode(role: "AXPopover"), [AppUseWorld.button(51, "Next")])) }
+            case (.press, 22): app.change(22) { $0.children = [DemoAppOperator.Node(60, AppNode(role: "AXPopover"), [AppUseWorld.text(61, "Weitere Schritte"), AppUseWorld.button(51, "Next")])] }
             case (.press, 51): say("pressed Next")
             case (.press, 52): say("pressed Senden")
             case (.key, 4): say("sent Hallo")
+            case (.scroll(let down), 30): say(down ? "scrolled down" : "scrolled up")
             default: break
             }
         }

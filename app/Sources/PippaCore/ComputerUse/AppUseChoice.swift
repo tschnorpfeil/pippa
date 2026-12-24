@@ -12,6 +12,7 @@ public struct AppUseChoice<Item> {
     /// Waits until the menu shows, for a while.
     var settle: () -> Void
     var press: (Item) throws -> Void
+    /// Closes the menu and waits until it is gone, for a while.
     var close: () -> Void
     var go: () -> Bool
 
@@ -31,12 +32,15 @@ public struct AppUseChoice<Item> {
         // It was pressed and is no menu, or one that Pippa can't see.
         guard !now.isEmpty else { throw AppUseError.unclear }
         guard let match = AppUseMenu.exact(option, in: now.map(\.title)), let found = now.first(where: { $0.title == match }), found.enabled else {
-            close()
+            away()
             throw AppUseError.noSuchItem(now.filter(\.enabled).map(\.title))
         }
         // The menu may have taken seconds to open.
-        guard go() else { close(); throw AppUseError.interrupted }
+        guard go() else { away(); throw AppUseError.interrupted }
         try press(found.item)
         return match
     }
+
+    /// Nobody is told that she stopped while the menu still stands there.
+    private func away() { for _ in 0..<3 where !options().isEmpty { close() } }
 }

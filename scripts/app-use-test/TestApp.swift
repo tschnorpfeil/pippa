@@ -19,6 +19,8 @@ final class FalseMenuButton: NSButton {
     var rows = ["Entwurf", "Rechnung", "Angebot"]
     var file = NSMenu(title: "Ablage")
     var menuIsOpen = false
+    /// How far the notes are scrolled.
+    var top: CGFloat = 0
 
     func button(_ title: String, _ action: Selector, _ kind: NSButton.Type = NSButton.self) -> NSButton {
         let button = kind.init(title: title, target: self, action: action)
@@ -63,13 +65,17 @@ final class FalseMenuButton: NSButton {
             return scroll
         }
         for field in [amount, message, secret] { field.widthAnchor.constraint(equalToConstant: 240).isActive = true }
-        let nameless = NSButton(image: NSImage(size: NSSize(width: 14, height: 14)), target: self, action: #selector(pressed(_:))); nameless.identifier = .init("nameless"); nameless.setAccessibilityLabel("")
+        let nameless = NSButton(image: NSImage(size: NSSize(width: 14, height: 14)), target: self, action: #selector(pressed(_:))); nameless.identifier = .init("nameless"); nameless.title = ""; nameless.setAccessibilityLabel("")
         let buttons = NSStackView(views: [button("Aktualisieren", #selector(pressed(_:))), button("Teilen …", #selector(openSheet)), button("Mehr", #selector(openPopover(_:))),
                                           button("Aktion", #selector(pressed(_:)), FalseMenuButton.self), nameless])
         let stack = NSStackView(views: [amount, message, secret, remember, format, scroll(table, 130), scroll(notes, 80), buttons])
         stack.orientation = .vertical; stack.alignment = .leading; stack.edgeInsets = NSEdgeInsets(top: 14, left: 18, bottom: 14, right: 18)
         window = NSWindow(contentRect: NSRect(x: 240, y: 240, width: 480, height: 480), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
         window.title = "Testfenster"; window.isReleasedWhenClosed = false; window.contentView = stack
+        let clip = notes.enclosingScrollView!.contentView
+        NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: clip, queue: nil) { _ in MainActor.assumeIsolated {
+            if clip.bounds.minY != self.top { say("event scrolled \(clip.bounds.minY > self.top ? "down" : "up")"); self.top = clip.bounds.minY }
+        } }
         // In front of everything, so the frame can be checked, without taking the keyboard from anyone.
         window.level = .floating
         window.orderFrontRegardless()
@@ -94,7 +100,7 @@ final class FalseMenuButton: NSButton {
         case "reset":
             sheet.map { window.endSheet($0) }; sheet = nil; popover?.close(); popover = nil
             rows = ["Entwurf", "Rechnung", "Angebot"]; table.reloadData(); remember.state = .off; format.menu?.cancelTracking(); format.selectItem(at: 0); buildMenu(); window.title = "Testfenster"
-            amount.stringValue = "12"; message.stringValue = ""; window.orderFrontRegardless()
+            amount.stringValue = "12"; message.stringValue = ""; notes.scroll(.zero); window.orderFrontRegardless()
         case "menu?": say("state menu \(menuIsOpen ? "open" : "closed")")
         case "quit": exit(0)
         default: break

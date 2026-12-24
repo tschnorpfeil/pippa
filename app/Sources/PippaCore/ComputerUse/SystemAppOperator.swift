@@ -157,7 +157,7 @@ public final class SystemAppOperator: AppOperating, @unchecked Sendable {
         if !AppUseRules.isSecret(role: node.role, subrole: node.subrole, name: node.role == "AXTextField" || node.role == "AXTextArea" ? node.name : "") {
             node.value = element.value("AXValue").flatMap(plain)
         }
-        if node.role != "AXStaticText" { node.actions = element.actions }
+        if node.role == "AXScrollArea" ? page(element, down: true) != nil : node.role != "AXStaticText" { node.actions = element.actions }
         if node.role == "AXCell" {
             let place = element.values(["AXRowIndexRange", "AXColumnIndexRange"]).map(Self.start)
             if let row = place[0], let column = place[1] { node.cell = AppPlace(row: row + 1, column: column + 1) }
@@ -170,6 +170,12 @@ public final class SystemAppOperator: AppOperating, @unchecked Sendable {
         }
         node.settable = Set(["AXValue", "AXFocused", "AXSelected", "AXSelectedText"].filter { element.isSettable($0) })
         return node
+    }
+
+    /// The part of the scroll bar that goes on by a page; there is none while everything is in sight. The area's own action
+    /// goes the wrong way in macOS 27.2 and then says that it did nothing.
+    private static func page(_ area: AXUIElement, down: Bool) -> AXUIElement? {
+        area.element("AXVerticalScrollBar")?.elements("AXChildren").first { $0.value("AXSubrole") as? String == (down ? "AXIncrementPage" : "AXDecrementPage") }
     }
 
     private static func label(_ value: CFTypeRef?) -> String? {
@@ -335,7 +341,8 @@ public final class SystemAppOperator: AppOperating, @unchecked Sendable {
                 guard let option = path.last else { throw AppUseError.unsupported }
                 return try Self.choose(target, option, hand)
             case .scroll(let down):
-                try hand.press(target, down ? "AXScrollDownByPage" : "AXScrollUpByPage")
+                guard let page = Self.page(target, down: down) else { throw AppUseError.unsupported }
+                try hand.press(page, "AXPress")
                 return nil
             case .key(let key):
                 try Self.press(key, target, app, view.app.pid, hand)
@@ -396,7 +403,10 @@ public final class SystemAppOperator: AppOperating, @unchecked Sendable {
             },
             settle: { _ = settles(1.5) { !items(target).isEmpty } },
             press: { try hand.press($0, "AXPress") },
-            close: { target.elements("AXChildren").filter { $0.value("AXRole") as? String == "AXMenu" }.forEach(hand.cancel) },
+            close: {
+                target.elements("AXChildren").filter { $0.value("AXRole") as? String == "AXMenu" }.forEach(hand.cancel)
+                _ = settles { items(target).isEmpty }
+            },
             go: hand.go).choose(option)
         guard target.value("AXRole") as? String == "AXPopUpButton" else { return nil }
         return settles(1) { (target.value("AXValue") as? String).map { AppUseMenu.key($0) == AppUseMenu.key(match) } ?? false }

@@ -74,7 +74,7 @@ public enum AppUseWalk {
 
     public static func collect<Node>(_ root: Node, in context: Context = Context(), facts: (Node) -> AppNode, children: (Node) -> [Node], handle: (Node) -> AppHandle,
                                      stop: () -> Bool = { false }) -> Result {
-        var visited = 0, clipped = false, found = 0
+        var visited = 0, clipped = false, found = 0, popovers: [AppWindowView.Item] = []
         /// `wide`: holds something too large to be one thing.
         typealias Found = (items: [AppWindowView.Item], wide: Bool)
 
@@ -97,10 +97,16 @@ public enum AppUseWalk {
             var element = element(fact, handle: handle(node), context: context)
             var below: [AppWindowView.Item] = []
             var wide = wide.contains(fact.role)
-            // Below a control are only parts of it: a button's caption, a field's own text.
-            if element.map({ !leaves.contains($0.role) || $0.name.isEmpty }) ?? true {
-                let kids = children(node)
-                if depth >= maxDepth { if !kids.isEmpty { clipped = true } }
+            // Below a control are only parts of it: a button's caption, a field's own text. A popover that came from it hangs
+            // there too, but stands in front of the window and belongs to no row or control.
+            let isLeaf = element.map { leaves.contains($0.role) } ?? false
+            var kids = children(node)
+            if isLeaf {
+                for popover in kids where facts(popover).role == "AXPopover" { popovers += visit(popover, depth + 1, Context(inDialog: true)).items }
+                kids = element?.name.isEmpty == true ? kids.filter { facts($0).role != "AXPopover" } : []
+            }
+            if !kids.isEmpty {
+                if depth >= maxDepth { clipped = true }
                 else {
                     var column = 0
                     for kid in kids {
@@ -151,7 +157,7 @@ public enum AppUseWalk {
             return ([.element(made)] + below, wide)
         }
 
-        let items = visit(root, 0, context).items
+        let window = visit(root, 0, context).items, items = popovers + window
         // The same line twice in a row says nothing new.
         var kept: [AppWindowView.Item] = []
         for item in items { if case .text = item, kept.last == item { continue }; kept.append(item) }

@@ -444,13 +444,13 @@ func runAppUseGuardChecks() async {
     }
     check("App use guard: a menu that had to be opened is asked again before the option is pressed, and closed when the answer is no") {
         final class Menu: @unchecked Sendable { var shown = false, log: [String] = [] }
-        func choose(_ option: String, go answers: [Bool], shows: Bool = true, isOpen: Bool = false, enabled: Bool = true) -> (String, [String]) {
+        func choose(_ option: String, go answers: [Bool], shows: Bool = true, isOpen: Bool = false, enabled: Bool = true, deaf: Int = 0) -> (String, [String]) {
             let menu = Menu()
             menu.shown = isOpen
-            var answers = answers[...]
+            var answers = answers[...], deaf = deaf
             let choice = AppUseChoice<String>(options: { menu.shown ? [("PDF …", enabled, "pdf"), ("PDF für alle senden", true, "all")] : [] },
                                               open: { menu.log.append("open"); menu.shown = shows }, settle: { menu.log.append("wait") }, press: { menu.log.append("press \($0)") },
-                                              close: { menu.log.append("close"); menu.shown = false }, go: { answers.popFirst() ?? false })
+                                              close: { menu.log.append("close"); deaf -= 1; menu.shown = deaf >= 0 }, go: { answers.popFirst() ?? false })
             do { return (try choice.choose(option), menu.log) } catch { return ("\(error)", menu.log) }
         }
         let fine = choose("pdf", go: [true, true]), early = choose("pdf", go: [false]), late = choose("pdf", go: [true, false])
@@ -459,6 +459,9 @@ func runAppUseGuardChecks() async {
             && part.0.hasPrefix("noSuchItem") && part.1 == ["open", "wait", "close"] && grey.0.hasPrefix("noSuchItem") && grey.1 == ["open", "wait", "close"]
             // 6. It was pressed and no menu came: nobody says that nothing was done.
             && choose("pdf", go: [true, true], shows: false) == ("unclear", ["open", "wait"])
+            // A menu that is still there is closed once more, and one that never goes away holds nobody up.
+            && choose("pdf", go: [true, false], deaf: 1) == ("interrupted", ["open", "wait", "close", "close"])
+            && choose("pdf", go: [true, false], deaf: 9) == ("interrupted", ["open", "wait", "close", "close", "close"])
     }
 
     // MARK: 6. After a press
