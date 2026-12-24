@@ -74,9 +74,9 @@ struct ModelConnectionSettings: View {
                 TextField(modelPlaceholder, text: modelIDState.projectedValue)
                     .textFieldStyle(.roundedBorder).accessibilityLabel(T("Model ID", table: "Settings"))
             }
-            field(T("API key", table: "Settings")) {
+            field(T("Access key", table: "Settings")) {
                 SecureField(keyPlaceholder, text: keyState.projectedValue)
-                    .textFieldStyle(.roundedBorder).accessibilityLabel(T("API key", table: "Settings"))
+                    .textFieldStyle(.roundedBorder).accessibilityLabel(T("Access key", table: "Settings"))
             }
             HStack(spacing: Space.s) {
                 Image(systemName: savedCredentialApplies ? "lock.fill" : "lock").accessibilityHidden(true)
@@ -107,7 +107,7 @@ struct ModelConnectionSettings: View {
 
     private var keyPlaceholder: String {
         if savedCredentialApplies { return T("Saved · leave empty to keep it", table: "Settings") }
-        return T("Enter API key", table: "Settings")
+        return T("Enter access key…", table: "Settings")
     }
 
     private var keyNote: String {
@@ -165,7 +165,7 @@ struct ModelConnectionSettings: View {
             let enteredKey = keyState.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
             let key = enteredKey.isEmpty && savedCredentialApplies ? (try ModelCredentialStore.read(connection.id) ?? "") : enteredKey
             guard connection.isLocal || !key.isEmpty else {
-                throw SettingsConnectionError(T("This online connection needs an API key.", table: "Settings"))
+                throw SettingsConnectionError(T("This online connection needs an access key.", table: "Settings"))
             }
             busyState.wrappedValue = true
             statusState.wrappedValue = nil

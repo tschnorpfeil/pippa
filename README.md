@@ -37,7 +37,7 @@ You can type, dictate or drop files on Pippa. She can open a locked PDF without 
 | Without asking | With your approval |
 |---|---|
 | Move and rename files | Send an email |
-| Add appointments and reminders | Search the web, asked once per answer |
+| Add appointments and reminders | Search the web, asked before the first search in each conversation |
 | Save a reply as a draft | Fill out a web form |
 | Sort emails into existing folders | Run a command that changes your files or goes online |
 

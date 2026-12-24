@@ -29,7 +29,9 @@ public struct MeetingLink: Sendable, Equatable {
     /// Notes of an invitation can be long; the link to join stands near the top.
     private static let searched = 20_000
 
+    /// None for an invitation the person has not answered: whoever sent it gets no button on a page of Pippa's.
     public static func find(in event: CalendarEvent) -> MeetingLink? {
+        guard !event.isUnanswered else { return nil }
         let own = event.url.flatMap(link)
         if let own, own.isKnownService { return own }
         for field in [event.location, event.notes] {

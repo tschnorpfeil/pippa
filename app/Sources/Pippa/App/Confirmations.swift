@@ -7,6 +7,12 @@ struct ApprovalPresentation: Equatable {
     var title: String
     var summary: String?
     var detail: String?
+    /// The shell command behind the question, whole (`grantAskText` in shell.ts). The views show it on a click.
+    var command: String?
+
+    /// `Command:` on a line of its own, right after the first paragraph, in a question that brings no buttons of its own:
+    /// anything else (a mail's text, a web page) stays in `detail`, in plain sight.
+    static let commandLabels = ["\n\nCommand:\n", "\n\nBefehl:\n"]
 
     /// Pi's `select` has no message, only a title and answers; "question\n\nsentence" may come in the title.
     static func parse(_ request: PiUIRequest) -> Self {
@@ -15,11 +21,17 @@ struct ApprovalPresentation: Equatable {
             message = String(title[cut.upperBound...])
             title = String(title[..<cut.lowerBound])
         }
+        var command: String?
+        if request.method == "confirm", request.options.isEmpty,
+           let label = commandLabels.compactMap({ message.range(of: $0) }).first, !message[..<label.lowerBound].contains("\n\n") {
+            command = String(message[label.upperBound...])
+            message = String(message[..<label.lowerBound])
+        }
         let paragraphs = message.components(separatedBy: "\n\n")
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         let fallback = title.isEmpty ? T("May Pippa do this?", table: "App") : title
         let detail = paragraphs.count > 1 ? paragraphs.dropFirst().joined(separator: "\n\n") : nil
-        return Self(title: fallback, summary: paragraphs.first, detail: detail)
+        return Self(title: fallback, summary: paragraphs.first, detail: detail, command: command)
     }
 
     /// Splits a structured metadata line ("To: anna@example.org", "Betreff: Vertrag") into its label and value.
@@ -102,8 +114,8 @@ enum Confirmations {
         let parsed = ApprovalPresentation.parse(request)
         alert.messageText = parsed.title
         alert.informativeText = parsed.summary ?? ""
-        if let text = parsed.detail {
-            if text.count > QuestionCard.scrollsAfter {
+        if let text = parsed.command ?? parsed.detail {
+            if text.count > 700 {
                 // A long text (a whole mail) scrolls, so the buttons stay on screen; nothing is cut.
                 let scroll = NSTextView.scrollableTextView()
                 scroll.frame = NSRect(x: 0, y: 0, width: 340, height: QuestionCard.detailHeight)

@@ -71,8 +71,6 @@ struct IslandOpenButton: View {
 /// title and answers; "question\n\nsentence" may come in the title.
 struct IslandQuestionText: View {
     let request: PiUIRequest
-    /// More of the text lies below what shows (a long recipient list, a whole mail). No `@State`: no SwiftUI macros.
-    private let continues = State(initialValue: false)
 
     private var parts: ApprovalPresentation { ApprovalPresentation.parse(request) }
 
@@ -92,7 +90,7 @@ struct IslandQuestionText: View {
                 .fixedSize(horizontal: false, vertical: true)
             // Everything the person allows, never cut (recipients, a whole mail): a long text scrolls inside the island,
             // so the buttons below stay in reach.
-            ScrollView {
+            ReadToEnd(maxHeight: 220, surface: .black, arrow: IslandStyle.white(IslandStyle.primary)) {
                 VStack(alignment: .leading, spacing: IslandStyle.buttonGap) {
                     if let message = parts.summary, !message.isEmpty {
                         Text(ApprovalPresentation.formatted(message, baseFont: IslandStyle.small, valueFont: IslandStyle.small.weight(.semibold),
@@ -101,42 +99,19 @@ struct IslandQuestionText: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     if let detail = parts.detail, !detail.isEmpty {
-                        // In full, as on the chat's card: the command or address the person allows (bounded by its sender).
-                        Text(ApprovalPresentation.formatted(detail, baseFont: IslandStyle.detail, valueFont: IslandStyle.detail.weight(.semibold),
+                        // In full, as on the chat's card: the address or mail the person allows (bounded by its sender).
+                        Text(ApprovalPresentation.formatted(detail, baseFont: IslandStyle.small, valueFont: IslandStyle.small.weight(.semibold),
                                                             labelColor: IslandStyle.white(IslandStyle.secondary),
                                                             valueColor: IslandStyle.white(IslandStyle.primary)))
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                    if let command = parts.command {
+                        CommandFold(command: command, ink: IslandStyle.white(IslandStyle.primary), quiet: IslandStyle.white(IslandStyle.secondary))
+                    }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .scrollIndicators(.visible)
-            .onScrollGeometryChange(for: Bool.self) { $0.contentSize.height - $0.visibleRect.maxY > 1 } action: { _, more in continues.wrappedValue = more }
-            .frame(maxHeight: 220)
-            .fixedSize(horizontal: false, vertical: true)
-            // Until the end is in view, a fade and an arrow over the last line: the list never looks complete before
-            // it is, even where macOS hides the scroll bar.
-            .overlay(alignment: .bottom) { if continues.wrappedValue { IslandMoreBelow() } }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-/// "There is more below" over the bottom edge of a scrolling question text; clicks and VoiceOver pass through.
-struct IslandMoreBelow: View {
-    var body: some View {
-        ZStack(alignment: .bottom) {
-            LinearGradient(colors: [Color.black.opacity(0), Color.black], startPoint: .top, endPoint: .bottom)
-                .frame(height: 40)
-            Image(systemName: "chevron.down")
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(IslandStyle.white(IslandStyle.primary))
-                .frame(width: 22, height: 22)
-                .background(Circle().fill(IslandStyle.white(0.18)))
-        }
-        .frame(maxWidth: .infinity)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
     }
 }
 

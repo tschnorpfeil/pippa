@@ -330,7 +330,7 @@ struct ContextPanel: View {
         let name = OnlineServiceNames.activeLabel(for: settings.inferenceSettings)
         let web = settings.inferenceSettings.capabilities[online: online].web
         let title = online ? T("%@ answers your next question", table: "Composer", name) : T("The AI on this Mac answers your next question", table: "Composer")
-        let detail = !online ? (web ? T("Nothing leaves this Mac except the words of a web search.", table: "Composer") : T("Nothing leaves this Mac.", table: "Composer"))
+        let detail = !online ? (web ? T("No online AI gets your words. Web searches and page visits go online.", table: "Composer") : T("No online AI gets your words.", table: "Composer"))
             : settings.hasMacAccess ? T("Your words and what Pippa reads for an answer go to %@.", table: "Composer", name)
             : T("Only the words you type go to %@. Files, quotes and anything from this Mac go only after you check them.", table: "Composer", name)
         return HStack(alignment: .top, spacing: Space.m) {

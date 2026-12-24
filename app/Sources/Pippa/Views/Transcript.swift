@@ -194,13 +194,16 @@ struct Transcript: View {
             placeState.wrappedValue.reading.toEnd()
             withAnimation(Theme.arrive) { positionState.wrappedValue.scrollTo(edge: .bottom) }
         }
+        // At the right end of the column and half over the composer's edge: in the middle it lay on words and buttons.
         .overlay(alignment: .bottom) {
             if showsJumpState.wrappedValue {
                 JumpToLatest(answering: answeringHere) {
                     placeState.wrappedValue.reading.toEnd()
                     withAnimation(Theme.arrive) { positionState.wrappedValue.scrollTo(edge: .bottom) }
                 }
-                .padding(.bottom, Space.ml)
+                .frame(maxWidth: Layout.column, alignment: .trailing)
+                .padding(.horizontal, Layout.gutter)
+                .offset(y: Space.xl)
                 .transition(Theme.reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.85, anchor: .bottom)))
             }
         }

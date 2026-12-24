@@ -1,11 +1,10 @@
-"API key" = "API-Schlüssel";
+"Access key" = "Zugangsschlüssel";
 "Address of your server" = "Adresse deines Servers";
 "Allow…" = "Erlauben …";
 "Another sign-in is still open. Close it and try again." = "Eine andere Anmeldung ist noch offen. Schließe sie und versuche es noch einmal.";
 "Cancel" = "Abbrechen";
 "Connection and key removed. Pippa works on this Mac again." = "Verbindung und Schlüssel entfernt. Pippa verwendet wieder ihre KI auf diesem Mac.";
 "Connection tested and saved." = "Verbindung getestet und gespeichert.";
-"Enter API key" = "API-Schlüssel eingeben";
 "For your own OpenAI or Anthropic account. When it’s on, your conversations go there." = "Für dein eigenes OpenAI- oder Anthropic-Konto. Ist es an, gehen deine Gespräche dorthin.";
 "Just a quick question." = "Kurz eine Frage.";
 "Key saved in your macOS Keychain" = "Schlüssel im macOS-Schlüsselbund gespeichert";
@@ -23,7 +22,7 @@
 "Saving first sends one short test message. No files and nothing from your conversations." = "Beim Speichern geht zuerst eine kurze Testnachricht raus. Keine Dateien und nichts aus deinen Gesprächen.";
 "Server address" = "Webadresse";
 "Test and Save" = "Testen und speichern";
-"This online connection needs an API key." = "Für diese externe Verbindung brauchst du einen API-Schlüssel.";
+"This online connection needs an access key." = "Für diese Online-Verbindung brauchst du einen Zugangsschlüssel.";
 "Use my own online AI" = "Meine eigene Online-KI nutzen";
 "Your conversations and what you show Pippa go to your online AI. Your key stays in your macOS Keychain." = "Deine Gespräche und was du Pippa zeigst, gehen an deine Online-KI. Dein Schlüssel bleibt in deinem macOS-Schlüsselbund.";
 
@@ -149,7 +148,7 @@
 "Keyboard shortcut" = "Tastenkürzel";
 "Lets you dictate questions directly on this Mac." = "Lässt dich Fragen direkt auf diesem Mac diktieren.";
 "Loading online AIs…" = "Online-KIs werden geladen …";
-"Look things up online when you ask. Pippa always asks first." = "Schlägt Dinge online nach, wenn du fragst. Pippa fragt vorher immer.";
+"Look things up online. Pippa asks before the first search in each conversation." = "Schlägt Dinge online nach. Vor der ersten Suche in jedem Gespräch fragt Pippa dich.";
 "Looks up names, email addresses, and phone numbers when you ask." = "Sucht Namen, E-Mail-Adressen und Telefonnummern heraus, wenn du fragst.";
 "Mail, files, Calendar, Reminders, Notes, Contacts & Photos only after you review" = "Mail, Dateien, Kalender, Erinnerungen, Notizen, Kontakte & Fotos nur nach deiner Prüfung";
 "Managed per folder by macOS" = "Von macOS pro Ordner verwaltet";
@@ -224,9 +223,9 @@
 "Where Pippa thinks" = "Wo Pippa denkt";
 "While Pippa uses this Mac, “Ask %@…” in chat sends one reviewed question to %@." = "Während Pippa diesen Mac nutzt, schickt „%@ fragen …“ im Chat eine geprüfte Frage an %@.";
 "Your Mac apps & files" = "Deine Mac-Apps & Dateien";
-"Your questions, files, and notes never leave this Mac." = "Deine Fragen, Dateien und Notizen verlassen diesen Mac nicht.";
-"Your sign-in stays private on this Mac and is never shared with Pippa." = "Deine Anmeldung bleibt privat auf diesem Mac und wird nie mit Pippa geteilt.";
-"Your sign-in stays private on this Mac." = "Deine Anmeldung bleibt privat auf diesem Mac.";
+"The AI runs on this Mac. Your questions, files, and notes go to no online AI unless you send them there yourself." = "Die KI läuft auf diesem Mac. Deine Fragen, Dateien und Notizen gehen an keine Online-KI, außer du schickst sie selbst dorthin.";
+"Pippa keeps your sign-in on this Mac and uses it only for %@." = "Pippa speichert deine Anmeldung auf diesem Mac und nutzt sie nur für %@.";
+"Your sign-in is kept on this Mac." = "Deine Anmeldung wird auf diesem Mac gespeichert.";
 "%@ connected" = "%@ verbunden";
 "Between" = "Von";
 "Connect an online AI to start" = "Verbinde eine Online-KI zum Starten";
@@ -264,3 +263,5 @@
 "Apps Pippa asked you about. In common apps such as Mail, Notes and Word she reads selected text without asking; in password managers, terminals and remote desktops never." = "Apps, nach denen Pippa dich gefragt hat. In verbreiteten Apps wie Mail, Notizen und Word liest sie markierten Text ohne Nachfrage, in Passwort-Managern, Terminals und Fernsteuerungen nie.";
 "Read selected text in %@" = "Markierten Text in %@ lesen";
 "Off: closed, it never names an event, a file or a search, because others may see your screen. macOS doesn’t tell Pippa when it is shared or recorded." = "Aus: Geschlossen nennt sie keinen Termin, keine Datei und keine Suche, denn andere könnten deinen Bildschirm sehen. macOS sagt Pippa nicht, wann er geteilt oder aufgenommen wird.";
+"Web searches and page visits go online." = "Websuchen und Seitenaufrufe gehen ins Internet.";
+"Pippa keeps your access key on this Mac and uses it only for %@." = "Pippa speichert deinen Zugangsschlüssel auf diesem Mac und nutzt ihn nur für %@.";

@@ -144,6 +144,8 @@ struct Welcome: View {
 
     private var greetingSubtitle: String {
         if !setup.canAnswer {
+            // This Mac can't run the AI: no promise that everything happens here.
+            if setup.lead == .online { return T("Help for your mail, calendar, reminders, photos, and files.", table: "App") }
             return T("Private help for your mail, calendar, reminders, photos, and files — right on this Mac.", table: "App")
         }
         if settingsModel.isRestrictedOnline {

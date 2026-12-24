@@ -67,9 +67,9 @@
 "I can’t find a calendar." = "I can’t find a calendar.";
 "I can’t find a reminders list." = "I can’t find a reminders list.";
 "%@ isn’t responding right now." = "%@ isn’t responding right now.";
-"Please add an API key for this online AI." = "Please add an API key for this online AI.";
+"Please add an access key for this online AI." = "Please add an access key for this online AI.";
 "I’m still busy with something else. Please try again in a moment." = "I’m still busy with something else. Please try again in a moment.";
-"The API key couldn’t be saved to or read from the keychain." = "The API key couldn’t be saved to or read from the keychain.";
+"The access key couldn’t be saved to or read from the keychain." = "The access key couldn’t be saved to or read from the keychain.";
 "Your connected AI didn’t give a valid answer for this task." = "Your connected AI didn’t give a valid answer for this task.";
 "Please enter a secure address (starting with https://) or an address on this Mac, without a user name or password in it." = "Please enter a secure address (starting with https://) or an address on this Mac, without a user name or password in it.";
 "Please connect an online AI first." = "Please connect an online AI first.";

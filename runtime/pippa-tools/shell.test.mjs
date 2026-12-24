@@ -15,7 +15,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const shell = await import("./shell.ts");
-const { sandboxProfile, sandboxedCommand, neededGrants, missingGrants, namedPaths, folderNames, grantAskText, shellTool, places,
+const { sandboxProfile, sandboxedCommand, neededGrants, missingGrants, namedPaths, folderNames, grantAskText, plainDeeds, shellTool, places,
 	SHELL_DECLINED_REASON, NO_SANDBOX_REASON, APP_CONTROL_REASON, developerShims, limitsNote } = shell;
 const here = fileURLToPath(new URL(".", import.meta.url));
 const repo = join(here, "../..");
@@ -142,18 +142,32 @@ test("an indirect denied app executable never solicits a file-write grant", () =
 		'/bin/bash: line 1: /usr/bin/osascript: Operation not permitted', new Set())], []);
 });
 
-test("the question names everyday folders, not paths; the command only under Details", () => {
+test("the question names everyday folders, not paths; the command whole at the end", () => {
 	const paths = namedPaths("sips -s format png ~/Desktop/Fotos/a.heic --out '/Users/renate/Documents/Steuer 2025/a.png' x.png", "/Users/renate/w", "/Users/renate");
 	assert.deepEqual(paths, ["/Users/renate/Desktop/Fotos/a.heic", "/Users/renate/Documents/Steuer 2025/a.png"]);
 	assert.deepEqual(folderNames(paths, "/Users/renate", "de"), ["Schreibtisch/Fotos", "Dokumente/Steuer 2025"]);
 	assert.deepEqual(folderNames(["/Volumes/USB/Fotos/x.jpg", "/Users/renate/.ssh/id"], "/Users/renate", "en"), ["/Volumes/USB"]);
 	const de = grantAskText(new Set(["write"]), "sips …", ["Schreibtisch"], "de");
 	assert.equal(de.title, "Darf Pippa deine Dateien ändern?");
-	assert.match(de.message, /^Für diese Antwort möchte Pippa mit einem Befehl Dateien in Schreibtisch ändern \(vorher legt Pippa Kopien an\)\.\n\nDetails:\nsips …$/);
+	assert.equal(de.message, "Pippa möchte in Schreibtisch Bilder umwandeln oder bearbeiten. Nicht von allen Dateien kann sie vorher eine Kopie anlegen. "
+		+ "Dein Ja gilt für diese ganze Antwort: Pippa kann dann in deinen Ordnern Dateien anlegen und ändern, aber nicht löschen.\n\nBefehl:\nsips …");
+	assert.match(grantAskText(new Set(["write"]), "sed -i '' s/a/b/ x", [], "en", true).message, /^Pippa wants to change files in your folders\. She keeps copies first\. /);
 	assert.equal(grantAskText(new Set(["net"]), "curl", [], "en").title, "May Pippa go online?");
 	// Going online is asked per command, so the question must not promise the rest of the answer.
-	assert.equal(grantAskText(new Set(["net"]), "curl", [], "en").message, "Pippa wants to use this one command to go online.\n\nDetails:\ncurl");
-	assert.equal(grantAskText(new Set(["net"]), "curl", [], "de").message, "Pippa möchte mit diesem einen Befehl ins Internet gehen.\n\nDetails:\ncurl");
+	assert.equal(grantAskText(new Set(["net"]), "curl https://user@Example.org/x", ["Documents/Tax"], "en").message,
+		"Pippa wants to go online with a command. The command names: example.org, Documents/Tax. Your yes covers only this one command.\n\nCommand:\ncurl https://user@Example.org/x");
+	assert.equal(grantAskText(new Set(["net"]), "curl", [], "de").message, "Pippa möchte mit einem Befehl ins Internet gehen. Dein Ja gilt nur für diesen einen Befehl.\n\nBefehl:\ncurl");
+	const long = "echo " + "x".repeat(900);
+	assert.ok(grantAskText(new Set(["write"]), long, [], "en").message.endsWith(long), "the command is never cut");
+});
+
+test("the question names a deed only when every part of the command is known", () => {
+	assert.equal(plainDeeds("cd ~/Desktop && mkdir -p Neu; cp a.pdf Neu/", "en"), "create folders and copy files");
+	assert.equal(plainDeeds('for f in ~/Desktop/*.heic; do sips -s format jpeg "$f" --out "${f%.heic}.jpg" 2>/dev/null; done', "de"), "Bilder umwandeln oder bearbeiten");
+	for (const command of ["ls ~/Desktop", "cp a b; perl x.pl", "cp a b > c", "PATH=/tmp cp a b", "/tmp/cp a b", "mv a b", "rm a", "cp a $(python3 x)", "constructor a"]) {
+		assert.equal(plainDeeds(command, "en"), undefined, command);
+	}
+	assert.deepEqual(folderNames(["/Users/r/Library/Mobile Documents/com~apple~CloudDocs/Brief.pdf"], "/Users/r", "en"), ["iCloud Drive"]);
 });
 
 test("namedPaths resolves relative files in cwd that exist on disk, and filesToKeep resolves symlinks", async () => {

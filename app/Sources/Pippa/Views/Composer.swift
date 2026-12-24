@@ -584,7 +584,7 @@ struct AttachmentStrip: View {
                 }
             }
             if chat.canMakePDF && !chat.isMakingPDF {
-                ActionPill(title: T("One PDF", table: "App"), primary: true) { chat.makePDF() }
+                ActionPill(title: T("Make one PDF", table: "App")) { chat.makePDF() }
                     .help(T("Make one PDF from these files, right here on your Mac", table: "App"))
             }
         }

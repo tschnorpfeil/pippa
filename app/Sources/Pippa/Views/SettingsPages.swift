@@ -404,7 +404,7 @@ struct AISettings: View {
     private var activeServiceName: String { OnlineServiceNames.activeLabel(for: settings.inferenceSettings) }
 
     private var bannerMode: PrivacyModeBanner.Mode {
-        guard usesOnlineAI else { return .localOnly }
+        guard usesOnlineAI else { return .localOnly(web: settings.inferenceSettings.capabilities.local.web) }
         return settings.hasMacAccess
             ? .onlineWithMacAccess(serviceName: activeServiceName)
             : .online(serviceName: activeServiceName)
@@ -844,7 +844,7 @@ struct OptionalCapabilitySettings: View {
         SettingsSection(title: T("What Pippa can use", table: "Settings"),
                         footer: failureState.wrappedValue ?? T("Changes apply from your next question.", table: "Settings")) {
             SettingsRow(title: T("Web search", table: "Settings"),
-                        detail: T("Look things up online when you ask. Pippa always asks first.", table: "Settings")) {
+                        detail: T("Look things up online. Pippa asks before the first search in each conversation.", table: "Settings")) {
                 if showsOnlineWeb {
                     VStack(alignment: .trailing, spacing: Space.xs) {
                         labeledToggle(T("On this Mac", table: "App"), title: T("Web search", table: "Settings"), online: false, \.web)

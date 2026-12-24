@@ -213,10 +213,19 @@ enum TodayPageChecks {
         let now = Calendar.current.date(bySettingHour: 13, minute: 55, second: 0, of: Date()) ?? Date()
         var stranger = CalendarEvent(id: "e", title: "Your account needs attention", start: now.addingTimeInterval(-20 * 3600), end: now.addingTimeInterval(3600), calendar: "Work",
                                      url: "https://accounts.google.com.secure-login-session-4711.evil.example/x")
-        stranger.selfStatus = .pending
-        let day = Day.make(DayFacts(events: .items([stranger]), reminders: .items([]), readAt: now), matters: [], now: now, calendar: .current, language: "de")
-        TodayModel.shared.day.show(.on, day: day)
+        func show(_ status: CalendarEvent.ParticipantStatus) {
+            stranger.selfStatus = status
+            TodayModel.shared.day.show(.on, day: Day.make(DayFacts(events: .items([stranger]), reminders: .items([]), readAt: now), matters: [], now: now, calendar: .current, language: "de"))
+        }
         let button = T("Open Link", table: "Today") + ", " + stranger.title
+        show(.pending)
+        let open = window(DayCard(today: .shared), NSSize(width: 560, height: 300))
+        _ = await holds { elements(in: open).contains { $0.label == stranger.title } }
+        let offered = elements(in: open).map(\.label)
+        open.orderOut(nil); open.contentView = nil
+        check(offered.contains(stranger.title) && offered.contains { $0.contains("noch nicht beantwortet") } && !offered.contains { $0.contains("evil.example") || $0 == button },
+              "an invitation nobody answered has no button and says so")
+        show(.accepted)
         var wrong: [Int] = [], without: [Int] = []
         for width in stride(from: 160, through: 760, by: 24) {
             let window = window(DayCard(today: .shared), NSSize(width: width, height: 300))

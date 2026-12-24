@@ -34,7 +34,9 @@ struct WorkView: View {
             HStack(spacing: 0) {
                 Button { toggle() } label: { header }
                     .buttonStyle(.plain)
-                    .disabled(!canOpen)
+                    // Not `.disabled`: macOS would dim words the person waits for ("Continuing in 42 s").
+                    .allowsHitTesting(canOpen)
+                    .accessibilityRemoveTraits(canOpen ? [] : .isButton)
                     .onHover { hovering in withAnimation(Theme.quick) { hoverState.wrappedValue = hovering && canOpen } }
                     .onAppear { if expandsWork && canOpen { openState.wrappedValue = true } }
                 if showsStarting { startingInfo.transition(.opacity) }
@@ -91,6 +93,7 @@ struct WorkView: View {
 
     /// Opening grows softly; closing is quick, because the conversation below moves up with it.
     private func toggle() {
+        guard canOpen else { return }
         let opening = !open
         withAnimation(opening ? Theme.arrive : Theme.leave) {
             openState.wrappedValue = opening

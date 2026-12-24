@@ -994,7 +994,7 @@ struct IslandPanelView: View {
     @ViewBuilder private func fileActionPill(_ action: IslandFileActions.Action) -> some View {
         switch action {
         case .onePDF:
-            IslandQuickPill(symbol: "doc.richtext", title: T("One PDF", table: "App"), prominent: true) {
+            IslandQuickPill(symbol: "doc.richtext", title: T("Make one PDF", table: "App")) {
                 island.makePDF()
             }
             .help(T("Make one PDF from these files, right here on your Mac", table: "App"))
@@ -1095,7 +1095,6 @@ enum IslandFileActions {
 struct IslandQuickPill: View {
     var symbol: String? = nil
     let title: String
-    var prominent: Bool = false
     let action: () -> Void
     private let hoverState = State(initialValue: false)
 
@@ -1110,16 +1109,10 @@ struct IslandQuickPill: View {
                     .font(.system(size: 12, weight: .medium, design: .rounded))
                     .lineLimit(1)
             }
-            .foregroundStyle(prominent ? Color.white : IslandStyle.white(IslandStyle.primary))
+            .foregroundStyle(IslandStyle.white(IslandStyle.primary))
             .padding(.horizontal, 10)
             .frame(height: 26)
-            .background(
-                Capsule().fill(
-                    prominent
-                        ? IslandStyle.accentFill.opacity(hoverState.wrappedValue ? 0.9 : 1)
-                        : IslandStyle.white(hoverState.wrappedValue ? 0.16 : 0.10)
-                )
-            )
+            .background(Capsule().fill(IslandStyle.white(hoverState.wrappedValue ? 0.16 : 0.10)))
             .contentShape(Capsule())
             .fixedSize()
         }

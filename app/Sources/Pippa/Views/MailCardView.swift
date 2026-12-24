@@ -305,15 +305,12 @@ struct MailDraftCardView: View {
 
     private var actions: some View {
         HStack(spacing: Space.s) {
+            // The draft is in Mail already: it goes on there. Only a text Mail did not take is copied first.
+            if !needsPaste { ActionPill(title: T("Open in Mail", table: "Views"), primary: true) { openInMail() } }
             if !card.body.isEmpty {
-                ActionPill(title: copied ? T("Copied", table: "Views") : T("Copy text", table: "Views"),
-                           primary: needsPaste) {
-                    copyBody()
-                }
+                ActionPill(title: copied ? T("Copied", table: "Views") : T("Copy text", table: "Views"), primary: needsPaste) { copyBody() }
             }
-            ActionPill(title: T("Open in Mail", table: "Views")) {
-                openInMail()
-            }
+            if needsPaste { ActionPill(title: T("Open in Mail", table: "Views")) { openInMail() } }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, Space.card)

@@ -72,7 +72,7 @@
 "Your Mac will ask you in a moment." = "Dein Mac fragt dich gleich.";
 "Your PDF is ready" = "Dein PDF ist fertig";
 "One PDF" = "Ein PDF";
-"Make one PDF" = "Mach ein PDF daraus";
+"Make one PDF" = "Ein PDF daraus machen";
 "Make one PDF from these files, right here on your Mac" = "Macht aus diesen Dateien ein PDF, direkt auf deinem Mac";
 "%lld steps" = "%lld Schritte";
 "1 step" = "1 Schritt";
@@ -335,7 +335,7 @@
 "Current Reminders" = "Offene Erinnerungen";
 "Downloading Pippa’s AI" = "Pippas KI wird geladen";
 "Downloading Pippa’s private AI" = "Pippas private KI wird geladen";
-"Everything stays on your Mac. No account needed." = "Alles bleibt auf deinem Mac. Kein Konto nötig.";
+"The AI runs on your Mac. No account needed." = "Die KI läuft auf deinem Mac. Kein Konto nötig.";
 "Explain this document in plain words, what I need to do, and any deadlines." = "Erklär mir dieses Dokument in einfachen Worten, was ich tun muss und welche Fristen gelten.";
 "Files from Finder…" = "Dateien aus dem Finder …";
 "Finish setting up Pippa’s AI to chat." = "Richte Pippas KI fertig ein, um zu chatten.";
@@ -411,3 +411,4 @@
 "%lld read or changed" = "%lld gelesen oder geändert";
 "Result" = "Ergebnis";
 "Panel" = "Seitenbereich";
+"Help for your mail, calendar, reminders, photos, and files." = "Hilfe für Mail, Kalender, Erinnerungen, Fotos und Dateien.";

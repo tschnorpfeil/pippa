@@ -335,7 +335,7 @@
 "Current Reminders" = "Current Reminders";
 "Downloading Pippa’s AI" = "Downloading Pippa’s AI";
 "Downloading Pippa’s private AI" = "Downloading Pippa’s private AI";
-"Everything stays on your Mac. No account needed." = "Everything stays on your Mac. No account needed.";
+"The AI runs on your Mac. No account needed." = "The AI runs on your Mac. No account needed.";
 "Explain this document in plain words, what I need to do, and any deadlines." = "Explain this document in plain words, what I need to do, and any deadlines.";
 "Files from Finder…" = "Files from Finder…";
 "Finish setting up Pippa’s AI to chat." = "Finish setting up Pippa’s AI to chat.";
@@ -411,3 +411,4 @@
 "%lld read or changed" = "%lld read or changed";
 "Result" = "Result";
 "Panel" = "Panel";
+"Help for your mail, calendar, reminders, photos, and files." = "Help for your mail, calendar, reminders, photos, and files.";

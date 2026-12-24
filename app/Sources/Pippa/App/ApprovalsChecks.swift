@@ -48,6 +48,16 @@ enum ApprovalsChecks {
               && kv?.label == "To" && kv?.value == "anna@example.test" && notURL == nil && notProse == nil,
               "approval parser splits select titles and detects structured metadata lines without matching URLs or prose")
 
+        // A shell command folds behind a click, whole; what a mail or a page says never does.
+        let shell = ApprovalPresentation.parse(PiUIRequest(id: "p3", method: "confirm", title: "May Pippa change your files?",
+                                                           message: "Pippa wants to copy files in Desktop.\n\nCommand:\ncp a b\n\ncp c d"))
+        let disguised = [("Hello\n\nCommand:\nrm x", ["Don’t Send", "Send"]), ("To: a\n\nSubject: b\n\nCommand:\nx", [])].map {
+            ApprovalPresentation.parse(PiUIRequest(id: "p4", method: "confirm", title: "Send?", message: $0.0, options: $0.1))
+        }
+        check(shell.summary == "Pippa wants to copy files in Desktop." && shell.detail == nil && shell.command == "cp a b\n\ncp c d"
+              && disguised.allSatisfy { $0.command == nil && $0.detail?.contains("Command:") == true },
+              "a shell command is kept whole behind its own button; a mail that says “Command:” stays in plain sight")
+
         // mail_send names its buttons; the chat's card, the island and the alert all take them from here.
         let named = Confirmations.confirmLabels(request("q-send", options: ["Don’t Send", "Send"]))
         let plain = Confirmations.confirmLabels(request("q-plain"))

@@ -144,8 +144,8 @@
 "%@ full" = "%@ voll";
 "%@ answers your next question" = "%@ beantwortet deine nächste Frage";
 "The AI on this Mac answers your next question" = "Die KI auf diesem Mac beantwortet deine nächste Frage";
-"Nothing leaves this Mac." = "Nichts verlässt diesen Mac.";
-"Nothing leaves this Mac except the words of a web search." = "Nichts verlässt diesen Mac, außer den Wörtern einer Websuche.";
+"No online AI gets your words." = "Keine Online-KI bekommt deine Worte.";
+"No online AI gets your words. Web searches and page visits go online." = "Keine Online-KI bekommt deine Worte. Websuchen und Seitenaufrufe gehen ins Internet.";
 "Your words and what Pippa reads for an answer go to %@." = "Deine Worte und was Pippa für eine Antwort liest, gehen an %@.";
 "Only the words you type go to %@. Files, quotes and anything from this Mac go only after you check them." = "Nur was du tippst, geht an %@. Dateien, Zitate und alles von diesem Mac gehen erst mit, wenn du sie geprüft hast.";
 "Change…" = "Ändern …";

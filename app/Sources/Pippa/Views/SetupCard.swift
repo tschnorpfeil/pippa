@@ -55,7 +55,7 @@ struct SetupCard: View {
                 }
             case .askDownload(let bytes):
                 VStack(alignment: .leading, spacing: Space.xs) {
-                    Text(T("Everything stays on your Mac. No account needed.", table: "App"))
+                    Text(T("The AI runs on your Mac. No account needed.", table: "App"))
                         .foregroundStyle(Theme.ink2)
                         .fixedSize(horizontal: false, vertical: true)
                     Text(T("One-time download of %1$@ (%2$@).", table: "App",
