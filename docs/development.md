@@ -84,7 +84,9 @@ item before the card and again after it. `AppUseTextResolving` is the one place 
 removes released values from everything read later. `AppUsePresenter` draws the frame, keeps it on the window and watches
 for the person's own events. An answer may use the tool 60 times (`APP_CALLS` in `pippa-assist.ts`), counted apart from the
 other tools; then the chat says so and offers **Continue**. Limits and loop brake reset on `before_agent_start`, once per
-message of the person: Pi sends `agent_start` again inside one answer after a rate limit or a compaction. The declaration costs 648 bytes and only while the switch is on.
+message of the person: Pi sends `agent_start` again inside one answer after a rate limit or a compaction. The declaration costs
+610 bytes and only while the switch is on. A `tell` names at most the app; what the app wrote stands on a card between
+quotation marks (`AppUseText.cited`).
 
 `scripts/check-app-use.sh` proves the guards in a real window, in a test app of its own (`scripts/app-use-test/`). It needs an
 unlocked screen and hands off the keyboard: [check-app-use.md](check-app-use.md). `PippaChecks` runs the same guards
