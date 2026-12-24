@@ -13,7 +13,31 @@ public struct CleanMarkup {
     public static func svg(_ source: String) -> String? {
         var work = CleanMarkup()
         guard let root = Reader.read(source), root.name.lowercased() == "svg", root.isSVG, case .element(let clean)? = try? work.clean(root), !work.isLess else { return nil }
-        return write(clean, xml: true, isRoot: true)
+        let file = write(clean, xml: true, isRoot: true)
+        return seen(in: source) == seen(in: file) ? file : nil
+    }
+
+    /// The words and the shapes of a drawing, counted straight from its text: a second look, apart from the reader and its lists.
+    private static func seen(in text: String) -> [String] {
+        let rest = #"(?:"[^"]*"|'[^']*'|[^'">])*"#
+        func replace(_ text: String, _ pattern: String, _ change: (NSTextCheckingResult, NSString) -> String) -> String {
+            let whole = text as NSString, result = NSMutableString(string: text)
+            for match in try! NSRegularExpression(pattern: pattern, options: [.caseInsensitive, .dotMatchesLineSeparators]).matches(in: text, range: NSRange(location: 0, length: whole.length)).reversed() {
+                result.replaceCharacters(in: match.range, with: change(match, whole))
+            }
+            return result as String
+        }
+        var shapes: [String] = []
+        var words = replace(text, #"<!\[CDATA\[(.*?)\]\]>|<!--.*?-->|<\?.*?\?>|<!doctype[^>]*>"#) { $0.range(at: 1).location == NSNotFound ? "" : escape($1.substring(with: $0.range(at: 1))) }
+        // Nobody sees what is in these.
+        words = replace(words, "<((?:[a-z][\\w.-]*:)?(?:script|style|metadata|title|desc))\\b\(rest)(?<!/)>.*?</\\1\\s*>") { _, _ in "" }
+        words = replace(words, "<(/?)(?:[a-z][\\w.-]*:)?([a-z][\\w.-]*)\(rest)>") {
+            let name = $1.substring(with: $0.range(at: 2)).lowercased()
+            if $0.range(at: 1).length == 0, drawn[name] != nil, !["title", "desc", "style"].contains(name) { shapes.append(name) }
+            return ""
+        }
+        let plain = CFXMLCreateStringByUnescapingEntities(nil, words as CFString, nil) as String? ?? words
+        return [plain.filter { !$0.isWhitespace }] + shapes.sorted()
     }
 
     /// The `<body>` of a page as the web view that showed it read it (`ArtifactPage.tree`).
@@ -42,11 +66,8 @@ public struct CleanMarkup {
         fePointLight feSpecularLighting feSpotLight feTile feTurbulence
         """).map { ($0.lowercased(), $0) })
 
-    /// What draws or moves and has no place above: without it the file shows less.
-    private static let shown = words("""
-        feimage animate animatetransform animatemotion animatecolor set discard tref altglyph glyph font solidcolor hatch meshgradient mesh video audio
-        canvas iframe
-        """)
+    /// Nobody sees these. Without anything else that has no place above, the file shows less.
+    private static let silent = words("script metadata view cursor color-profile")
 
     private static let drawnAttributes = Dictionary(uniqueKeysWithValues: words("""
         id class lang role x y z x1 y1 x2 y2 cx cy r rx ry fx fy fr dx dy width height viewBox preserveAspectRatio d points pathLength transform rotate
@@ -110,6 +131,12 @@ public struct CleanMarkup {
         var name: String, isSVG: Bool
         var attributes: [String: String]
         var children: [Node]
+        /// From a file of its own (`Reader`), and neither SVG nor text: `hasPrefix` "sodipodi:namedview".
+        var isForeign = false, hasPrefix = false
+        /// Nothing of it could be on screen.
+        var isEmpty: Bool {
+            hasPrefix && children.allSatisfy { switch $0 { case .text(let text): text.allSatisfy(\.isWhitespace); case .element(let inner): inner.isForeign && inner.isEmpty } }
+        }
     }
     indirect enum Node { case text(String), element(Element) }
     private struct Refused: Error {}
@@ -121,7 +148,7 @@ public struct CleanMarkup {
         if element.isSVG {
             if name == "foreignobject" { throw Refused() }
             guard let own = Self.drawn[name] else {
-                if Self.shown.contains(name) { isLess = true }
+                if !Self.silent.contains(name) { isLess = true }
                 return nil
             }
             var clean = Element(name: own, isSVG: true, attributes: [:], children: [])
@@ -136,6 +163,8 @@ public struct CleanMarkup {
             clean.children = try name == "style" ? sheet(element) : children(element)
             return .element(clean)
         }
+        // In a drawing: what a drawing program keeps for itself has a name of its own and no words.
+        if element.isForeign { if !element.isEmpty { isLess = true }; return nil }
         if Self.unseen.contains(name) { return nil }
         guard Self.written.contains(name) else { return .inner(try children(element)) }
         var clean = Element(name: name, isSVG: false, attributes: [:], children: [])
@@ -314,7 +343,7 @@ public struct CleanMarkup {
                 return cut.count == 2 ? (cut[0], cut[1]) : (nil, name)
             }
             let own = parts(name), space = scope[own.space ?? ""] ?? (own.space == nil ? Self.svg : "")
-            var element = Element(name: own.name, isSVG: space == Self.svg, attributes: [:], children: [])
+            var element = Element(name: own.name, isSVG: space == Self.svg, attributes: [:], children: [], isForeign: space != Self.svg, hasPrefix: own.space != nil)
             for (key, value) in attributes where !key.hasPrefix("xmlns") {
                 let key = parts(key)
                 switch key.space {
@@ -330,7 +359,7 @@ public struct CleanMarkup {
         func parser(_ parser: XMLParser, didEndElement name: String, namespaceURI: String?, qualifiedName: String?) {
             guard let done = stack.popLast() else { return refuse(parser) }
             scopes.removeLast()
-            if stack.isEmpty { root = done } else if done.isSVG { stack[stack.count - 1].children.append(.element(done)) }
+            if stack.isEmpty { root = done } else { stack[stack.count - 1].children.append(.element(done)) }
         }
 
         func parser(_ parser: XMLParser, foundCharacters text: String) { if !stack.isEmpty { stack[stack.count - 1].children.append(.text(text)) } }
