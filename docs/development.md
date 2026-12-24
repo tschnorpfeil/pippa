@@ -75,13 +75,16 @@ whose route may use Mac tools; without it the tool is neither listed nor known. 
 rules are pure code in `app/Sources/PippaCore/ComputerUse/`: `AppUseWalk` (the bounded element list), `AppUseRules` (what
 a yes for the answer covers, everything else asks), `AppUseRules+Apps` (apps she never uses, by bundle ID and by what the
 bundle declares), `AppUseSession` (refs and what was allowed in this answer). The yes for the answer is an allow list
-(`AppUseRules.covers`); the word list only makes the warning on a card stronger. Only `SystemAppOperator` talks to macOS,
+(`AppUseRules.covers`). Menu commands are told by the action behind them (`AXIdentifier`, such as `copy:`), never by their
+title, and `AppUseSession.undos` counts how often Undo may run without a card. Tabs and disclosure triangles with a word
+from the word list ask too; elsewhere that list only makes the warning on a card stronger. Only `SystemAppOperator` talks to macOS,
 behind `AppOperating`, and inside it only `Hand` acts: it asks right before every action whether Stop or a pause came in
 between. Checks use `DemoAppOperator`. The tool (`PippaMCPAppUse.swift`) compares app, window, element, row, value and menu
 item before the card and again after it. `AppUseTextResolving` is the one place that releases a value for a field and
 removes released values from everything read later. `AppUsePresenter` draws the frame, keeps it on the window and watches
 for the person's own events. An answer may use the tool 60 times (`APP_CALLS` in `pippa-assist.ts`), counted apart from the
-other tools; then the chat says so and offers **Continue**. The declaration costs 648 bytes and only while the switch is on.
+other tools; then the chat says so and offers **Continue**. Limits and loop brake reset on `before_agent_start`, once per
+message of the person: Pi sends `agent_start` again inside one answer after a rate limit or a compaction. The declaration costs 648 bytes and only while the switch is on.
 
 `scripts/check-app-use.sh` proves the guards in a real window. It builds an invented app (`scripts/app-use-test/`), drives
 only that one through `SystemAppOperator` and prints PASS or FAIL per guard. It needs an unlocked screen and Accessibility

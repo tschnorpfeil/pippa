@@ -72,8 +72,8 @@ A few more things she can do when you ask:
   the text its window hands to macOS Accessibility, read only, after you allow it.
 - **Working in other apps.** Off by default, under Settings → Permissions. "Put these three numbers into the open Numbers
   table": she fills in fields, presses buttons and chooses menu items, one visible step at a time. She asks before she
-  starts. If you allow the app for the answer, filling in and choosing need no further question, and every other button
-  still does. She never touches passwords and stops when you press Esc.
+  starts. If you allow the app for the answer, filling in fields and selecting rows need no further question. Buttons,
+  pop-up menus and other commands still do. She never touches passwords and stops when you press Esc.
 - **Remembering.** Tell her a fact about yourself, such as your doctor's name, and she keeps it for later
   conversations. Ask her to forget it, and it's gone. She never keeps account, card or ID numbers or passwords.
 

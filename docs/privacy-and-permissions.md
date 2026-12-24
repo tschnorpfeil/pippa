@@ -158,11 +158,14 @@ Instead of the App Sandbox, Pippa has her own controls:
 - **Other apps only if you turn it on.** With **Let Pippa use other apps** in Settings → Permissions she can work in
   ordinary Mac apps. It is off by default, and while it is off the AI doesn't even know the tool. When it is on:
   - She asks before she first looks at an app in an answer. You can allow only looking, one step, or the app for this
-    answer. That last yes covers only this: filling in plain fields, choosing in lists, tables, tabs and pop-up menus,
-    scrolling, unfolding, and a few harmless commands such as Copy, Find or Next page.
-  - Every other button, menu command, checkbox, link and key asks each time, also in an app you allowed. So does
-    replacing longer text, anything in a dialog and anything without a name. The card says why, and for a button in a
-    table it says which row.
+    answer. That last yes covers only this: filling in plain fields, selecting rows and cells in lists and tables,
+    scrolling, opening a tab or a disclosure triangle, and the menu commands Copy, Find, Select All and Zoom. Undo is
+    covered only as often as she changed something in that app in this answer, so it can't take back your own work.
+  - Every button, every other menu command, checkbox, choice in a pop-up menu, link and key asks each time, also in an app
+    you allowed. So do replacing longer text, tabs whose name sounds like sharing or signing out, and formulas: a formula
+    in a table can send the content of other cells to a website. The title of the card says what happens, such as
+    "Turn on “Play sounds” in Numbers?". Below it stands the window, for a button in a table the row, and a reason where
+    there is a special one.
   - A name is only what the app says. A button may do more than its name on the card tells you.
   - She does exactly what the card said or nothing. If the window, the row, the switch or the menu command is another one
     by the time you answer, she looks again and asks again.
@@ -172,7 +175,8 @@ Instead of the App Sandbox, Pippa has her own controls:
   - You see a frame around what she uses and one line with what she does. Stop or Esc ends it, also in the middle of a
     step. If you use the mouse or keyboard in that app, she waits until you press Continue. Nothing runs while your Mac
     is locked.
-  - After 60 looks and steps in one answer she stops, says so, and goes on only when you press Continue. A step whose
+  - After 60 looks and steps in one answer she stops, says so, and goes on only when you press Continue. A pause for an
+    online AI's rate limit doesn't start the count again. A step whose
     result she couldn't check is not repeated before she has looked again.
   - She uses the control's own Accessibility action. She never moves the pointer or clicks at a point on the screen.
   - The AI that answers you gets the text of the window, so with an online AI that has Mac access it leaves your Mac.
