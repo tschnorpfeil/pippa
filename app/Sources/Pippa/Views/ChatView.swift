@@ -10,7 +10,6 @@ struct ChatView: View {
     private let searchState = State(initialValue: "")
     @ObservedObject private var dropFeedback = DropFeedback.chat
     @ObservedObject private var panel = SidePanelModel.shared
-    @ObservedObject private var artifacts = SidePanelModel.shared.artifacts
     /// Hidden on a brand-new first run, so Setup feels spacious and calm, and while the open panel needs its room.
     private let columnVisibilityState: State<NavigationSplitViewVisibility>
     /// The list was hidden here, not by the person: it comes back by itself.
@@ -22,6 +21,8 @@ struct ChatView: View {
     /// Stable presenter for the routine editor sheet so `@Environment(\.openRoutineEditor)` stays `Equatable`
     /// across streaming tokens and never invalidates `MessageView.equatable()`.
     @StateObject private var editorPresenter = RoutineEditorPresenter()
+    /// Checks count here how often the window draws itself again.
+    static var redrawnForCheck: (@MainActor () -> Void)?
 
     /// `showingForYou`: snapshots start on "For You".
     init(chat: ChatModel, setup: SetupModel, showingForYou: Bool = false) {
@@ -42,6 +43,7 @@ struct ChatView: View {
     private var title: String { showingForYou ? T("For You", table: "App") : chat.current?.title ?? "Pippa" }
 
     var body: some View {
+        let _ = Self.redrawnForCheck?()
         NavigationSplitView(columnVisibility: columnVisibilityState.projectedValue) {
             Sidebar(chat: chat, setup: setup, search: searchState.projectedValue, showingForYou: forYouState.projectedValue)
                 .navigationSplitViewColumnWidth(min: 200, ideal: Layout.sidebarIdeal, max: 340)
@@ -65,10 +67,12 @@ struct ChatView: View {
                 WindowTitle(text: title, leading: columnVisibilityState.wrappedValue == .detailOnly ? 144 : Layout.gutter,
                             trailing: shownTab == nil ? 88 : Layout.gutter)
             }
-            .inspector(isPresented: Binding(get: { shownTab != nil }, set: { if !$0 { panel.close() } })) {
+            // SwiftUI also says `false` when the panel hides by itself (⌘N, a conversation without this tab). That closes
+            // nothing: only a panel on screen can be closed.
+            .inspector(isPresented: Binding(get: { shownTab != nil }, set: { if !$0, shownTab != nil { panel.close() } })) {
                 let limit = SidePanelModel.limit(window: windowWidth)
                 SidePanel(model: panel, chat: chat, setup: setup, tab: shownTab ?? panel.tab, limit: limit)
-                    .inspectorColumnWidth(min: SidePanelModel.minWidth, ideal: min(panel.width, limit), max: SidePanelModel.maxWidth)
+                    .inspectorColumnWidth(min: SidePanelModel.minWidth, ideal: min(panel.width, limit), max: limit)
                     .toolbar {
                         // At the trailing end, so both sit above the panel however wide it is.
                         ToolbarSpacer(.flexible)
@@ -128,7 +132,7 @@ struct ChatView: View {
     }
 
     private var panelButton: some View {
-        let count = shownTab == nil ? contextCount : 0
+        let count = shownTab == .details ? 0 : contextCount
         return Button { panel.toggle(shown: shownTab, offered: offeredTabs) } label: {
             // The count stands beside the symbol: over its corner the bar's round glass cut it off.
             HStack(spacing: Space.xs) {
@@ -168,7 +172,7 @@ struct ChatView: View {
         panel.close()
     }
 
-    /// What the latest answer read and did: shown on the panel button while the panel is closed.
+    /// What the latest answer read and did: shown on the panel button unless Details lists it.
     private var contextCount: Int {
         guard !showingForYou, let answer = chat.current?.messages.last(where: { $0.role == .assistant }) else { return 0 }
         return (answer.sources?.count ?? 0) + answer.receipts.count

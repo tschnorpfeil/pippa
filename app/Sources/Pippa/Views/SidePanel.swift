@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import Observation
 import PippaCore
 import SwiftUI
 
@@ -46,7 +47,7 @@ final class SidePanelModel: ObservableObject {
     /// The artifact the Artifact tab shows; without one in this conversation, the conversation's latest.
     @Published private(set) var artifactID: String?
     /// How wide the person left the panel; the same for every tab, so changing tabs moves nothing.
-    private(set) var width: CGFloat
+    @Published private(set) var width: CGFloat
 
     let browser: WKBrowserSession
     let artifacts: ArtifactRegistry
@@ -85,7 +86,8 @@ final class SidePanelModel: ObservableObject {
     func close() {
         coveredTab = nil
         isOpen = false
-        defaults?.set(false, forKey: "contextPanel")
+        // Closing a page says nothing about Details: whoever keeps it open finds it again.
+        if tab != .browser { defaults?.set(false, forKey: "contextPanel") }
         if browser.isOpen { browser.isOpen = false }
     }
 
@@ -180,26 +182,49 @@ struct PanelArtifact: Identifiable {
     var content: (@MainActor () -> AnyView)?
 }
 
-/// The artifacts the panel knows, oldest first.
+/// The artifacts the panel knows, oldest first. A view that reads `items(in:)` while it draws is drawn again when
+/// something changes in that conversation, and only then: other conversations fill theirs in the background.
 @MainActor
-final class ArtifactRegistry: ObservableObject {
+final class ArtifactRegistry {
     static let shared = ArtifactRegistry()
-    @Published private(set) var items: [PanelArtifact] = []
+    private(set) var items: [PanelArtifact] = []
+    private var revisions: [String: Revision] = [:]
+
+    /// What the views of one conversation observe.
+    @Observable
+    final class Revision { var number = 0 }
 
     func register(_ item: PanelArtifact) {
+        let before = self.item(item.id)?.conversation
         if let index = items.firstIndex(where: { $0.id == item.id }) { items[index] = item } else { items.append(item) }
+        changed(item.conversation)
+        if before != item.conversation { changed(before) }
     }
 
-    func remove(_ id: String) { items.removeAll { $0.id == id } }
+    func remove(_ id: String) {
+        guard let item = item(id) else { return }
+        items.removeAll { $0.id == id }
+        changed(item.conversation)
+    }
 
     /// Drops what belonged to a deleted conversation.
-    func forgetConversation(_ id: String) { items.removeAll { $0.conversation == id } }
+    func forgetConversation(_ id: String) {
+        items.removeAll { $0.conversation == id }
+        changed(id)
+        revisions[id] = nil
+    }
 
     func item(_ id: String) -> PanelArtifact? { items.first { $0.id == id } }
 
     func items(in conversation: String?) -> [PanelArtifact] {
         guard let conversation else { return [] }
+        if revisions[conversation] == nil { revisions[conversation] = Revision() }
+        _ = revisions[conversation]?.number
         return items.filter { $0.conversation == conversation }
+    }
+
+    private func changed(_ conversation: String?) {
+        if let conversation { revisions[conversation]?.number += 1 }
     }
 }
 
@@ -216,7 +241,10 @@ struct SidePanel: View {
         Group {
             switch tab {
             case .details: ContextPanel(chat: chat, setup: setup)
-            case .artifact: ArtifactPanel(artifact: model.artifact(in: chat.currentID))
+            case .artifact:
+                let artifact = model.artifact(in: chat.currentID)
+                // Each artifact has a view of its own: what one scrolled or selected never shows up in the next.
+                ArtifactPanel(artifact: artifact).id(artifact?.id)
             case .browser:
                 BrowserPanelView(browser: model.browser, suggestion: browserSuggestion, conversation: chat.currentID) { key in
                     // A tab belongs to its conversation: choosing it opens that conversation, which shows the tab.
@@ -225,7 +253,9 @@ struct SidePanel: View {
                 }
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // No height of its own: asked for its least size, a text that never shortens reports one letter per line, and the
+        // window's content grew by that, with the composer below the edge.
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top)
         .background(Theme.sideTint)
         .background { PanelWidth(wanted: min(model.width, limit)) { model.remember(width: $0, limit: limit) } }
     }
@@ -239,9 +269,9 @@ struct SidePanel: View {
     }
 }
 
-/// Keeps the inspector's column at the width the person chose, or what a small window leaves of it: SwiftUI takes
-/// `inspectorColumnWidth` only when the column is made. Reports a width only while the person drags the edge, so a panel
-/// sliding in is never mistaken for a choice.
+/// Keeps the inspector's column at the width the person chose, or what a small window leaves of it: SwiftUI takes the
+/// ideal of `inspectorColumnWidth` only when the column is made. Reports a width only while the person drags the edge,
+/// so a panel sliding in is never mistaken for a choice.
 private struct PanelWidth: NSViewRepresentable {
     var wanted: CGFloat
     var dragged: (CGFloat) -> Void
@@ -281,9 +311,11 @@ private struct PanelWidth: NSViewRepresentable {
 
         /// Columns also move while the panel slides in and while the window changes its size; the person's drag is the
         /// one that follows the pointer.
+        private var isDragged: Bool { NSApp.currentEvent?.type == .leftMouseDragged && window?.inLiveResize == false }
+
         @objc private func columnsMoved() {
             guard !setting else { return }
-            if NSApp.currentEvent?.type == .leftMouseDragged, window?.inLiveResize == false {
+            if isDragged {
                 if let column { dragged(column.view.frame.width) }
             } else {
                 keepAfterwards()
@@ -304,6 +336,8 @@ private struct PanelWidth: NSViewRepresentable {
             // After this update: the split view is in the middle of its own layout now.
             DispatchQueue.main.async { [weak self] in
                 guard let self, let split, let column, !column.view.isHidden, abs(column.view.frame.width - wanted) >= 1 else { return }
+                // The pointer is ahead of what it wanted a moment ago.
+                guard !isDragged else { return keepAfterwards() }
                 setting = true
                 split.setPosition(split.bounds.width - wanted, ofDividerAt: column.divider)
                 setting = false

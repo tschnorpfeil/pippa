@@ -21,7 +21,13 @@ extension SnapshotArea {
                 WKBrowserSession.shared.showHandoff("Bitte melde dich hier an. Pippa sieht dein Passwort nie.", conversation: "c1")
             },
             .chat("panel-compact", width: 1000, panel: .details) { chat.showSample(Snapshots.sampleConversations(), current: "c1", answering: false) },
-            .chat("panel-smallest", width: 640, panel: .browser) { chat.showSample(Snapshots.sampleConversations(), current: "c1", answering: false) },
+            // The lowest window there is: Details scrolls, the composer stays whole.
+            .chat("panel-short", width: 640, height: 460, panel: .details) { chat.showSample(Snapshots.sampleConversations(), current: "c1", answering: false) },
+            // All three tabs and the button's count above the narrowest panel.
+            .chat("panel-smallest", width: 640, panel: .browser) {
+                chat.showSample(Snapshots.sampleConversations(), current: "c1", answering: false)
+                ArtifactRegistry.shared.register(PanelArtifact(id: "a1", title: "Nebenkosten pro Jahr", symbol: "chart.bar", conversation: "c1"))
+            },
         ]
     }
 }
