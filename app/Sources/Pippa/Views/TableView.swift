@@ -154,6 +154,8 @@ struct TableView: View {
 
     private let widthState = State<CGFloat?>(initialValue: nil)
     private let expandedState = State(initialValue: false)
+    /// Too wide, and not scrolled to its last column.
+    private let hasMoreState = State(initialValue: true)
 
     static let shownRows = 25
     private var width: CGFloat { widthState.wrappedValue ?? (island ? 340 : large ? 600 : Layout.column) }
@@ -165,6 +167,16 @@ struct TableView: View {
             Group {
                 if whole > width + 1 {
                     ScrollView(.horizontal) { content(widths, width: whole) }.scrollIndicators(.automatic)
+                        .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.x + $0.containerSize.width < $0.contentSize.width - 4 }
+                            action: { _, more in hasMoreState.wrappedValue = more }
+                        // Fades out where more columns follow: the edge may fall exactly between two of them.
+                        .mask {
+                            HStack(spacing: 0) {
+                                Rectangle()
+                                LinearGradient(colors: [.black, .black.opacity(0.1)], startPoint: .leading, endPoint: .trailing)
+                                    .frame(width: hasMoreState.wrappedValue ? 36 : 0)
+                            }
+                        }
                 } else {
                     content(widths, width: whole)
                 }
