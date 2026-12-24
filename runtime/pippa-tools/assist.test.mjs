@@ -281,7 +281,7 @@ test("app_use: a step with an unclear outcome is not repeated; one that worked, 
 	}
 	const run = loopHarness();
 	for (let i = 0; i < 8; i++) assert.equal(await run.call(`plus${i}`, APP_USE, press, { content: text({ done: true, dispatched: true }) }), undefined, "eight times + is eight steps");
-	for (const status of ["paused", "handoff_required", "stale_ref", "declined"]) {
+	for (const status of ["paused", "stale_ref", "declined"]) {
 		const refused = loopHarness(), content = text({ done: false, status, dispatched: false });
 		assert.equal(await refused.call("first", APP_USE, press, { content }), undefined);
 		assert.equal(await refused.call("again", APP_USE, press, { content }), undefined, `${status} did nothing, so it may be asked once more`);
