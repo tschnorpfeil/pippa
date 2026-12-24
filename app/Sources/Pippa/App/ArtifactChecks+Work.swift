@@ -43,6 +43,8 @@ extension ArtifactChecks {
              "<svg viewBox='0 0 400 160'><style>.t{font:16px sans-serif;fill:#333}.l{stroke:#333;stroke-width:2}</style><line class='l' x1='20' y1='120' x2='380' y2='120'/><text class='t' x='40' y='86'>Achse mit Beschriftung</text></svg>"),
             ("drawn in white for a dark page", .svg, "dark",
              "<svg viewBox='0 0 400 160'><text x='40' y='86' \(text) fill='white'>Weiß auf nichts</text><line x1='20' y1='120' x2='380' y2='120' stroke='#ddd' stroke-width='2'/></svg>"),
+            ("uncoloured bars beside a key in a light box", .svg, "card",
+             "<svg viewBox='0 0 400 160'><rect x='30' y='60' width='40' height='90'/><rect x='90' y='30' width='40' height='120'/><rect x='200' y='20' width='180' height='50' fill='#f4f4f4' stroke='#ccc'/><rect x='215' y='35' width='20' height='20'/><text x='245' y='51' \(text)>Umsatz</text></svg>"),
             ("a table with borders", .html, "dark",
              "<table border='1'><tr><th>Firma</th><th>Preis</th></tr><tr><td>Müller</td><td>1.240 €</td></tr></table>"),
             ("a table with light heads and grey text", .html, "card",
@@ -177,7 +179,9 @@ extension ArtifactChecks {
         let chart = "{\"type\":\"bar\",\"title\":\"Kosten\",\"unit\":\"€\",\"labels\":[\"A\",\"B\"],\"series\":[{\"name\":\"S\",\"values\":[1,2.5]}]}"
         let draft = "An: Anna <anna@example.org>\nBetreff: Hallo\n\nErster Text"
         var answer = ChatMessage(role: .assistant, text: "## Übersicht\n\n```html\n\(hostile)\n```\n\n\(table)\n\n```chart\n\(chart)\n```\n\n```draft\n\(draft)\n```\n\n- [x] fertig")
-        answer.drafts = [DraftEdit(block: 4, source: draft, to: "Anna <anna@example.org>", subject: "Hallo", body: "Zweiter Text")]
+        let edit = DraftEdit(block: 4, source: draft, to: "Anna <anna@example.org>", subject: "Hallo", body: "Zweiter Text")
+        answer.text = MarkdownBlock.replaceDraft(4, with: edit.written, in: answer.text)?.text ?? ""
+        answer.drafts = [edit]
         NSApp.appearance = NSAppearance(named: .darkAqua)
         defer { NSApp.appearance = nil }
         let pdf = await attempt { try await ArtifactExport(answer: answer, title: "Test").data(.pdf) }
@@ -291,8 +295,8 @@ extension ArtifactChecks {
         if let editor = editors.first {
             editor.insertText("Neuer Anfang. ", replacementRange: NSRange(location: 0, length: 0))
             let both = await stage.holds { editors.count == 2 && editors.allSatisfy { $0.string == "Neuer Anfang. Erster Text" } }
-            check(both && chat.current?.messages[1].drafts?.first?.body == "Neuer Anfang. Erster Text" && text.contains("\n\nErster Text"),
-                  "a draft is corrected in place, in the answer and in the panel alike; the first version stays in the answer")
+            check(both && chat.current?.messages[1].drafts?.first?.body == "Neuer Anfang. Erster Text" && text.contains("\n\nNeuer Anfang. Erster Text\n```")
+                  && chat.current?.messages[1].drafts?.first?.source == draft, "a draft is corrected in place, in the answer and in the panel alike; its first wording is kept beside it")
         } else { check(false, "the draft has an editor in the answer and in the panel (\(editors.count))") }
 
         // What a restart finds.

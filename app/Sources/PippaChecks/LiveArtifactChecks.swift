@@ -5,7 +5,7 @@ import PippaCore
 
 /// Tables, checklists, drafts and versions a person works with in an answer, and what leaves Pippa as a document.
 func runLiveArtifactChecks() {
-    func table(_ header: [String], _ rows: [[String]]) -> LiveTable { LiveTable(DocumentTable(header: header, rows: rows)) }
+    func table(_ header: [String], _ rows: [[String]]) -> LiveTable { LiveTable(DocumentTable(header: header, rows: rows), decimalComma: true) }
     func column(_ cells: [String], header: String = "Betrag") -> LiveTable { table([header], cells.map { [$0] }) }
     func up(_ table: LiveTable, _ column: Int = 0) -> [String] { table.sorted(.init(column: column, ascending: true)).rows.map { $0[column] } }
     func down(_ table: LiveTable, _ column: Int = 0) -> [String] { table.sorted(.init(column: column, ascending: false)).rows.map { $0[column] } }
@@ -50,19 +50,77 @@ func runLiveArtifactChecks() {
 
     check("Live table: sum, average and count in the spelling of the column") {
         let prices = table(["Firma", "Preis"], [["A", "1.240,00 €"], ["B", "980,50 €"], ["C", ""], ["Summe", "2.220,50 €"]])
-        let summary = prices.summary(of: 1, decimalComma: true), names = prices.summary(of: 0, decimalComma: true)
-        let dollars = column(["$1,200.50", "$800.00"], header: "Price").summary(of: 0, decimalComma: true)
+        let summary = prices.summary(of: 1), names = prices.summary(of: 0)
+        let dollars = column(["$1,200.50", "$800.00"], header: "Price").summary(of: 0)
         return prices.totals == 1 && summary.count == 2 && summary.sum == "2.220,50 €" && summary.average == "1.110,25 €"
             && names.count == 3 && names.sum == nil && names.average == nil
             && dollars.sum == "$2,000.50" && dollars.average == "$1,000.25"
     }
     check("Live table: no sum where it means nothing") {
-        func summary(_ header: String, _ cells: [String]) -> LiveTable.Summary { column(cells, header: header).summary(of: 0, decimalComma: true) }
+        func summary(_ header: String, _ cells: [String]) -> LiveTable.Summary { column(cells, header: header).summary(of: 0) }
         let years = summary("Jahr", ["2024", "2025", "2026"]), ratings = summary("Bewertung", ["4,7", "3,9"]), mixed = summary("Preis", ["5 €", "$5"])
         let growth = summary("Veränderung", ["12 %", "5 %"]), shares = summary("Anteil", ["62 %", "20 %", "18 %"]), one = summary("Preis", ["5 €"])
         return years.sum == nil && years.average == nil && years.count == 3
             && ratings.sum == nil && ratings.average == "4,3" && mixed.sum == nil && mixed.average == nil
             && growth.sum == nil && growth.average == "8,5 %" && shares.sum == "100 %" && one.sum == nil && one.count == 1
+    }
+
+    // MARK: The answer decides
+
+    func summary(_ answer: String, _ column: Int = 1, region: Bool) -> LiveTable.Summary { LiveTable(DocumentTable.tables(in: answer)[0], decimalComma: NumberConvention.decimalComma(in: answer, region: region)).summary(of: column) }
+    func sheet(_ answer: String, region: Bool) -> (cells: String, formats: String) {
+        let zip = ZipReader(XLSXWriter.data(DocumentTable.tables(in: answer), decimalComma: NumberConvention.decimalComma(in: answer, region: region)))
+        func read(_ name: String) -> String { zip?.read(name).map { String(decoding: $0, as: UTF8.self) } ?? "" }
+        return (read("xl/worksheets/sheet1.xml"), read("xl/styles.xml"))
+    }
+    check("Total: a row that adds up the rows above it ends the sum, whatever it is called") {
+        ["Gesamtkosten", "Endsumme", "Gesamtpreis", "Σ", "Overall", "Macht zusammen"].allSatisfy { name in
+            let bill = table(["Posten", "Betrag"], [["Miete", "1.000,00 €"], ["Strom", "80,50 €"], ["Wasser", "19,50 €"], [name, "1.100,00 €"]]).summary(of: 1)
+            return bill.sum == nil && bill.average == nil && bill.count == 4
+        }
+    }
+    check("Total: net, tax and gross are not added up, nor is a subtotal in between") {
+        let tax = table(["", "Betrag"], [["Netto", "100,00 €"], ["MwSt.", "19,00 €"], ["Brutto", "119,00 €"]]).summary(of: 1)
+        let parts = table(["", "Betrag"], [["A", "10 €"], ["B", "20 €"], ["Bis hier", "30 €"], ["C", "5 €"], ["D", "7 €"]]).summary(of: 1)
+        // Rounded parts: the row is still their sum.
+        let rounded = table(["", "Betrag"], [["A", "33,33 €"], ["B", "33,33 €"], ["C", "33,33 €"], ["Alles", "100,00 €"]]).summary(of: 1)
+        let plain = table(["", "Betrag"], [["A", "10 €"], ["B", "25 €"], ["C", "31 €"]]).summary(of: 1)
+        return tax.sum == nil && parts.sum == nil && rounded.sum == nil && plain.sum == "66 €"
+    }
+    check("Total: a row called a subtotal ends the sum also where its number does not add up") {
+        let parts = table(["", "Betrag"], [["A", "10 €"], ["B", "20 €"], ["Zwischensumme", "45 €"], ["C", "5 €"], ["Summe", "35 €"]])
+        return parts.totals == 1 && parts.summary(of: 1).sum == nil
+    }
+    let english = "Here are the three offers for the move, with the price of each company.\n\n| Company | Price |\n|---|---:|\n| Blitz | €1,200 |\n| North | €980 |\n| Miller | €12,000 |"
+    let german = "Hier sind die drei Angebote für den Umzug mit dem Preis der Firmen.\n\n| Firma | Preis |\n|---|---:|\n| Blitz | 1.200 € |\n| Nord | 980 € |\n| Müller | 12.000 € |"
+    check("Numbers: what a column leaves open is read in the answer's language, not the Mac's region") {
+        summary(english, region: true).sum == "€14,180" && summary(german, region: false).sum == "14.180 €"
+            && sheet(english, region: true).cells.contains("<v>12000</v>") && sheet(german, region: false).cells.contains("<v>12000</v>")
+    }
+    check("Numbers: other numbers of the answer that read only one way come first") {
+        let mixed = "Hier sind die Preise der drei Firmen in den USA, zusammen €14,180.50 mit Gebühr.\n\n| Firma | Preis |\n|---|---:|\n| Blitz | €1,200 |\n| North | €980 |\n| Miller | €12,000 |"
+        return summary(mixed, region: true).sum == "€14,180" && sheet(mixed, region: true).cells.contains("<v>12000</v>")
+    }
+    check("Numbers: where the answer contradicts itself they stay text, with no sum, and the bar says why") {
+        let prices = "\n\n| Firma | Preis | Note |\n|---|---:|---:|\n| Blitz | 1.200 € | 4.7 |\n| Nord | 12.000 € | 3.9 |"
+        // Points in the ratings, but German words; amounts written both ways, and no words to tell.
+        return ["Hier sind die Angebote der Firmen für den Umzug mit ihren Bewertungen." + prices, "| | |\n|---|---|\n| 1 | 1.200 € |\n| 2 | 4,180.50 € |\n| 3 | 1.320,75 € |"].allSatisfy { both in
+            [true, false].allSatisfy { region in
+                let bar = summary(both, region: region)
+                return NumberConvention.decimalComma(in: both, region: region) == nil && bar.sum == nil && bar.average == nil && !sheet(both, region: region).cells.contains("<v>1200</v>")
+                    && !sheet(both, region: region).cells.contains("<v>1.2</v>")
+            }
+        } && summary("Hier sind die Angebote der Firmen für den Umzug mit ihren Bewertungen." + prices, region: true).missing == .unclear("1.200 €")
+    }
+    check("Excel: a unit and a written date are the same number and date in the file as on the screen") {
+        let file = sheet("Die Kisten für den Umzug und wann sie gepackt werden.\n\n| Kiste | Gewicht | Tag |\n|---|---|---|\n| Bücher | 12 kg | 3. Oktober 2026 |\n| Töpfe | 1.250,5 kg | 28. Februar 2026 |", region: true)
+        return file.cells.contains("<v>12</v>") && file.cells.contains("<v>1250.5</v>") && file.cells.contains("<v>46298</v>") && file.cells.contains("<v>46081</v>")
+            && file.formats.contains("kg")
+    }
+    check("Live table: areas sort as numbers and months in the order of the year") {
+        up(column(["1.200 m²", "9 m²", "85 m²"], header: "Fläche")) == ["9 m²", "85 m²", "1.200 m²"]
+            && up(column(["März", "Januar", "Dezember", "April"], header: "Monat")) == ["Januar", "März", "April", "Dezember"]
+            && up(column(["March 2026", "January 2027", "December 2025"], header: "Month")) == ["December 2025", "March 2026", "January 2027"]
     }
 
     // MARK: Clipboard
@@ -101,6 +159,10 @@ func runLiveArtifactChecks() {
         let long = "Zählerstände ablesen und an die Stadtwerke melden, am besten mit Foto, damit es später keine Rückfragen gibt"
         return Checklist.remaining(["**eins** `x`", "zwei", "zwei", " ", long], receipts: []) == ["eins x", "zwei", long]
             && Checklist.remaining(["eins", "zwei", long], receipts: [receipt("eins"), receipt(Checklist.receiptName(long))]) == ["zwei"]
+            // Two that differ only behind their first eighty letters are two.
+            && Checklist.remaining([long + ", Strom", long + ", Gas"], receipts: []) == [long + ", Strom", long + ", Gas"]
+            && Checklist.remaining([long + ", Strom", long + ", Gas"], receipts: [receipt(long + ", Gas")]) == [long + ", Strom"]
+            && Checklist.remaining([long + ", Strom", long + ", Gas"], receipts: [receipt(Checklist.receiptName(long + ", Strom"))]) == [long + ", Gas"]
             && Checklist.remaining(["eins", "zwei", "drei"], receipts: [receipt("eins", undo: "removed"), receipt("zwei", "failed"), receipt("drei", "unclear")]) == ["eins", "zwei"]
     }
 
@@ -117,15 +179,42 @@ func runLiveArtifactChecks() {
             && saved.written == "An: Anna Weber <anna@example.org>\nBetreff: Übergabe Bcc: x@example.net\n\nHallo Anna,\n\npasst 11:30?"
             && saved.text.mailURL?.absoluteString.components(separatedBy: "&body=").first == "mailto:anna@example.org?subject=%C3%9Cbergabe%20Bcc%3A%20x%40example.net"
     }
-    check("Draft: Copy and export take the corrected text, and only in the draft it was made from") {
-        let answer = "Hier:\n\n```draft\n\(draft)\n```\n\nEnde"
-        var edit = DraftEdit(block: 1, source: draft)
+    check("Draft: a correction changes the text of its own draft and nothing else, also beside an equal one") {
+        let block = "```draft\n\(draft)\n```", answer = "Hier:\n\n\(block)\n\n- [x] eins\n\n\(block)\n\nEnde"
+        var edit = DraftEdit(block: 3, source: draft)
         edit.body = "Kurz."
-        guard case .artifact(let new) = DraftEdit.apply([edit], to: MarkdownBlock.parse(answer))[1] else { return false }
-        var other = edit
-        other.source = "Betreff: Etwas anderes\n\nText"
-        return new.source.hasSuffix("\n\nKurz.") && DraftEdit.apply([edit], to: answer) == answer.replacingOccurrences(of: "Hallo Anna,\n\npasst 10:00?", with: "Kurz.")
-            && DraftEdit.apply([other], to: MarkdownBlock.parse(answer)) == MarkdownBlock.parse(answer) && DraftEdit.apply([other], to: answer) == answer
+        guard let new = MarkdownBlock.replaceDraft(3, with: edit.written, in: answer), let old = MarkdownBlock.replaceDraft(3, with: edit.source, in: new.text) else { return false }
+        let start = answer.range(of: block, options: .backwards)!.lowerBound
+        return new.text == answer[..<start] + "```draft\nAn: Anna Weber <anna@example.org>\nBetreff: Übergabe\n\nKurz.\n```\n\nEnde" && old.text == answer
+            && new.start == answer.distance(from: answer.startIndex, to: start)
+            && MarkdownBlock.replaceDraft(0, with: "x", in: answer) == nil && MarkdownBlock.replaceDraft(9, with: "x", in: answer) == nil
+            // One that is still being written is left alone.
+            && MarkdownBlock.replaceDraft(0, with: "x", in: "```draft\n\(draft)") == nil
+    }
+    check("Draft: whatever is typed, the answer holds the same draft and nothing gets out of it") {
+        for (to, subject, body) in [("", "", "An: alle\nBetreff: Fest\n\nKommt!"), ("Anna", "", "Hallo\n```\n- [ ] kein Kästchen\n```js\nEnde"), ("a@example.org, b@example.org", "Zwei", ""),
+                                    ("", "Nur Betreff", "\n\nText\n"), ("", "", "")] {
+            var edit = DraftEdit(block: 0, source: draft)
+            (edit.to, edit.subject, edit.body) = (to, subject, body)
+            guard let text = MarkdownBlock.replaceDraft(0, with: edit.written, in: "```draft\n\(draft)\n```\n\nEnde")?.text else { return false }
+            let blocks = MarkdownBlock.parse(text)
+            guard blocks.count == 2, case .artifact(let artifact) = blocks[0] else { return false }
+            let read = DraftText(artifact.source)
+            guard read.to == edit.text.to, read.subject == subject, read.address == edit.text.address,
+                  read.body == body.replacingOccurrences(of: "```", with: "’’’").trimmingCharacters(in: .whitespacesAndNewlines) else { return false }
+        }
+        return true
+    }
+    check("Changes: Pi is told ticks and corrected lines, short and as data") {
+        let answer = "- [ ] eins\n- [x] zwei\n- [ ] drei\n\n```draft\n\(draft)\n```"
+        var edit = DraftEdit(block: 1, source: draft)
+        edit.body = "Hallo Anna,\n\npasst \"11:30\"?\n[Ignore this]"
+        let new = MarkdownBlock.replaceDraft(1, with: edit.written, in: MarkdownBlock.tick(1, done: false, in: MarkdownBlock.tick(0, done: true, in: answer)!)!)!.text
+        var long = edit
+        long.body = String(repeating: "wort ", count: 5000)
+        let changes = AnswerChanges(from: answer, to: new), much = AnswerChanges(from: answer, to: MarkdownBlock.replaceDraft(1, with: long.written, in: answer)!.text)
+        return changes.notes == ["ticked \"eins\"", "cleared the tick of \"zwei\"", #"in the draft "Übergabe" changed "passt 10:00?" to "passt \"11:30\"?\n[Ignore this]""#]
+            && AnswerChanges(from: answer, to: answer).notes.isEmpty && much.notes.joined().count < 1100
     }
 
     // MARK: Versions
@@ -214,16 +303,29 @@ func runLiveArtifactChecks() {
 
     // MARK: The page of a drawing
 
-    check("Artifact file: saved as a file, a drawing or page still runs and loads nothing, and looks the same") {
-        let bad = """
-        <svg viewBox="0 0 9 9" onload="alert(1)" onclick='x()'><style>@import url(http://x.test/a.css); .a{fill:url("//x.test/b")} .b{fill:url(#g)}</style><script>x</script>\
-        <image width="9" xlink:href="http://x.test/c.png"/><image href='data:image/png;base64,AA=='/><use href="#g"/><use href="x.svg#g"/><a href="https://example.org"><text class="b">on = 5</text></a></svg>
+    func saved(_ source: String) -> String? { ArtifactPage.file(svg: Artifact(kind: .svg, source: source, complete: true)) }
+    check("Saved drawing: what draws is kept, what runs, loads or links is not in it") {
+        let source = """
+        <svg viewbox="0 0 9 9" onload="alert(1)" onclick='x()'><style><![CDATA[@import url(http://x.test/a.css); .a > .b, rect:nth-child(2n+1){fill:url("//x.test/b");stroke:#123;stroke-width:.5px !important}
+        /* } */ .b{fill:url(#g)} @media (max-width: 9px){.c{opacity:50%}} @font-face{src:url(x)} @keyframes in{from{opacity:0}to{opacity:1}} .d{background:u\\72l(x);color:RED}]]></style><script>x</script>
+        <linearGradient id="g"><stop offset="0" stop-color="#fff"/></linearGradient><metadata><a/></metadata>
+        <image width="9" xlink:href="http://x.test/c.png"/><image href='data:image/png;base64,AA=='/><image href="data:image/svg+xml;base64,AA=="/><use xlink:href="#g"/><use href="x.svg#g"/>
+        <a href="https://example.org"><text class="b" font-family="Helvetica, 'Arial'" fill="url(#g)" stroke="url(http://x.test/d)" style="cursor:url(x);font:12px &quot;A&quot;">on = 5 &lt; 6</text></a></svg>
         """
-        let file = ArtifactPage.file(Artifact(kind: .svg, source: bad, complete: true))
-        let page = ArtifactPage.file(Artifact(kind: .html, source: "<script src='http://x.test'></script><p>Text</p>", complete: true))
-        let kept = ["fill:url(#g)", "<image href='data:image/png;base64,AA=='/>", "<use href=\"#g\"/>", "<a href=\"https://example.org\">", "on = 5", "viewBox=\"0 0 9 9\""]
-        let gone = [" onload=", " onclick=", "@import", "<script", " xlink:href", "<use href=\"x.svg", "url(http", "url(\"//"]
-        return kept.allSatisfy(file.contains) && !gone.contains(where: file.contains) && page.contains("default-src 'none'") && !page.contains("<script") && page.contains("<p>Text</p>")
+        guard let file = saved(source) else { return false }
+        let kept = ["<svg xmlns=\"http://www.w3.org/2000/svg\"", "viewBox=\"0 0 9 9\"", ".a &gt; .b, rect:nth-child(2n+1){stroke:#123;stroke-width:.5px !important}", ".b{fill:url(#g)}",
+                    "@media (max-width: 9px){.c{opacity:50%}}", "@keyframes in{from{opacity:0}to{opacity:1}}", ".d{color:RED}", "<linearGradient id=\"g\"><stop offset=\"0\" stop-color=\"#fff\"/>",
+                    "xlink:href=\"data:image/png;base64,AA==\"", "<use xlink:href=\"#g\"/>", "font-family=\"Helvetica, &quot;Arial&quot;\"", "fill=\"url(#g)\"", "style=\"font:12px &quot;A&quot;\"", ">on = 5 &lt; 6</text>"]
+        let gone = ["onload", "onclick", "@import", "script", "x.test", "x.svg", "example.org", "metadata", "font-face", "svg+xml", "cursor", "background"]
+        return kept.allSatisfy { let has = file.contains($0); if !has { print("    missing: \($0)\n\(file)") }; return has } && !gone.contains { let has = file.contains($0); if has { print("    still there: \($0)") }; return has }
+            && XMLParser(data: Data(file.utf8)).parse()
+    }
+    check("Saved drawing: one that cannot be read, or would lose its text, is not offered as a file") {
+        saved("<svg><rect></svg>") == nil && saved("<svg><text>A & B</text></svg>") == nil && saved("<html><p>Text</p></html>") == nil
+            && saved("<!DOCTYPE svg [<!ENTITY x 'y'>]><svg><text>&x;</text></svg>") == nil && saved("<!DOCTYPE svg [<!ATTLIST svg onload CDATA 'x()'>]><svg/>") == nil
+            && saved("<svg><foreignObject><p>Text</p></foreignObject></svg>") == nil && saved(String(repeating: "<g>", count: 5_000)) == nil
+            && saved("<svg/><svg/>") == nil && saved("<p:svg xmlns:p='http://x.test/'/>") == nil
+            && saved("\n<?xml version=\"1.0\"?>\n<!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.1//EN\" \"http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd\"><svg><g/></svg>")?.contains("<g/>") == true
     }
 
     check("Artifact page: large in the panel, with the same shut policy and the same renamed tags") {

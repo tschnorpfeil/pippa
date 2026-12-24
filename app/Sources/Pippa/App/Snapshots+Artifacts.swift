@@ -14,6 +14,13 @@ extension SnapshotArea {
                 chat.showSample(Snapshots.sampleTables(), current: "tables", answering: false)
                 Snapshots.sort("tables", column: 2, ascending: false)
             },
+            // A row that already adds up the others, and a column of numbers with two readings.
+            .chat("artifacts-table-total", height: 900) {
+                let bill = "Die Rechnung im Überblick:\n\n| Posten | Betrag |\n|---|---:|\n| Transport | 1.240,00 € |\n| Kartons | 80,50 € |\n| Gesamtkosten netto | 1.320,50 € |\n| Trinkgeld | 40,00 € |"
+                chat.showSample([Conversation(id: "tables", title: "Rechnung", updated: Date(), messages: [ChatMessage(role: .user, text: "Was kostet der Umzug?"), ChatMessage(role: .assistant, text: bill)])],
+                                current: "tables", answering: false)
+                Snapshots.version("tables", 1, 1).map(ArtifactLibrary.shared.table)?.column = 1
+            },
             .chat("artifacts-table-narrow", width: 640, height: 1100) { chat.showSample(Snapshots.sampleTables(), current: "tables", answering: false) },
             .chat("artifacts-table-wide", width: 1800, height: 1100) { chat.showSample(Snapshots.sampleTables(), current: "tables", answering: false) },
             .chat("artifacts-table-writing") {
@@ -23,6 +30,12 @@ extension SnapshotArea {
             },
             .chat("artifacts-checklist") { chat.showSample(Snapshots.sampleChecklist(), current: "list", answering: false) },
             .chat("artifacts-draft", height: 900) { chat.showSample(Snapshots.sampleDrafts(), current: "drafts", answering: false) },
+            .chat("artifacts-draft-narrow", width: 640, height: 900) {
+                var sample = Snapshots.sampleDrafts()
+                sample[0].messages[1].text = sample[0].messages[1].text.replacingOccurrences(of: "anna.weber@example.org", with: "anna.weber-hausverwaltung.nordstadt@example.org")
+                sample[0].messages[1].drafts = nil
+                chat.showSample(sample, current: "drafts", answering: false)
+            },
             .chat("artifacts-panel-chart") {
                 chat.showSample(Snapshots.sampleVersions(), current: "versions", answering: false)
                 Snapshots.open("versions", answer: 3, block: 1)
@@ -30,6 +43,11 @@ extension SnapshotArea {
             .chat("artifacts-panel-chart-small", width: 640) {
                 chat.showSample(Snapshots.sampleVersions(), current: "versions", answering: false)
                 Snapshots.open("versions", answer: 1, block: 1)
+            },
+            // The least window with room for both.
+            .chat("artifacts-panel-chart-740", width: 740) {
+                chat.showSample(Snapshots.sampleVersions(), current: "versions", answering: false)
+                Snapshots.open("versions", answer: 3, block: 1)
             },
             .chat("artifacts-panel-drawing") {
                 chat.showSample(Snapshots.samplePages(), current: "pages", answering: false)
@@ -154,6 +172,7 @@ private extension Snapshots {
         if case .artifact(let draft) = MarkdownBlock.parse(answer.text)[1] {
             var edit = DraftEdit(block: 1, source: draft.source)
             edit.body = edit.body.replacingOccurrences(of: "um 10:00 Uhr", with: "um 11:30 Uhr")
+            answer.text = MarkdownBlock.replaceDraft(1, with: edit.written, in: answer.text)?.text ?? answer.text
             answer.drafts = [edit]
         }
         return [Conversation(id: "drafts", title: "Mail an die Vermieterin", updated: Date(), messages: [

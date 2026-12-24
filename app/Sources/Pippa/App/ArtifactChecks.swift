@@ -15,6 +15,10 @@ enum ArtifactChecks {
         }
         if part == "dark" { await dark(check); return failures == 0 ? 0 : 1 }
         if part == "panel" { await panel(check); return failures == 0 ? 0 : 1 }
+        if part == "files" { await files(check); await links(check); return failures == 0 ? 0 : 1 }
+        if part == "guards" { await guards(check); return failures == 0 ? 0 : 1 }
+        if part == "answers" { await answers(check); return failures == 0 ? 0 : 1 }
+        if part == "speed" { speed(check); return failures == 0 ? 0 : 1 }
         if part == "reminders" { await reminders(check); return failures == 0 ? 0 : 1 }
         // The control page has a listener of its own: what it still loads later is never taken for a leak.
         guard let trap = await Trap.start(), let control = await Trap.start() else { check(false, "the listeners start"); return 1 }
@@ -91,8 +95,13 @@ enum ArtifactChecks {
         check(size.0 == 1440 && size.1 > 400, "a chart saves as a picture")
         await work(check, trap: trap, hostile: hostile)
         if part != nil { return failures == 0 ? 0 : 1 }
+        await files(check)
+        await links(check)
+        await guards(check)
         await dark(check)
         await panel(check)
+        await answers(check)
+        speed(check)
         await reminders(check)
         return failures == 0 ? 0 : 1
     }
@@ -114,10 +123,11 @@ enum ArtifactChecks {
             let trap = Trap(listener)
             let record: @Sendable (String) -> Void = { [weak trap] line in trap?.record(line) }
             listener.newConnectionHandler = { connection in
+                // Already the connection says that somebody looked at this page, whatever comes after it.
+                record("connected")
                 connection.start(queue: .global())
                 connection.receive(minimumIncompleteLength: 1, maximumLength: 400) { data, _, _, _ in
-                    let line = data.map { String(decoding: $0, as: UTF8.self).prefix { $0 != "\r\n" && $0 != "\r" } } ?? "connected"
-                    record(String(line))
+                    if let data { record(String(String(decoding: data, as: UTF8.self).prefix { $0 != "\r\n" && $0 != "\r" })) }
                     connection.cancel()
                 }
             }
