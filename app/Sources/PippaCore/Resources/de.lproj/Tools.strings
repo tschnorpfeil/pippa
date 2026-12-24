@@ -28,6 +28,7 @@
 "Not done: the answer was stopped." = "Nicht erledigt: Die Antwort wurde gestoppt.";
 "May Pippa open this web page?" = "Darf Pippa diese Webseite öffnen?";
 "Pippa wants to open this page in her browser:\n\n%@" = "Pippa möchte diese Seite in ihrem Browser öffnen:\n\n%@";
+"Your yes covers further pages of %@ in this answer." = "Dein Ja gilt in dieser Antwort auch für weitere Seiten von %@.";
 "May Pippa type this?" = "Darf Pippa das eintippen?";
 "On %@, Pippa wants to type into “%@”:\n\n%@" = "Auf %@ möchte Pippa in „%@“ eintippen:\n\n%@";
 "May Pippa choose this?" = "Darf Pippa das auswählen?";

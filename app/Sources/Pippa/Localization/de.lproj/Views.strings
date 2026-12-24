@@ -30,15 +30,15 @@
 
 "Website address" = "Webadresse";
 
-"Open a website" = "Webseite öffnen";
+"Open a website" = "Website öffnen";
 
 "Enter a web address above." = "Gib oben eine Webadresse ein.";
 
-"Enter a public website address, such as https://example.com." = "Gib die Adresse einer öffentlichen Webseite ein, etwa https://example.com.";
+"Enter a public website address, such as https://example.com." = "Gib die Adresse einer öffentlichen Website ein, etwa https://example.com.";
 
-"The website couldn’t be loaded. Try again." = "Die Webseite konnte nicht geladen werden. Versuche es erneut.";
+"The website couldn’t be loaded. Try again." = "Die Website konnte nicht geladen werden. Versuche es erneut.";
 
-"Wait for Pippa to finish before opening a website." = "Warte, bis Pippa fertig ist, bevor du eine Webseite öffnest.";
+"Wait for Pippa to finish before opening a website." = "Warte, bis Pippa fertig ist, bevor du eine Website öffnest.";
 
 /* Browser tabs per conversation, sign-in windows, opening a page the answer read (BrowserPanelView, SourceChips). */
 "Open in Pippa’s Browser" = "In Pippas Browser öffnen";
@@ -149,11 +149,9 @@
 "Draft in Mail, not sent" = "Entwurf in Mail, nicht gesendet";
 "New mail open in Mail, not sent" = "Neue Mail in Mail offen, nicht gesendet";
 "Reply open in Mail — paste text" = "Antwort in Mail offen – Text einfügen";
-"Not sent" = "Nicht gesendet";
-"Paste in Mail" = "In Mail einfügen";
 "To" = "An";
 "Subject" = "Betreff";
-"Mail didn’t confirm the text. Copy it below and paste it into the open reply." = "Mail hat den Text nicht bestätigt. Kopier ihn unten und füg ihn in die offene Antwort ein.";
+"The text may not have reached Mail. If it’s missing from the open reply, copy it and paste it there." = "Der Text ist vielleicht nicht in Mail angekommen. Fehlt er in der offenen Antwort, kopier ihn und füg ihn dort ein.";
 "Show full draft" = "Ganzen Entwurf zeigen";
 "Copy text" = "Text kopieren";
 "Copied" = "Kopiert";

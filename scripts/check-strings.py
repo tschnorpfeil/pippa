@@ -8,6 +8,7 @@ T("…", table: "X") and verifies:
   - every key exists in en.lproj/X.strings and de.lproj/X.strings,
   - every .strings file parses, has no duplicate keys, and en and de hold the same keys,
   - format placeholders (%@, %lld, %1$@, …) match between en and de for each key,
+  - German sets a space before "…" (it stands for missing words: "Fotos in 1 PDF …"),
   - app/Packaging/Localization/{en,de}.lproj/{InfoPlist,ServicesMenu}.strings parse,
     match each other and name texts that app/Packaging/Info.plist has.
 
@@ -406,6 +407,8 @@ def main() -> int:
                         problems.append(
                             f'{module} {name} {language}: "{show(key)}": placeholders {fmt(got)} do not match the key {fmt(expected)}'
                         )
+                if re.search(r"\w…", de[key]):
+                    problems.append(f'{module} {name} de: "{show(key)}": German needs a space before "…"')
                 if isinstance(expected, str):
                     problems.append(f'{module} {name}: key "{show(key)}": {expected}')
 

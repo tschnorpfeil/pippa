@@ -13,6 +13,8 @@ struct MarkdownText: View {
     var style: MarkdownStyle = .chat
     /// More of the answer is still coming: a picture without its end is announced, not shown as code.
     var live = false
+    /// A `live` answer keeps room for the words to come. Not while a question stands right below it.
+    var reserves = true
     /// Where the words of a `live` answer come from.
     var words: LiveWords?
     /// The answer this is, for what a selected passage can become.
@@ -30,7 +32,7 @@ struct MarkdownText: View {
             .foregroundStyle(Theme.ink)
             .textSelection(.enabled)
         } else {
-            AnswerBody(text: text, highlights: highlights, style: style, live: live, words: words, message: message)
+            AnswerBody(text: text, highlights: highlights, style: style, live: live, reserves: reserves, words: words, message: message)
         }
     }
 

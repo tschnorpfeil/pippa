@@ -402,7 +402,7 @@ enum Snapshots {
             answer.text = ""
             answer.receipts = []
             answer.steps = [step("1", "search_files", ["query": "ETF"])]
-            answer.error = T("The online AI is still at its limit. Wait a minute, then continue where it stopped.", table: "App")
+            answer.error = T("The online AI needs a short break. Then click Continue.", table: "App")
             answer.resumeAfter = now.addingTimeInterval(38)
         }
         var letter = ChatMessage(role: .assistant, text: """

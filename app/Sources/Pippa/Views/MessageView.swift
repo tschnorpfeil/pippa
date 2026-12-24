@@ -20,6 +20,10 @@ struct MessageView: View, Equatable {
     var started: Date?
     /// Pi waits before it tries the online AI again: what the row says instead (`ChatModel.retryLabel`).
     var waiting: String?
+    /// A question of this answer is open: she waits for the person.
+    var asks = false
+    /// The running answer keeps room for the words to come (`MarkdownText.reserves`).
+    var reserves = true
     /// The answer stopped at the online AI's limit and typed words still go to its session (`ChatModel.offersResume`).
     var resumes = false
     /// Quick recovery action beside Try Again when an online answer fails.
@@ -41,7 +45,7 @@ struct MessageView: View, Equatable {
 
     nonisolated static func == (a: MessageView, b: MessageView) -> Bool {
         a.message == b.message && a.live == b.live && a.isLast == b.isLast && a.starting == b.starting && a.writing == b.writing && a.answering == b.answering
-            && a.started == b.started && a.waiting == b.waiting && a.resumes == b.resumes && a.fallback == b.fallback && a.undoing == b.undoing
+            && a.started == b.started && a.waiting == b.waiting && a.asks == b.asks && a.reserves == b.reserves && a.resumes == b.resumes && a.fallback == b.fallback && a.undoing == b.undoing
             && a.nextSteps == b.nextSteps && a.reading == b.reading
     }
 
@@ -111,7 +115,7 @@ struct MessageView: View, Equatable {
             // Under the latest answer the row stays also when there was nothing to tell: it turns into the summary in its
             // place, and the words below do not move up.
             if live || !message.steps.isEmpty || !(message.thinking ?? "").isEmpty || message.stopped == true || isLast && message.duration != nil {
-                WorkView(message: message, live: live, starting: starting, writing: writing, started: started, waiting: waiting)
+                WorkView(message: message, live: live, starting: starting, writing: writing, started: started, waiting: waiting, asks: asks)
             }
             if let answered = message.answeredQuestions, !answered.isEmpty {
                 VStack(alignment: .leading, spacing: Space.s) {
@@ -122,7 +126,7 @@ struct MessageView: View, Equatable {
             }
             // There from the start of the answer, so its first words find their place.
             if live || !message.text.isEmpty {
-                MarkdownText(text: message.text, highlights: live ? [] : message.unsupportedDates ?? [], live: live,
+                MarkdownText(text: message.text, highlights: live ? [] : message.unsupportedDates ?? [], live: live, reserves: reserves,
                              words: live ? chat.liveWords(of: message.id) : nil, message: message.id)
                     .environment(\.answer, AnswerContext(chat: chat, message: message, live: live, undoing: undoing))
             }
@@ -155,6 +159,7 @@ struct MessageView: View, Equatable {
             }
             if let error = message.error {
                 ErrorBox(text: error, retry: isLast && !answering ? { chat.retry() } : nil,
+                         pauses: message.resumeAfter != nil,
                          resumeAfter: isLast && !answering && resumes ? message.resumeAfter : nil, resume: { chat.resume() },
                          fallback: isLast && !answering ? fallback : nil)
                     .arrives(seen.map { !$0.error } ?? false)
@@ -225,6 +230,8 @@ private struct FractionalWidth: SwiftUI.Layout {
 private struct ErrorBox: View {
     var text: String
     var retry: (() -> Void)?
+    /// A short break of the online AI, not a failure.
+    var pauses = false
     /// The online AI stayed at its limit: Continue instead of Try Again, counting down until it may go.
     var resumeAfter: Date?
     var resume: () -> Void = {}
@@ -232,7 +239,7 @@ private struct ErrorBox: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.ml) {
-            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.bad)
+            Image(systemName: pauses ? "hourglass" : "exclamationmark.triangle.fill").foregroundStyle(pauses ? Theme.need : Theme.bad)
             Text(text).font(Typo.callout).foregroundStyle(Theme.ink)
                 .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             Spacer(minLength: Space.m)
@@ -251,10 +258,10 @@ private struct ErrorBox: View {
                     // Once a second until Continue may go, then no more ticks.
                     TimelineView(.explicit(ChatModel.resumeTicks(until: resumeAfter))) { context in
                         let left = Int(resumeAfter.timeIntervalSince(context.date).rounded(.up))
-                        ActionPill(title: left > 0 ? T("Continue in %lld s", table: "App", left) : T("Continue", table: "App"),
-                                   primary: left <= 0, action: resume)
-                            .monospacedDigit()
-                            .disabled(left > 0)
+                        if left > 0 {
+                            Text(T("Continue in %lld s", table: "App", left)).font(Typo.footnote.weight(.medium)).monospacedDigit()
+                                .foregroundStyle(Theme.ink2).frame(height: 26)
+                        } else { ActionPill(title: T("Continue", table: "App"), primary: true, action: resume) }
                     }
                 } else if let retry { ActionPill(title: T("Try Again", table: "App"), action: retry) }
             }
@@ -262,7 +269,7 @@ private struct ErrorBox: View {
         }
         .padding(.horizontal, Space.card).padding(.vertical, Space.l)
         .frame(maxWidth: Layout.cardMax, alignment: .leading)
-        .background(Theme.badTint, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .background(pauses ? Theme.needTint : Theme.badTint, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
     }
 }
 

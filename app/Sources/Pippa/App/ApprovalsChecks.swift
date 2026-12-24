@@ -63,6 +63,12 @@ enum ApprovalsChecks {
         let plain = Confirmations.confirmLabels(request("q-plain"))
         check(named == ("Don’t Send", "Send") && plain == (T("Don’t Allow", table: "App"), T("Allow", table: "App")),
               "a confirm shows its own button words (Don’t Send / Send), otherwise Don’t Allow / Allow")
+        // A yes that opens more than this one time says so, in the words of its real scope.
+        func lasting(_ lasting: PiUIRequest.Lasting?, options: [String] = []) -> String {
+            Confirmations.confirmLabels(PiUIRequest(id: "q-lasting", method: "confirm", title: "Search the web?", message: "Your yes covers this whole answer.", options: options, lasting: lasting)).yes
+        }
+        check([lasting(nil), lasting(.answer), lasting(.conversation)] == [T("Allow", table: "App"), T("Allow for This Answer", table: "App"), T("Allow for This Conversation", table: "App")]
+              && lasting(.answer, options: ["Don’t Send", "Send"]) == "Send", "Allow is for this one time; a longer yes names the answer or the conversation, whatever the text says")
         // The alert (no view on screen): Return and the focus say no, so only a click sends.
         let sendAlert = NSAlert()
         let yesResponse = Confirmations.addConfirmButtons(sendAlert, request("q-send", options: ["Don’t Send", "Send"]))
@@ -1147,7 +1153,8 @@ extension ApprovalsChecks {
         turns.begin(turnB)
         approvals.approve("b.example.com", turn: turnB.id)
         var prompted = 0
-        let confirm: (String, String) async -> Bool = { _, _ in prompted += 1; return false }
+        var lasted: [Bool] = []
+        let confirm: (String, String, Bool) async -> Bool = { _, _, lasts in prompted += 1; lasted.append(lasts); return false }
         let otherIdle = await PippaMCPService.authorizeLocalNavigation(
             url: URL(string: "https://b.example.com/path")!, tabKey: "conv-a", personsStep: false,
             turns: turns, approvals: approvals, confirm: confirm)
@@ -1160,9 +1167,11 @@ extension ApprovalsChecks {
         let ownNewHost = await PippaMCPService.authorizeLocalNavigation(
             url: URL(string: "https://new.example.com/")!, tabKey: "conv-b", personsStep: false,
             turns: turns, approvals: approvals, confirm: confirm)
-        turns.end(turnB)
         check(!otherIdle && otherHandoff && ownApproved && !ownNewHost && prompted == 1,
               "browser A23: navigation approval is scoped to the active turn's conversation; other tabs never borrow or prompt inside it")
+        let acts = await PippaMCPService.authorizeLocalNavigation(url: URL(string: "https://b.example.com/logout")!, tabKey: "conv-b", personsStep: false, turns: turns, approvals: approvals, confirm: confirm)
+        turns.end(turnB)
+        check(!acts && lasted == [true, false], "browser A23: a yes to a new site lasts for the answer, one to an address that acts on an allowed site does not (\(lasted))")
 
         // A24: sign-in popups are real child views; every address they load passes the same guard as the tab.
         pool.selectConversation("p")

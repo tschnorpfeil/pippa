@@ -405,4 +405,22 @@ func runRunJournalChecks() async {
             && summary == RunSummary(run: f.run, changes: 3, checked: 2, unclear: 1, undoable: 2, mailMoves: 3)
             && report.undone.map(\.label) == ["<2@x>", "<1@x>"] && mailbox.value == ["<1@x>": "INBOX", "<2@x>": "INBOX", "<3@x>": "Other"]
     }
+
+    await checkAsync("Run changes: each change has its name and its place, what the person should look at comes first, and mails moved alike are one line") {
+        let f = try RunFixture()
+        func mail(_ id: String) -> RunActionDraft { RunActionDraft(tool: "mail_move", object: .mailMessage(kind: "mail.move", account: "a", mailbox: "INBOX", messageID: id), label: "INBOX → Bills") }
+        let drafts = [RunActionDraft(tool: "calendar_add", object: RunObject(kind: "event", fields: ["identifier": "e"]), label: "Dentist"),
+                      RunActionDraft(tool: "move", object: RunObject(kind: "file.move", fields: ["path": "/Archive/Bill.pdf"]), label: "Bill.pdf"),
+                      mail("1@x"), mail("2@x"), mail("3@x"),
+                      RunActionDraft(tool: "reminder_add", object: RunObject(kind: "reminder", fields: [:]), label: "Call back"),
+                      RunActionDraft(tool: "bash", actionClass: .external, object: RunObject(kind: "shell.online", fields: [:]), label: "curl -O")]
+        let rows = try await f.journal.planRunActions(run: f.run, drafts)
+        guard await f.host.runChanges(f.run).isEmpty else { return false }
+        try await f.journal.dispatchRunActions(rows.map(\.id))
+        try await f.journal.completeRunActions(zip(rows, [true, true, true, true, false, false, true]).map { RunActionResult(id: $0.id, verified: $1) })
+        let list = await f.host.runChanges(f.run)
+        return list.map(\.name) == ["INBOX → Bills", "Call back", "Dentist", "Bill.pdf", "INBOX → Bills", "curl -O"]
+            && list.map(\.standing) == [.unclear, .unclear, .done, .done, .done, .done] && list.map(\.mails) == [1, 0, 0, 0, 2, 0]
+            && list.map(\.place) == [.mail(message: "3@x"), .reminders, .calendar, .file(path: "/Archive/Bill.pdf"), .mail(message: nil), nil]
+    }
 }

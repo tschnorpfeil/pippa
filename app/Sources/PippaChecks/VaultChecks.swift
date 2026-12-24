@@ -63,7 +63,7 @@ private final class VaultWorld: @unchecked Sendable {
         host.egress = egress
         host.browserPatience = .milliseconds(100)
         host.resolveHostIsPrivate = { _ in false }
-        host.confirmBrowser = { [cards, yes, whileAsking] action, title, message in
+        host.confirmBrowser = { [cards, yes, whileAsking] action, title, message, _ in
             cards.mutate { $0.append((action, title, message)) }
             if action == "vault" { await whileAsking.value?() }
             return yes.value

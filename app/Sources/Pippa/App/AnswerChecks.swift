@@ -7,7 +7,8 @@ import SwiftUI
 /// end only, the reader's place is theirs, and nothing is missing when the answer ends or nobody was looking.
 @MainActor
 enum AnswerChecks {
-    /// `part`: `turns` (what must not get lost around an answer) or `window` (everything else), to run them side by side.
+    /// `part`: `turns` (what must not get lost around an answer), `asking` (while she waits for the person, and what an answer
+    /// leaves to click) or `window` (everything else), to run them side by side.
     static func run(only part: String? = nil) async -> Int32 {
         var failures: Int32 = 0
         func check(_ ok: Bool, _ name: String) {
@@ -15,8 +16,10 @@ enum AnswerChecks {
             if !ok { failures += 1 }
         }
         defer { AnswerFlow.showsEverywhere = false; Snapshots.reset() }
-        if part != "window" { await turns(check) }
+        if part != "window", part != "asking" { await turns(check) }
         if part == "turns" { return failures == 0 ? 0 : 1 }
+        if part != "window" { await asking(check) }
+        if part == "asking" { return failures == 0 ? 0 : 1 }
         await arriving(check)
         await hidden(check)
         await ending(check)

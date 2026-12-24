@@ -88,6 +88,20 @@ struct BrowserPanelView: View {
             TextField(T("Website address", table: "Views"), text: addressState.projectedValue, prompt: Text(T("Website address", table: "Views")).foregroundStyle(Theme.ink3))
                 .textFieldStyle(.plain)
                 .focused($editingAddress)
+                // The field itself cuts a long address in the middle of a letter.
+                .foregroundStyle(showsAddress ? .clear : Theme.ink)
+                .overlay(alignment: .leading) {
+                    if showsAddress {
+                        let parts = Self.parts(enteredAddress)
+                        HStack(spacing: 0) {
+                            Text(verbatim: parts.site).truncationMode(.head).layoutPriority(1)
+                            Text(verbatim: parts.page).foregroundStyle(Theme.ink2).truncationMode(.tail)
+                        }
+                        .lineLimit(1)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                    }
+                }
                 .accessibilityLabel(T("Website address", table: "Views"))
                 .onSubmit {
                     editingAddress = false
@@ -111,6 +125,16 @@ struct BrowserPanelView: View {
         guard url.scheme == "https" else { return text }
         let rest = text.dropFirst("https://".count)
         return String(rest.hasPrefix("www.") ? rest.dropFirst(4) : rest).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+    }
+
+    /// Nobody is typing: the address is only read.
+    private var showsAddress: Bool { !editingAddress && !enteredAddress.isEmpty && enteredAddress == Self.short(browser.currentURL) }
+
+    /// The site, which always stays readable, and which page of it.
+    static func parts(_ address: String) -> (site: String, page: String) {
+        let start = address.range(of: "://")?.upperBound ?? address.startIndex
+        let end = address[start...].firstIndex { "/?#".contains($0) } ?? address.endIndex
+        return (String(address[..<end]), String(address[end...]))
     }
 
     private var menu: some View {

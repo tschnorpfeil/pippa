@@ -3,7 +3,7 @@ import PippaCore
 import SwiftUI
 
 /// Where an online answer comes from, as one quiet pill: "Looked up on 6 sites" with the sites' letters stacked beside
-/// it (they fan out under the pointer). A click opens one small tile per page (path, site, "read" when Pi read it) and
+/// it (they fan out under the pointer). A click opens one small tile per page (site, page, "read" when Pi read it) and
 /// what was searched for; a tile opens the page in the browser.
 struct WebSourcesCardView: View {
     var card: WebSourcesCard
@@ -21,6 +21,9 @@ struct WebSourcesCardView: View {
         sites.count == 1 ? T("Looked up on 1 site", table: "Views") : T("Looked up on %lld sites", table: "Views", sites.count)
     }
 
+    /// What a tile says: the site, and which page of it.
+    static func lines(_ item: WebSourcesCard.Item) -> (site: String, page: String) { (item.host, item.path.map(WebSourceTile.readable) ?? "") }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button { toggle() } label: { pill }
@@ -34,8 +37,8 @@ struct WebSourcesCardView: View {
                 if open {
                     VStack(alignment: .leading, spacing: Space.m) {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: Space.s)], alignment: .leading, spacing: Space.s) {
-                            ForEach(Array(card.items.enumerated()), id: \.offset) { index, item in
-                                WebSourceTile(item: item, number: index + 1, site: sites.firstIndex(of: item.host) ?? 0)
+                            ForEach(Array(card.items.enumerated()), id: \.offset) { _, item in
+                                WebSourceTile(item: item, site: sites.firstIndex(of: item.host) ?? 0)
                             }
                         }
                         Text(([card.queries.map { T("“%@”", table: "Views", $0) }.joined(separator: " · ")] + [card.footer])
@@ -93,29 +96,27 @@ struct SiteStack: View {
     }
 }
 
-/// One page in the open pill: its path on top, the site and its number (or "read") below. A click opens it.
+/// One page in the open pill: the site (with "read" when Pi read it), and which page of it below. A click opens it.
 private struct WebSourceTile: View {
     var item: WebSourcesCard.Item
-    var number: Int
     /// The site's place in the stack, for its badge colour.
     var site: Int
     private let hoverState = State(initialValue: false)
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Radius.card, style: .continuous), lines = WebSourcesCardView.lines(item)
         Button { NSWorkspace.shared.open(item.url) } label: {
-            VStack(alignment: .leading, spacing: Space.s) {
-                Text(item.path.map(Self.readable) ?? item.host).font(Typo.footnote.weight(.medium)).foregroundStyle(Theme.ink)
-                    .lineLimit(2).truncationMode(.middle).multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, minHeight: 30, alignment: .topLeading)
+            VStack(alignment: .leading, spacing: Space.xs) {
                 HStack(spacing: Space.s) {
                     SiteBadge(host: item.host, index: site, size: 14)
-                    Text(item.host).font(Typo.caption).foregroundStyle(Theme.ink2).lineLimit(1).truncationMode(.middle)
+                    // The end names the site: "…verbraucherzentrale.de".
+                    Text(lines.site).font(Typo.footnote.weight(.medium)).foregroundStyle(Theme.ink).lineLimit(1).truncationMode(.head)
                     Spacer(minLength: Space.xs)
-                    Text(item.read ? T("read", table: "Views") : "\(number)")
-                        .font(Typo.caption.weight(item.read ? .medium : .regular)).monospacedDigit()
-                        .foregroundStyle(item.read ? Theme.ink2 : Theme.ink3).fixedSize()
+                    if item.read { Text(T("read", table: "Views")).font(Typo.caption.weight(.medium)).foregroundStyle(Theme.ink2).fixedSize() }
                 }
+                Text(lines.page).font(Typo.caption).foregroundStyle(Theme.ink3)
+                    .lineLimit(2, reservesSpace: true).multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
             }
             .padding(.horizontal, Space.ml).padding(.vertical, Space.m)
             .background(Theme.chatCard, in: shape)

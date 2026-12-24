@@ -162,7 +162,7 @@ extension Snapshots {
             }
             var host = PippaMCPHost.demo()
             host.browser = demo
-            host.confirmBrowser = { action, title, message in
+            host.confirmBrowser = { action, title, message, _ in
                 action == "open" ? true : await PippaMCPService.confirmBrowser(title: title, message: message, asksForAccess: true)
             }
             host.confirmBrowserClicks = { _, title, message, standing in

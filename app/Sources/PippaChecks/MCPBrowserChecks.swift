@@ -8,6 +8,8 @@ func runMCPBrowserChecks() async {
         let tools: PippaMCPTools
         let browser: DemoBrowserOperator
         let asked: LockedBox<[String]>
+        /// The cards whose yes holds for the answer.
+        var lasting = LockedBox<[String]>([])
         var prompts = LockedBox<[(title: String, message: String)]>([])
         let handoffs: LockedBox<[String]>
         let notes: LockedBox<[PippaMCPReadNote]>
@@ -26,16 +28,16 @@ func runMCPBrowserChecks() async {
         turns.begin(turn)
         host.turns = turns
         let browser = DemoBrowserOperator(page: page)
-        let asked = LockedBox<[String]>([]), prompts = LockedBox<[(title: String, message: String)]>([]), handoffs = LockedBox<[String]>([]), notes = LockedBox<[PippaMCPReadNote]>([])
+        let asked = LockedBox<[String]>([]), lasting = LockedBox<[String]>([]), prompts = LockedBox<[(title: String, message: String)]>([]), handoffs = LockedBox<[String]>([]), notes = LockedBox<[PippaMCPReadNote]>([])
         host.browser = operating ?? browser
         host.reminderJournal = journal
         host.resolveHostIsPrivate = privateHost
-        if let confirm { host.confirmBrowser = { action, title, message in
-            asked.mutate { $0.append(action) }; prompts.mutate { $0.append((title, message)) }; return confirm(action)
+        if let confirm { host.confirmBrowser = { action, title, message, lasts in
+            asked.mutate { $0.append(action) }; if lasts { lasting.mutate { $0.append(message) } }; prompts.mutate { $0.append((title, message)) }; return confirm(action)
         } }
         host.onBrowserHandoff = { reason, _ in handoffs.mutate { $0.append(reason) } }
         host.onRead = { note in notes.mutate { $0.append(note) } }
-        return World(tools: PippaMCPTools(host: host), browser: browser, asked: asked, prompts: prompts, handoffs: handoffs, notes: notes, turns: turns, turn: turn)
+        return World(tools: PippaMCPTools(host: host), browser: browser, asked: asked, lasting: lasting, prompts: prompts, handoffs: handoffs, notes: notes, turns: turns, turn: turn)
     }
     func browse(_ w: World, _ arguments: [String: Any]) async -> (json: [String: Any], isError: Bool, text: String) {
         let body = try! JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": 1, "method": "tools/call",
@@ -107,6 +109,17 @@ func runMCPBrowserChecks() async {
                     "https://172.32.0.1/", "https://cafe.de/", "https://0xproject.org/"]
         return w.asked.value.isEmpty && w.browser.actions.isEmpty
             && fine.allSatisfy { PippaMCPBrowserTool.isAllowedURL(URL(string: $0)!) }
+    }
+
+    await checkAsync("MCP browse: a card says that its yes lasts exactly when it does: a new site for the answer, never a step or an address that acts") {
+        let w = world(), start = await browse(w, ["action": "open", "url": page]), snapshot = data(start.json)["snapshot_id"] as? String ?? ""
+        _ = await browse(w, ["action": "open", "url": "https://example.org/impressum"])
+        let opened = w.asked.value.count, now = await browse(w, ["action": "snapshot"])
+        _ = await browse(w, ["action": "click", "ref": "@e1", "snapshot_id": data(now.json)["snapshot_id"] as? String ?? snapshot])
+        for _ in 0..<2 { _ = await browse(w, ["action": "open", "url": "https://example.org/logout"]) }
+        let line = L("Your yes covers further pages of %@ in this answer.", table: "Tools", "example.org")
+        return opened == 1 && w.asked.value.count == 4 && w.lasting.value.count == 1 && w.lasting.value[0].hasSuffix(line)
+            && w.prompts.value.dropFirst().allSatisfy { !$0.message.contains(line) }
     }
 
     await checkAsync("MCP browse: opening asks once per host and answer; declining or no one to ask opens nothing") {
@@ -482,7 +495,7 @@ func runMCPBrowserChecks() async {
         var host = PippaMCPHost(integrations: DemoIntegrations(granted: true), sheets: DemoSheetReader(granted: true),
                                 hostData: DemoHostData(integrations: DemoIntegrations(granted: true), now: Date()))
         host.turns = turns; host.requireActiveWriteTurn = true; host.browser = w.browser
-        host.confirmBrowser = { _, _, _ in true }
+        host.confirmBrowser = { _, _, _, _ in true }
         let tools = PippaMCPTools(host: host)
         let r = await browse(World(tools: tools, browser: w.browser, asked: w.asked, handoffs: w.handoffs,
                                    notes: w.notes, turns: turns, turn: w.turn),
@@ -520,7 +533,7 @@ func runMCPBrowserChecks() async {
         host.turns = turns
         host.browser = DemoBrowserOperator()
         host.resolveHostIsPrivate = { _ in false }
-        host.confirmBrowser = { _, _, _ in
+        host.confirmBrowser = { _, _, _, _ in
             turn.cancelWrites()
             return true
         }

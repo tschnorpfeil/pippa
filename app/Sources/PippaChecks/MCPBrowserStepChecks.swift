@@ -34,7 +34,7 @@ func runMCPBrowserStepChecks() async {
             host.resolveHostIsPrivate = { _ in false }
             host.browserPatience = patience
             approvals = host.browserApprovals
-            host.confirmBrowser = { [cards, yes, whileAsking] action, title, message in
+            host.confirmBrowser = { [cards, yes, whileAsking] action, title, message, _ in
                 cards.mutate { $0.append((action, title, message)) }; whileAsking.value?(); return yes.value
             }
             if offers {

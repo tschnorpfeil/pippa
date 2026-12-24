@@ -13,6 +13,7 @@ struct Composer: View {
     /// Incrementing this from a parent view (e.g. Welcome task cards) focuses the text field.
     var focusTrigger: Int = 0
     @ObservedObject private var settingsModel = SettingsModel.shared
+    @ObservedObject private var approvals = Approvals.shared
     /// The list for "@" and "/".
     @ObservedObject private var menu = ComposerMenu.shared
     /// Where the field stands in the window: the list opens where there is room.
@@ -510,6 +511,8 @@ struct Composer: View {
         // Stop for the answer here, or for the PDF being made here while nothing is typed.
         let stops = chat.isAnsweringHere || (chat.isMakingPDFHere && !hasContent)
         let sends = canSend || canQueue
+        // With a question open she waits for the person: Stop stays, and nothing turns.
+        let works = stops && !(chat.isAnsweringHere && approvals.hasOpenQuestions(in: chat.answeringID))
         let fill = !stops && sends ? Theme.accentFill : nil
         return Button { stops ? chat.stop() : chat.send() } label: {
             Image(systemName: stops ? "stop.fill" : "arrow.up")
@@ -519,7 +522,7 @@ struct Composer: View {
                 .frame(width: 32, height: 32)
                 .glassCircle(tint: fill, fallback: fill ?? Theme.sendDisabled)
                 // While the answer runs, a thin accent ring turns around Stop: this is the button that ends it.
-                .overlay { if stops { StopRing().transition(.opacity) } }
+                .overlay { if works { StopRing().transition(.opacity) } }
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -527,6 +530,7 @@ struct Composer: View {
         .disabled(!stops && !sends)
         .animation(Theme.quick, value: sends)
         .animation(Theme.quick, value: stops)
+        .animation(Theme.quick, value: works)
         .help(stops ? T("Stop", table: "App") + " (⌘.)"
               : canQueue ? T("Send when Pippa has finished the other answer", table: "App") + " (↩)"
               : chat.isAnswering ? T("Pippa is still answering in another conversation.", table: "App") : T("Send", table: "App") + " (↩)")

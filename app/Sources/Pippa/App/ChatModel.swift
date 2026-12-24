@@ -793,7 +793,7 @@ final class ChatModel: ObservableObject {
                     message.steps[index].done = true
                     message.steps[index].ended = Date()
                 }
-                message.duration = Date().timeIntervalSince(started)
+                message.duration = Date().timeIntervalSince(answerStarted ?? started)
                 if stopped {
                     message.stopped = true
                     message.resumeAfter = nil
@@ -1186,7 +1186,7 @@ final class ChatModel: ObservableObject {
                   let messages = conversations.first(where: { $0.id == id })?.messages, messages.count >= 2,
                   messages[messages.count - 2].shared == nil else { break }
             updateLast(in: id) {
-                $0.error = T("The online AI is still at its limit. Wait a minute, then continue where it stopped.", table: "App")
+                $0.error = T("The online AI needs a short break. Then click Continue.", table: "App")
                 $0.resumeAfter = Date().addingTimeInterval(Self.resumeDelay)
                 $0.resumeScope = scope
             }
@@ -1328,6 +1328,16 @@ final class ChatModel: ObservableObject {
                 self.isLoaded = true
                 self.refreshRuns()
             }
+        }
+    }
+
+    /// The person took this long for a question of the running answer. That is no work of Pippa's: neither the answer's time
+    /// nor that of the step that asked counts it.
+    func waited(for seconds: TimeInterval) {
+        guard let id = answeringID, let started = answerStarted else { return }
+        answerStarted = started.addingTimeInterval(seconds)
+        updateLast(in: id) { message in
+            for index in message.steps.indices where !message.steps[index].done { message.steps[index].started = message.steps[index].started?.addingTimeInterval(seconds) }
         }
     }
 

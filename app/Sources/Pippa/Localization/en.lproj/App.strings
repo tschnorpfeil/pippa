@@ -4,6 +4,8 @@
 "Adding to Calendar" = "Adding to Calendar";
 "After each answer you see here what Pippa read, what she changed on your Mac and which dates she checked." = "After each answer you see here what Pippa read, what she changed on your Mac and which dates she checked.";
 "Allow" = "Allow";
+"Allow for This Conversation" = "Allow for This Conversation";
+"Allow for This Answer" = "Allow for This Answer";
 "Already in use. Choose a different combination." = "Already in use. Choose a different combination.";
 "Ask Pippa" = "Ask Pippa";
 "Cancel" = "Cancel";
@@ -34,6 +36,7 @@
 "On this Mac" = "On this Mac";
 "Open" = "Open";
 "Open Mail" = "Open Mail";
+"Show each change" = "Show each change";
 "Open at login" = "Open at login";
 "Paste" = "Paste";
 "Pippa couldn't start her Mac tools. Quit Pippa and open her again." = "Pippa couldn't start her Mac tools. Quit Pippa and open her again.";
@@ -178,6 +181,8 @@
 "Reminder removed" = "Reminder removed";
 "Not undone: it was already deleted." = "Not undone: it was already deleted.";
 "Not undone: it was changed since, so it stays." = "Not undone: it was changed since, so it stays.";
+"Undone" = "Undone";
+"Couldn’t be undone" = "Couldn’t be undone";
 "Couldn’t undo it. You can delete it in the app." = "Couldn’t undo it. You can delete it in the app.";
 "Open Storage Settings…" = "Open Storage Settings…";
 "Copy Details" = "Copy Details";
@@ -231,12 +236,13 @@
 "The online AI is at its limit. Continuing in %lld s" = "The online AI is at its limit. Continuing in %lld s";
 "The AI didn’t answer. Trying again in %lld s" = "The AI didn’t answer. Trying again in %lld s";
 "The online AI is at its limit right now. Try again in a minute." = "The online AI is at its limit right now. Try again in a minute.";
-"The online AI is still at its limit. Wait a minute, then continue where it stopped." = "The online AI is still at its limit. Wait a minute, then continue where it stopped.";
+"The online AI needs a short break. Then click Continue." = "The online AI needs a short break. Then click Continue.";
 "Continue in %lld s" = "Continue in %lld s";
 "Continue" = "Continue";
 
 /* Run receipt: everything one answer changed (ReceiptRow.swift) */
 "Unclear, please check" = "Unclear, please check";
+"Unclear. Please look in %@." = "Unclear. Please look in %@.";
 "1 change undone" = "1 change undone";
 "%lld changes undone" = "%lld changes undone";
 "1 left because it changed since" = "1 left because it changed since";

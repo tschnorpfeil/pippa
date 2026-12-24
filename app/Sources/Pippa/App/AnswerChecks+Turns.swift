@@ -307,7 +307,7 @@ extension AnswerChecks {
     }
 
     /// Everything a view says to VoiceOver, with its place on the screen.
-    private static func said(in view: NSView?) -> [(words: String, frame: NSRect)] {
+    static func said(in view: NSView?) -> [(words: String, frame: NSRect)] {
         NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true as NSNumber, with: "AXEnhancedUserInterface")
         func get(_ object: NSObject, _ name: String) -> Any? { object.responds(to: NSSelectorFromString(name)) ? object.value(forKey: name) : nil }
         var seen: Set<ObjectIdentifier> = [], open: [NSObject] = [view].compactMap(\.self), found: [(String, NSRect)] = []

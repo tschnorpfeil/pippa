@@ -502,7 +502,7 @@ enum IslandSnapshots {
 
     private static let sampleQuestion = PiUIRequest(
         id: "island-snapshot", method: "confirm", title: "Darf Pippa im Internet suchen?",
-        message: "Pippa möchte bei DuckDuckGo suchen nach:\n\n„Widerspruchsfrist Nebenkostenabrechnung“")
+        message: "Pippa möchte bei DuckDuckGo suchen nach:\n\n„Widerspruchsfrist Nebenkostenabrechnung“", lasting: .conversation)
 
     /// The card `mail_send` shows, built by the server's own code from a made-up long draft with Cc and Bcc.
     private static var sendQuestion: PiUIRequest {
@@ -550,5 +550,5 @@ enum IslandSnapshots {
         message: "Pippa möchte in Dokumente/Steuer Bilder umwandeln oder bearbeiten. Nicht von allen Dateien kann sie vorher eine Kopie anlegen. "
             + "Dein Ja gilt für diese ganze Antwort: Pippa kann dann in deinen Ordnern Dateien anlegen und ändern, aber nicht löschen."
             + "\n\nBefehl:\nfor f in ~/Documents/Steuer/2026/Belege/*.heic; do n=$(basename \"$f\" .heic); "
-            + "sips -s format jpeg \"$f\" --out ~/Documents/Steuer/2026/Belege/\"$n.jpg\"; done; ls -la ~/Documents/Steuer/2026/Belege | head -40")
+            + "sips -s format jpeg \"$f\" --out ~/Documents/Steuer/2026/Belege/\"$n.jpg\"; done; ls -la ~/Documents/Steuer/2026/Belege | head -40", lasting: .answer)
 }

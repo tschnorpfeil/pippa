@@ -57,8 +57,9 @@ public struct PippaMCPHost: Sendable {
     public var contacts: any ContactsReading = SystemContactsStore()
     /// Pippa's browser panel for `browse` (PippaMCPBrowser.swift). `nil`: the tool says it is not available.
     public var browser: (any BrowserOperating)?
-    /// The person's OK before `browse` opens a new host or clicks, types or chooses. `nil`: nothing happens.
-    public var confirmBrowser: (@Sendable (_ action: String, _ title: String, _ message: String) async -> Bool)?
+    /// The person's OK before `browse` opens a new host or clicks, types or chooses. `lasts`: the yes opens more than this
+    /// step, for the rest of the answer, and its button says so. `nil`: nothing happens.
+    public var confirmBrowser: (@Sendable (_ action: String, _ title: String, _ message: String, _ lasts: Bool) async -> Bool)?
     /// The same card with a third button `standing`, one of the two yeses for the page's site during this answer
     /// (PippaMCPBrowser.swift). `nil`: `browse` asks for every step.
     public var confirmBrowserClicks: (@Sendable (_ action: String, _ title: String, _ message: String, _ standing: String) async -> BrowserClickAnswer)?

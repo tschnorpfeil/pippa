@@ -246,7 +246,7 @@
 "Your questions go to %@. To share something from your Mac, review it first with +." = "Deine Fragen gehen an %@. Mit + prüfst du vorab, was du von deinem Mac teilst.";
 "macOS permissions still apply. Sending a mail always requires your confirmation." = "Die macOS-Berechtigungen gelten weiterhin. Jede Mail schickst du erst mit deiner Bestätigung ab.";
 "These permissions apply to Pippa. %@ can’t read your apps directly." = "Diese Berechtigungen gelten für Pippa. %@ kann deine Apps nicht direkt lesen.";
-"Check Mac access in AI settings…" = "Mac-Zugriff in den KI-Einstellungen prüfen…";
+"Check Mac access in AI settings…" = "Mac-Zugriff in den KI-Einstellungen prüfen …";
 "Saved PDF passwords" = "Gespeicherte PDF-Passwörter";
 "In your macOS Keychain. Pippa tries them on locked PDFs; the AI never sees them." = "In deinem macOS-Schlüsselbund. Pippa probiert sie bei geschützten PDFs aus, die KI bekommt sie nie zu sehen.";
 "Remove the password for %@" = "Passwort für %@ entfernen";

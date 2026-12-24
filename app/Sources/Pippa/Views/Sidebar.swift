@@ -12,6 +12,7 @@ struct Sidebar: View {
     /// "For You" shows in the middle instead of a conversation.
     var showingForYou: Binding<Bool>
     @ObservedObject private var proactivity = ProactivityCoordinator.shared
+    @ObservedObject private var approvals = Approvals.shared
     /// What the search found, and the words it answers.
     private let foundState = State<Found?>(initialValue: nil)
     /// The latest deletion whose bar still shows.
@@ -124,6 +125,7 @@ struct Sidebar: View {
         return ConversationRow(conversation: conversation,
                                selected: selection.wrappedValue.contains(id),
                                answering: (chat.isAnswering && chat.answeringID == id) || (chat.isMakingPDF && chat.pdfConversationID == id),
+                               asks: approvals.questions.contains { $0.conversationID == id },
                                queued: chat.queuedSends[id] != nil,
                                unseen: chat.unseenIDs.contains(id),
                                words: words, passage: match?.passage,
@@ -428,6 +430,8 @@ private struct ConversationRow<MenuItems: View>: View {
     var conversation: Conversation
     var selected: Bool
     var answering: Bool
+    /// A question of its answer waits for the person.
+    var asks: Bool
     /// A message waits here until the answer in another conversation ends.
     var queued: Bool
     var unseen: Bool
@@ -446,7 +450,7 @@ private struct ConversationRow<MenuItems: View>: View {
 
     private var hover: Bool { hoverState.wrappedValue }
     private var active: Bool { hover || selected }
-    private var showsEnd: Bool { hover || answering || queued || unseen || conversation.pinned == true }
+    private var showsEnd: Bool { hover || answering || asks || queued || unseen || conversation.pinned == true }
     private var title: String { conversation.title.isEmpty ? T("New conversation", table: "App") : conversation.title }
 
     var body: some View {
@@ -522,11 +526,14 @@ private struct ConversationRow<MenuItems: View>: View {
         if keep { commitRename(nameState.wrappedValue) } else { cancelRename() }
     }
 
-    /// What the row shows at its end: answering, a waiting message, a new answer, pinned; on hover the menu instead.
+    /// What the row shows at its end: a question, answering, a waiting message, a new answer, pinned; on hover the menu instead.
     private var trailing: some View {
         ZStack {
             Group {
-                if answering {
+                if asks {
+                    Image(systemName: "questionmark.circle.fill").font(Typo.footnote).foregroundStyle(Theme.accent)
+                        .accessibilityLabel(T("Pippa has a question", table: "Island"))
+                } else if answering {
                     SpinRing(size: 12, lineWidth: 1.6)
                         .accessibilityLabel(T("Answering…", table: "App"))
                 } else if queued {

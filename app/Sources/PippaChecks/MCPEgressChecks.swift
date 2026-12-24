@@ -40,7 +40,7 @@ func runMCPEgressChecks() async {
         host.turns = turns
         host.browser = browser
         host.resolveHostIsPrivate = { _ in false }
-        host.confirmBrowser = { action, _, _ in confirmed.mutate { $0.append(action) }; return true }
+        host.confirmBrowser = { action, _, _, _ in confirmed.mutate { $0.append(action) }; return true }
         host.onBrowserHandoff = { reason, _ in handoffs.mutate { $0.append(reason) } }
         let local = try PippaMCPServer(host: host)
         let before = PippaMCPTurn()
