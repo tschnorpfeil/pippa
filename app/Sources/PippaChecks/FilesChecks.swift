@@ -29,17 +29,20 @@ func runFilesChecks() async {
     let rows = (1...90).map { "| Zeile \($0) | \($0),50 € |" }.joined(separator: "\n")
     let long = "# Liste\n\n| Posten | Betrag |\n|---|---|\n" + rows
 
-    check("cells: German decimals, grouping, currency and percent are numbers; ambiguous, IBAN, postcode and phone stay text") {
-        CellValue.parse("1.234,56 €") == .number(Decimal(string: "1234.56")!, .currency("€", decimals: 2, grouped: true))
-            && CellValue.parse("-0,5") == .number(Decimal(string: "-0.5")!, .plain(decimals: 1, grouped: false))
-            && CellValue.parse("19 %") == .number(Decimal(string: "0.19")!, .percent(decimals: 0))
-            && CellValue.parse("1.234", decimalComma: false) == .text("1.234")
-            && CellValue.parse("1.234", decimalComma: true) == .number(1234, .plain(decimals: 0, grouped: true))
+    /// One cell on its own, as it goes into the Excel file.
+    func parse(_ raw: String, decimalComma: Bool? = nil) -> CellValue { XLSXWriter.values([raw], decimalComma: decimalComma)[0] }
+    check("cells: German decimals, grouping, currency and percent are numbers in the answer's way of writing; IBAN, postcode and phone stay text") {
+        parse("1.234,56 €") == .number(Decimal(string: "1234.56")!, .init(after: " €", decimals: 2, grouped: true))
+            && parse("-0,5") == .number(Decimal(string: "-0.5")!, .init(decimals: 1))
+            && parse("19 %") == .number(19, .init(after: " %"))
+            && parse("1.234", decimalComma: false) == .text("1.234")
+            && parse("0.234", decimalComma: false) == .number(Decimal(string: "0.234")!, .init(decimals: 3))
+            && parse("1.234", decimalComma: true) == .number(1234, .init(grouped: true))
             && ["DE89370400440532013000", "01067", "+49 170 1234567", "1,2,3", "1.23.45", "=1+1", "@x", "3/4/2026", "3.4.26", "31.02.2026", "1-2"]
-                .allSatisfy { if case .text = CellValue.parse($0, decimalComma: true) { true } else { false } }
+                .allSatisfy { if case .text = parse($0, decimalComma: true) { true } else { false } }
     }
     check("cells: only unambiguous dates become dates") {
-        CellValue.parse("2026-03-31") == .date(46112) && CellValue.parse("31.3.2026") == .date(46112)
+        parse("2026-03-31") == .date(46112) && parse("31.3.2026") == .date(46112)
     }
     check("csv: semicolon where the comma is decimal, quoting, no formula survives, numbers keep their sign") {
         let table = DocumentTable(header: ["A", "B"], rows: [["=HYPERLINK(\"x\")", "-12,50"], ["+49 170", "@SUM"], ["a;b", "-"]])
@@ -156,8 +159,8 @@ func runFilesChecks() async {
     // MARK: Review of 3f8670f
 
     check("review 3: month.year, spaced ID numbers and long decimals stay text; amounts stay numbers") {
-        ["12.2026", "12,2026", "12 345 678 901", "1 234 567", "12.345.678.901", "4 111"].allSatisfy { if case .text = CellValue.parse($0, decimalComma: true) { true } else { false } }
-            && ["1 234,50", "1 234 €", "1.234.567", "0,12345", "12,5"].allSatisfy { CellValue.parse($0, decimalComma: true).isNumber }
+        ["12.2026", "12,2026", "12 345 678 901", "1 234 567", "12.345.678.901", "4 111"].allSatisfy { if case .text = parse($0, decimalComma: true) { true } else { false } }
+            && ["1 234,50", "1 234 €", "1.234.567", "0,12345", "12,5"].allSatisfy { parse($0, decimalComma: true).isNumber }
     }
     await checkAsync("review 4: an edit after the person's own save is not merged; Undo keeps their sentence") {
         let journal = try Executor(baseDirectory: dir("files-journal-person"))
@@ -233,25 +236,25 @@ func runFilesChecks() async {
         return outcome?.outcome == .undone && outcome?.partly == false && !fm.fileExists(atPath: card.path)
     }
 
-    // Region (true: decimal comma), the column as written, what is stored: "t" text, a number, or "d:" a day.
+    // The answer's language (true: decimal comma), the column as written, what is stored: "t" text, a number, or "d:" a day.
     let columns: [(Bool, [String], [String])] = [
-        (true, ["1.000 €", "99.90 €"], ["t", "t"]), (false, ["1.000 €", "99.90 €"], ["t", "t"]),
-        (true, ["1.500", "9.00", "18.45"], ["t", "t", "t"]), (false, ["1.500", "9.00", "18.45"], ["t", "t", "t"]),
-        (true, ["1.500 €", "2.000 €", "12.000 €"], ["1500", "2000", "12000"]), (false, ["1.500 €", "2.000 €", "12.000 €"], ["1500", "2000", "12000"]),
-        (true, ["1.500 €"], ["1500"]), (false, ["1.500 €"], ["1500"]),
-        (true, ["$1,500"], ["1500"]), (false, ["$1,500"], ["1500"]), (true, ["£2,000", "£3,500"], ["2000", "3500"]),
-        (true, ["$1.500"], ["1500"]), (true, ["1,500 $"], ["1500"]), (true, ["1,500"], ["t"]), (false, ["1.500", "12"], ["t", "12"]),
-        (true, ["1,0856"], ["1.0856"]), (false, ["1.0856"], ["1.0856"]), (true, ["1.0856"], ["t"]), (false, ["1,0856"], ["t"]),
-        (false, ["1.0856", "1.25"], ["1.0856", "1.25"]), (true, ["1.0856", "99.90"], ["1.0856", "99.9"]),
+        (true, ["1.000 €", "99.90 €"], ["t", "t"]), (false, ["1.000 €", "99.90 €"], ["1", "99.9"]),
+        (true, ["1.500", "9.00", "18.45"], ["t", "t", "t"]), (false, ["1.500", "9.00", "18.45"], ["1.5", "9", "18.45"]),
+        (true, ["1.500 €", "2.000 €", "12.000 €"], ["1500", "2000", "12000"]), (false, ["1.500 €", "2.000 €", "12.000 €"], ["t", "t", "t"]),
+        (true, ["1.500 €"], ["1500"]), (false, ["1.500 €"], ["t"]),
+        (true, ["$1,500"], ["t"]), (false, ["$1,500"], ["1500"]), (true, ["£2,000", "£3,500"], ["t", "t"]),
+        (true, ["$1.500"], ["1500"]), (true, ["1,500 $"], ["t"]), (true, ["1,500"], ["t"]), (false, ["1.500", "12"], ["t", "t"]),
+        (true, ["1,0856"], ["1.0856"]), (false, ["1.0856"], ["1.0856"]), (true, ["1.0856"], ["1.0856"]), (false, ["1,0856"], ["1.0856"]),
+        (false, ["1.0856", "1.25"], ["1.0856", "1.25"]), (true, ["1.0856", "99.90"], ["t", "t"]),
         (true, ["DE89 3704 0044 0532 0130 00"], ["t"]), (true, ["DE89370400440532013000"], ["t"]),
-        (true, ["007"], ["t"]), (false, ["007", "12"], ["t", "12"]),
+        (true, ["007"], ["t"]), (false, ["007", "12"], ["t", "t"]),
         (true, ["+49 170 1234567"], ["t"]), (false, ["+491701234567"], ["t"]), (true, ["030 123456"], ["t"]),
         (true, ["12.2026"], ["t"]), (false, ["12.2026"], ["t"]), (true, ["12,2026"], ["t"]),
         (true, ["12 345 678 901"], ["t"]), (true, ["1 500 €"], ["1500"]), (true, ["1 234 567"], ["t"]),
-        (true, ["(1.234,56 €)"], ["-1234.56"]), (false, ["($1,500.00)"], ["-1500"]), (true, ["(3)"], ["t"]),
-        (true, ["-12,50 €", "1.234,00 €"], ["-12.5", "1234"]), (true, ["12,50-"], ["-12.5"]),
-        (true, ["14.30 Uhr", "1.500 €"], ["t", "1500"]), (true, ["31.03.2026", "1.500"], ["d:46112", "1500"]),
-        (true, ["2026-03-31"], ["d:46112"]), (true, ["§ 4.2", "1.234 €"], ["t", "1234"]),
+        (true, ["(1.234,56 €)"], ["t"]), (false, ["($1,500.00)"], ["t"]), (true, ["(3)"], ["t"]),
+        (true, ["-12,50 €", "1.234,00 €"], ["-12.5", "1234"]), (true, ["12,50-"], ["t"]),
+        (true, ["14.30 Uhr", "1.500 €"], ["t", "t"]), (true, ["31.03.2026", "1.500"], ["d:46112", "t"]),
+        (true, ["2026-03-31"], ["d:46112"]), (true, ["§ 4.2", "1.234 €"], ["t", "t"]),
         (false, ["1,234.56", "7.00"], ["1234.56", "7"]), (true, ["1.234,56", "7"], ["1234.56", "7"]),
         (true, ["1.234.567", "99.90"], ["t", "t"]), (false, ["1,234,567", "2,000"], ["1234567", "2000"]),
         (true, ["12,5 %", "19 %"], ["0.125", "0.19"]), (false, ["12.5%"], ["0.125"]),
@@ -262,12 +265,12 @@ func runFilesChecks() async {
     func describe(_ value: CellValue) -> String {
         switch value {
         case .text: "t"
-        case .number(let number, _): "\(number)"
+        case .number(let number, let style): "\(style.unit == "%" ? number / 100 : number)"
         case .date(let day): "d:\(day)"
         }
     }
     func stored(_ comma: Bool, _ cells: [String]) -> [String] {
-        return CellValue.column(cells, decimalComma: comma).map(describe)
+        return XLSXWriter.values(cells, decimalComma: comma).map(describe)
     }
     check("second review 2: one convention per column, \(columns.count) columns") {
         var wrong = 0

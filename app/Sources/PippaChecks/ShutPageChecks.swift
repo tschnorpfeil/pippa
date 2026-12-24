@@ -127,6 +127,37 @@ func runShutPageChecks() async {
         }
         return true
     }
+    /// Opened as a file of its own, as in a browser: nothing of Pippa's guards it.
+    func browse(_ file: String) async {
+        let view = WKWebView(frame: NSRect(x: 0, y: 0, width: 300, height: 200))
+        view.load(Data(file.utf8), mimeType: "image/svg+xml", characterEncodingName: "utf-8", baseURL: URL(string: "about:blank")!)
+        await wait { !view.isLoading }
+        try? await Task.sleep(for: .milliseconds(250))
+    }
+    await verify("Saved drawing: whatever a style is made of, the file it is saved in connects to nothing") {
+        var random = Dice(state: 41)
+        func pick(_ all: [String]) -> String { all[Int(random.next() % UInt64(all.count))] }
+        func styles(_ home: String) -> [String] {
+            let whole = ["svg{background-image:url(\(home)/a)}", "url('\(home)/b')", "url(#a)", "url( \"#a\" )", "image-set('\(home)/c' 1x)", "@import '\(home)/d';", "@font-face{font-family:q;src:url(\(home)/e)}", "text{font-family:q}", "svg{background-image:", "rect{fill:", "calc(1px + 2px)", "rgb(1 2 3)",
+                         ".a{--x://**/*}", ".b{content:\"*/}", "\"}", "url/**/('\(home)/g')", "svg{background-image:url/**/('\(home)/h')}", "svg{background-image:image-set/**/('\(home)/i' 1x)}"]
+            let parts = ["/*", "*/", "/", "*", "\"", "'", "{", "}", "(", ")", ";", ":", ",", " ", "\n", "\\", "\\75 rl(", "u", "rl(", "URL(", "--x:", ".a{", "content:", "\u{301}", "\u{A0}", "!", "-", "#", "\(home)/f"]
+            return [".a{--x://**/*}.b{content:\"*/}svg{background-image:url(\(home)/j)}\"}"] + (0..<6_000).map { _ in (0..<Int(random.next() % 7 + 1)).map { _ in random.next() % 2 == 0 ? pick(whole) : pick(parts) }.joined() }
+        }
+        /// Many style sheets in one drawing: each is read on its own.
+        func drawing(_ sheets: ArraySlice<String>) -> String { "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"90\" height=\"90\">" + sheets.map { "<style><![CDATA[\($0)]]></style>" }.joined() + "<rect class=\"a\" width=\"90\" height=\"90\"/><text y=\"20\">q</text></svg>" }
+        let kept = styles(trap.home).filter { ArtifactPage.file(svg: Artifact(kind: .svg, source: drawing([$0]), complete: true)) != nil }, raw = styles(control.home)
+        for start in stride(from: 0, to: kept.count, by: 200) {
+            let before = trap.hits, sheets = kept[start..<min(start + 200, kept.count)]
+            guard let file = ArtifactPage.file(svg: Artifact(kind: .svg, source: drawing(sheets), complete: true)) else { print("    refused together"); return false }
+            await browse(file)
+            if trap.hits != before { print("    \(trap.hits - before) connections: \(sheets.filter { $0.contains(trap.home) }.prefix(3))"); return false }
+        }
+        let before = control.hits
+        await browse(drawing(raw.prefix(200)))
+        await wait(3) { control.hits > before }
+        if control.hits == before || kept.count < 400 { print("    \(kept.count) kept, \(control.hits - before) connections as they came") }
+        return control.hits > before && kept.count >= 400 && kept.contains { $0.contains(trap.home) }
+    }
     for (name, script) in [("breaks", "throw new Error('x')"), ("says it is done and did nothing", "return true"), ("says nothing", "return undefined")] {
         await verify("Shut page: where the preparation \(name), a picture takes the place of the page, and nothing can be pressed before") {
             let page = Page(frame: NSRect(x: 0, y: 0, width: 600, height: 400), configuration: ShutPage.configuration())

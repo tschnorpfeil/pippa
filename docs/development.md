@@ -162,16 +162,19 @@ or a table that clearly goes on; when unsure, separate. `ArtifactWorkspace` is t
   without a window, `ArtifactChecks` in the real view, each guard alone. Zoom, the ground for dark windows
   (`ArtifactPage.dress`) and measuring are Pippa's own scripts in a content world of their own.
 - *Saved as SVG or HTML*, a file has none of these guards. `CleanMarkup` reads it as a tree and writes it anew from lists of
-  allowed elements, attributes and CSS properties; never patch its text. A drawing it cannot read, or whose file would show less
-  than Pippa does (animations, HTML inside it, any element it does not know), is not offered as SVG; words and shapes are
-  counted once more in the source and in the file. A saved page may be plainer than the one shown.
-- *Tables.* `ColumnReader` is the one reader for the screen, `LiveTable` and Excel. Money never has three decimals: "1.200 €"
-  and "€1,200" are thousands in any answer. Otherwise three digits behind one mark count only as the thousands of the answer's
-  language (`NumberConvention`), or where another cell of the column shows how it writes; else the cell is text in both.
-- *A sum has to prove itself* (`LiveTable.meaning`): one currency, a unit from a short list of quantities, or plain numbers
-  under a heading that counts, and no heading that says a rate or an average. Add to these lists, never an exception for what
-  must not be summed. A row is a total only if its label says so and its amount is the exact sum of the rows it closes; if
-  only the label says so, there is no sum and a hint.
+  allowed elements and attributes; never patch its text. A style goes in word for word or there is no file: a comment, an
+  escaped letter, a rule with "@" or a function that takes any address but `url(#id)` ends it (`CleanMarkup.css`). A drawing
+  it cannot read, or whose file would show less than Pippa does (animations, HTML inside it, any element it does not know),
+  is not offered as SVG; words and shapes are counted once more in the source and in the file. A page with such a style
+  leaves as a picture, PDF or Word. `ShutPageChecks` opens thousands of random styles in a browser.
+- *Tables.* `ColumnReader` is the one reader for the screen, `LiveTable` and Excel. A cell is a number only as a whole: sign,
+  currency, number, currency or unit, or "25,– €" (`CellValue`). A column has one way to write numbers, that of the answer's
+  language (`NumberConvention`); the other one counts only where a cell is impossible in the first and every cell is possible in
+  it. "1,759 €" in a German answer is 1.759. In Excel a column is all numbers or all text; "24.12" and "1.10" are text.
+- *Sums.* The person chooses the column and so decides what its sum means; there are no lists of words. Every filled cell needs
+  the same currency or unit, else the line names the first that does not fit. Per cents, days and times are never added.
+  A row is a total by arithmetic alone, when the last row is one too; where a row could be one or not, there is no sum. The line
+  always says how many rows are in it. `TableSumChecks` is one list of columns with what they show: add to it, not to the rules.
 - *A finished table is read once*: `MarkdownRender` and `RenderedTable` keep what they read until the answer changes.
   `--check-artifacts reading` counts it.
 - *While a table grows*, a word costs the cell it is in: `RenderedTable` keeps its finished rows, and only the columns in

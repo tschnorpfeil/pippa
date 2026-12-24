@@ -71,7 +71,7 @@ final class RenderedTable {
             width = max(width, cell.width); word = max(word, cell.word)
             guard isNumeric, !ColumnReader.isBlank(cell.plain) else { return }
             filled += 1
-            isNumeric = ColumnReader.isNumber(cell.plain)
+            isNumeric = CellValue.isNumber(cell.plain)
         }
     }
     private var settled: (rows: Int, columns: [Column]) = (0, [])
@@ -137,7 +137,7 @@ final class RenderedTable {
         guard raw.contains(where: { "*_`[<\\&~!".contains($0) }) else { return measured(AttributedString(raw), raw, island: island) }
         let text = raw.replacingOccurrences(of: "<br\\s*/?>", with: "\n", options: [.regularExpression, .caseInsensitive])
         let styled = MarkdownRender.plainCode(MarkdownText.inline(text), font: font(bold: true, island: island))
-        return measured(styled, String(styled.characters), island: island)
+        return measured(styled, InlineText.plain(styled), island: island)
     }
 
     static func font(bold: Bool, island: Bool) -> Font {
@@ -542,12 +542,12 @@ struct TableSummary: View {
             let summary = table.summary(of: column)
             // On one line, or on as many as it takes: never wider than the table it belongs to.
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: Space.l) { facts(summary); notes(summary) }
+                HStack(spacing: Space.l) { facts(summary); note(summary) }
                 VStack(alignment: .leading, spacing: Space.xxs) {
                     HStack(spacing: Space.l) { facts(summary) }
-                    notes(summary)
+                    note(summary)
                 }
-                VStack(alignment: .leading, spacing: Space.xxs) { facts(summary); notes(summary) }
+                VStack(alignment: .leading, spacing: Space.xxs) { facts(summary); note(summary) }
             }
             .fixedSize(horizontal: false, vertical: true)
             .textSelection(.enabled)
@@ -556,10 +556,11 @@ struct TableSummary: View {
         }
     }
 
+    /// "Sum 1.320,50 € · 3 rows": what was added is part of it.
     @ViewBuilder private func facts(_ summary: LiveTable.Summary) -> some View {
-        if let sum = summary.sum { fact(T("Sum", table: "Artifacts"), sum, strong: true) }
+        if let sum = summary.sum { fact(T("Sum", table: "Artifacts"), sum + " · " + T("%lld rows", table: "Artifacts", summary.count), strong: true) }
         if let average = summary.average { fact(T("Average", table: "Artifacts"), average) }
-        fact(T("Count", table: "Artifacts"), "\(summary.count)")
+        if summary.sum == nil { fact(T("Count", table: "Artifacts"), "\(summary.count)") }
     }
 
     private func fact(_ name: String, _ value: String, strong: Bool = false) -> some View {
@@ -569,15 +570,16 @@ struct TableSummary: View {
         }
     }
 
-    private func notes(_ summary: LiveTable.Summary) -> some View {
-        ForEach(Array(summary.notes.enumerated()), id: \.offset) { Text(Self.text($0.element)).font(Typo.footnote).foregroundStyle(Theme.ink3) }
+    @ViewBuilder private func note(_ summary: LiveTable.Summary) -> some View {
+        if let note = summary.note { Text(Self.text(note)).font(Typo.footnote).foregroundStyle(Theme.ink3) }
     }
 
     static func text(_ note: LiveTable.Note) -> String {
         switch note {
-        case .withoutTotals: T("without the total rows", table: "Artifacts")
-        case .maybeTotal: T("one row may be a total", table: "Artifacts")
-        case .unclear(let number): T("No sum: it isn’t clear which number “%@” is", table: "Artifacts", number)
+        case .withoutTotals(1): T("without 1 total row", table: "Artifacts")
+        case .withoutTotals(let rows): T("without %lld total rows", table: "Artifacts", rows)
+        case .maybeTotal: T("No sum: one row may be a total", table: "Artifacts")
+        case .unclear(let cell): T("No sum: “%@” can’t be added", table: "Artifacts", cell)
         }
     }
 }
