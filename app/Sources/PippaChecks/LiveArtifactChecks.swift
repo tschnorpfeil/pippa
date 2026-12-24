@@ -261,6 +261,18 @@ func runLiveArtifactChecks() {
             // One that is still being written is left alone.
             && MarkdownBlock.replaceDraft(0, with: "x", in: "```draft\n\(draft)") == nil
     }
+    check("Draft: a correction takes the place of the whole draft, also of words on its opening line and between longer marks") {
+        for (open, close) in [("```draft Hallo Anna,", "```"), ("``` draft Hallo Anna,", "```"), ("````draft", "````"), ("  ```Draft  Hallo Anna,", "  ```")] {
+            let answer = "Hier:\n\n\(open)\npasst 10:00?\n\(close)\n\nEnde"
+            guard let new = MarkdownBlock.replaceDraft(1, with: "Betreff: Neu\n\nKurz.", in: answer) else { print("    \(open): not found"); return false }
+            let blocks = MarkdownBlock.parse(new.text)
+            guard blocks.count == 3, case .artifact(let artifact) = blocks[1], artifact.kind == .draft, artifact.complete, artifact.source == "Betreff: Neu\n\nKurz.", blocks[2] == .paragraph("Ende") else {
+                print("    \(open): \(new.text.debugDescription)")
+                return false
+            }
+        }
+        return true
+    }
     check("Draft: whatever is typed, the answer holds the same draft and nothing gets out of it") {
         for (to, subject, body) in [("", "", "An: alle\nBetreff: Fest\n\nKommt!"), ("Anna", "", "Hallo\n```\n- [ ] kein Kästchen\n```js\nEnde"), ("a@example.org, b@example.org", "Zwei", ""),
                                     ("", "Nur Betreff", "\n\nText\n"), ("", "", ""),

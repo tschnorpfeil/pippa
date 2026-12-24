@@ -71,7 +71,9 @@ public enum MarkdownBlock: Equatable, Sendable {
             if state.isInFence { fence = fence ?? line }
             else if let fence, blocks.count == block + 1 {
                 guard case .artifact(let artifact) = blocks[block], artifact.kind == .draft else { return nil }
-                let start = lines[fence].startIndex, body = lines[fence].endIndex..<lines[line].startIndex
+                // From right behind the word: the draft may begin on that line.
+                guard let word = lines[fence].range(of: Artifact.Kind.draft.rawValue, options: .caseInsensitive) else { return nil }
+                let start = lines[fence].startIndex, body = word.upperBound..<lines[line].startIndex
                 return (text.replacingCharacters(in: body, with: draft.isEmpty ? "\n" : "\n" + draft + "\n"), text.distance(from: text.startIndex, to: start))
             }
             if blocks.count > block { return nil }
