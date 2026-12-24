@@ -61,5 +61,16 @@ public enum InlineText {
         }
     }
 
-    public static func plain(_ markdown: String) -> String { runs(markdown).map(\.text).joined() }
+    public static func plain(_ markdown: String) -> String {
+        let text = markdown.replacingOccurrences(of: "<br\\s*/?>", with: "\n", options: [.regularExpression, .caseInsensitive])
+        return (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))).map(plain) ?? text
+    }
+
+    /// Without its marks, except where they say what a number means: "~~199~~ 149 €", and "12[1]" with a link to a note.
+    public static func plain(_ text: AttributedString) -> String {
+        text.runs.reduce(into: "") { plain, run in
+            let piece = String(text[run.range].characters), isStruck = run.inlinePresentationIntent?.contains(.strikethrough) == true
+            plain += isStruck ? "~~\(piece)~~" : run.link != nil && !plain.isEmpty && piece.first?.isNumber == true ? "[\(piece)]" : piece
+        }
+    }
 }
