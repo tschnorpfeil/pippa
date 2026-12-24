@@ -1,8 +1,8 @@
 import Foundation
 
 /// A drawing or page from an answer, written anew for a file of its own. Outside Pippa nothing guards it, so it is read as
-/// a tree and only what stands in the lists below goes into the file: elements, attributes and CSS properties that draw.
-/// Nothing that runs, loads or links has a place in them.
+/// a tree and only what stands in the lists below goes into the file: elements and attributes that draw. Styles go in as
+/// they are or there is no file (`css`). Nothing that runs, loads or links has a place in it.
 public struct CleanMarkup {
     /// Something a person could see had no place in the file. What Pippa does not show either (a script, a picture from the
     /// network, a pointer) is no loss.
@@ -101,29 +101,14 @@ public struct CleanMarkup {
         value type checked disabled selected multiple placeholder min max step low high optimum for open datetime size rows cols maxlength readonly
         """)
 
-    private static let properties = paint.union(words("""
-        align-content align-items align-self appearance aspect-ratio backdrop-filter backface-visibility bottom box-decoration-break box-shadow box-sizing
-        break-after break-before break-inside caption-side clear clip color-scheme content counter-increment counter-reset counter-set empty-cells float
-        gap height hyphens left line-height list-style list-style-position list-style-type max-block-size max-height max-inline-size max-width
-        min-block-size min-height min-inline-size min-width block-size inline-size object-fit object-position order orphans overflow-wrap overflow-x
-        overflow-y perspective perspective-origin place-content place-items place-self position quotes right rotate row-gap scale tab-size table-layout top
-        transform transform-style translate user-select vertical-align white-space widows width will-change word-break word-wrap z-index zoom
-        x y cx cy r rx ry d accent-color text-align text-align-last text-indent text-overflow text-shadow text-transform text-wrap line-clamp print-color-adjust
-        -webkit-line-clamp -webkit-box-orient -webkit-background-clip -webkit-text-fill-color -webkit-print-color-adjust
-        """))
-    /// With everything that starts so ("border-top-color").
-    private static let families = ["animation", "background", "border", "column", "flex", "font", "grid", "inset", "justify", "margin", "outline", "padding",
-                                   "text-decoration", "text-underline", "transition"]
-    /// Not seen in a file, or not known to the web view that shows the drawing.
-    private static let quiet = ["cursor", "speak", "-moz-", "-ms-", "-o-", "-khtml-", "-webkit-tap-highlight-color", "-webkit-font-smoothing", "-webkit-touch-callout", "-webkit-user-select"]
+    /// What a style may call. None of these takes an address.
     private static let functions = words("""
         rgb rgba hsl hsla hwb lab lch oklab oklch color color-mix var calc min max clamp linear-gradient radial-gradient conic-gradient
         repeating-linear-gradient repeating-radial-gradient repeating-conic-gradient -webkit-linear-gradient translate translatex translatey translatez
         translate3d rotate rotatex rotatey rotatez rotate3d scale scalex scaley scalez scale3d skew skewx skewy matrix matrix3d perspective cubic-bezier steps
         linear blur brightness contrast drop-shadow grayscale hue-rotate invert opacity saturate sepia polygon circle ellipse inset path repeat minmax
-        fit-content counter counters
+        fit-content counter counters not is where has nth-child nth-last-child nth-of-type nth-last-of-type lang dir
         """)
-    private static let selectors = words("not is where has nth-child nth-last-child nth-of-type nth-last-of-type lang dir")
 
     // MARK: The tree
 
@@ -155,10 +140,9 @@ public struct CleanMarkup {
             for (key, value) in element.attributes {
                 let key = key.lowercased()
                 if key == "href" { if let address = address(value, of: name) { clean.attributes["href"] = address } }
-                else if key == "style" { clean.attributes["style"] = css(attribute: value) }
-                else if Self.paint.contains(key) { clean.attributes[key] = self.value(CSS.tokens(value)) }
+                else if key == "style" || Self.paint.contains(key) { clean.attributes[key] = try Self.css(value) }
                 else if let own = Self.drawnAttributes[key] { clean.attributes[own] = value }
-                else if key.hasPrefix("aria-"), CSS.isName(key) { clean.attributes[key] = value }
+                else if key.hasPrefix("aria-"), Self.isName(key) { clean.attributes[key] = value }
             }
             clean.children = try name == "style" ? sheet(element) : children(element)
             return .element(clean)
@@ -170,8 +154,8 @@ public struct CleanMarkup {
         var clean = Element(name: name, isSVG: false, attributes: [:], children: [])
         for (key, value) in element.attributes {
             if key == "src" { if name == "img", Self.isPicture(value) { clean.attributes["src"] = value } }
-            else if key == "style" { clean.attributes["style"] = css(attribute: value) }
-            else if Self.writtenAttributes.contains(key) || (key.hasPrefix("aria-") && CSS.isName(key)) { clean.attributes[key] = value }
+            else if key == "style" { clean.attributes["style"] = try Self.css(value) }
+            else if Self.writtenAttributes.contains(key) || (key.hasPrefix("aria-") && Self.isName(key)) { clean.attributes[key] = value }
         }
         clean.children = try name == "style" ? sheet(element) : children(element)
         return .element(clean)
@@ -188,8 +172,10 @@ public struct CleanMarkup {
         }
     }
 
-    private mutating func sheet(_ element: Element) -> [Node] {
-        [.text(css(sheet: element.children.map { if case .text(let text) = $0 { text } else { "" } }.joined()))]
+    private func sheet(_ element: Element) throws -> [Node] {
+        // "Only on paper", "only in the dark" would be lost.
+        guard element.attributes["media"] == nil else { throw Refused() }
+        return [.text(try Self.css(element.children.map { if case .text(let text) = $0 { text } else { "" } }.joined()))]
     }
 
     /// A part of the same drawing, or for a picture the picture itself.
@@ -197,13 +183,13 @@ public struct CleanMarkup {
         let value = value.trimmingCharacters(in: .whitespacesAndNewlines)
         // Links lead out of the file, and what is on the network Pippa does not show either.
         guard name != "a", value.hasPrefix("#") || value.lowercased().hasPrefix("data:") else { return nil }
-        if name == "image" ? Self.isPicture(value) : value.hasPrefix("#") && CSS.isPart(value.dropFirst()) { return value }
+        if name == "image" ? Self.isPicture(value) : value.hasPrefix("#") && Self.isPart(value.dropFirst()) { return value }
         isLess = true
         return nil
     }
 
     /// The bytes of a picture without anything else in them.
-    fileprivate static func isPicture(_ value: String) -> Bool {
+    private static func isPicture(_ value: String) -> Bool {
         guard let kind = ["png", "jpeg", "jpg", "gif", "webp"].first(where: { value.lowercased().hasPrefix("data:image/\($0);base64,") }) else { return false }
         return value.utf8.dropFirst("data:image/;base64,".utf8.count + kind.utf8.count)
             .allSatisfy { (0x30...0x39).contains($0) || (0x41...0x5A).contains($0) || (0x61...0x7A).contains($0) || [0x2B, 0x2F, 0x3D, 0x20, 0x0A, 0x0D, 0x09].contains($0) }
@@ -211,71 +197,25 @@ public struct CleanMarkup {
 
     // MARK: Styles
 
-    private static func allows(_ property: String) -> Bool {
-        properties.contains(property) || (property.hasPrefix("--") && property.count > 2 && CSS.isName(property))
-            || (families.contains { property == $0 || property.hasPrefix($0 + "-") } && CSS.isName(property))
-    }
-
-    /// `nil`: nothing that may stay.
-    private mutating func value(_ tokens: [CSS.Token]) -> String? {
-        guard tokens.contains(where: { $0 != .space }) else { return nil }
-        let value = CSS.value(tokens, Self.functions)
-        if value == nil { isLess = true }
-        return value
-    }
-
-    private mutating func css(attribute text: String) -> String? {
-        let clean = declarations(CSS.tokens(text)[...])
-        return clean.isEmpty ? nil : clean
-    }
-
-    private mutating func declarations(_ tokens: ArraySlice<CSS.Token>) -> String {
-        let (parts, hasBlocks) = CSS.split(tokens)
-        if hasBlocks { isLess = true }
-        return parts.compactMap { part -> String? in
-            let part = part.drop { $0 == .space }
-            guard case .name(let name)? = part.first else { return nil }
-            let rest = part.dropFirst().drop { $0 == .space }
-            let property = name.hasPrefix("--") ? name : name.lowercased()
-            guard rest.first == .mark(":"), !Self.quiet.contains(where: { property == $0 || ($0.hasSuffix("-") && property.hasPrefix($0)) }) else { return nil }
-            guard Self.allows(property) else { isLess = true; return nil }
-            return value(Array(rest.dropFirst())).map { property + ":" + $0 }
-        }.joined(separator: ";")
-    }
-
-    private mutating func css(sheet text: String) -> String { rules(CSS.tokens(text)[...]) }
-
-    /// `steps`: the inside of `@keyframes`, where "from" and "50%" stand for selectors.
-    private mutating func rules(_ tokens: ArraySlice<CSS.Token>, steps: Bool = false) -> String {
-        var rest = tokens, found = ""
-        while !rest.isEmpty {
-            rest = rest.drop { $0 == .space || $0 == .mark(";") || $0 == .mark("}") }
-            guard let first = rest.first else { break }
-            // To the block, or to the end of a rule without one.
-            guard let open = rest.firstIndex(where: { $0 == .mark("{") || $0 == .mark(";") }), rest[open] == .mark("{") else {
-                rest = rest.drop { $0 != .mark(";") }
-                continue
-            }
-            let head = rest[rest.startIndex..<open], end = CSS.end(of: open, in: rest), block = rest[(open + 1)..<end]
-            rest = rest[min(end + 1, rest.endIndex)...]
-            if case .at(let name) = first {
-                let condition = Array(head.dropFirst())
-                switch name.lowercased() {
-                case "media", "supports":
-                    if let text = CSS.selector(condition, functions: []) { found += "@\(name.lowercased()) \(text){\(rules(block))}" } else { isLess = true }
-                case "keyframes", "-webkit-keyframes":
-                    if let text = CSS.selector(condition, functions: []) { found += "@keyframes \(text){\(rules(block, steps: true))}" } else { isLess = true }
-                // Its own font counts only where the font is in the drawing or on the Mac.
-                case "font-face": if block.contains(where: \.isOwnFont) { isLess = true }
-                case "page": break
-                default: isLess = true
-                }
-            } else if let selector = CSS.selector(Array(head), functions: steps ? [] : Self.selectors) {
-                found += selector + "{" + declarations(block) + "}"
-            } else { isLess = true }
+    /// A style exactly as a browser will read it, or no file at all. A comment, an escaped letter, a rule with "@" or a
+    /// control character could hide something, so with one of them it is not read any further. In what is left every
+    /// name before a bracket has to be a function that takes no address, or `url` with a part of the same drawing.
+    static func css(_ text: String) throws -> String {
+        // Letter by letter: with an accent behind it the star of a comment is no character of its own.
+        guard !zip(text.unicodeScalars, text.unicodeScalars.dropFirst()).contains(where: { $0 == "/" && $1 == "*" }), !text.unicodeScalars.contains(where: { "\\@<".unicodeScalars.contains($0) || escape(String($0)).isEmpty }) else { throw Refused() }
+        for call in calls.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+            guard let name = Range(call.range(at: 1), in: text) else { throw Refused() }
+            let isPart = call.range(at: 2).location != NSNotFound && text[name].lowercased() == "url"
+            guard text[name].isEmpty || functions.contains(text[name].lowercased()) || isPart else { throw Refused() }
         }
-        return found
+        return text
     }
+    private static let calls = try! NSRegularExpression(pattern: ##"([^ \t\r\n:;,(){}+*/!"'=>~|^$\[\]&%#.]*)\(([ \t\r\n]*(["']?)#[^ \t\r\n"'()]+\3[ \t\r\n]*\))?"##)
+
+    private static func isNamed(_ scalar: Unicode.Scalar) -> Bool { scalar == "-" || scalar == "_" || scalar.properties.isAlphabetic || ("0"..."9").contains(scalar) }
+    private static func isName(_ text: String) -> Bool { text.unicodeScalars.allSatisfy(isNamed) }
+    /// The name of a part of the drawing as it stands behind "#": also "a.b" and "a:b".
+    private static func isPart(_ text: some StringProtocol) -> Bool { !text.isEmpty && text.unicodeScalars.allSatisfy { isNamed($0) || ".:%+,/@!$*=~|".unicodeScalars.contains($0) } }
 
     // MARK: Writing
 
@@ -291,7 +231,7 @@ public struct CleanMarkup {
         text += ">"
         for child in element.children {
             switch child {
-            // A page's style sheet is not unescaped again: `CSS` lets no "<" through.
+            // A page's style sheet is not unescaped again: `css` lets no "<" through.
             case .text(let words): text += !xml && element.name == "style" ? words : escape(words)
             case .element(let inner): text += write(inner, xml: xml)
             }
@@ -373,185 +313,5 @@ public struct CleanMarkup {
         func parser(_ parser: XMLParser, resolveExternalEntityName name: String, systemID: String?) -> Data? { refuse(parser); return nil }
 
         private static let svg = "http://www.w3.org/2000/svg", xlink = "http://www.w3.org/1999/xlink"
-    }
-}
-
-/// Style sheets as the words a browser reads, with every escape undone, and back into text from words that are allowed.
-private enum CSS {
-    enum Token: Equatable { case space, name(String), function(String), at(String), hash(String), text(String), address(String), number(String), mark(Character)
-        /// Where a font comes from: its bytes, or its name on this Mac.
-        var isOwnFont: Bool {
-            switch self {
-            case .address(let place), .text(let place): place.lowercased().hasPrefix("data:")
-            case .function(let name): name.lowercased() == "local"
-            default: false
-            }
-        }
-    }
-
-    static func isName(_ text: String) -> Bool { !text.isEmpty && text.unicodeScalars.allSatisfy(isNamed) }
-    /// The name of a part of the drawing as it stands behind "#": also "a.b" and "a:b".
-    static func isPart(_ text: some StringProtocol) -> Bool { !text.isEmpty && text.unicodeScalars.allSatisfy { isNamed($0) || ".:%+,/@!$*=~|".unicodeScalars.contains($0) } }
-
-    /// In a selector a dot or a colon in a name needs its backslash.
-    private static func selected(_ name: String) -> String? {
-        guard isPart(name) else { return nil }
-        return name.unicodeScalars.map { isNamed($0) ? String($0) : "\\" + String($0) }.joined()
-    }
-
-    private static func isNamed(_ scalar: Unicode.Scalar) -> Bool {
-        scalar == "-" || scalar == "_" || (scalar.isASCII ? scalar.properties.isAlphabetic || ("0"..."9").contains(scalar) : scalar.properties.isAlphabetic)
-    }
-
-    static func tokens(_ text: String) -> [Token] {
-        let all = Array(text.replacingOccurrences(of: "\r\n", with: "\n").unicodeScalars)
-        var at = 0, found: [Token] = []
-        func peek(_ ahead: Int = 0) -> Unicode.Scalar? { at + ahead < all.count ? all[at + ahead] : nil }
-        func isSpace(_ scalar: Unicode.Scalar?) -> Bool { scalar.map { " \t\n\r\u{0C}".unicodeScalars.contains($0) } ?? false }
-        func isDigit(_ scalar: Unicode.Scalar?) -> Bool { scalar.map { ("0"..."9").contains($0) } ?? false }
-        func isEscape(_ ahead: Int = 0) -> Bool { peek(ahead) == "\\" && peek(ahead + 1) != nil && peek(ahead + 1) != "\n" }
-        func startsName(_ ahead: Int = 0) -> Bool {
-            guard let first = peek(ahead) else { return false }
-            if first == "-" { return peek(ahead + 1) == "-" || isEscape(ahead + 1) || peek(ahead + 1).map { isLetter($0) } == true }
-            return isLetter(first) || isEscape(ahead)
-        }
-        func isLetter(_ scalar: Unicode.Scalar) -> Bool { scalar == "_" || !scalar.isASCII || scalar.properties.isAlphabetic }
-        /// After the backslash.
-        func escaped() -> Unicode.Scalar {
-            var digits = ""
-            while digits.count < 6, let next = peek(), next.properties.isASCIIHexDigit { digits.unicodeScalars.append(next); at += 1 }
-            guard !digits.isEmpty else { defer { at += 1 }; return all[at] }
-            if isSpace(peek()) { at += 1 }
-            return UInt32(digits, radix: 16).flatMap(Unicode.Scalar.init) ?? "\u{FFFD}"
-        }
-        func name() -> String {
-            var name = String.UnicodeScalarView()
-            while let next = peek() {
-                if isEscape() { at += 1; name.append(escaped()) }
-                else if isLetter(next) || isDigit(next) || next == "-" { name.append(next); at += 1 }
-                else { break }
-            }
-            return String(name)
-        }
-        while let next = peek() {
-            if next == "/", peek(1) == "*" {
-                at += 2
-                while at < all.count, !(all[at] == "*" && peek(1) == "/") { at += 1 }
-                at = min(at + 2, all.count)
-            } else if isSpace(next) {
-                while isSpace(peek()) { at += 1 }
-                if found.last != .space { found.append(.space) }
-            } else if next == "\"" || next == "'" {
-                at += 1
-                var text = String.UnicodeScalarView()
-                while let inner = peek(), inner != next, inner != "\n" {
-                    at += 1
-                    if inner == "\\" { if peek() == "\n" { at += 1 } else if peek() != nil { text.append(escaped()) } } else { text.append(inner) }
-                }
-                // A line that ends inside quotes: a browser throws the whole declaration away.
-                found.append(peek() == next ? .text(String(text)) : .mark("\u{0}"))
-                if peek() == next { at += 1 }
-            } else if isDigit(next) || (next == "." && isDigit(peek(1))) || ((next == "+" || next == "-") && (isDigit(peek(1)) || (peek(1) == "." && isDigit(peek(2))))) {
-                var number = String.UnicodeScalarView([next])
-                at += 1
-                while let digit = peek(), isDigit(digit) || (digit == "." && isDigit(peek(1)) && !number.contains(".")) { number.append(digit); at += 1 }
-                if peek() == "%" { number.append("%"); at += 1 } else if startsName() { number.append(contentsOf: name().unicodeScalars) }
-                found.append(.number(String(number)))
-            } else if next == "#", let after = peek(1), isLetter(after) || isDigit(after) || after == "-" || isEscape(1) {
-                at += 1
-                found.append(.hash(name()))
-            } else if next == "@", startsName(1) {
-                at += 1
-                found.append(.at(name()))
-            } else if startsName() {
-                let word = name()
-                guard peek() == "(" else { found.append(.name(word)); continue }
-                at += 1
-                guard word.lowercased() == "url" else { found.append(.function(word)); continue }
-                while isSpace(peek()) { at += 1 }
-                guard peek() != "\"", peek() != "'" else { found.append(.function("url")); continue }
-                var address = String.UnicodeScalarView()
-                while let inner = peek(), inner != ")" { at += 1; address.append(inner == "\\" && peek() != nil ? escaped() : inner) }
-                at += 1
-                found.append(.address(String(address).trimmingCharacters(in: .whitespacesAndNewlines)))
-            } else {
-                found.append(.mark(Character(next)))
-                at += 1
-            }
-        }
-        return found
-    }
-
-    /// Where the block that opens at `open` ends; the end of the text closes everything.
-    static func end(of open: Int, in tokens: ArraySlice<Token>) -> Int {
-        var depth = 0
-        for index in open..<tokens.endIndex {
-            if tokens[index] == .mark("{") { depth += 1 } else if tokens[index] == .mark("}") { depth -= 1; if depth == 0 { return index } }
-        }
-        return tokens.endIndex
-    }
-
-    /// The declarations of a block. One with a block of its own inside is left out: `hasBlocks`.
-    static func split(_ tokens: ArraySlice<Token>) -> (parts: [ArraySlice<Token>], hasBlocks: Bool) {
-        var parts: [ArraySlice<Token>] = [], start = tokens.startIndex, index = start, depth = 0, hasBlocks = false
-        while index < tokens.endIndex {
-            switch tokens[index] {
-            case .function, .mark("("): depth += 1
-            case .mark(")"): depth -= 1
-            case .mark("{"):
-                hasBlocks = true
-                index = end(of: index, in: tokens)
-                start = min(index + 1, tokens.endIndex)
-            case .mark(";") where depth <= 0:
-                parts.append(tokens[start..<index])
-                (start, depth) = (index + 1, 0)
-            default: break
-            }
-            index += 1
-        }
-        return (start < tokens.endIndex ? parts + [tokens[start...]] : parts, hasBlocks)
-    }
-
-    /// `nil`: something in it is not allowed; a browser would throw the declaration away for less.
-    static func value(_ tokens: [Token], _ functions: Set<String>) -> String? { write(tokens, functions: functions, marks: ",/+-*()![]", loads: true) }
-    static func selector(_ tokens: [Token], functions: Set<String>) -> String? { write(tokens, functions: functions, marks: ".>+~*,:[]=^$|()", loads: false) }
-
-    private static func write(_ tokens: [Token], functions: Set<String>, marks: String, loads: Bool) -> String? {
-        var text = "", depth = 0, index = 0
-        while index < tokens.count {
-            switch tokens[index] {
-            case .space: text += " "
-            case .name(let name): guard let name = loads ? (isName(name) ? name : nil) : selected(name) else { return nil }; text += name
-            case .hash(let name): guard let name = loads ? (isName(name) ? name : nil) : selected(name) else { return nil }; text += "#" + name
-            case .number(let number): guard number.unicodeScalars.allSatisfy({ isNamed($0) || ".%+".unicodeScalars.contains($0) }) else { return nil }; text += number
-            case .text(let words): text += quoted(words)
-            case .function("url"):
-                guard loads, index + 1 < tokens.count, case .text(let place) = tokens[index + 1], let address = address(place) else { return nil }
-                let close = index + 2 < tokens.count && tokens[index + 2] == .space ? index + 3 : index + 2
-                guard close < tokens.count, tokens[close] == .mark(")") else { return nil }
-                text += address
-                index = close
-            case .address(let place): guard loads, let address = address(place) else { return nil }; text += address
-            case .function(let name): guard functions.contains(name.lowercased()) else { return nil }; text += name + "("; depth += 1
-            case .at: return nil
-            case .mark(let mark):
-                guard marks.contains(mark) else { return nil }
-                if mark == "(" { depth += 1 } else if mark == ")" { depth -= 1; if depth < 0 { return nil } }
-                text.append(mark)
-            }
-            index += 1
-        }
-        text = text.trimmingCharacters(in: .whitespaces)
-        return depth == 0 && !text.isEmpty ? text : nil
-    }
-
-    /// A part of the same drawing, or a picture's own bytes.
-    private static func address(_ place: String) -> String? {
-        if place.hasPrefix("#"), isPart(place.dropFirst()) { return "url(\(place))" }
-        return CleanMarkup.isPicture(place) ? "url(\(quoted(place)))" : nil
-    }
-
-    private static func quoted(_ text: String) -> String {
-        "\"" + text.unicodeScalars.map { "\"\\<>&".unicodeScalars.contains($0) || $0.value < 32 || $0.value == 0x7F ? "\\\(String($0.value, radix: 16)) " : String($0) }.joined() + "\""
     }
 }
