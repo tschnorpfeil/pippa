@@ -1,0 +1,37 @@
+/* Arbeiten in anderen Apps: die Zeile über der App, der Schalter und die Schritte (App/AppUsePresenter.swift, Views/AppUseViews.swift). */
+
+"Continue" = "Weitermachen";
+"Stop" = "Stopp";
+"Esc stops Pippa too" = "Auch Esc stoppt Pippa";
+"Other apps" = "Andere Apps";
+"Never in password fields, password managers, browsers, Terminal, the Finder or System Settings. Esc stops her. She can’t undo what she does in other apps." = "Nie in Passwortfeldern, Passwortmanagern, Browsern, im Terminal, im Finder oder in den Systemeinstellungen. Esc stoppt sie. Was sie in anderen Apps tut, kann sie nicht rückgängig machen.";
+"Let Pippa use other apps" = "Pippa andere Apps benutzen lassen";
+"In apps you ask her to use, she reads the window, fills in fields and presses buttons. She asks before she starts, and you see every step." = "In Apps, um die du sie bittest, liest sie das Fenster, füllt Felder aus und drückt Tasten. Sie fragt, bevor sie anfängt, und du siehst jeden Schritt.";
+"Accessibility is missing" = "Die Bedienungshilfen fehlen";
+"Your Mac has to allow it once in System Settings." = "Dein Mac muss das einmal in den Systemeinstellungen erlauben.";
+"Works only with the AI on this Mac or an online AI with Mac access." = "Geht nur mit der KI auf diesem Mac oder einer Online-KI mit Mac-Zugriff.";
+"%@ answers you, so it receives what Pippa reads in other apps." = "%@ antwortet dir und bekommt darum, was Pippa in anderen Apps liest.";
+"You’re using %@, so Pippa waits" = "Du benutzt %@, darum wartet Pippa";
+"Pippa looks at %@" = "Pippa sieht sich %@ an";
+"Pippa needs your answer" = "Pippa braucht deine Antwort";
+"Pippa is working in %@" = "Pippa arbeitet in %@";
+"Pippa presses “%@”" = "Pippa drückt „%@“";
+"Pippa fills in “%@”" = "Pippa füllt „%@“ aus";
+"Pippa chooses “%@”" = "Pippa wählt „%@“";
+"Pippa presses the key %@" = "Pippa drückt die Taste %@";
+"Pippa scrolls in %@" = "Pippa scrollt in %@";
+"Looking at %@" = "Sehe mir %@ an";
+"Looking at an app" = "Sehe mir eine App an";
+"Working in another app" = "Arbeite in einer anderen App";
+"Pressing a button in %@" = "Drücke eine Taste in %@";
+"Filling in a field in %@" = "Fülle ein Feld in %@ aus";
+"Choosing something in %@" = "Wähle etwas in %@";
+"Scrolling in %@" = "Scrolle in %@";
+"Pressing a key in %@" = "Drücke eine Tastaturtaste in %@";
+"Working in %@" = "Arbeite in %@";
+"1 step in another app" = "1 Schritt in einer anderen App";
+"%lld steps in other apps" = "%lld Schritte in anderen Apps";
+"1 step needs checking" = "1 Schritt bitte prüfen";
+"%lld steps need checking" = "%lld Schritte bitte prüfen";
+"Reads text in the open app when you ask, and works in apps you allow. Never reads or types passwords." = "Liest Text in der offenen App, wenn du fragst, und arbeitet in Apps, die du erlaubst. Liest und tippt nie Passwörter.";
+"Pippa only uses your apps when you ask. She can’t undo what she does in other apps." = "Pippa benutzt deine Apps nur, wenn du fragst. Was sie in anderen Apps tut, kann sie nicht rückgängig machen.";

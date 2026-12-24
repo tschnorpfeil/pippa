@@ -105,6 +105,16 @@ public enum AppRole: String, Sendable {
     }
 }
 
+/// Row and column in a table, from 1.
+public struct AppPlace: Sendable, Equatable {
+    public var row: Int
+    public var column: Int?
+    /// For the AI.
+    var text: String { column.map { "row \(row), column \($0)" } ?? "row \(row)" }
+    /// For the card.
+    var title: String { column.map { L("row %lld, column %lld", table: "Computer", row, $0) } ?? L("row %lld", table: "Computer", row) }
+}
+
 /// One element Pippa can name or use, as it was when she looked.
 public struct AppElement: Sendable, Equatable {
     public var handle: AppHandle
@@ -115,8 +125,8 @@ public struct AppElement: Sendable, Equatable {
     public var value: String?
     /// The whole value as it was, compared before a text is replaced; never shown.
     public var fingerprint: Int?
-    /// Where a nameless field sits in a table: "row 2, column 3".
-    public var place: String?
+    /// Where it sits in a table.
+    public var place: AppPlace?
     /// Host of a link that leaves the app.
     public var opens: String?
     public var can: Set<AppStepKind>
@@ -132,7 +142,7 @@ public struct AppElement: Sendable, Equatable {
     /// On screen, from the top left of the main display, as Accessibility counts.
     public var frame: CGRect?
 
-    public init(handle: AppHandle, role: AppRole, name: String, value: String? = nil, fingerprint: Int? = nil, place: String? = nil,
+    public init(handle: AppHandle, role: AppRole, name: String, value: String? = nil, fingerprint: Int? = nil, place: AppPlace? = nil,
                 opens: String? = nil, can: Set<AppStepKind> = [], enabled: Bool = true, focused: Bool = false, selected: Bool = false,
                 inDialog: Bool = false, isDefault: Bool = false, selects: Bool = false, frame: CGRect? = nil) {
         self.handle = handle; self.role = role; self.name = name; self.value = value; self.fingerprint = fingerprint
@@ -181,6 +191,8 @@ public enum AppUseError: Error, Sendable, Equatable {
     /// The app is no longer running, or another one took its place.
     case notOpen
     case noWindow
+    /// The Mac is locked or shows another person's session: nobody could see or stop a step.
+    case locked
     /// The window or element is not the one that was seen.
     case stale
     /// Nothing by that name; the names that are there.

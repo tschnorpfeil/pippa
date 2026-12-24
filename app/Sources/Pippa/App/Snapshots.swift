@@ -191,6 +191,7 @@ enum Snapshots {
         ]
         // PIPPA_SNAPSHOT_ONLY=artifacts draws just the chat scenes whose name starts that way.
         let only = ProcessInfo.processInfo.environment["PIPPA_SNAPSHOT_ONLY"]
+        if only?.hasPrefix("app-use") ?? true { await renderAppUse(into: folder) }
         for (name, prepare, height, expandsWork, inspector) in scenes where only.map(name.hasPrefix) ?? true {
             prepare()
             // Let a question asked in `prepare` reach the list before drawing.

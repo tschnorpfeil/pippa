@@ -21,6 +21,8 @@ public final class AppUseSession: @unchecked Sendable {
     let line = AppUseLine()
 
     public init() {}
+    /// The app's own: one person, one running answer.
+    public static let shared = AppUseSession()
 
     /// The app of the running answer, for the step labels.
     public var appName: String? { lock.withLock { app.map { AppUseText.line($0.name, 40) } } }
@@ -143,6 +145,10 @@ public struct AppUseCard: Sendable, Equatable {
     public var allow: String
     /// "Allow in Numbers for this answer". `nil`: this step asks every time.
     public var standing: String?
+
+    public init(title: String, message: String, decline: String, allow: String, standing: String?) {
+        self.title = title; self.message = message; self.decline = decline; self.allow = allow; self.standing = standing
+    }
 }
 
 public enum AppUseAnswer: Sendable, Equatable { case no, once, forThisAnswer }

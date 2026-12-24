@@ -80,13 +80,7 @@ struct QuestionCard: View {
     @ViewBuilder private var answers: some View {
         switch request.method {
         case "confirm":
-            HStack(spacing: Space.m) {
-                Spacer(minLength: 0)
-                // A card may name its buttons in plain words (no, yes): "Don’t Send", "Send".
-                let labels = Confirmations.confirmLabels(request)
-                ActionPill(title: labels.no, shortcut: escape) { answer(.confirmed(false)) }
-                ActionPill(title: labels.yes, primary: true) { answer(.confirmed(true)) }
-            }
+            ConfirmAnswers(request: request, escape: escape, answer: answer)
         case "select":
             let choices = parsedChoices
             VStack(alignment: .leading, spacing: Space.m) {

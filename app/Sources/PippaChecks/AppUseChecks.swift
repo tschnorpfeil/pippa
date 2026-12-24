@@ -418,13 +418,28 @@ func runAppUseChecks() async {
         let notes = w.notes.value.map(\.line)
         return rows.map(\.object.kind) == ["app.set", "app.press"] && rows.allSatisfy { $0.state == .done && $0.tool == "app_use" && $0.actionClass == .external && $0.object.fields == ["app": "com.apple.iWork.Numbers"] }
             && rows.map(\.verified) == [true, nil] && rows[0].label.contains("Strom") && !rows.contains { "\($0)".contains("64,20") }
-            && summary.changes == 2 && summary.undoable == 0 && notes.count == 4 && !notes.joined().contains("64,20")
+            && summary == RunSummary(run: run, appSteps: 2) && summary.shows(beside: []) && notes.count == 4 && !notes.joined().contains("64,20")
     }
 
     await checkAsync("App use: without a journal that must be there nothing is done") {
         let w = world(change: { $0.requiresReminderJournal = true })
         let r = await see(w)
         return status(await act(w, "press", ref(r, "Aktualisieren"))) == "unavailable" && w.app.steps.isEmpty
+    }
+
+    check("App use: the line with Stop never covers the element and stays on the screen") {
+        let screen = CGRect(x: 0, y: 40, width: 1440, height: 830), size = CGSize(width: 320, height: 40)
+        var elements = [CGRect(x: 0, y: 0, width: 1440, height: 60), CGRect(x: 1300, y: 780, width: 140, height: 90), CGRect(x: 200, y: 200, width: 1200, height: 600)]
+        for x in stride(from: -20 as CGFloat, through: 1440, by: 90) { for y in stride(from: 0 as CGFloat, through: 860, by: 70) { elements.append(CGRect(x: x, y: y, width: 120, height: 24)) } }
+        guard elements.allSatisfy({ element in
+            let pill = AppUsePlacement.pill(size, beside: element, in: screen)
+            return screen.contains(pill) && (!pill.intersects(element) || !element.intersects(screen))
+        }) else { return false }
+        // A second display to the left, an element that fills the screen, and none at all: still whole on the screen.
+        let left = CGRect(x: -1920, y: 0, width: 1920, height: 1080)
+        return left.contains(AppUsePlacement.pill(size, beside: CGRect(x: -1900, y: 10, width: 60, height: 20), in: left))
+            && screen.contains(AppUsePlacement.pill(size, beside: screen, in: screen)) && screen.contains(AppUsePlacement.pill(size, beside: nil, in: screen))
+            && AppUsePlacement.flipped(CGRect(x: 10, y: 20, width: 30, height: 40), mainHeight: 900) == CGRect(x: 10, y: 840, width: 30, height: 40)
     }
 
     // MARK: The seam for the Vault

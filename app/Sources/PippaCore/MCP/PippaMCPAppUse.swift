@@ -19,6 +19,7 @@ public struct PippaMCPAppUseTool: Sendable {
 
     let host: PippaMCPHost
     let context: PippaMCPRequestContext
+    public init(host: PippaMCPHost, context: PippaMCPRequestContext) { self.host = host; self.context = context }
     private var session: AppUseSession { host.appUseSession }
 
     public static func toolList() -> [[String: Any]] {
@@ -135,6 +136,7 @@ public struct PippaMCPAppUseTool: Sendable {
                            tell: L("Pippa can’t use %@ yet. Open System Settings → Privacy & Security → Accessibility and turn on Pippa. Then ask again.", table: "Computer", title),
                            repair: .accessibility)
         }
+        var answered = false
         if session.grant(app) == .nothing {
             switch await ask(Self.lookCard(title)) {
             case nil: return unconfirmed(title)
@@ -143,8 +145,9 @@ public struct PippaMCPAppUseTool: Sendable {
             case .forThisAnswer: session.allow(app, .steps)
             }
             if let ended = ended(title) { return ended }
+            answered = true
         }
-        await host.appUseStage?.show(AppUseMoment(phase: .looking, app: app))
+        await host.appUseStage?.show(AppUseMoment(phase: .looking, app: app, answered: answered))
         do {
             let view = session.secrets.cleaned(try await apps.look(at: app))
             guard view.app == app, AppUseRules.block(view.app) == nil else { return refused(title, "not_found") }
@@ -154,6 +157,7 @@ public struct PippaMCPAppUseTool: Sendable {
         } catch {
             session.forget()
             await host.appUseStage?.show(AppUseMoment(phase: .done, app: app))
+            if error as? AppUseError == .locked { return failed(error, "", title) }
             if error as? AppUseError == .noWindow {
                 return refused(title, "not_found", tell: L("%@ has no open window. Please open what you want to work on.", table: "Computer", title))
             }
@@ -373,6 +377,8 @@ public struct PippaMCPAppUseTool: Sendable {
         case AppUseError.notOpen:
             session.forget()
             return refused(app, "not_found", tell: L("%@ is no longer open.", table: "Computer", app))
+        case AppUseError.locked:
+            return refused(app, "unavailable", tell: L("Your Mac is locked, so you couldn’t see what Pippa does in %@. Unlock it and ask again.", table: "Computer", app))
         case AppUseError.noSuchItem(let options):
             let names = session.secrets.cleaned(options.prefix(60).map { AppUseText.line($0, 60) })
             return refused(app, "not_found", error: "No single item fits that name. Nothing was done.",

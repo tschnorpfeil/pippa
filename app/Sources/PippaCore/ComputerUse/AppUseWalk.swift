@@ -133,7 +133,7 @@ public enum AppUseWalk {
         var element = AppElement(handle: handle, role: role, name: name, enabled: fact.enabled, focused: fact.focused, selected: fact.selected,
                                  inDialog: context.inDialog, isDefault: isDefault, frame: fact.frame)
         if let row = context.row {
-            element.place = context.column.map { "row \(row + 1), column \($0)" } ?? "row \(row + 1)"
+            element.place = AppPlace(row: row + 1, column: context.column)
         }
         guard role != .passwordField else { return element }
         let presses = fact.actions.contains("AXPress") || fact.actions.contains("AXPick")

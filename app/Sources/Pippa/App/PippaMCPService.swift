@@ -30,7 +30,11 @@ enum PippaMCPService {
     static func end(_ turn: PippaMCPTurn) {
         currentHost.turns.end(turn)
         serverEgress?.onlineBrowser?.end(turn)
+        if currentHost.turns.active == nil { AppUsePresenter.shared.end() }
     }
+
+    /// An answer runs and was not stopped.
+    static var isTurnLive: Bool { currentHost.turns.active.map { !$0.writes.snapshot.cancelled } ?? false }
 
     static func cancelNativeTurn() { currentHost.turns.active?.cancelWrites() }
 
@@ -97,12 +101,13 @@ enum PippaMCPService {
     /// `PippaPiLaunch.configuration(…, mcp:)`, which turns them into `addMCP`. Failure stops Pi admission before any user prompt.
     /// `egress`: set for an online AI's Pi. The endpoint is new per Pi process (`invalidateEndpoint`), so its limits hold
     /// for exactly that process and never carry over to the AI on this Mac or back.
-    static func endpoint(extensions: URL, egress: PippaMCPEgress? = nil) async throws -> (endpoint: PippaPiLaunch.MCPEndpoint, extension: URL) {
+    /// `apps`: whether this Pi's server lists `app_use` (`PippaPiLaunch.Capabilities.apps`).
+    static func endpoint(extensions: URL, egress: PippaMCPEgress? = nil, apps: Bool = false) async throws -> (endpoint: PippaPiLaunch.MCPEndpoint, extension: URL) {
         let file = ProcessInfo.processInfo.environment["PIPPA_PI_MCP"] ?? extensions.appendingPathComponent("pippa-mcp.ts").path
         try Task.checkCancellation()
         guard FileManager.default.fileExists(atPath: file) else { throw EndpointFailure.extensionMissing }
-        if server != nil, serverEgress != egress { invalidateEndpoint() }
-        let running = try await started(egress: egress)
+        if server != nil, serverEgress != egress || serverApps != apps { invalidateEndpoint() }
+        let running = try await started(egress: egress, apps: apps)
         return (.init(url: running.url, token: running.token), URL(fileURLWithPath: file))
     }
 
@@ -112,7 +117,8 @@ enum PippaMCPService {
         server?.revoke()
         startingServer?.revoke()
         serverEgress?.onlineBrowser?.invalidate()
-        serverEgress = nil
+        serverEgress = nil; serverApps = false
+        AppUsePresenter.shared.end()
         server = nil; startingServer = nil
     }
 
@@ -181,6 +187,7 @@ enum PippaMCPService {
             }
         }
         fresh.confirmBrowser = { _, title, message in await confirmBrowser(title: title, message: message, asksForAccess: asksForAccess) }
+        AppUseWiring.configure(&fresh, asksForAccess: asksForAccess)
         fresh.documentPasswords = .shared
         fresh.askDocumentPassword = { request in await askPassword(request, asksForAccess: asksForAccess) }
         // Irreversible and external tools: the same question card, answered only by its button (PippaMCPTools.gate).
@@ -278,6 +285,7 @@ enum PippaMCPService {
 
     /// The limits the running server was started with.
     private static var serverEgress: PippaMCPEgress?
+    private static var serverApps = false
 
     private static func onlineHost(_ host: PippaMCPHost, egress: PippaMCPEgress) -> PippaMCPHost {
         var host = host
@@ -333,12 +341,13 @@ enum PippaMCPService {
         return true
     }
 
-    private static func started(egress: PippaMCPEgress?) async throws -> PippaMCPServer {
-        if let server, serverEgress == egress { return server }
+    private static func started(egress: PippaMCPEgress?, apps: Bool) async throws -> PippaMCPServer {
+        if let server, serverEgress == egress, serverApps == apps { return server }
         let generation = Self.generation
         var host = currentHost
         host.egress = nil
         if let egress { host = onlineHost(host, egress: egress) }
+        host.appUse = apps ? AppUseWiring.operating() : nil
         do {
             let fresh = try PippaMCPServer(host: host)
             startingServer = fresh
@@ -356,7 +365,7 @@ enum PippaMCPService {
                 }
             } onCancel: { fresh.revoke() }
             guard generation == Self.generation, !Task.isCancelled else { fresh.revoke(); throw CancellationError() }
-            server = fresh; serverEgress = host.egress
+            server = fresh; serverEgress = host.egress; serverApps = apps
             return fresh
         } catch {
             if Task.isCancelled || generation != Self.generation { throw CancellationError() }

@@ -45,6 +45,18 @@ public final class SystemAppOperator: AppOperating, @unchecked Sendable {
                          runsCommands: shell || schemes.contains("ssh") || schemes.contains("telnet"))
     }
 
+    /// Before every look and step: allowed by macOS, still that app in that process, and a screen the person can see.
+    private static func ready(_ app: AppUseApp) throws {
+        guard !isLocked else { throw AppUseError.locked }
+        guard AXIsProcessTrusted(), isSame(app) else { throw AppUseError.notOpen }
+    }
+
+    /// Menus answer even behind the lock screen, so this is asked, not noticed. An unreadable session counts as locked.
+    static var isLocked: Bool {
+        guard let session = CGSessionCopyCurrentDictionary() as? [String: Any], session[kCGSessionOnConsoleKey as String] as? Bool == true else { return true }
+        return session["CGSSessionScreenIsLocked"] as? Bool == true
+    }
+
     /// Still that app in that process.
     private static func isSame(_ app: AppUseApp) -> Bool {
         guard app.pid != getpid(), let running = NSRunningApplication(processIdentifier: app.pid), !running.isTerminated else { return false }
@@ -55,7 +67,7 @@ public final class SystemAppOperator: AppOperating, @unchecked Sendable {
 
     public func look(at app: AppUseApp) async throws -> AppWindowView {
         try await run {
-            guard AXIsProcessTrusted(), Self.isSame(app) else { throw AppUseError.notOpen }
+            try Self.ready(app)
             let element = AXUIElementCreateApplication(app.pid)
             guard let window = Self.frontWindow(element) else { throw AppUseError.noWindow }
             let deadline = Date().addingTimeInterval(Self.lookLimit)
@@ -70,8 +82,9 @@ public final class SystemAppOperator: AppOperating, @unchecked Sendable {
     }
 
     private static func frontWindow(_ app: AXUIElement) -> AXUIElement? {
-        if let window = app.element("AXFocusedWindow") ?? app.element("AXMainWindow") { return window }
-        let windows = app.elements("AXWindows")
+        func isWindow(_ element: AXUIElement) -> Bool { element.value("AXRole") as? String == "AXWindow" }
+        for name in ["AXFocusedWindow", "AXMainWindow"] { if let window = app.element(name), isWindow(window) { return window } }
+        let windows = app.elements("AXWindows").filter(isWindow)
         return windows.first { $0.value("AXMinimized") as? Bool != true } ?? windows.first
     }
 
@@ -166,7 +179,7 @@ public final class SystemAppOperator: AppOperating, @unchecked Sendable {
 
     public func recheck(_ seen: AppElement, in view: AppWindowView) async throws -> AppElement {
         try await run {
-            guard AXIsProcessTrusted(), Self.isSame(view.app) else { throw AppUseError.notOpen }
+            try Self.ready(view.app)
             let app = AXUIElementCreateApplication(view.app.pid), window = try Self.element(view.window)
             let windows = app.elements("AXWindows")
             guard windows.contains(where: { CFEqual($0, window) }) || Self.same(window, app.element("AXFocusedWindow")),
@@ -234,7 +247,7 @@ public final class SystemAppOperator: AppOperating, @unchecked Sendable {
 
     public func menuItem(_ path: [String], in app: AppUseApp) async throws -> AppMenuItem {
         try await run {
-            guard AXIsProcessTrusted(), Self.isSame(app) else { throw AppUseError.notOpen }
+            try Self.ready(app)
             return try Self.find(path, in: AXUIElementCreateApplication(app.pid)).item
         }
     }
@@ -243,7 +256,7 @@ public final class SystemAppOperator: AppOperating, @unchecked Sendable {
 
     public func perform(_ step: AppStep, on element: AppElement, in view: AppWindowView) async throws -> Bool? {
         try await run {
-            guard AXIsProcessTrusted(), Self.isSame(view.app) else { throw AppUseError.notOpen }
+            try Self.ready(view.app)
             let app = AXUIElementCreateApplication(view.app.pid)
             if element.handle == AppUseSession.menuBar {
                 guard case .pick(let path) = step else { throw AppUseError.unsupported }

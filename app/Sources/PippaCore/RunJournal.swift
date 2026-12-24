@@ -160,16 +160,26 @@ public struct RunSummary: Codable, Sendable, Equatable {
     public var failed: Int
     /// Rows that are mail moves (`mail.move`); `nil` when there are none (and in receipts saved before mail moves).
     public var mailMoves: Int?
+    /// Steps in other apps (`app_use`), counted apart from `changes`: Pippa cannot tell what the app made of them and
+    /// cannot undo them. `nil` when there are none.
+    public var appSteps: Int?
+    public var appUnclear: Int?
     public init(run: UUID, changes: Int = 0, checked: Int = 0, unclear: Int = 0, undoable: Int = 0, undone: Int = 0, left: Int = 0, failed: Int = 0,
-                mailMoves: Int? = nil) {
+                mailMoves: Int? = nil, appSteps: Int? = nil, appUnclear: Int? = nil) {
         self.run = run; self.changes = changes; self.checked = checked; self.unclear = unclear; self.undoable = undoable
         self.undone = undone; self.left = left; self.failed = failed; self.mailMoves = mailMoves
+        self.appSteps = appSteps; self.appUnclear = appUnclear
     }
 
     public init(run: UUID, rows: [RunAction], canUndo: (String) -> Bool) {
         self.init(run: run)
         // A row found never carried out (`not_moved`) changed nothing.
         for row in rows where row.state != .planned && row.note != "not_moved" {
+            if row.tool == PippaMCPAppUseTool.name {
+                appSteps = (appSteps ?? 0) + 1
+                if row.state != .done { appUnclear = (appUnclear ?? 0) + 1 }
+                continue
+            }
             changes += 1
             if row.object.kind == MailMover.kind { mailMoves = (mailMoves ?? 0) + 1 }
             if row.verified == true { checked += 1 }
@@ -193,6 +203,7 @@ public struct RunSummary: Codable, Sendable, Equatable {
     /// something is unclear, nothing else names the change, or the run can undo more than the receipts offer. Rows Undo
     /// already tried count on both sides, so a receipt shown for its Undo stays to show the outcome.
     public func shows(beside receipts: [PippaMCPWriteReceipt]) -> Bool {
+        if appSteps != nil { return true }
         let offered = receipts.filter { $0.outcome == "done" && $0.created != nil }.count
         return changes > 0 && (changes > 1 || unclear > 0 || receipts.isEmpty || undoable + undone + left + failed > offered)
     }

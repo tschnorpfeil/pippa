@@ -19,7 +19,7 @@ extension PippaMCPAppUseTool {
     static func standing(_ app: String) -> String { L("Allow in %@ for this answer", table: "Computer", app) }
 
     private static func standingNote(_ app: String) -> String {
-        L("If you allow %@ for this answer, she fills in fields and presses ordinary buttons there without asking. She still asks before dialog buttons and before anything that sends, deletes or buys.", table: "Computer", app)
+        L("“For this answer” covers fields and ordinary buttons in %@. She still asks in dialogs and when a button says that it sends, deletes or buys.", table: "Computer", app)
     }
 
     /// The step in Pippa's words. App, role, label and the exact text stand apart, so a label cannot pass for one of them.
@@ -35,7 +35,7 @@ extension PippaMCPAppUseTool {
         }
         func quoted(_ text: String) -> String { L("“%@”", table: "Computer", AppUseText.line(text, AppUseText.nameLimit)) }
         var facts = [element.handle == AppUseSession.menuBar ? nil : "\(element.role.title): \(element.name.isEmpty ? L("no name", table: "Computer") : quoted(element.name))",
-                     element.name.isEmpty ? element.place.map { "\(L("Place", table: "Computer")): \($0)" } : nil,
+                     element.name.isEmpty ? element.place.map { "\(L("Place", table: "Computer")): \($0.title)" } : nil,
                      "\(L("Window", table: "Computer")): \(view.title.isEmpty ? L("no name", table: "Computer") : quoted(view.title))"].compactMap { $0 }
         if let host = element.opens { facts.append("\(L("Opens", table: "Computer")): \(host)") }
         var details: [String] = []
@@ -103,7 +103,7 @@ extension PippaMCPAppUseTool {
             if !element.name.isEmpty { parts.append("“\(AppUseText.cut(element.name, 120))”") }
             if element.role == .checkBox || element.role == .radioButton { parts.append(["1": "on", "0": "off", "2": "mixed"][element.value ?? ""] ?? "") }
             else if let value = element.value, element.role != .tab { parts.append("= “\(AppUseText.cut(value, 200))”") }
-            var marks = [element.place].compactMap { $0 }
+            var marks = [element.place?.text].compactMap { $0 }
             if !element.enabled { marks.append("off") }
             if element.selected { marks.append("selected") }
             if element.focused, element.role.isText { marks.append("focused") }

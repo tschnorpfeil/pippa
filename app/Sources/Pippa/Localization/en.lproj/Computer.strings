@@ -1,0 +1,37 @@
+/* Working in other apps: the line over the app, the switch and the step labels (App/AppUsePresenter.swift, Views/AppUseViews.swift). */
+
+"Continue" = "Continue";
+"Stop" = "Stop";
+"Esc stops Pippa too" = "Esc stops Pippa too";
+"Other apps" = "Other apps";
+"Never in password fields, password managers, browsers, Terminal, the Finder or System Settings. Esc stops her. She can’t undo what she does in other apps." = "Never in password fields, password managers, browsers, Terminal, the Finder or System Settings. Esc stops her. She can’t undo what she does in other apps.";
+"Let Pippa use other apps" = "Let Pippa use other apps";
+"In apps you ask her to use, she reads the window, fills in fields and presses buttons. She asks before she starts, and you see every step." = "In apps you ask her to use, she reads the window, fills in fields and presses buttons. She asks before she starts, and you see every step.";
+"Accessibility is missing" = "Accessibility is missing";
+"Your Mac has to allow it once in System Settings." = "Your Mac has to allow it once in System Settings.";
+"Works only with the AI on this Mac or an online AI with Mac access." = "Works only with the AI on this Mac or an online AI with Mac access.";
+"%@ answers you, so it receives what Pippa reads in other apps." = "%@ answers you, so it receives what Pippa reads in other apps.";
+"You’re using %@, so Pippa waits" = "You’re using %@, so Pippa waits";
+"Pippa looks at %@" = "Pippa looks at %@";
+"Pippa needs your answer" = "Pippa needs your answer";
+"Pippa is working in %@" = "Pippa is working in %@";
+"Pippa presses “%@”" = "Pippa presses “%@”";
+"Pippa fills in “%@”" = "Pippa fills in “%@”";
+"Pippa chooses “%@”" = "Pippa chooses “%@”";
+"Pippa presses the key %@" = "Pippa presses the key %@";
+"Pippa scrolls in %@" = "Pippa scrolls in %@";
+"Looking at %@" = "Looking at %@";
+"Looking at an app" = "Looking at an app";
+"Working in another app" = "Working in another app";
+"Pressing a button in %@" = "Pressing a button in %@";
+"Filling in a field in %@" = "Filling in a field in %@";
+"Choosing something in %@" = "Choosing something in %@";
+"Scrolling in %@" = "Scrolling in %@";
+"Pressing a key in %@" = "Pressing a key in %@";
+"Working in %@" = "Working in %@";
+"1 step in another app" = "1 step in another app";
+"%lld steps in other apps" = "%lld steps in other apps";
+"1 step needs checking" = "1 step needs checking";
+"%lld steps need checking" = "%lld steps need checking";
+"Reads text in the open app when you ask, and works in apps you allow. Never reads or types passwords." = "Reads text in the open app when you ask, and works in apps you allow. Never reads or types passwords.";
+"Pippa only uses your apps when you ask. She can’t undo what she does in other apps." = "Pippa only uses your apps when you ask. She can’t undo what she does in other apps.";

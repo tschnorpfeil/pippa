@@ -79,7 +79,7 @@ if CommandLine.arguments.dropFirst().contains("--check-approvals") {
         let approvals = await ApprovalsChecks.run()
         let admission = await SharingRouteChecks.admission()
         let artifacts = await ArtifactChecks.run()
-        exit(max(approvals, ConversationStoreChecks.run(), SharingRouteChecks.run(), admission, AnswerRetryChecks.run(), artifacts))
+        exit(max(approvals, await AppUseUIChecks.run(), ConversationStoreChecks.run(), SharingRouteChecks.run(), admission, AnswerRetryChecks.run(), artifacts))
     }
     app.run()
 }
