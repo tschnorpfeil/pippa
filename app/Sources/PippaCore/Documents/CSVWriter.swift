@@ -18,13 +18,14 @@ public enum CSVWriter {
 
     public static func usesDecimalComma(_ locale: Locale = .current) -> Bool { locale.decimalSeparator == "," }
 
+    /// A spreadsheet runs what starts with = + - @ (also after a tab or return). A plain number keeps its sign.
+    static func isFormula(_ value: String) -> Bool {
+        guard let first = value.unicodeScalars.first, "=+-@\t\r".unicodeScalars.contains(first) else { return false }
+        return !CellValue.parse(value).isNumber && (value.count > 1 || first != "-")
+    }
+
     static func field(_ raw: String, separator: String) -> String {
-        var value = raw
-        // A spreadsheet runs what starts with = + - @ (also after a tab or return). A plain number keeps its sign.
-        if let first = value.unicodeScalars.first, "=+-@\t\r".unicodeScalars.contains(first), !CellValue.parse(value).isNumber,
-           value.count > 1 || first != "-" {
-            value = "'" + value
-        }
+        var value = isFormula(raw) ? "'" + raw : raw
         if value.contains(separator) || value.contains("\"") || value.contains("\n") || value.contains("\r") {
             value = "\"" + value.replacingOccurrences(of: "\"", with: "\"\"") + "\""
         }

@@ -62,6 +62,8 @@ await focused("PIPPA_DOWNLOAD_CHECKS", "Download") { await runDownloadChecks() }
 // The real AI runtime archive from GitHub releases (about 350 MB), with its speed: only on request, it needs the network.
 await focused("PIPPA_LIVE_DOWNLOAD_CHECKS", "Live download") { await runLiveDownloadChecks() }
 await focused("PIPPA_MARKDOWN_CHECKS", "Markdown") { runMarkdownChecks() }
+// Tables, checklists, drafts and versions in an answer, and the documents made from it.
+await focused("PIPPA_LIVE_ARTIFACT_CHECKS", "Live artifact") { runLiveArtifactChecks() }
 // Pippa Island's geometry, spring and choreography; no windows.
 await focused("PIPPA_ISLAND_CHECKS", "Island") { runIslandChecks() }
 // Mail identity, readback and insertion decisions; no native app actions.
@@ -449,6 +451,7 @@ runMailSingularChecks()
 runAmountHintChecks()
 runErrorMessageChecks()
 runMarkdownChecks()
+runLiveArtifactChecks()
 runLocalizationChecks()
 runSkillChecks()
 await runInferenceChecks()

@@ -9,7 +9,18 @@ public enum MarkdownBlock: Equatable, Sendable {
         public var indent: Int
         /// An ordered item's number as written; `nil` for a bullet.
         public var number: Int?
-        public init(text: String, indent: Int, number: Int? = nil) { self.text = text; self.indent = indent; self.number = number }
+        /// "- [ ]" or "- [x]": something to tick off.
+        public var check: Check?
+        public init(text: String, indent: Int, number: Int? = nil, check: Check? = nil) {
+            self.text = text; self.indent = indent; self.number = number; self.check = check
+        }
+    }
+
+    public struct Check: Equatable, Sendable {
+        /// Its place among all the boxes of the text, from 0: how a tick finds its line again (`tick`).
+        public var index: Int
+        public var done: Bool
+        public init(index: Int, done: Bool) { self.index = index; self.done = done }
     }
 
     case paragraph(String)
@@ -28,6 +39,25 @@ public enum MarkdownBlock: Equatable, Sendable {
         stream.update(text)
         return stream.blocks
     }
+
+    /// The text with one box ticked or cleared: a single character changes, so nothing else in it moves. `nil`: there is
+    /// no such box.
+    public static func tick(_ index: Int, done: Bool, in text: String) -> String? {
+        var state = MarkdownLineState(), blocks: [MarkdownBlock] = []
+        let lines = text.utf8.split(separator: 0x0A, omittingEmptySubsequences: false).map(Substring.init)
+        var line = 0
+        while line < lines.count {
+            let before = state.checks
+            let usedNext = state.take(lines[line], next: line + 1 < lines.count ? lines[line + 1] : nil, into: &blocks)
+            if state.checks > before, before == index {
+                guard let open = lines[line].firstIndex(of: "[") else { return nil }
+                let box = text.index(after: open)
+                return text.replacingCharacters(in: box...box, with: done ? "x" : " ")
+            }
+            line += usedNext ? 2 : 1
+        }
+        return nil
+    }
 }
 
 /// What the parser carries from one line to the next: the paragraph or list being collected, or an open code fence or
@@ -43,6 +73,8 @@ struct MarkdownLineState: Sendable {
     private var paragraph: [String] = []
     private var items: [MarkdownBlock.Item] = []
     private var ordered = false
+    /// Boxes to tick found so far.
+    private(set) var checks = 0
 
     /// A line starting with "|" may be a table head; only the line under it tells.
     func needsNextLine(_ raw: Substring) -> Bool {
@@ -108,13 +140,13 @@ struct MarkdownLineState: Sendable {
         if let item = Self.bullet(line) {
             if !paragraph.isEmpty || (!items.isEmpty && ordered) { flush(into: &blocks) }
             ordered = false
-            items.append(.init(text: String(item), indent: indent))
+            items.append(listItem(item, indent: indent, number: nil))
             return false
         }
         if let item = Self.numbered(line) {
             if !paragraph.isEmpty || (!items.isEmpty && !ordered) { flush(into: &blocks) }
             ordered = true
-            items.append(.init(text: String(item), indent: indent, number: Int(line.prefix { $0.isNumber })))
+            items.append(listItem(item, indent: indent, number: Int(line.prefix { $0.isNumber })))
             return false
         }
         // A line right after a list item continues it.
@@ -125,6 +157,15 @@ struct MarkdownLineState: Sendable {
         if !items.isEmpty { flush(into: &blocks) }
         paragraph.append(String(line))
         return false
+    }
+
+    private mutating func listItem(_ text: Substring, indent: Int, number: Int?) -> MarkdownBlock.Item {
+        let box = text.prefix(3)
+        guard ["[ ]", "[x]", "[X]"].contains(box), text.count == 3 || text.dropFirst(3).first?.isWhitespace == true else {
+            return .init(text: String(text), indent: indent, number: number)
+        }
+        defer { checks += 1 }
+        return .init(text: String(Self.trimmed(text.dropFirst(3))), indent: indent, number: number, check: .init(index: checks, done: box != "[ ]"))
     }
 
     /// The end of the text: whatever is still open becomes a block.

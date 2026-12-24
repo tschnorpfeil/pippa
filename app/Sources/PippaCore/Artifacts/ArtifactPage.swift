@@ -1,0 +1,232 @@
+import Foundation
+
+/// The page an SVG drawing or HTML from an answer is shown in. The answer may carry text from an email or a website, so
+/// the page gets nothing to act with: no scripts, no network, no forms, no links out. The web view that shows it blocks
+/// the same things a second time.
+public enum ArtifactPage {
+    public static let rootID = "pippa-artifact"
+
+    static let policy = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; "
+        + "form-action 'none'; base-uri 'none'"
+
+    /// `large`: in the panel, where a drawing takes all the room there is.
+    public static func html(_ artifact: Artifact, large: Bool = false) -> String {
+        """
+        <!doctype html><html><head><meta charset="utf-8">
+        <meta http-equiv="Content-Security-Policy" content="\(policy)">
+        <meta http-equiv="x-dns-prefetch-control" content="off">
+        <style>
+        :root { color-scheme: light; --pippa-ground: #fff; --pippa-ink: \(ink); --pippa-line: #e4e4e4; }
+        :root[data-pippa-ground=dark] { color-scheme: dark; --pippa-ground: \(darkGround); --pippa-ink: \(darkInk); --pippa-line: #37373d; }
+        :root[data-pippa-ground=card] { --pippa-ground: \(cardGround); --pippa-line: #d9d6cf; }
+        body { margin: 0; background: var(--pippa-ground); color: var(--pippa-ink); font: 14px/1.5 -apple-system, system-ui, sans-serif; }
+        #\(rootID) { padding: 16px; display: flow-root; overflow-wrap: break-word; }
+        svg, img { max-width: 100%; height: auto; }
+        #\(rootID) > svg { display: block; margin: 0 auto; }
+        table { border-collapse: collapse; } th, td { padding: 6px 10px; border-bottom: 1px solid var(--pippa-line); text-align: left; }
+        \(large && artifact.kind == .svg ? largeDrawing : "")
+        </style></head><body><div id="\(rootID)">
+        \(inert(artifact.source))
+        </div></body></html>
+        """
+    }
+
+    /// The drawing whole and centred, as large as the view is.
+    private static let largeDrawing = """
+    html, body { height: 100%; } #\(rootID) { box-sizing: border-box; height: 100%; display: flex; align-items: center; justify-content: center; }
+    #\(rootID) > svg { width: 100%; height: 100%; margin: 0; }
+    """
+
+    /// Tags that load, embed, redirect or run something, renamed so the parser sees unknown elements. `<link>` matters
+    /// most: a content security policy does not stop its DNS lookups and early connections.
+    static func inert(_ source: String) -> String {
+        source.replacingOccurrences(of: #"<(/?)(?=(?:link|meta|base|script|iframe|frame|frameset|object|embed|portal)(?![a-z0-9-]))"#,
+                                    with: "<$1x-", options: [.regularExpression, .caseInsensitive])
+    }
+
+    /// The drawing as a file of its own: other apps need the namespace a browser does without.
+    public static func file(_ artifact: Artifact) -> String {
+        guard artifact.kind == .svg, !artifact.source.contains("http://www.w3.org/2000/svg"),
+              let tag = artifact.source.range(of: "<svg", options: .caseInsensitive) else { return artifact.source }
+        return artifact.source.replacingCharacters(in: tag, with: #"<svg xmlns="http://www.w3.org/2000/svg""#)
+    }
+
+    // MARK: Dark windows
+
+    static let ink = "#202735", darkInk = "#edf1f7", darkGround = "#17171a", cardGround = "#f1f0ec"
+
+    /// Pippa's own script, run apart from the page and with nothing from it: gives the page its ground and every text
+    /// without a colour an ink that reads on what lies under it. What the drawing coloured itself keeps its colour. In a
+    /// dark window (`dark`), a drawing whose own colours would be lost on a dark ground stands on a quiet light one
+    /// instead. Returns the ground: "light", "dark" or "card". Runs again when the window changes.
+    public static let dress = """
+    const root = document.documentElement, SVG = 'http://www.w3.org/2000/svg';
+    const inks = { dark: 'rgb(32, 39, 53)', light: 'rgb(237, 241, 247)' };
+    const pen = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    const known = new Map();
+    // Any CSS colour as [r, g, b, alpha].
+    const read = (text) => {
+        if (!known.has(text)) {
+            pen.canvas.width = pen.canvas.height = 1;
+            pen.fillStyle = text; pen.fillRect(0, 0, 1, 1);
+            const c = pen.getImageData(0, 0, 1, 1).data;
+            known.set(text, [c[0], c[1], c[2], c[3] / 255]);
+        }
+        return known.get(text);
+    };
+    const over = (top, under, alpha = 1) => { const a = top[3] * alpha; return [0, 1, 2].map((i) => top[i] * a + under[i] * (1 - a)).concat(1); };
+    const light = (c) => { const [r, g, b] = c.map((v) => { v /= 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b; };
+    const contrast = (a, b) => { const x = light(a), y = light(b); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
+    const inkOn = (ground) => contrast(read(inks.dark), ground) >= contrast(read(inks.light), ground) ? inks.dark : inks.light;
+    const isOurs = (text) => text === inks.dark || text === inks.light;
+    // The colours of a gradient, averaged.
+    const average = (colours) => colours.length ? [0, 1, 2, 3].map((i) => colours.reduce((sum, c) => sum + c[i], 0) / colours.length) : null;
+    const gradient = (text) => average((text.match(/(rgba?|color|hsla?|oklch|oklab|lab|lch)\\([^()]*\\)|#[0-9a-f]{3,8}/gi) ?? []).map(read));
+    const hasText = (el) => [...el.childNodes].some((n) => n.nodeType === 3 && n.data.trim());
+
+    const marks = [];
+    const mark = (el, property, value) => { marks.push([el, property, el.style.getPropertyValue(property)]); el.style.setProperty(property, value); };
+    const wipe = () => { for (const [el, property, before] of marks.splice(0).reverse()) before ? el.style.setProperty(property, before) : el.style.removeProperty(property); };
+
+    // A picture with holes, drawn dark: a logo or a formula without a ground.
+    const isInkOnly = (image) => {
+        try {
+            pen.canvas.width = pen.canvas.height = 24;
+            pen.clearRect(0, 0, 24, 24); pen.drawImage(image, 0, 0, 24, 24);
+            const data = pen.getImageData(0, 0, 24, 24).data;
+            let holes = 0, dark = 0, full = 0;
+            for (let i = 0; i < data.length; i += 4) {
+                if (data[i + 3] < 60) holes++; else { full++; if (light([data[i], data[i + 1], data[i + 2]]) < .12) dark++; }
+            }
+            return holes > 60 && dark * 2 > full;
+        } catch { return false; }
+    };
+
+    function drawing(svg, ground, onPage) {
+        let lost = 0;
+        const all = [...svg.querySelectorAll('path,rect,circle,ellipse,line,polyline,polygon,text,tspan,image,use')]
+            .filter((el) => !el.closest('defs,marker,clipPath,mask,pattern,symbol') && (!/^(text|tspan)$/.test(el.localName) || hasText(el)));
+        // Too much to look at one by one: the light ground it was drawn for.
+        if (all.length > 800) return onPage ? 1e6 : 0;
+        // What has no fill of its own shows a colour nobody else uses.
+        const probe = 'rgb(1, 2, 3)', unset = !svg.hasAttribute('fill') && !svg.style.fill && getComputedStyle(svg).fill === 'rgb(0, 0, 0)';
+        const before = svg.style.fill;
+        if (unset) svg.style.fill = probe;
+        const things = all.map((el) => {
+            const style = getComputedStyle(el), box = el.getBoundingClientRect(), text = el.localName === 'text' || el.localName === 'tspan';
+            const paint = (value) => {
+                if (!value || value === 'none') return null;
+                const reference = value.match(/url\\(["']?#([^"')]+)/);
+                if (reference) return average([...(document.getElementById(reference[1])?.querySelectorAll('stop') ?? [])].map((s) => read(getComputedStyle(s).stopColor))) ?? [128, 128, 128, 1];
+                return read(value);
+            };
+            const alpha = parseFloat(style.opacity) || 0;
+            const stroke = parseFloat(style.strokeWidth) > 0 ? style.stroke : 'none';
+            return { el, box, text, isImage: el.localName === 'image' || el.localName === 'use', size: parseFloat(style.fontSize),
+                     x: box.left + box.width / 2, y: box.top + box.height / 2,
+                     fill: paint(style.fill), fillAlpha: alpha * (parseFloat(style.fillOpacity) || 0), fillFree: style.fill === probe || isOurs(style.fill),
+                     stroke: paint(stroke), strokeAlpha: alpha * (parseFloat(style.strokeOpacity) || 0), strokeFree: isOurs(stroke),
+                     hidden: style.visibility === 'hidden' || style.display === 'none' || (box.width === 0 && box.height === 0) || alpha === 0 };
+        }).filter((thing) => !thing.hidden);
+        svg.style.fill = before;
+        const covers = (shape, x, y) => {
+            if (x < shape.box.left || x > shape.box.right || y < shape.box.top || y > shape.box.bottom) return false;
+            if (shape.isImage || shape.el.localName === 'rect' || !shape.el.isPointInFill) return true;
+            try { return shape.el.isPointInFill(new DOMPoint(x, y).matrixTransform(shape.el.getScreenCTM().inverse())); } catch { return true; }
+        };
+        things.forEach((thing, index) => {
+            // What lies under its middle: the topmost painted shape drawn before it, or the page.
+            let under = ground, free = true;
+            const below = [];
+            for (let i = index - 1; i >= 0; i--) {
+                const shape = things[i];
+                if (shape.text || !(shape.isImage || (shape.fill && shape.fillAlpha > 0)) || !covers(shape, thing.x, thing.y)) continue;
+                below.push(shape);
+                if (shape.isImage || shape.fill[3] * shape.fillAlpha > .95) break;
+            }
+            for (const shape of below.reverse()) {
+                if (shape.isImage) { under = [255, 255, 255, 1]; free = false; continue; }
+                under = over(shape.shown ?? shape.fill, under, shape.fillAlpha);
+                if (shape.fill[3] * shape.fillAlpha > .75) free = false;
+            }
+            thing.under = under;
+            const lostOnPage = (colour, alpha, least) => free && onPage && contrast(over(colour, under, alpha), under) < least;
+            if (thing.isImage) {
+                if (free && onPage && thing.el.localName === 'image' && isInkOnly(thing.el)) lost++;
+                return;
+            }
+            if (thing.text) {
+                if (!thing.fill) return;
+                if (thing.fillFree) mark(thing.el, 'fill', inkOn(under));
+                else if (lostOnPage(thing.fill, thing.fillAlpha, thing.size >= 18 ? 3 : 4.5)) lost++;
+                return;
+            }
+            const line = thing.stroke && thing.strokeAlpha > 0;
+            if (line && thing.strokeFree) mark(thing.el, 'stroke', inkOn(under));
+            const lineShows = line && (thing.strokeFree || !lostOnPage(thing.stroke, thing.strokeAlpha, 3));
+            const filled = thing.fill && thing.fillAlpha > 0 && thing.box.width > 0 && thing.box.height > 0;
+            if (!filled) { if (line && !lineShows) lost++; return; }
+            const holds = things.slice(index + 1).some((other) => other.x > thing.box.left && other.x < thing.box.right && other.y > thing.box.top && other.y < thing.box.bottom && covers(thing, other.x, other.y));
+            if (thing.fillFree) {
+                // Black because nobody said otherwise. With something on it, it has to stay black.
+                if (holds) { if (free && onPage && contrast([0, 0, 0], under) < 1.6) lost++; return; }
+                const ink = inkOn(under);
+                thing.shown = read(ink); mark(thing.el, 'fill', ink);
+            } else if (!holds && !lineShows && lostOnPage(thing.fill, thing.fillAlpha, 1.6)) lost++;
+        });
+        return lost;
+    }
+
+    function paint(name) {
+        root.dataset.pippaGround = name;
+        const page = { dark: [23, 23, 26, 1], card: [241, 240, 236, 1], light: [255, 255, 255, 1] }[name];
+        const line = read(getComputedStyle(root).getPropertyValue('--pippa-line').trim()).join();
+        // Whether the page painted a ground of its own over Pippa's.
+        const probe = document.createElement('div');
+        probe.style.cssText = 'display:none;background:var(--pippa-ground)';
+        root.append(probe);
+        const bare = getComputedStyle(document.body);
+        const isOurGround = bare.backgroundColor === getComputedStyle(probe).backgroundColor && bare.backgroundImage === 'none';
+        probe.remove();
+        let lost = 0;
+        // `under`: the colour behind the element; `onPage`: it is still Pippa's ground, not one the page painted.
+        const visit = (el, under, onPage) => {
+            const style = getComputedStyle(el);
+            if (style.display === 'none' || style.visibility === 'hidden') return;
+            const own = read(style.backgroundColor), image = style.backgroundImage;
+            let ground = under, free = onPage;
+            if (el === document.body && isOurGround) ground = page;
+            else if (image && image !== 'none') {
+                // Behind a photo the page is as it was meant to be.
+                const colour = image.includes('gradient(') ? gradient(image) : null;
+                ground = colour ? over(colour, over(own, under)) : [255, 255, 255, 1]; free = false;
+            } else if (own[3] > 0) { ground = over(own, under); if (own[3] > .75) free = false; }
+            if (isOurs(style.color)) {
+                const ink = inkOn(ground);
+                if (style.color !== ink) mark(el, 'color', ink);
+            } else if (free && hasText(el) && contrast(over(read(style.color), ground), ground) < (parseFloat(style.fontSize) >= 18 ? 3 : 4.5)) lost++;
+            if (free && !own[3] && ['Top', 'Right', 'Bottom', 'Left'].some((side) => {
+                if (!(parseFloat(style['border' + side + 'Width']) > 0) || /^(none|hidden)$/.test(style['border' + side + 'Style'])) return false;
+                const colour = read(style['border' + side + 'Color']);
+                return colour[3] > .3 && colour.join() !== line && contrast(over(colour, ground), ground) < 1.5;
+            })) lost++;
+            if (el.localName === 'img' && free && isInkOnly(el)) lost++;
+            if (el.namespaceURI === SVG) lost += drawing(el, ground, free);
+            else for (const child of el.children) visit(child, ground, free);
+        };
+        visit(document.body, page, true);
+        return lost;
+    }
+
+    globalThis.pippaUndress?.();
+    globalThis.pippaUndress = wipe;
+    let name = dark ? 'dark' : 'light';
+    const lost = paint(name);
+    if (dark && lost > 0) {
+        wipe();
+        // Drawn for a dark page without saying so: dark is still the better ground.
+        if (paint('card') <= lost) name = 'card'; else { wipe(); paint(name); }
+    }
+    return name;
+    """
+}

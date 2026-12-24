@@ -80,7 +80,7 @@ public enum DocumentExport {
                     paragraph.firstLineHeadIndent = 0
                     paragraph.textLists = [marker]
                     paragraph.tabStops = [NSTextTab(textAlignment: .left, location: indent - 14), NSTextTab(textAlignment: .left, location: indent)]
-                    let text = NSMutableAttributedString(string: "\t" + (ordered ? "\(number)." : "•") + "\t",
+                    let text = NSMutableAttributedString(string: "\t" + (ordered ? "\(number)." : item.check.map { $0.done ? "☑" : "☐" } ?? "•") + "\t",
                                                          attributes: [.font: PDFWriter.font(11)])
                     text.append(PDFWriter.attributed(item.text, size: 11))
                     add(text, paragraph)
