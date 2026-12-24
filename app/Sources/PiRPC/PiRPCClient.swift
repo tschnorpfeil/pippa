@@ -357,9 +357,11 @@ public actor PiRPCClient {
         guard let id = record["id"] as? String, let method = record["method"] as? String else { return }
         switch method {
         case "confirm", "select", "input", "editor":
-            let request = PiUIRequest(id: id, method: method, title: record["title"] as? String ?? "", message: record["message"] as? String ?? "",
+            // Only a permission can last. A `select` has the model's own words in its title.
+            let whole = record["title"] as? String ?? "", read = method == "confirm" ? PiUIRequest.read(title: whole) : (title: whole, lasting: nil)
+            let request = PiUIRequest(id: id, method: method, title: read.title, message: record["message"] as? String ?? "",
                                       options: record["options"] as? [String] ?? [], placeholder: record["placeholder"] as? String,
-                                      prefill: record["prefill"] as? String, timeout: record["timeout"] as? Int)
+                                      prefill: record["prefill"] as? String, timeout: record["timeout"] as? Int, lasting: read.lasting)
             let handler = uiHandler
             // Don't wait in the reader: while the dialog is open, `abort` and further lines must get through.
             Task { [weak self] in

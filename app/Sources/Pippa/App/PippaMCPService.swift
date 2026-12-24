@@ -201,8 +201,8 @@ enum PippaMCPService {
             let approvals = fresh.browserApprovals
             let turns = fresh.turns
             session.authorizeNavigation = { url, tabKey, personsStep in
-                await authorizeLocalNavigation(url: url, tabKey: tabKey, personsStep: personsStep, turns: turns, approvals: approvals) { title, message in
-                    await confirmBrowser(title: title, message: message, asksForAccess: asksForAccess)
+                await authorizeLocalNavigation(url: url, tabKey: tabKey, personsStep: personsStep, turns: turns, approvals: approvals) { title, message, lasts in
+                    await confirmBrowser(title: title, message: message, asksForAccess: asksForAccess, lasting: lasts ? .answer : nil)
                 }
             }
             wire(session, turns: turns, approvals: approvals) { title, message, options, advice in
@@ -218,9 +218,9 @@ enum PippaMCPService {
                 }
             }
         }
-        fresh.confirmBrowser = { action, title, message in
+        fresh.confirmBrowser = { action, title, message, lasts in
             await confirmBrowser(title: title, message: message, asksForAccess: asksForAccess,
-                                 options: action == "vault" ? [T("Don’t Fill In", table: "Vault"), T("Fill In", table: "Vault")] : [])
+                                 options: action == "vault" ? [T("Don’t Fill In", table: "Vault"), T("Fill In", table: "Vault")] : [], lasting: lasts ? .answer : nil)
         }
         fresh.confirmBrowserClicks = { _, title, message, standing in await confirmClicks(title: title, message: message, standing: standing, asksForAccess: asksForAccess) }
         AppUseWiring.configure(&fresh, asksForAccess: asksForAccess)
@@ -238,10 +238,11 @@ enum PippaMCPService {
     /// The person's OK for `browse` and for irreversible or external tools, in Pippa's own approval. `Pippa --ask` never shows it: the question counts as
     /// declined (`PiSession.Interaction.headless`), so the run reports needs_input.
     /// `options`: for `confirm`, the labels of no and yes, in that order; empty for Don’t Allow and Allow.
-    /// `advice`: the button the card advises, when it is the no.
-    static func confirmBrowser(title: String, message: String, asksForAccess: Bool, options: [String] = [], advice: String? = nil) async -> Bool {
+    /// `advice`: the button the card advises, when it is the no. `lasting`: how long the yes holds, `nil` for this once.
+    static func confirmBrowser(title: String, message: String, asksForAccess: Bool, options: [String] = [], advice: String? = nil,
+                               lasting: PiUIRequest.Lasting? = nil) async -> Bool {
         let request = PiUIRequest(id: UUID().uuidString, method: "confirm", title: title, message: message,
-                                  options: options, placeholder: nil, prefill: advice, timeout: nil)
+                                  options: options, placeholder: nil, prefill: advice, timeout: nil, lasting: lasting)
         guard asksForAccess else {
             if case .headless(let declined) = PiSession.shared.interaction { declined(request) }
             return false
@@ -401,8 +402,8 @@ enum PippaMCPService {
                 guard let session = WKBrowserSession.makeOnline() else { return nil }
                 session.onArrival = { url, _ in approvals.arrived(at: url, conversation: turn.writes.conversation) }
                 session.authorizeNavigation = { url, _, _ in
-                    await authorizeNavigation(url, turn: turn, approvals: approvals, isCurrent: { turns.active === turn }) { title, message in
-                        await confirm?("open", title, message) == true
+                    await authorizeNavigation(url, turn: turn, approvals: approvals, isCurrent: { turns.active === turn }) { title, message, lasts in
+                        await confirm?("open", title, message, lasts) == true
                     }
                 }
                 return session
@@ -416,7 +417,7 @@ enum PippaMCPService {
     /// tab cannot borrow that turn, and a human handoff click in another tab stays allowed without prompting here.
     static func authorizeLocalNavigation(url: URL, tabKey: String, personsStep: Bool, turns: PippaMCPTurns,
                                          approvals: PippaMCPBrowserApprovals,
-                                         confirm: (_ title: String, _ message: String) async -> Bool) async -> Bool {
+                                         confirm: (_ title: String, _ message: String, _ lasts: Bool) async -> Bool) async -> Bool {
         guard PippaMCPBrowserTool.isAllowedURL(url), PippaMCPBrowserTool.normalizedHost(url) != nil else { return false }
         let activeTurn = turns.active.flatMap { turn -> PippaMCPTurn? in
             let key = turn.writes.conversation ?? WKBrowserSession.defaultKey
@@ -431,11 +432,11 @@ enum PippaMCPService {
     /// also while the question was open.
     private static func authorizeNavigation(_ url: URL, turn: PippaMCPTurn, approvals: PippaMCPBrowserApprovals,
                                             isCurrent: () -> Bool,
-                                            confirm: (_ title: String, _ message: String) async -> Bool) async -> Bool {
+                                            confirm: (_ title: String, _ message: String, _ lasts: Bool) async -> Bool) async -> Bool {
         guard isCurrent(), !turn.writes.snapshot.cancelled, let host = PippaMCPBrowserTool.normalizedHost(url), !approvals.refuses(url, turn: turn.id) else { return false }
         guard approvals.needsCard(for: url, turn: turn.id) else { return true }
-        let prompt = PippaMCPBrowserTool.openHostPrompt(url)
-        guard await confirm(prompt.title, prompt.message) else { approvals.refuse(url, turn: turn.id); return false }
+        let isNew = !approvals.approved(host, turn: turn.id), prompt = PippaMCPBrowserTool.openHostPrompt(url, lasts: isNew)
+        guard await confirm(prompt.title, prompt.message, isNew) else { approvals.refuse(url, turn: turn.id); return false }
         guard isCurrent(), !turn.writes.snapshot.cancelled else { return false }
         approvals.approve(host, turn: turn.id)
         approvals.approve(address: url, turn: turn.id)

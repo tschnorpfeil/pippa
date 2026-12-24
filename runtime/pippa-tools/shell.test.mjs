@@ -362,6 +362,27 @@ function profiles() {
 	return { runs, create };
 }
 
+test("tool: a yes says how long it lasts, by what it opens: files for the answer, the internet for this one command", async () => {
+	const { home, work } = scratch("lasts");
+	const letter = join(home, "Documents", "Brief.txt");
+	writeFileSync(letter, "alt");
+	const titles = [];
+	const ctx = { ...plain(work), hasUI: true, ui: { confirm: async (title) => { titles.push(title); return true; } } };
+	const online = profiles(), open = shellTool(online.create, { available: () => true, home, env: { PIPPA_LANGUAGE: "en" } });
+	await open.definition(work).execute("a", { command: "curl https://example.org" }, undefined, undefined, ctx);
+	await open.definition(work).execute("b", { command: "curl https://example.org" }, undefined, undefined, ctx);
+	assert.deepEqual(titles, ["May Pippa go online?", "May Pippa go online?"], "asked each time, and nothing says that it lasts");
+	titles.length = 0;
+	const create = () => ({ name: "bash", execute: async () => { throw new Error("Operation not permitted"); } });
+	const files = shellTool(create, { available: () => true, home, env: { PIPPA_LANGUAGE: "en" }, keep: async () => "/copy" });
+	await files.definition(work).execute("c", { command: `touch "${letter}"` }, undefined, undefined, ctx);
+	await files.definition(work).execute("d", { command: `touch "${letter}"` }, undefined, undefined, ctx);
+	assert.deepEqual(titles, ["pippa:answer\nMay Pippa change your files?"], "asked once, and the button says that it lasts for the answer");
+	files.resetAnswer();
+	await files.definition(work).execute("e", { command: `touch "${letter}"` }, undefined, undefined, ctx);
+	assert.equal(titles.length, 2, "the next answer asks again");
+});
+
 test("tool: the question says that not every file is copied first, unless the command names all it can change", async () => {
 	const { home, work } = scratch("copies");
 	const letter = join(home, "Documents", "Brief.txt"), script = join(home, "Documents", "tidy.py");
@@ -545,7 +566,7 @@ test("tool: permission after a blocked write allows a later call, never an autom
 		keep: async (file) => { const copy = join(root, `copy-${copies.length}`); writeFileSync(copy, readFileSync(file)); copies.push(file); return copy; } });
 	const person = ui([true]);
 	const first = await tool.definition(work).execute("w1", { command: `echo neu > ${letter}` }, undefined, undefined, person.ctx(work));
-	assert.deepEqual(person.asked, ["Darf Pippa deine Dateien ändern?"]);
+	assert.deepEqual(person.asked, ["pippa:answer\nDarf Pippa deine Dateien ändern?"]);
 	assert.equal(first.isError, true);
 	assert.equal(first.details.pippaExecution, "attempted");
 	assert.match(first.content.map((part) => part.text).join("\n"), /failed command was not rerun/);

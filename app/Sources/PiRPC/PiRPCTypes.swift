@@ -86,6 +86,10 @@ public enum PiRPCEvent: Sendable, Equatable {
 
 /// A confirmation request from an extension (`extension_ui_request` with `confirm`, `select`, `input` or `editor`).
 public struct PiUIRequest: Sendable, Equatable {
+    /// How long a yes lasts when it opens more than this one time. Whoever grants it says so: Pippa's own code, or her
+    /// extension in front of the title ("pippa:answer", first line), because Pi's `confirm` carries a title and a text only.
+    public enum Lasting: String, Sendable { case answer, conversation }
+
     public let id: String
     public let method: String
     public let title: String
@@ -94,11 +98,18 @@ public struct PiUIRequest: Sendable, Equatable {
     public let placeholder: String?
     public let prefill: String?
     public let timeout: Int?
+    public let lasting: Lasting?
 
     public init(id: String, method: String, title: String, message: String, options: [String] = [],
-                placeholder: String? = nil, prefill: String? = nil, timeout: Int? = nil) {
+                placeholder: String? = nil, prefill: String? = nil, timeout: Int? = nil, lasting: Lasting? = nil) {
         self.id = id; self.method = method; self.title = title; self.message = message; self.options = options
-        self.placeholder = placeholder; self.prefill = prefill; self.timeout = timeout
+        self.placeholder = placeholder; self.prefill = prefill; self.timeout = timeout; self.lasting = lasting
+    }
+
+    /// Takes the mark off a title from Pi. Only a first line that is exactly one counts.
+    static func read(title: String) -> (title: String, lasting: Lasting?) {
+        guard title.hasPrefix("pippa:"), let end = title.firstIndex(of: "\n"), let lasting = Lasting(rawValue: String(title[..<end].dropFirst("pippa:".count))) else { return (title, nil) }
+        return (String(title[title.index(after: end)...]), lasting)
     }
 }
 

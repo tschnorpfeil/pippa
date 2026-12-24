@@ -129,13 +129,13 @@ final class BrowserLabWorld {
         host.onRead = { [notes] note in notes.append(note) }
         approvals = host.browserApprovals
         let box = Box()
-        host.confirmBrowser = { action, title, message in await box.world?.ask(action, title, message) ?? false }
+        host.confirmBrowser = { action, title, message, _ in await box.world?.ask(action, title, message) ?? false }
         host.confirmBrowserClicks = { action, title, message, longer in await box.world?.askLonger(action, title, message, longer) ?? .no }
         tools = PippaMCPTools(host: host)
         box.world = self
         PippaMCPService.wire(pool, turns: turns, approvals: approvals) { title, message, _, advice in await box.world?.ask(advice == nil ? "save" : "save?", title, message) ?? false }
         pool.authorizeNavigation = { [turns, approvals] url, key, personsStep in
-            await PippaMCPService.authorizeLocalNavigation(url: url, tabKey: key, personsStep: personsStep, turns: turns, approvals: approvals) { title, message in
+            await PippaMCPService.authorizeLocalNavigation(url: url, tabKey: key, personsStep: personsStep, turns: turns, approvals: approvals) { title, message, _ in
                 await box.world?.ask("goto", title, message) ?? false
             }
         }

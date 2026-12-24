@@ -55,6 +55,10 @@ extension SnapshotArea {
             },
             .chat("question-panel-wide", panel: .browser) {
                 chat.showSample(Snapshots.sampleConversations(answering: true), current: "c1", answering: true)
+            .chat("approval-command-narrow", width: 640) {
+                chat.showSample(Snapshots.sampleConversations(answering: true), current: "c1", answering: true)
+                Snapshots.askSampleCommand()
+            },
                 Snapshots.askSampleQuestion()
             },
             // One-card select question with direct options + inline free-text, plus a persisted answered question above.
@@ -247,7 +251,7 @@ private extension Snapshots {
         for _ in 0..<20 where approvals.hasPresenter { approvals.dismiss("chat") }
         approvals.present("snapshot")
         let request = PiUIRequest(id: "snapshot-web", method: "confirm", title: "Darf Pippa im Internet suchen?",
-                                  message: "Pippa möchte bei DuckDuckGo suchen nach:\n\n„aktuelle Kosten MSCI World ETF Sparplan“")
+                                  message: "Pippa möchte bei DuckDuckGo suchen nach:\n\n„aktuelle Kosten MSCI World ETF Sparplan“", lasting: .conversation)
         Task {
             _ = await approvals.ask(request)
             approvals.dismiss("snapshot")

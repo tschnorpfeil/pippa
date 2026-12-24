@@ -92,10 +92,17 @@ enum Confirmations {
     }
 
     /// The buttons of a `confirm`, no then yes: the request's own words when it names them ("Don’t Send", "Send"),
-    /// otherwise Don’t Allow and Allow. The chat's card, the island and the alert all show these.
+    /// otherwise Don’t Allow and Allow. The chat's card, the island and the alert all show these. Plain Allow is for this
+    /// one time; a yes that opens more says how long it lasts (`PiUIRequest.lasting`).
     /// A third option is a yes that lasts longer (`standingLabel`).
     static func confirmLabels(_ request: PiUIRequest) -> (no: String, yes: String) {
-        [2, 3].contains(request.options.count) ? (request.options[0], request.options[1]) : (T("Don’t Allow", table: "App"), T("Allow", table: "App"))
+        if [2, 3].contains(request.options.count) { return (request.options[0], request.options[1]) }
+        let yes = switch request.lasting {
+        case nil: T("Allow", table: "App")
+        case .answer?: T("Allow for This Answer", table: "App")
+        case .conversation?: T("Allow for This Conversation", table: "App")
+        }
+        return (T("Don’t Allow", table: "App"), yes)
     }
 
     /// No, then yes. No is the default button (Return) and has the focus (Space with keyboard navigation): a confirm

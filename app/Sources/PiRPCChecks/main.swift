@@ -109,6 +109,14 @@ if CommandLine.arguments.contains("--mode") {
                 emit(["type": "tool_execution_end", "toolCallId": "script", "toolName": "codemode", "isError": true,
                       "result": ["content": [["type": "text", "text": "Script failed\nScript error: Error: fixture"]]]])
                 emit(["type": "agent_settled", "aborted": false])
+            case "permissions":
+                response("started")
+                // As runtime/pippa-tools and pippa-web ask, and what only looks like it.
+                for (id, method, title) in [("a", "confirm", "pippa:answer\nMay Pippa change your files?"), ("b", "confirm", "pippa:conversation\nMay Pippa search the web?"),
+                                            ("c", "confirm", "May Pippa go online?"), ("d", "confirm", "pippa:always\nMay Pippa go online?"), ("e", "select", "pippa:answer\nWhich one?")] {
+                    emit(["type": "extension_ui_request", "id": id, "method": method, "title": title, "message": "pippa:conversation\nText"])
+                }
+                emit(["type": "agent_settled", "aborted": false])
             case "retry-recovered", "retry-exhausted", "retry-wait":
                 response("started")
                 emitRetryFixture(request["message"] as? String ?? "")
@@ -350,6 +358,15 @@ for event in script { scriptReceipt.observe(event) }
 check("A failed script leaves no line of its own; the calls it made before failing are reported as done",
       scriptReceipt.records.map(\.tool) == ["mcp__pippa__mail_search", "mcp__pippa__reminder_add"]
       && scriptReceipt.records.map(\.outcome) == [.done, .done])
+let questions = Questions()
+await client.setUIHandler { request in await questions.add(request); return .cancelled }
+_ = try await collect("permissions")
+for _ in 0..<100 { if await questions.asked.count == 5 { break }; try await Task.sleep(for: .milliseconds(10)) }
+let asked = await questions.asked.sorted { $0.id < $1.id }
+await client.setUIHandler(nil)
+check("A permission says how long it lasts in front of its title, and only there: neither a text, a choice nor an unknown word does",
+      asked.map(\.title) == ["May Pippa change your files?", "May Pippa search the web?", "May Pippa go online?", "pippa:always\nMay Pippa go online?", "pippa:answer\nWhich one?"]
+      && asked.map(\.lasting) == [.answer, .conversation, nil, nil, nil] && asked.allSatisfy { $0.message == "pippa:conversation\nText" })
 try await runRetryChecks(client)
 try await runNativeReadinessChecks(executable: executable, temporary: temporary)
 await client.shutdown()

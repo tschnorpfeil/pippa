@@ -28,6 +28,7 @@
 "Not done: the answer was stopped." = "Not done: the answer was stopped.";
 "May Pippa open this web page?" = "May Pippa open this web page?";
 "Pippa wants to open this page in her browser:\n\n%@" = "Pippa wants to open this page in her browser:\n\n%@";
+"Your yes covers further pages of %@ in this answer." = "Your yes covers further pages of %@ in this answer.";
 "May Pippa type this?" = "May Pippa type this?";
 "On %@, Pippa wants to type into “%@”:\n\n%@" = "On %@, Pippa wants to type into “%@”:\n\n%@";
 "May Pippa choose this?" = "May Pippa choose this?";

@@ -55,7 +55,7 @@ extension SnapshotArea {
                     } + [BrowserElementRef(ref: "@e9", role: "button", name: german ? "Weiter" : "Continue", type: "submit", submitsForm: true)])
                 }
                 host.resolveHostIsPrivate = { _ in false }
-                host.confirmBrowser = { step, title, message in
+                host.confirmBrowser = { step, title, message, _ in
                     step != "vault" ? true : await PippaMCPService.confirmBrowser(title: title, message: message, asksForAccess: true, options: [T("Don’t Fill In", table: "Vault"), T("Fill In", table: "Vault")])
                 }
                 let browser = PippaMCPBrowserTool(host: host, turn: UUID())

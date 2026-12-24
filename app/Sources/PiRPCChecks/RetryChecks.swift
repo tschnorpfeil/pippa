@@ -63,3 +63,9 @@ func emitRetryFixture(_ name: String) {
     check("A stopped wait releases the client for the next question",
           after.last == .settled(aborted: false))
 }
+
+/// The questions a fake Pi asked.
+actor Questions {
+    private(set) var asked: [PiUIRequest] = []
+    func add(_ request: PiUIRequest) { asked.append(request) }
+}

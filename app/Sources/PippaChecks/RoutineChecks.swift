@@ -684,7 +684,7 @@ public func runRoutineChecks() async {
         host.readOnly = true
         let confirmations = LockedBox(0)
         host.confirmAction = { _ in confirmations.mutate { $0 += 1 }; return true }
-        host.confirmBrowser = { _, _, _ in confirmations.mutate { $0 += 1 }; return true }
+        host.confirmBrowser = { _, _, _, _ in confirmations.mutate { $0 += 1 }; return true }
         let tools = PippaMCPTools(host: host)
         let initReply = ((await mcpCall(tools, "initialize", ["protocolVersion": "2025-11-25"]))?["result"] as? [String: Any])?["instructions"] as? String ?? ""
         let listed = ((await mcpCall(tools, "tools/list"))?["result"] as? [String: Any])?["tools"] as? [[String: Any]] ?? []

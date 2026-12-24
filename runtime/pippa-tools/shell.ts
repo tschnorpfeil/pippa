@@ -39,6 +39,12 @@ import { invalidWorkTarget, isProtected, PROTECTED_REASON, protection, sandboxRu
 
 export type Grant = "net" | "write";
 
+/** The grants whose yes lasts for the rest of the answer; any other is for one command. */
+const LASTING: ReadonlySet<Grant> = new Set(["write"]);
+/** Before the title of a question whose yes lasts for the answer. The app takes it off and names it on the button
+ *  (`PiUIRequest.Lasting`): Pi's `confirm` has room for a title and a message only. */
+const LASTS_FOR_ANSWER = "pippa:answer\n";
+
 export const SANDBOX_EXEC = "/usr/bin/sandbox-exec";
 /** Where Apple keeps the developer-tool placeholders. */
 export const SHIM_DIR = "/usr/bin";
@@ -474,7 +480,7 @@ export function shellTool(create: (cwd: string, options?: any) => any, deps: She
 						const copies = deps.keep !== undefined && files.length > 0 && !/[$`*?[]/.test(command) && plainDeeds(command) !== undefined
 							&& outside.every((p) => !existsSync(p) || files.includes(p));
 						const { title, message } = grantAskText(need, command, folderNames(outside, where.home, env.PIPPA_LANGUAGE ?? ""), env.PIPPA_LANGUAGE ?? "", copies);
-						return Boolean(await ctx.ui.confirm(title, message));
+						return Boolean(await ctx.ui.confirm([...need].some((g) => LASTING.has(g)) ? LASTS_FOR_ANSWER + title : title, message));
 					};
 					/** Grants of this one call: the answer's, plus `net` when the person allowed this command. */
 					const now = new Set(grants);
@@ -517,7 +523,7 @@ export function shellTool(create: (cwd: string, options?: any) => any, deps: She
 					const before = new Set([...neededGrants(command)].filter((g) => !now.has(g)));
 					if (before.size) {
 						if (!(await ask(before))) return notRun(SHELL_DECLINED_REASON);
-						for (const g of before) { now.add(g); if (g !== "net") grants.add(g); }
+						for (const g of before) { now.add(g); if (LASTING.has(g)) grants.add(g); }
 					}
 					let result = await run();
 					let allowedNow = false, reran = false;

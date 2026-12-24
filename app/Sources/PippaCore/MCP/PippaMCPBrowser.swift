@@ -657,9 +657,10 @@ public struct PippaMCPBrowserTool: Sendable {
             if host.browserApprovals.refuses(url, turn: turn) { return (declined, detail) }
             // An address that acts is no page to look at: it asks like the link that leads to it, on every site.
             let acts = BrowserClickRules.acts(url)
-            if acts || !host.browserApprovals.approved(name, turn: turn) {
-                let prompt = Self.openHostPrompt(url)
-                if let refusal = await confirm("open", prompt.title, prompt.message) {
+            let isNew = !host.browserApprovals.approved(name, turn: turn)
+            if acts || isNew {
+                let prompt = Self.openHostPrompt(url, lasts: isNew)
+                if let refusal = await confirm("open", prompt.title, prompt.message, lasts: isNew) {
                     if acts { host.browserApprovals.refuse(url, turn: turn) }
                     return (refusal, detail)
                 }
@@ -1098,11 +1099,11 @@ public struct PippaMCPBrowserTool: Sendable {
     }
 
     /// `nil`: the person said yes. Without a way to ask, nothing happens (`Pippa --ask` declines through its own hook).
-    private func confirm(_ action: String, _ title: String, _ message: String) async -> PippaMCPToolResult? {
+    private func confirm(_ action: String, _ title: String, _ message: String, lasts: Bool = false) async -> PippaMCPToolResult? {
         guard let confirmBrowser = host.confirmBrowser else {
             return Self.notDone("cancelled", tell: L("Pippa can only do this in her browser when you can confirm it.", table: "Tools"), isError: true)
         }
-        return await confirmBrowser(action, title, message) ? nil : declined
+        return await confirmBrowser(action, title, message, lasts) ? nil : declined
     }
 
     private func handoff(_ reason: String, url: String?, snapshot: BrowserSnapshot?, dispatched: Bool) -> PippaMCPToolResult {
@@ -1120,10 +1121,12 @@ public struct PippaMCPBrowserTool: Sendable {
 
     // MARK: Output
 
-    public static func openHostPrompt(_ url: URL) -> (title: String, message: String) {
+    /// `lasts`: the yes is one to the whole site for this answer (`PippaMCPBrowserApprovals.approve`).
+    public static func openHostPrompt(_ url: URL, lasts: Bool = false) -> (title: String, message: String) {
         let shown = url.absoluteString.count > 200 ? String(url.absoluteString.prefix(199)) + "…" : url.absoluteString
         return (L("May Pippa open this web page?", table: "Tools"),
                 L("Pippa wants to open this page in her browser:\n\n%@", table: "Tools", shown)
+                    + (lasts ? "\n\n" + L("Your yes covers further pages of %@ in this answer.", table: "Tools", shortHost(url.host(percentEncoded: false) ?? "")) : "")
                     + (BrowserClickRules.actingWord(in: url).map { "\n\n" + L("Its address says “%@”. Opening it may do more than show a page.", table: "Tools", BrowserWords.label($0, 40)) } ?? ""))
     }
 

@@ -187,6 +187,9 @@ export function webAskText(kind: "search" | "page", detail: string[], language =
 export const WEB_DECLINED_REASON = "Not done: the person said no. Do not try another way to reach the internet; answer with what you have and say in one short sentence that you did not look it up.";
 export const WEB_NO_ONE_TO_ASK_REASON = "Not done: going online needs the person's OK, and there is no one to ask right now. Answer without the web.";
 
+/** Before the title of a question: every yes here is kept in the conversation's consent (`CONSENT_ENTRY`), to searching or
+ *  to these pages. The app takes it off and names it on the button (`PiUIRequest.Lasting`). */
+const LASTS_FOR_CONVERSATION = "pippa:conversation\n";
 /** Session entry with the conversation's web consent: `{ v: 1, search, pages }`. */
 export const CONSENT_ENTRY = "pippa-web-consent";
 const MAX_SAVED_PAGES = 500;
@@ -204,7 +207,7 @@ export function webGuard(save: (data: { v: 1; search: boolean; pages: string[] }
 	const ask = async (ctx: any, kind: "search" | "page", detail: string[]): Promise<string | undefined> => {
 		if (!ctx?.hasUI || !ctx?.ui?.confirm) return WEB_NO_ONE_TO_ASK_REASON;
 		const { title, message } = webAskText(kind, detail);
-		return (await ctx.ui.confirm(title, message)) ? undefined : WEB_DECLINED_REASON;
+		return (await ctx.ui.confirm(LASTS_FOR_CONVERSATION + title, message)) ? undefined : WEB_DECLINED_REASON;
 	};
 	return {
 		input(event: any): undefined {
