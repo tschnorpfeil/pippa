@@ -119,8 +119,8 @@ A few more things she can do when you ask:
 
 - **Local AI can miss details.** Answer quality and speed depend on your Mac and the task. Check important names,
   amounts and dates against the original.
-- **Spotlight finds what it has indexed.** Files that Spotlight hasn't indexed, or cloud files that aren't downloaded,
-  can be missing. An empty result doesn't prove a file isn't there.
+- **Spotlight finds what it has indexed.** When it finds nothing, Pippa looks at the file names in Documents,
+  Desktop and Downloads herself. What a file elsewhere says, or a cloud file that isn't downloaded, can still be missing.
 - **macOS asks first.** The first time Pippa needs your Documents folder, Calendar, Reminders, Photos or Mail, macOS
   asks you. In Pippa's Settings, the Permissions page shows what is allowed and opens the right place in System
   Settings if you want to change it. More in [Privacy and permissions](privacy-and-permissions.md).

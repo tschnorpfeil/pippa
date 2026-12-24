@@ -185,6 +185,16 @@ func runComputeAndBudgetChecks() async {
             && phrase.data["matchedPages"] as? [Int] == [5]
             && (plain.data["text"] as? String ?? "").contains("84,20 €")
     }
+    // A contract says "Kündigung" and "kündigen"; the models ask for "Kündigungsfrist".
+    await checkAsync("read_document: a long word that is nowhere finds the pages with what it begins with, and says so") {
+        let compound = await read(["path": pdf.path, "query": "Nachzahlungsbetrag"])
+        let note = folder.appendingPathComponent("Vertrag Beispiel.txt")
+        write("Der Mieter kann spätestens am dritten Werktag kündigen.\n", note)
+        let verb = await read(["path": note.path, "query": "Kündigungsfrist"])
+        let next = compound.json["next"] as? String ?? ""
+        return compound.data["matchedPages"] as? [Int] == [2, 5] && next.contains("Nothing in pages 1-6 contains \"Nachzahlungsbetrag\"") && next.contains("contain \"Nachzahlung\"")
+            && (verb.data["text"] as? String ?? "").contains("dritten Werktag") && (verb.json["next"] as? String ?? "").contains("\"Kündigungsfrist\" itself")
+    }
     await checkAsync("read_document: short words alone never match a list, and no match says the text is readable without query") {
         let r = await read(["path": pdf.path, "query": "Kündigung der Police"])
         let next = r.json["next"] as? String ?? ""

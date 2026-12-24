@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// Spotlight's existing index; no own crawler, index, OCR or model.
+// Spotlight's existing index; no own index, OCR or model. Where it has nothing, the names in the usual folders are looked at.
 // A word matches a file's content, its name, or the name of a folder it lies in ("die PDF meines Kinderbuchs" finds
 // ~/projects/Kinderbuch/Gesamt.pdf). The whole home folder counts, except hidden folders, ~/Library (iCloud Drive and
 // cloud drives aside) and app or library packages.
 import { execFile } from 'node:child_process';
-import { access, stat } from 'node:fs/promises';
+import { access, readdir, stat } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve, basename, extname } from 'node:path';
@@ -95,6 +95,30 @@ export function personal(path, home) {
  return !parts.some(p => SKIP_PARTS.test(p));
 }
 
+const USUAL = ['Documents', 'Desktop', 'Downloads'];
+const fold = text => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+/** Files in the usual folders with every word in their name or in a folder's. For what Spotlight has not indexed (yet). */
+export async function byName(words, home, { entries = 5000, depth = 4 } = {}) {
+ const hits = [];
+ let level = USUAL.map(name => join(home, name)), left = entries;
+ for (; depth > 0 && level.length; depth--) {
+  const below = [];
+  for (const folder of level) {
+   for (const entry of await readdir(folder, { withFileTypes: true }).catch(() => [])) {
+    if (left-- <= 0) return hits;
+    const path = join(folder, entry.name);
+    if (!personal(path, home)) continue;
+    const name = fold(path.slice(home.length + 1).split('/').slice(1).join('/'));
+    if (entry.isDirectory()) below.push(path);
+    else if (entry.isFile() && words.every(word => named(name, fold(word)))) hits.push(path);
+   }
+  }
+  level = below;
+ }
+ return hits;
+}
+
 function mdfind(args) {
  return new Promise(done => execFile('/usr/bin/mdfind', args, { timeout: 30000, maxBuffer: 16 * 1024 * 1024 }, (error, stdout) => done({ stdout: String(stdout ?? ''), error })));
 }
@@ -108,7 +132,7 @@ export async function search(query, year, home = process.env.CFFIXED_USER_HOME |
  catch (e) { unavailable.push({ folder: home, reason: e.code === 'ENOENT' ? 'missing' : 'not accessible' }); }
  if (!searched.length) return { status: 'unavailable', query, total: 0, files: [], unavailable };
  // Folders macOS guards separately: say when Pippa may not look inside.
- for (const name of ['Documents', 'Desktop', 'Downloads']) {
+ for (const name of USUAL) {
   try { await access(join(home, name), constants.R_OK); } catch (e) { if (e.code !== 'ENOENT') unavailable.push({ folder: join(home, name), reason: 'not accessible' }); }
  }
  const split = stdout => [...new Set(stdout.split('\0').filter(Boolean))].filter(p => personal(p, home));
@@ -137,7 +161,10 @@ export async function search(query, year, home = process.env.CFFIXED_USER_HOME |
   byQuery.set(insideQuery, group);
  }
  const inside = await Promise.all([...byQuery.entries()].map(([insideQuery, group]) => find(group, insideQuery)));
- const paths = [...new Set([...direct, ...inside.flat()])];
+ let paths = [...new Set([...direct, ...inside.flat()])];
+ // The year is looked for in the content, which a name doesn't tell.
+ const names = !paths.length && !year;
+ if (names) paths = await byName(words, home);
  const kindExt = parsed.kind ? KINDS[parsed.kind] : undefined;
  const found = [];
  for (const path of paths) {
@@ -169,8 +196,8 @@ export async function search(query, year, home = process.env.CFFIXED_USER_HOME |
   ...(found.length > count ? { left_out: found.length - count } : {}),
   ...(unavailable.length ? { unavailable: unavailable.slice(0, 5) } : {}),
   ...(error ? { error: error.killed ? 'The search stopped after 30 seconds; the matches so far are listed.' : 'The search did not finish; the matches so far are listed.' } : {}),
-  note: 'Searched content, file names and folder names in the home folder and iCloud Drive. Cloud files not downloaded, files Spotlight has not indexed and scans without recognized text can be missing.',
-  ...(!found.length && !error ? { next: 'Nothing matched these words, which does not show there is no such file. If this was your first search for it, search once more with one other word (a synonym, or the other language: Rechnung/invoice). If not, stop searching: tell the person you found nothing and which words you tried.' } : {}),
+  note: names && found.length ? 'Spotlight has none of these; found by name in Documents, Desktop and Downloads. Other files may match by their content.' : 'Searched content, file names and folder names in the home folder and iCloud Drive. Cloud files not downloaded, files Spotlight has not indexed and scans without recognized text can be missing.',
+  ...(!found.length && !error ? { next: 'Nothing matched these words, which does not show there is no such file. If this was your first search for it, search once more with one other word (a synonym, or the other language: Rechnung/invoice). If not, look once at the names in ~/Documents, ~/Downloads and ~/Desktop with list_folder and read what may be it. Then stop: tell the person what you found, or that you found nothing and which words you tried.' } : {}),
  }), files.length, maxChars);
 }
 

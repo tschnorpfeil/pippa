@@ -2,7 +2,7 @@
 //
 //   node --test runtime/pippa-tools/search.test.mjs
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, writeFile, utimes } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, writeFile, utimes } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -115,6 +115,26 @@ test("invoice and insurance categories cross languages while the other words and
 	assert.deepEqual(await paths("insurance"), await paths("Versicherung"));
 	assert.equal((await paths("insurance")).length, 2);
 	assert.ok(!predicate("Bill").includes("invoice"), "ambiguous words and names remain literal");
+});
+
+test("what Spotlight has not indexed is found by name in the usual folders, and only there", async () => {
+	const home = await mkdtemp(join(here, "../../.build/pippa-names-"));
+	const files = ["Documents/Wohnung/Mietvertrag Lindenstraße.pdf", "Documents/Mietvertrag Übergabe.txt", "Desktop/Notiz.txt", "Downloads/.geheim/Mietvertrag.pdf", "Musik/Mietvertrag.pdf", "Documents/a/b/c/d/Mietvertrag tief.pdf"];
+	for (const file of files) { await mkdir(join(home, file, ".."), { recursive: true }); await writeFile(join(home, file), "x"); }
+	const nothing = async () => ({ stdout: "" });
+	const names = async (query, options) => (await search(query, undefined, home, { run: nothing, sort: "name", ...options })).files.map((f) => f.path.slice(home.length + 1));
+	assert.deepEqual(await names("Mietvertrag"), [files[0], files[1]]);
+	assert.deepEqual(await names("Mietvertrag Wohnung"), [files[0]], "a folder's name counts");
+	assert.deepEqual(await names("Mietvertrag Ubergabe"), [files[1]], "with or without the dots");
+	assert.deepEqual(await names("Mietvertrag PDF"), [files[0]]);
+	const found = await search("Mietvertrag", undefined, home, { run: nothing });
+	assert.match(found.note, /by name/);
+	const none = await search("Police", undefined, home, { run: nothing });
+	assert.ok(none.total === 0 && /list_folder/.test(none.next));
+	assert.equal((await search("Mietvertrag", "2024", home, { run: nothing })).total, 0, "a name does not tell the year in the content");
+	const indexed = await search("Mietvertrag", undefined, home, { run: async () => ({ stdout: `${join(home, files[2])}\0` }) });
+	assert.deepEqual(indexed.files.map((f) => f.path), [join(home, files[2])], "Spotlight's hits stand alone");
+	await rm(home, { recursive: true });
 });
 
 test("no home folder: unavailable, nothing searched", async () => {

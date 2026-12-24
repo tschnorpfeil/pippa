@@ -354,8 +354,9 @@ public struct PippaMCPTurnTools: Sendable {
                     + " The file has readable text: to read it, call read_document again without query."
                     + (nextPage.map { " Later pages were not searched: call read_document again with from_page \($0) and the same query." } ?? "")
             } else if document.isPaged {
-                next = "Only pages of \(searched) that contain \(match.byWords ? "any of these words: " : "")\"\(query)\" are shown. " + next
+                next = "Only pages of \(searched) that contain \(match.byWords ? "any of these words: " : "")\"\(match.byBeginning ? match.terms.joined(separator: " / ") : query)\" are shown. " + next
             }
+            if match.byBeginning { next = "Nothing in \(searched) contains \"\(query)\" itself. " + next }
         }
         // A table of amounts: a small local model adds them up in its thinking until it runs out of length. Said here,
         // right where the numbers arrive, a tool call is far more likely than from the persona alone.
@@ -377,19 +378,28 @@ public struct PippaMCPTurnTools: Sendable {
     }
 
     /// How `query` selects pages. The phrase counts when it is in the text; otherwise any of its words, because local
-    /// models send a list of field names ("Datum Betrag gezahlt") that no page contains as written.
+    /// models send a list of field names ("Datum Betrag gezahlt") that no page contains as written; otherwise what a long
+    /// word begins with: a contract speaks of "Kündigung" and "kündigen" where the model asks for "Kündigungsfrist".
     struct QueryMatch {
         let terms: [String]
         /// The phrase was not found, so its words are searched instead.
         let byWords: Bool
+        /// Neither was, so `terms` are beginnings of its words.
+        let byBeginning: Bool
 
-        init(_ query: String, in texts: some Sequence<String>) {
+        init(_ query: String, in texts: some Collection<String>) {
             // Short words ("der", "zum") are on every page and inside other words.
             let words = query.split { $0.isWhitespace || $0 == "/" }
                 .map { $0.trimmingCharacters(in: .punctuationCharacters.union(.symbols)) }
                 .filter { $0.count >= 4 }
-            byWords = !words.isEmpty && words != [query] && !texts.contains { Self.found(query, in: $0) }
-            terms = byWords ? words : [query]
+            func isThere(_ term: String) -> Bool { texts.contains { Self.found(term, in: $0) } }
+            let phrase = isThere(query)
+            let beginnings = phrase || words.contains(where: isThere) ? [] : words.compactMap { word in
+                word.count < 8 ? nil : stride(from: word.count - 1, through: max(6, word.count * 2 / 5), by: -1).lazy.map { String(word.prefix($0)) }.first(where: isThere)
+            }
+            byBeginning = !beginnings.isEmpty
+            byWords = !byBeginning && !words.isEmpty && words != [query] && !phrase
+            terms = byBeginning ? beginnings : byWords ? words : [query]
         }
 
         func matches(_ text: String) -> Bool { terms.contains { Self.found($0, in: text) } }
