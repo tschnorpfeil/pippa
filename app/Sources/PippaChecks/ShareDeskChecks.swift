@@ -165,4 +165,14 @@ func runShareDeskChecks() {
         desk.add([SharePiece(sources: [.documents], title: "Lease.pdf", text: "DOC-MARKER-8 notice period"), SharePiece(sources: [.documents], title: "Scan.jpg", text: "S")], files: [lease, scan], to: id, rules: rules)
         return desk.open?.loading == false && desk.open?.plan.pieces.map(\.title) == ["Lease.pdf", "Scan.jpg"]
     }
+    check("Review lifecycle: a file the rules keep on this Mac is listed once, also when it was read twice") {
+        var desk = ShareDesk(), strict = rules
+        strict.documents = .localOnly
+        desk.open(in: "a", destination: openai, handoff: false, composer: typed, fresh: [], rules: strict)
+        guard let id = desk.open?.id else { return false }
+        desk.put(back: desk.take("a"))
+        desk.open(in: "a", destination: openai, handoff: false, composer: typed, fresh: [], rules: strict)
+        for _ in 1...2 { desk.add([SharePiece(sources: [.documents], title: "Lease.pdf", text: "")], files: [lease], to: id, rules: strict) }
+        return desk.open?.plan.withheld.map(\.title) == ["Lease.pdf"] && desk.open?.plan.pieces.isEmpty == true && desk.open?.loading == false
+    }
 }
