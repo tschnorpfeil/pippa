@@ -56,10 +56,10 @@
 "Your online AI limit is reached for now. Try again later, or check your account." = "Dein Online-KI-Limit ist vorerst erreicht. Versuch es später noch einmal oder prüf dein Konto.";
 "Pippa needs a Mac with Apple silicon (M1 or later)." = "Pippa braucht einen Mac mit Apple-Chip (M1 oder neuer).";
 "%.1f GB" = "%.1f GB";
-"a few minutes" = "wenige Minuten";
-"about %lld minutes" = "etwa %lld Minuten";
-"about an hour" = "etwa eine Stunde";
-"about %lld hours" = "etwa %lld Stunden";
+"a few minutes with fast internet" = "wenige Minuten bei schnellem Internet";
+"about %lld minutes with fast internet" = "etwa %lld Minuten bei schnellem Internet";
+"about an hour with fast internet" = "etwa eine Stunde bei schnellem Internet";
+"about %lld hours with fast internet" = "etwa %lld Stunden bei schnellem Internet";
 "Reminders" = "Erinnerungen";
 "Calendar" = "Kalender";
 "Mail" = "Mail";
