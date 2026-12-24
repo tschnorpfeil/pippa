@@ -28,7 +28,7 @@ final class TodayModel: ObservableObject {
     private let now: () -> Date
     private var isStarted = false
     private var waiting: (offer: LearnedQuestions.Offer, conversation: String)?
-    /// What For You put into the field this session. Those are Pippa's words, not a habit.
+    /// What For You and Pippa's own buttons asked this session. Those are Pippa's words, not a habit.
     private var preparedPrompts: Set<String> = []
     private var watches: Set<AnyCancellable> = []
 
@@ -80,7 +80,7 @@ final class TodayModel: ObservableObject {
 
     // MARK: A question that comes back
 
-    /// For You put this question into the field.
+    /// For You or a button of Pippa's puts this question into the field.
     func prepared(_ prompt: String) {
         if isStarted { preparedPrompts.insert(QuestionDigest.normalize(prompt)) }
     }

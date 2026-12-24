@@ -9,13 +9,22 @@ public struct MeetingLink: Sendable, Equatable {
     public let host: String
     public let isKnownService: Bool
 
-    /// The host as a line shows it. Its end, which says where the link really leads, is always there; what a stranger puts in
-    /// front of it ("accounts.google.com.…") is what goes.
-    public var shownHost: String {
-        let labels = host.split(separator: ".")
-        let end = labels.suffix(3).joined(separator: "."), whole = end.count <= 32 ? end : "\(end.prefix(8))…\(end.suffix(23))"
-        return labels.count > 3 ? "…" + whole : whole
+    /// The host as a line may show it, the longest first and always cut in front, where a stranger can write anything
+    /// ("accounts.google.com.…"). Even the shortest holds the whole name somebody registered: where the link really leads.
+    public var shownHosts: [String] {
+        let labels = host.split(separator: "."), pair = labels.suffix(2).joined(separator: ".")
+        // "co.uk" and "github.io" are nobody's own name: there the one in front of it says whose it is.
+        let isShared = labels.count > 2 && (labels[labels.count - 2].count <= 3 || Self.sharedEnds.contains(pair))
+        return (isShared ? [3] : [3, 2]).filter { $0 == 3 || labels.count > 2 }.map { count in
+            (labels.count > count ? "…" : "") + labels.suffix(count).joined(separator: ".")
+        }
     }
+
+    /// Where anybody can get a name of their own.
+    private static let sharedEnds: Set<String> = [
+        "github.io", "gitlab.io", "web.app", "firebaseapp.com", "pages.dev", "workers.dev", "trycloudflare.com", "vercel.app", "netlify.app", "onrender.com",
+        "herokuapp.com", "blogspot.com", "wordpress.com", "weebly.com", "azurewebsites.net", "cloudfront.net", "amazonaws.com", "ngrok.io", "ngrok.app",
+    ]
 
     /// Notes of an invitation can be long; the link to join stands near the top.
     private static let searched = 20_000

@@ -28,6 +28,7 @@ extension SnapshotArea {
             .chat("today-full") { today(Snapshots.sampleDay()) },
             .chat("today-now") { today(Snapshots.sampleDay(minute: 13 * 60 + 52)) },
             .chat("today-invited") { today(Snapshots.sampleDay(invited: true)) },
+            .chat("today-invited-narrow", width: 640, height: 760) { today(Snapshots.sampleDay(matters: [], events: [], reminders: [], invited: true)) },
             .chat("today-one") { today(Snapshots.sampleDay(minute: 17 * 60, matters: [], reminders: [])) },
             .chat("today-quiet") { today(Snapshots.sampleDay(minute: 20 * 60, matters: [], events: [], reminders: [])) },
             .chat("today-failed") { today(Snapshots.sampleDay(matters: [], failed: true)) },
@@ -91,7 +92,8 @@ private extension Snapshots {
             event(german ? "Elternabend" : "Parents’ evening", 17 * 60 + 30, 90, location: long ? "Primary School at the Old Market, Assembly Hall, Entrance B" : "Schule am Park"),
             event(dentist, 9 * 60 + 30, 45, day: 28, location: "Hauptstraße 12"), event(dentist, 9 * 60 + 30, 45, day: 25, location: "Hauptstraße 12"),
         ]
-        var stranger = event("Your account needs attention", 9 * 60 + 35, 30, url: "https://accounts.google.com.secure-login-session-4711.evil.example/x")
+        // Alone: under way since yesterday.
+        var stranger = event("Your account needs attention", events == nil ? 9 * 60 + 35 : 20 * 60, events == nil ? 30 : 22 * 60, day: events == nil ? 24 : 23, url: "https://accounts.google.com.secure-login-session-4711.evil.example/x")
         stranger.selfStatus = .pending
         let due = reminders ?? [
             ReminderItem(id: "1", title: german ? "Parkausweis verlängern" : "Renew the parking permit", list: "Home", due: at(0), priority: "high"),

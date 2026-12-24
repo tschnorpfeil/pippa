@@ -5,23 +5,23 @@ import Foundation
 final class EventKitBridge: @unchecked Sendable {
     private let lock = NSLock()
     private var cached: EKEventStore?
-    /// Checks only: used instead of the person's calendars, and allowed without asking macOS.
-    private let standIn: EKEventStore?
+    /// Checks only: makes a store used instead of the person's calendars, and allowed without asking macOS.
+    private let standIn: (() -> EKEventStore)?
 
-    init(standIn: EKEventStore? = nil) { self.standIn = standIn; cached = standIn }
+    init(standIn: (() -> EKEventStore)? = nil) { self.standIn = standIn }
 
     /// Create fresh after a new permission (otherwise the old store sees nothing).
     var store: EKEventStore {
         lock.withLock {
             if let cached { return cached }
-            let s = EKEventStore()
+            let s = standIn?() ?? EKEventStore()
             cached = s
             return s
         }
     }
 
     /// The next read opens a new store.
-    func renew() { lock.withLock { cached = standIn } }
+    func renew() { lock.withLock { cached = nil } }
 
     private static func type(_ i: Integration) -> EKEntityType { i == .reminders ? .reminder : .event }
 

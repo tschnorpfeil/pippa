@@ -18,48 +18,52 @@ public final class SystemDaySource: DaySource, @unchecked Sendable {
     private let lock = NSLock()
     /// What macOS allowed at the last read.
     private var known: Set<Integration> = []
-    private var isReading = false
+    /// Reads that have not come back.
+    private var reading: Set<Integration> = []
 
-    /// `standIn`: checks only, instead of the person's calendars.
-    public init(standIn: EKEventStore? = nil) { eventKit = EventKitBridge(standIn: standIn) }
+    /// `standIn`: checks only, makes stores instead of the person's calendars.
+    public init(standIn: (() -> EKEventStore)? = nil) { eventKit = EventKitBridge(standIn: standIn) }
 
-    /// A store opened before Reminders was allowed stays blind to them, so a new permission gets a new store.
-    private func open() {
+    /// A store opened before Reminders was allowed stays blind to them, and one whose last read never came back may never
+    /// answer again: both make room for a new one.
+    private func begin(_ integration: Integration) {
         let allowed = Set([Integration.calendar, .reminders].filter(allows))
         lock.withLock {
-            if !allowed.isSubset(of: known), !known.isEmpty { eventKit.renew() }
+            if !allowed.isSubset(of: known) && !known.isEmpty || reading.contains(integration) { eventKit.renew() }
             known = allowed
+            reading.insert(integration)
         }
     }
+
+    private func end(_ integration: Integration) { lock.withLock { _ = reading.remove(integration) } }
 
     public func allows(_ integration: Integration) -> Bool {
         integration != .mail && eventKit.access(integration) == .granted
     }
 
     public func events(in interval: DateInterval) async throws -> [CalendarEvent] {
-        open()
-        // A store whose last read never came back may never answer again.
-        lock.withLock { if isReading { eventKit.renew() }; isReading = true }
+        begin(.calendar)
+        defer { end(.calendar) }
         // Waits for macOS on a thread of its own, so a calendar that hangs takes none from the rest of the app.
         return try await withCheckedThrowingContinuation { done in
-            DispatchQueue.global(qos: .userInitiated).async { [self] in
-                let found = Result { try eventKit.read(interval, limit: Self.limit, refreshing: false).events }
-                lock.withLock { isReading = false }
-                done.resume(with: found)
+            DispatchQueue.global(qos: .userInitiated).async { [eventKit] in
+                done.resume(with: Result { try eventKit.read(interval, limit: Self.limit, refreshing: false).events })
             }
         }
     }
 
     public func reminders(dueBefore: Date) async throws -> [ReminderItem] {
-        open()
+        begin(.reminders)
+        defer { end(.reminders) }
         return try await eventKit.openReminders(dueBefore: dueBefore, limit: Self.limit).items
     }
 }
 
-/// What one look at the day found. "Not allowed", "couldn't read" and "nothing there" stay apart: only a real read may
-/// say that a day is free.
+/// What is known of the day. "Not answered yet", "not allowed", "couldn't read" and "nothing there" stay apart: only a real
+/// read may say that a day is free.
 public struct DayFacts: Sendable, Equatable {
     public enum Read<Item: Sendable & Equatable>: Sendable, Equatable {
+        case waiting
         case notAllowed
         case failed
         case items([Item])
@@ -67,36 +71,42 @@ public struct DayFacts: Sendable, Equatable {
         public var items: [Item] { if case .items(let found) = self { found } else { [] } }
     }
 
+    /// What one source said, or that it said nothing.
+    enum Answer: Sendable {
+        case events(Read<CalendarEvent>), reminders(Read<ReminderItem>)
+        static func waiting(_ kind: Integration) -> Answer { kind == .calendar ? .events(.waiting) : .reminders(.waiting) }
+        static func failed(_ kind: Integration) -> Answer { kind == .calendar ? .events(.failed) : .reminders(.failed) }
+    }
+
     public var events: Read<CalendarEvent>
     public var reminders: Read<ReminderItem>
     /// The day these facts are about; at midnight they are over.
     public var readAt: Date
 
+    var isWaiting: Bool { events == .waiting || reminders == .waiting }
+    /// The sources Try Again asks once more.
+    var failed: [Integration] { (events == .failed ? [.calendar] : []) + (reminders == .failed ? [.reminders] : []) }
+
     public init(events: Read<CalendarEvent> = .notAllowed, reminders: Read<ReminderItem> = .notAllowed, readAt: Date) {
         self.events = events; self.reminders = reminders; self.readAt = readAt
     }
 
-    /// Today and tomorrow, both sources side by side.
-    public static func read(from source: any DaySource, now: Date, calendar: Calendar) async -> DayFacts {
-        let today = calendar.startOfDay(for: now)
-        let tomorrow = calendar.date(byAdding: .day, value: 1, to: today) ?? today.addingTimeInterval(86_400)
-        let end = calendar.date(byAdding: .day, value: 2, to: today) ?? today.addingTimeInterval(2 * 86_400)
-        async let events: Read<CalendarEvent> = {
-            guard source.allows(.calendar) else { return .notAllowed }
-            guard let found = try? await source.events(in: DateInterval(start: today, end: end)) else { return .failed }
-            return .items(found)
-        }()
-        async let reminders: Read<ReminderItem> = {
-            guard source.allows(.reminders) else { return .notAllowed }
-            guard let found = try? await source.reminders(dueBefore: tomorrow) else { return .failed }
-            return .items(found)
-        }()
-        return await DayFacts(events: events, reminders: reminders, readAt: now)
+    mutating func put(_ answer: Answer) {
+        switch answer {
+        case .events(let read): events = read
+        case .reminders(let read): reminders = read
+        }
     }
 
-    /// The read took too long: what is allowed counts as failed until it answers after all.
-    static func overdue(_ source: any DaySource, now: Date) -> DayFacts {
-        DayFacts(events: source.allows(.calendar) ? .failed : .notAllowed,
-                 reminders: source.allows(.reminders) ? .failed : .notAllowed, readAt: now)
+    /// Asks one source about today and tomorrow.
+    static func ask(_ kind: Integration, of source: any DaySource, now: Date, calendar: Calendar) async -> Answer {
+        let today = calendar.startOfDay(for: now)
+        func start(_ days: Int) -> Date { calendar.date(byAdding: .day, value: days, to: today) ?? today.addingTimeInterval(Double(days) * 86_400) }
+        if kind == .calendar {
+            guard source.allows(kind) else { return .events(.notAllowed) }
+            return .events((try? await source.events(in: DateInterval(start: today, end: start(2)))).map(Read.items) ?? .failed)
+        }
+        guard source.allows(kind) else { return .reminders(.notAllowed) }
+        return .reminders((try? await source.reminders(dueBefore: start(1))).map(Read.items) ?? .failed)
     }
 }

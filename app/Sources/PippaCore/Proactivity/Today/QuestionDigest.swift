@@ -2,9 +2,9 @@ import CryptoKit
 import Foundation
 
 /// When two questions are the same. Merged: case, spacing, typographic quotes and dashes, punctuation at the end of a
-/// word, and courtesy around the question that a comma or full stop sets off, or that speaks to Pippa ("Hey Pippa").
-/// Never merged: any other word, their order, numbers, umlauts, signs inside a word ("1,5", "C++", "8:30"). In doubt two
-/// questions stay two: a missed offer costs nothing.
+/// word, and an address to Pippa in front ("Hey Pippa, …"). Never merged: any other word, "please" and "danke" included,
+/// because a question can be about them; their order, numbers, umlauts, signs inside a word ("1,5", "C++", "8:30"). In
+/// doubt two questions stay two: a missed offer costs nothing.
 public enum QuestionDigest {
     static let maxLength = 200
 
@@ -17,29 +17,24 @@ public enum QuestionDigest {
             text = String(text.map { variants.contains($0) ? Character(plain) : $0 })
         }
         text = String(String.UnicodeScalarView(text.unicodeScalars.filter { !RoutineText.isUnsafeScalar($0) || $0 == "\n" || $0 == "\t" }))
-        var words = text.lowercased().split(whereSeparator: \.isWhitespace)[...]
-        func isCourtesy(_ word: Substring) -> Bool { courtesy.contains(bare(word)) }
-        func isSetOff(_ word: Substring) -> Bool { word.last.map { ",.!?".contains($0) } == true }
-        // "Danke auf Spanisch" and "What is hello in Greek" ask about the word itself: without a comma it stays.
-        let front = words.prefix(while: isCourtesy)
-        if front.count == words.count { return [] }
-        if let last = front.last, isSetOff(last) || front.count > 1 && last == "pippa" { words = words.dropFirst(front.count) }
-        let back = words.reversed().prefix(while: isCourtesy).count
-        if let before = words.dropLast(back).last, isSetOff(before) { words = words.dropLast(back) }
-        return words.map(bare).filter { !$0.isEmpty }
+        let words = text.lowercased().split(whereSeparator: \.isWhitespace)[...], front = words.prefix { address.contains(bare($0)) }
+        let isAddress = front.last.map { bare($0) == "pippa" && (front.count > 1 || $0.hasSuffix(",")) } == true
+        return (isAddress ? words.dropFirst(front.count) : words).map(bare).filter { !$0.isEmpty }
     }
 
     private static func bare(_ word: Substring) -> String {
         String(word.reversed().drop { ".,;:!?…".contains($0) }.reversed())
     }
 
-    private static let courtesy: Set<String> = ["hey", "hi", "hello", "hallo", "pippa", "please", "bitte", "ok", "okay", "thanks", "danke"]
+    private static let address: Set<String> = ["hey", "hi", "hello", "hallo", "ok", "okay", "pippa"]
+    private static let courtesy = address.union(["please", "bitte", "thanks", "danke"])
 
     /// The question as it is counted, or `nil` when a routine of it would make no sense: a word or two of small talk, a
     /// pasted text, or something that points at what is open or was said just now, which is another thing every day.
     public static func countable(_ raw: String) -> String? {
         let words = words(raw), text = words.joined(separator: " ")
-        guard words.count >= 2, text.count <= maxLength, text.filter(\.isLetter).count >= 6, !smallTalk.contains(text),
+        let rest = words.filter { !courtesy.contains($0) }.joined(separator: " ")
+        guard words.count >= 2, text.count <= maxLength, text.filter(\.isLetter).count >= 6, !rest.isEmpty, !smallTalk.contains(rest),
               !text.contains("noch mal"), !text.contains("noch einmal") else { return nil }
         for (index, word) in words.enumerated() {
             let before = index > 0 ? words[index - 1] : "", after = index + 1 < words.count ? words[index + 1] : ""

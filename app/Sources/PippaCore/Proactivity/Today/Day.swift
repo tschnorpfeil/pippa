@@ -16,6 +16,7 @@ public struct DayLine: Sendable, Equatable, Identifiable {
     public let id: String
     public var kind: Kind
     public var title: String
+    /// When, and where or how many. The host of a link stands in `action`: the view shows it whole or offers no button.
     public var detail: String
     public var action: Action?
     /// Starts now or is due now: the one line that may carry the accent.
@@ -187,15 +188,15 @@ struct Agenda {
         if !hasMoreToday, ranked.count < 2 { ranked += tomorrow.prefix(1).map { ($0, 8) } }
         var hasAccent = false
         return ranked.prefix(2).map { event, rank in
-            let link = event.allDay ? nil : MeetingLink.find(in: event), isCall = Self.isCall(event)
+            let link = event.allDay ? nil : MeetingLink.find(in: event), isCall = Self.isCall(event), hasButton = link != nil && rank != 8
             let when = event.allDay ? words.allDay : rank == 8 ? words.tomorrow(event.start)
                 : event.start < today ? words.until(event.end, today: today) : words.span(event)
             // One accent, also when two things start together.
             let isPressing = rank == 0 && !hasAccent && !event.isUnanswered && (link == nil || isCall)
             hasAccent = hasAccent || isPressing
             return DayLine(id: "event:\(event.id)|\(event.start.timeIntervalSince1970)", kind: event.allDay ? .allDay : isCall ? .call : .event,
-                           title: words.title(event.title), detail: [when, link?.shownHost ?? words.place(event)].compactMap(\.self).joined(separator: " · "),
-                           action: rank == 8 ? nil : link.map(DayLine.Action.join), isPressing: isPressing, rank: rank)
+                           title: words.title(event.title), detail: [when, hasButton ? nil : words.place(event)].compactMap(\.self).joined(separator: " · "),
+                           action: hasButton ? link.map(DayLine.Action.join) : nil, isPressing: isPressing, rank: rank)
         }
     }
 }

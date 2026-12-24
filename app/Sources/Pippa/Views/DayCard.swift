@@ -101,19 +101,30 @@ private struct DayRow: View {
     var act: () -> Void
 
     var body: some View {
+        let hosts: [String] = if case .join(let link)? = line.action { link.shownHosts } else { [] }
+        // Beside each other only when both fit whole: a long place or host never takes the title's room. The button comes
+        // only with the name its link leads to; that gets a line of its own and is cut in front, else both stay away.
+        ViewThatFits(in: .horizontal) {
+            row { HStack(alignment: .firstTextBaseline, spacing: Space.m) { title; detail(hosts.first) } }
+            row { stack { title.givesWay(); detail(hosts.first) } }
+            ForEach(hosts, id: \.self) { host in
+                row { stack { title.givesWay(); detail().givesWay(); small(host) } }
+            }
+            row(hasButton: hosts.isEmpty) { stack { title.givesWay(); detail().givesWay() } }
+        }
+        .lineLimit(1)
+        .accessibilityElement(children: .contain)
+    }
+
+    private func row<Words: View>(hasButton: Bool = true, @ViewBuilder _ words: () -> Words) -> some View {
         HStack(spacing: Space.ml) {
             Image(systemName: symbol ?? icon)
                 .font(Typo.callout.weight(.medium)).foregroundStyle(line.isPressing ? Theme.accent : Theme.ink2).frame(width: 18)
                 .accessibilityHidden(true)
-            // Beside each other only when both fit whole: a long place or host never takes the title's room.
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .firstTextBaseline, spacing: Space.m) { words }
-                VStack(alignment: .leading, spacing: 1) { words }
-            }
-            .lineLimit(1)
-            .help(line.detail.isEmpty ? line.title : line.title + "\n" + line.detail)
-            Spacer(minLength: 0)
-            if let label {
+            words()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .help(line.detail.isEmpty ? line.title : line.title + "\n" + line.detail)
+            if hasButton, let label {
                 ActionPill(title: label, primary: line.isPressing, action: act)
                     .accessibilityLabel(label + ", " + line.title)
                     .help(hint)
@@ -121,14 +132,20 @@ private struct DayRow: View {
         }
         .padding(.horizontal, Space.card).padding(.vertical, Space.s)
         .frame(minHeight: 40)
-        .accessibilityElement(children: .contain)
     }
 
-    @ViewBuilder private var words: some View {
+    private func stack<Words: View>(@ViewBuilder _ words: () -> Words) -> some View { VStack(alignment: .leading, spacing: 1) { words() } }
+
+    private var title: some View {
         // The end of a file's name tells more than its middle.
         Text(line.title).font(Typo.callout.weight(.medium)).foregroundStyle(Theme.ink).truncationMode(line.kind == .documents ? .middle : .tail)
-        if !line.detail.isEmpty { Text(line.detail).font(Typo.footnote).foregroundStyle(Theme.ink2).monospacedDigit() }
     }
+
+    @ViewBuilder private func detail(_ host: String? = nil) -> some View {
+        if !line.detail.isEmpty { small([line.detail, host].compactMap(\.self).joined(separator: " · ")) }
+    }
+
+    private func small(_ text: String) -> some View { Text(text).font(Typo.footnote).foregroundStyle(Theme.ink2).monospacedDigit() }
 
     private var icon: String {
         switch line.kind {
@@ -158,4 +175,9 @@ private struct DayRow: View {
         default: ""
         }
     }
+}
+
+private extension View {
+    /// Takes the room there is and asks for none, so what can be cut never decides whether a row fits.
+    func givesWay() -> some View { frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity, alignment: .leading) }
 }

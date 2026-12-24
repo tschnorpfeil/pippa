@@ -138,18 +138,19 @@ public final class LearnedQuestions: @unchecked Sendable {
         }
     }
 
+    /// Without the key: a locked Keychain must not keep the counts alive. A file that can't be read now, or that this Pippa
+    /// doesn't understand, is left alone: `tidy` tries again.
     private func clear() {
-        guard FileManager.default.fileExists(atPath: file.path) else { book = nil; return }
-        // Without the key: a locked Keychain must not keep the counts alive.
-        if var kept = (try? Data(contentsOf: file)).flatMap({ try? JSONDecoder().decode(Book.self, from: $0) }), kept.version == 1, !kept.settled.isEmpty {
-            kept.questions = [:]
-            if save(kept) { return }
-        }
-        // Unreadable, or nothing left worth keeping.
-        try? FileManager.default.removeItem(at: file)
-        try? keyStore.delete()
         book = nil
-        key = nil
+        guard case .book(var kept) = stored() else { return }
+        if kept.settled.isEmpty {
+            try? FileManager.default.removeItem(at: file)
+            try? keyStore.delete()
+            key = nil
+        } else if !kept.questions.isEmpty {
+            kept.questions = [:]
+            _ = save(kept)
+        }
     }
 
     // MARK: The usual time
@@ -189,29 +190,39 @@ public final class LearnedQuestions: @unchecked Sendable {
         return questions.mapValues { $0.filter { $0.day > first && $0.day <= last } }.filter { !$0.value.isEmpty }
     }
 
-    /// The counts and their key. A file without its key means nothing any more and starts over; a file or a key that can't
-    /// be read now stops the counting instead, so nothing overwrites a no.
+    private enum Stored {
+        case nothing, book(Book)
+        /// No book at all: starts over with the next question.
+        case broken
+        /// Can't be read now, or a newer Pippa wrote it: nobody overwrites or deletes it.
+        case handsOff
+    }
+
+    private func stored() -> Stored {
+        struct Header: Decodable { let version: Int }
+        guard FileManager.default.fileExists(atPath: file.path) else { return .nothing }
+        guard let bytes = try? Data(contentsOf: file) else { return .handsOff }
+        guard let header = try? JSONDecoder().decode(Header.self, from: bytes) else { return .broken }
+        guard header.version == Book().version else { return .handsOff }
+        return (try? JSONDecoder().decode(Book.self, from: bytes)).map(Stored.book) ?? .broken
+    }
+
+    /// The counts and their key. A key that can't be read now stops the counting, so nothing overwrites a no.
     private func load() -> Bool {
         if book != nil, key != nil { return true }
+        let stored = stored()
+        if case .handsOff = stored { return false }
         do {
-            let stored = FileManager.default.fileExists(atPath: file.path) ? try Data(contentsOf: file) : nil
             if let bytes = try keyStore.read(), bytes.count == 32 {
                 key = SymmetricKey(data: bytes)
-                guard let stored else { book = Book(); return true }
-                let read = try JSONDecoder().decode(Book.self, from: stored)
-                // Written by a newer Pippa: hands off.
-                guard read.version == 1 else { return false }
-                book = read
-            } else {
-                let fresh = SymmetricKey(size: .bits256)
-                try keyStore.save(fresh.withUnsafeBytes { Data($0) })
-                key = fresh
-                book = Book()
+                if case .book(let read) = stored { book = read } else { book = Book() }
+                return true
             }
-            return true
-        } catch is DecodingError {
-            book = Book()
-            return true
+            let fresh = SymmetricKey(size: .bits256)
+            try keyStore.save(fresh.withUnsafeBytes { Data($0) })
+            key = fresh
+            // Without the old key the old codes mean nothing: they go now, not with the next question.
+            return save(Book())
         } catch {
             DiagnosticsLog.shared.event("gewohnheiten-fehler", [:])
             return false

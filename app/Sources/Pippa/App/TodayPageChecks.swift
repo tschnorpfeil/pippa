@@ -318,10 +318,17 @@ enum TodayPageChecks {
             check(await holdsAsync { try await store.matter(id: first.id)?.state == .open }, "and in the store")
 
             // Undo right after Done, before the store has written anything.
-            desk.done(first); desk.undo()
-            try await Task.sleep(for: .milliseconds(200))
-            let settled = try await store.matter(id: first.id)
-            check(settled?.state == .open && coordinator.openMatters.count == 2, "Undo in the same moment wins")
+            desk.done(first)
+            let saved = desk.receipt?.answer.saved
+            desk.undo()
+            // Until Done really is in the store, however busy the Mac; then Undo has to follow, and stay.
+            let written = await saved?.value != nil
+            var steady = 0
+            for _ in 0..<400 where steady < 10 {
+                try await Task.sleep(for: .milliseconds(10))
+                steady = try await store.matter(id: first.id)?.state == .open && coordinator.openMatters.count == 2 ? steady + 1 : 0
+            }
+            check(written && steady == 10, "Undo in the same moment wins")
 
             // Put off, and its time passes while nothing else happens.
             _ = try await store.apply(.snooze(until: Date().addingTimeInterval(0.1)), to: first.id)
@@ -363,7 +370,7 @@ enum TodayPageChecks {
         let stand = Stand()
         let monday = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 7, hour: 8, minute: 10)) ?? Date()
         func day(_ index: Int) -> Date { Calendar.current.date(byAdding: .day, value: index, to: monday) ?? monday }
-        let today = TodayModel(day: DayModel(source: FullCalendar(events: 0, reminders: 0)), directory: base, key: key,
+        let today = TodayModel(day: DayModel(source: FullCalendar(events: 0, reminders: 3)), directory: base, key: key,
                                isInFront: { stand.isInFront }, now: { stand.now })
         func conversation(_ id: String, _ answer: ChatMessage = ChatMessage(role: .assistant, text: "Dry.")) {
             chat.showSample([Conversation(id: id, title: id, updated: Date(), messages: [ChatMessage(role: .user, text: question), answer])], current: id, answering: false)
@@ -399,10 +406,9 @@ enum TodayPageChecks {
         chat.startForCheck = nil
 
         // Pippa's own buttons on the start page: her words, not a habit.
-        let due = (0..<3).map { ReminderItem(id: "\($0)", title: "Reminder \($0)", list: "Home", due: Date()) }
-        today.day.show(.on, day: Day.make(DayFacts(events: .items([]), reminders: .items(due), readAt: Date()), matters: [], now: Date(), calendar: .current, language: "en"))
+        today.setShowsDay(true)
         var asked: Set<String> = []
-        chat.startForCheck = { asked.insert($1); _ = ($0, $2) }
+        chat.startForCheck = { _ = ($0, $2); asked.insert($1) }
         for index in 0..<4 {
             stand.now = day(index)
             for name in ["Go through 3 due reminders", T("Emails to answer", table: "App")] {
@@ -415,7 +421,7 @@ enum TodayPageChecks {
             }
         }
         chat.startForCheck = nil
-        today.day.show(.off)
+        today.setShowsDay(false)
         check(asked.count == 2 && !FileManager.default.fileExists(atPath: file.path) && today.offer == nil, "Pippa's own suggestions are no habit (\(asked.count) asked)")
         try? FileManager.default.removeItem(at: file)
 

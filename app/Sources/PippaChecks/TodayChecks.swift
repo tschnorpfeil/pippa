@@ -191,11 +191,14 @@ private func runMeetingLinkChecks() {
     check("Today: a known service in the notes wins over an unknown link of the event") {
         link(url: "https://calendar.example/e/1", notes: "https://zoom.us/j/9")?.host == "zoom.us"
     }
-    check("Today: a line shows the end of a host, however long it is") {
-        func shown(_ host: String) -> String? { link(url: "https://\(host)/x")?.shownHost }
-        return shown("us02web.zoom.us") == "us02web.zoom.us" && shown("termine.praxis.example") == "termine.praxis.example"
-            && shown("accounts.google.com.evil.example") == "…com.evil.example" && shown("secure.evil.co.uk") == "…evil.co.uk"
-            && shown("a-very-long-name-that-ends-in-google.com") == "a-very-l…that-ends-in-google.com" && shown(String(repeating: "a", count: 60) + ".co.uk")?.hasSuffix("aaa.co.uk") == true
+    check("Today: a host is cut only in front, and never inside the name somebody registered") {
+        func shown(_ host: String) -> [String]? { link(url: "https://\(host)/x")?.shownHosts }
+        let long = String(repeating: "a", count: 60)
+        return shown("zoom.us") == ["zoom.us"] && shown("termine.praxis.example") == ["termine.praxis.example", "…praxis.example"]
+            && shown("accounts.google.com.evil.example") == ["…com.evil.example", "…evil.example"]
+            // The name somebody registered is always whole, also where the end alone belongs to nobody.
+            && shown("google.com.\(long).co.uk") == ["…\(long).co.uk"] && shown("google.com.evil.github.io") == ["…evil.github.io"]
+            && shown("\(long).example") == ["\(long).example"]
     }
     check("Today: the note before a meeting follows the same rule") {
         func join(_ notes: String) -> URL? {
@@ -217,7 +220,7 @@ private func runDayLineChecks() {
         let made = day([event("Past", at(8)), event("Cancelled", at(10), status: .cancelled), event("Declined", at(10), declined: true),
                         event("Team meeting", at(14), location: "Room 2", url: "https://zoom.us/j/1"), event("Dentist", at(16), location: "Main Street 12")], at: at(9, 30))
         guard made.lines.count == 2, case .join(let link)? = made.lines[0].action else { return false }
-        return made.lines[0].kind == .call && made.lines[1].kind == .event && made.lines[0].title == "Team meeting" && made.lines[0].detail == "14:00–15:00 · zoom.us" && link.host == "zoom.us"
+        return made.lines[0].kind == .call && made.lines[1].kind == .event && made.lines[0].title == "Team meeting" && made.lines[0].detail == "14:00–15:00" && link.shownHosts == ["zoom.us"]
             && made.lines[1].title == "Dentist" && made.lines[1].detail == "16:00–17:00 · Main Street 12" && made.lines[1].action == nil && made.quiet == nil
     }
     check("Today: at most five lines, the most urgent first") {
@@ -252,7 +255,7 @@ private func runDayLineChecks() {
         }
         let host = "accounts.google.com.secure-login-session-4711-verify-your-identity.evil.example"
         let hostile = day([invitation("https://\(host)/x")], at: at(8, 55)).lines[0]
-        guard !hostile.isPressing, hostile.detail.hasSuffix("evil.example"), !hostile.detail.contains("google"), hostile.detail.count <= 48 else { return false }
+        guard case .join(let link)? = hostile.action, !hostile.isPressing, link.shownHosts.allSatisfy({ $0.hasSuffix("evil.example") && !$0.contains("google") }) else { return false }
         guard day([invitation("https://\(host)/x")], at: at(8)).suggestion == nil else { return false }
         // Not answered: a known service changes nothing. Answered: an unknown link doesn't either.
         guard !day([invitation(nil, notes: "https://zoom.us/j/1")], at: at(8, 55)).lines[0].isPressing,
@@ -271,14 +274,14 @@ private func runDayLineChecks() {
         let fair = event("Conference", at(9, day: 23), minutes: 2 * 1440 + 480)
         let late = day([night], at: at(0, 5)), second = day([fair], at: at(10))
         guard case .join? = late.lines.first?.action else { return false }
-        return late.quiet == nil && late.lines[0].detail == "Until 01:00 · zoom.us" && second.quiet == nil && second.lines.map(\.detail) == ["Until 25 December"]
+        return late.quiet == nil && late.lines[0].detail == "Until 01:00" && second.quiet == nil && second.lines.map(\.detail) == ["Until 25 December"]
             && day([fair], at: at(10, day: 25)).lines.map(\.detail) == ["Until 17:00"] && day([night], at: at(1)).quiet != nil
     }
     check("Today: the same event in two calendars is one line that keeps the link, whichever copy comes first") {
         var bare = event("Team meeting", at(14)), linked = event("Team meeting", at(14), location: "Room 2", url: "https://zoom.us/j/1")
         bare.id = "a"; linked.id = "b"
         let made = [[bare, linked], [linked, bare]].map { day($0, at: at(9)).lines }
-        guard made.allSatisfy({ $0.count == 1 && $0[0].detail == "14:00–15:00 · zoom.us" }) else { return false }
+        guard made.allSatisfy({ $0.count == 1 && $0[0].kind == .call && $0[0].detail == "14:00–15:00" }) else { return false }
         // A second invitation of the same name hangs no link on an appointment the person has agreed to.
         bare.selfStatus = .accepted; linked.selfStatus = .pending
         return day([linked, bare], at: at(13, 55)).lines.map(\.action) == [nil] && day([linked, bare], at: at(13, 55)).lines[0].isPressing
@@ -470,7 +473,7 @@ private func runDaySuggestionChecks() {
         source.hangs = true
         let desk = Desk(source)
         desk.model.appear()
-        guard !desk.model.isSettled, await soon({ desk.clock.pending.count == 2 }) else { return false }
+        guard !desk.model.isSettled, await soon({ desk.clock.pending.count == 3 }) else { return false }
         desk.clock.set(at(9).addingTimeInterval(DayModel.patience))
         guard await soon({ desk.model.isSettled }), desk.model.day == nil else { return false }
         desk.clock.set(at(9).addingTimeInterval(11))
@@ -494,7 +497,7 @@ private func runDaySuggestionChecks() {
         let desk = Desk(source)
         defer { source.letGo() }
         desk.model.appear()
-        guard await soon({ desk.clock.pending.count == 2 }) else { return false }
+        guard await soon({ desk.clock.pending.count == 3 }) else { return false }
         desk.clock.set(at(9).addingTimeInterval(11))
         guard await soon({ desk.model.day?.lines.map(\.kind) == [.problem, .problem] }) else { return false }
         let reads = source.reads
@@ -567,8 +570,42 @@ private func runDaySuggestionChecks() {
             override func calendars(for entityType: EKEntityType) -> [EKCalendar] { reads += 1; return [] }
         }
         let store = Store()
-        let found = try? await SystemDaySource(standIn: store).events(in: DateInterval(start: at(0), end: at(0, day: 26)))
+        let found = try? await SystemDaySource(standIn: { store }).events(in: DateInterval(start: at(0), end: at(0, day: 26)))
         return found == [] && store.reads == 1 && store.refreshes == 0
+    }
+    await checkDay("Today: a store whose read never comes back is not asked again; the next read opens a new one") {
+        final class Store: EKEventStore, @unchecked Sendable {
+            nonisolated(unsafe) var hangs = false, reads = 0
+            let released = DispatchSemaphore(value: 0)
+            override func calendars(for entityType: EKEntityType) -> [EKCalendar] {
+                reads += 1
+                if hangs { hangs = false; released.wait() }
+                return []
+            }
+            override func predicateForIncompleteReminders(withDueDateStarting start: Date?, ending end: Date?, calendars: [EKCalendar]?) -> NSPredicate { NSPredicate(value: true) }
+            override func fetchReminders(matching predicate: NSPredicate, completion: @escaping ([EKReminder]?) -> Void) -> Any {
+                reads += 1
+                // Kept, so that it can come back at the end.
+                if hangs { hangs = false; waiting = completion } else { completion([]) }
+                return 0
+            }
+            nonisolated(unsafe) var waiting: (([EKReminder]?) -> Void)?
+        }
+        for kind in [Integration.calendar, .reminders] {
+            nonisolated(unsafe) var stores: [Store] = []
+            let source = SystemDaySource(standIn: { let made = Store(); made.hangs = stores.isEmpty; stores.append(made); return made })
+            @Sendable func read() async -> Bool {
+                kind == .calendar ? (try? await source.events(in: DateInterval(start: at(0), end: at(0, day: 26)))) != nil : (try? await source.reminders(dueBefore: at(0, day: 25))) != nil
+            }
+            let first = Task { await read() }
+            guard await soon({ stores.first?.reads == 1 }) else { return false }
+            let second = await read(), third = await read()
+            let made = stores.map(\.reads)
+            stores[0].released.signal(); stores[0].waiting?([])
+            // One that came back is good for the next read too.
+            guard await first.value, second, third, made == [1, 2] else { return false }
+        }
+        return true
     }
     check("Today: the choice is undecided at first, survives other settings and an odd file") {
         let base = root.appendingPathComponent("today-settings", isDirectory: true)
@@ -660,8 +697,8 @@ private func runMatterUndoChecks() async {
 private func runQuestionDigestChecks() {
     func same(_ a: String, _ b: String) -> Bool { QuestionDigest.normalize(a) == QuestionDigest.normalize(b) }
     check("Routines: the same question in another dress is the same question") {
-        same("Weather tomorrow", "  weather   tomorrow? ") && same("What’s on my calendar?", "what's on my calendar") && same("Hey Pippa, weather tomorrow, please!", "Weather tomorrow")
-            && same("Hallo Pippa Wetter morgen", "Wetter\u{00A0}morgen, danke") && same("Wetter in Ko\u{0308}ln", "wetter in köln") && same("Weather, tomorrow", "weather tomorrow")
+        same("Weather tomorrow", "  weather   tomorrow? ") && same("What’s on my calendar?", "what's on my calendar") && same("Hey Pippa, weather tomorrow!", "Weather tomorrow")
+            && same("Hallo Pippa Wetter morgen", "Wetter\u{00A0}morgen") && same("Wetter in Ko\u{0308}ln", "wetter in köln") && same("Weather, tomorrow", "weather tomorrow")
     }
     check("Routines: questions that mean something else stay apart") {
         let pairs = [("Weather tomorrow", "Weather in Cologne tomorrow"), ("Trains from Berlin to Cologne", "Trains from Cologne to Berlin"), ("Invoice 12 paid", "Invoice 13 paid"),
@@ -748,7 +785,7 @@ private func runLearnedQuestionChecks() async {
         let unseen = await book.learned.asked("Weather tomorrow", at: at(8, day: 23), calendar: cal)
         guard unseen != nil, let offer = await book.reopened().asked("Weather tomorrow", at: at(8, day: 24), calendar: cal), await book.reopened().settle(offer) else { return false }
         for date in [at(8, day: 25), at(8, day: 26), at(8, day: 27), at(8, day: 28)] {
-            if await book.reopened().asked("Please, weather tomorrow?", at: date, calendar: cal) != nil { return false }
+            if await book.reopened().asked("Hey Pippa, weather tomorrow?", at: date, calendar: cal) != nil { return false }
         }
         return true
     }
