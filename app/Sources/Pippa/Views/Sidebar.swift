@@ -302,8 +302,12 @@ private struct SidebarBar: ViewModifier {
 /// The rows draw their own selection; the system's coloured bar under them would be a second one.
 private struct PlainSelection: NSViewRepresentable {
     final class Finder: NSView {
-        override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); apply() }
-        func apply() {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            // Not while the table is still making its rows.
+            DispatchQueue.main.async { [weak self] in self?.apply() }
+        }
+        private func apply() {
             var view = superview
             while let here = view, !(here is NSTableView) { view = here.superview }
             if let table = view as? NSTableView, table.selectionHighlightStyle != .none { table.selectionHighlightStyle = .none }
@@ -311,7 +315,7 @@ private struct PlainSelection: NSViewRepresentable {
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
     }
     func makeNSView(context: Context) -> Finder { Finder() }
-    func updateNSView(_ view: Finder, context: Context) { view.apply() }
+    func updateNSView(_ view: Finder, context: Context) {}
 }
 
 /// The first row: a new conversation, with its shortcut.

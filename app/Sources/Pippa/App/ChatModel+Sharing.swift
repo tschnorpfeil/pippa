@@ -93,7 +93,7 @@ extension ChatModel {
         let unread = desk.open(in: currentID, destination: destination, handoff: handoff, composer: composer, fresh: fresh,
                                context: Dictionary(uniqueKeysWithValues: along.map { ($0.piece.id, $0.key) }), rules: rules, explicit: explicit)
         problem = nil
-        ChatWindow.shared.show()
+        if startForCheck == nil { ChatWindow.shared.show() }
         guard !unread.isEmpty, let reviewID = review?.id else { return }
         Task {
             var passwords: [URL: String] = [:]
@@ -154,10 +154,13 @@ extension ChatModel {
                     SharePiece(sources: sources ?? Set(SharingSource.allCases), title: T("Quoted passage", table: "Composer"), text: SharePiece.bounded(quote)))
         }
         return quotes + context.mentions.map { mention in
-            (mention.id, SharePiece(sources: mention.source.map { [$0] } ?? Set(SharingSource.allCases), title: mention.title,
+            (mention.id, SharePiece(sources: Self.sources(of: mention), title: mention.title,
                                     text: [mention.title, mention.detail, mention.kind == .tab ? mention.key : ""].filter { !$0.isEmpty }.joined(separator: "\n")))
         }
     }
+
+    /// A web page can show anything, so it counts as every source.
+    private static func sources(of mention: Mention) -> Set<SharingSource> { mention.source.map { [$0] } ?? Set(SharingSource.allCases) }
 
     static func localHistorySources(in history: ArraySlice<ChatMessage>) -> Set<SharingSource> {
         var sources = Set<SharingSource>()
@@ -168,6 +171,8 @@ extension ChatModel {
             for file in message.files {
                 sources.formUnion(SharingSource.sources(forFile: URL(fileURLWithPath: file)))
             }
+            // What was picked with @ names a mail or an event, also in an answer that opened nothing.
+            for mention in message.along?.mentions ?? [] { sources.formUnion(Self.sources(of: mention)) }
         }
         return sources
     }
