@@ -54,6 +54,7 @@ await focused("PIPPA_RELIABILITY_CHECKS", "Reliability") {
     await runPermissionRepairChecks()
     await runDeadlineChecks()
 }
+await focused("PIPPA_SEARCH_CHECKS", "Search") { await runSearchChecks() }
 await focused("PIPPA_DURABLE_JOB_CHECKS", "Durable job") { await runDurableJobChecks() }
 await focused("PIPPA_FILE_PREPARATION_CHECKS", "File preparation") { await runFilePreparationChecks() }
 await focused("PIPPA_MCP_FILE_PREPARATION_CHECKS", "MCP file preparation") { await runMCPFilePreparationChecks() }
@@ -451,6 +452,7 @@ runErrorMessageChecks()
 runMarkdownChecks()
 runLocalizationChecks()
 runSkillChecks()
+await runSearchChecks()
 await runInferenceChecks()
 await runToolChecks()
 await runOCRChecks()
