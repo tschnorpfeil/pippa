@@ -194,7 +194,7 @@ enum PippaMCPService {
             }
         }
         fresh.confirmBrowser = { _, title, message in await confirmBrowser(title: title, message: message, asksForAccess: asksForAccess) }
-        fresh.confirmBrowserClicks = { title, message, standing in await confirmClicks(title: title, message: message, standing: standing, asksForAccess: asksForAccess) }
+        fresh.confirmBrowserClicks = { _, title, message, standing in await confirmClicks(title: title, message: message, standing: standing, asksForAccess: asksForAccess) }
         fresh.documentPasswords = .shared
         fresh.askDocumentPassword = { request in await askPassword(request, asksForAccess: asksForAccess) }
         // Irreversible and external tools: the same question card, answered only by its button (PippaMCPTools.gate).
@@ -400,11 +400,13 @@ enum PippaMCPService {
     private static func authorizeNavigation(_ url: URL, turn: PippaMCPTurn, approvals: PippaMCPBrowserApprovals,
                                             isCurrent: () -> Bool,
                                             confirm: (_ title: String, _ message: String) async -> Bool) async -> Bool {
-        guard isCurrent(), !turn.writes.snapshot.cancelled, let host = PippaMCPBrowserTool.normalizedHost(url) else { return false }
-        if approvals.approved(host, turn: turn.id) { return true }
+        guard isCurrent(), !turn.writes.snapshot.cancelled, let host = PippaMCPBrowserTool.normalizedHost(url), !approvals.refuses(url, turn: turn.id) else { return false }
+        guard approvals.needsCard(for: url, turn: turn.id) else { return true }
         let prompt = PippaMCPBrowserTool.openHostPrompt(url)
-        guard await confirm(prompt.title, prompt.message), isCurrent(), !turn.writes.snapshot.cancelled else { return false }
+        guard await confirm(prompt.title, prompt.message) else { approvals.refuse(url, turn: turn.id); return false }
+        guard isCurrent(), !turn.writes.snapshot.cancelled else { return false }
         approvals.approve(host, turn: turn.id)
+        approvals.approve(address: url, turn: turn.id)
         return true
     }
 

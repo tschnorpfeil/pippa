@@ -5,7 +5,7 @@ import WebKit
 /// What Pippa does in the page right now. Names come from the page and are shown in quotes on one short line
 /// (`BrowserWords.label`); what she types is never part of it.
 struct BrowserMoment: Equatable {
-    enum Step: Equatable {
+    enum Step: Hashable {
         case open(String), look, click(String), fill(String), choose(String), form, press(BrowserKey), scroll, wait, back
     }
     enum Phase: Equatable {
@@ -137,24 +137,35 @@ enum BrowserTrouble: Equatable, CaseIterable {
 /// The web view of the panel. What a person does with mouse or keyboard arrives here as events of the Mac; no script of a
 /// page can make one, and Pippa's steps run in the page and never come this way.
 final class BrowserPageView: WKWebView {
-    var onPersonsHand: (() -> Void)?
+    /// `isNew`: not the same press of a key once more, held down or as the text it types.
+    var onPersonsHand: ((_ isNew: Bool) -> Void)?
+    var onPersonsScroll: (() -> Void)?
+    private var lastKey = 0.0
 
-    override func mouseDown(with event: NSEvent) { onPersonsHand?(); super.mouseDown(with: event) }
-    override func rightMouseDown(with event: NSEvent) { onPersonsHand?(); super.rightMouseDown(with: event) }
-    override func otherMouseDown(with event: NSEvent) { onPersonsHand?(); super.otherMouseDown(with: event) }
-    override func keyDown(with event: NSEvent) { onPersonsHand?(); super.keyDown(with: event) }
-    override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool { onPersonsHand?(); return super.performDragOperation(sender) }
+    private func key(isNew: Bool) {
+        let now = ProcessInfo.processInfo.systemUptime
+        onPersonsHand?(isNew && now - lastKey > 0.02)
+        lastKey = now
+    }
+
+    override func mouseDown(with event: NSEvent) { onPersonsHand?(true); super.mouseDown(with: event) }
+    override func rightMouseDown(with event: NSEvent) { onPersonsHand?(true); super.rightMouseDown(with: event) }
+    override func otherMouseDown(with event: NSEvent) { onPersonsHand?(true); super.otherMouseDown(with: event) }
+    override func keyDown(with event: NSEvent) { key(isNew: !event.isARepeat); super.keyDown(with: event) }
+    override func scrollWheel(with event: NSEvent) { onPersonsScroll?(); super.scrollWheel(with: event) }
+    override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool { onPersonsHand?(true); return super.performDragOperation(sender) }
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         // Every view of the window is asked about every shortcut: only pasting, cutting and undoing in this page count.
         if event.type == .keyDown, event.modifierFlags.contains(.command), ["v", "x", "z"].contains(event.charactersIgnoringModifiers?.lowercased() ?? ""),
-           let focus = window?.firstResponder as? NSView, focus === self || focus.isDescendant(of: self) { onPersonsHand?() }
+           let focus = window?.firstResponder as? NSView, focus === self || focus.isDescendant(of: self) { key(isNew: true) }
         return super.performKeyEquivalent(with: event)
     }
 
     // Text without a key: dictation, the emoji window, input methods, services and the Edit menu. AppKit calls these on the
     // view; WKWebView has them without declaring them, so they are handed on to it by name.
     private func handsOn<T>(_ name: Selector, as type: T.Type) -> T? {
-        onPersonsHand?()
+        // Most text comes from a key the view heard of a moment ago.
+        onPersonsHand?(ProcessInfo.processInfo.systemUptime - lastKey > 0.5)
         guard WKWebView.instancesRespond(to: name), let method = class_getMethodImplementation(WKWebView.self, name) else { return nil }
         return unsafeBitCast(method, to: type)
     }

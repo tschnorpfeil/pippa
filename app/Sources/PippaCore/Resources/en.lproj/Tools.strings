@@ -69,6 +69,8 @@
 "Left Arrow" = "Left Arrow";
 "Right Arrow" = "Right Arrow";
 "Allow clicks on this site for this answer" = "Allow clicks on this site for this answer";
+"Allow on %@ for This Answer" = "Allow on %@ for This Answer";
+"Allowed for this answer, Pippa types, chooses and clicks on this site without asking, and the page may load and send. Sending a form, buying, booking, deleting, signing out and the like still ask." = "Allowed for this answer, Pippa types, chooses and clicks on this site without asking, and the page may load and send. Sending a form, buying, booking, deleting, signing out and the like still ask.";
 "Allowing clicks on this site covers links, tabs, menus, further pages and refusing cookies. Everything else still asks." = "Allowing clicks on this site covers links, tabs, menus, further pages and refusing cookies. Everything else still asks.";
 "On %@, Pippa clicked “%@”." = "On %@, Pippa clicked “%@”.";
 "On %@, Pippa pressed %@." = "On %@, Pippa pressed %@.";
@@ -77,7 +79,7 @@
 "May the page send something?" = "May the page send something?";
 "May the page load or send something?" = "May the page load or send something?";
 "Pippa stopped it. If you allow it, she does this once more, and the page may load and send again." = "Pippa stopped it. If you allow it, she does this once more, and the page may load and send again.";
-"Its address says that opening it does something, such as signing out or deleting." = "Its address says that opening it does something, such as signing out or deleting.";
+"Its address says “%@”. Opening it may do more than show a page." = "Its address says “%@”. Opening it may do more than show a page.";
 "You have the page. Tell me when I should go on." = "You have the page. Tell me when I should go on.";
 "the page you’re using" = "the page you’re using";
 "May Pippa press this key?" = "May Pippa press this key?";

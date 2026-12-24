@@ -145,8 +145,8 @@ extension Snapshots {
             host.confirmBrowser = { action, title, message in
                 action == "open" ? true : await PippaMCPService.confirmBrowser(title: title, message: message, asksForAccess: true)
             }
-            host.confirmBrowserClicks = { title, message, standing in
-                unsent == nil ? await PippaMCPService.confirmClicks(title: title, message: message, standing: standing, asksForAccess: true) : .forThisAnswer
+            host.confirmBrowserClicks = { _, title, message, standing in
+                unsent == nil || standing.contains("camping-shop") ? await PippaMCPService.confirmClicks(title: title, message: message, standing: standing, asksForAccess: true) : .forThisAnswer
             }
             let tool = PippaMCPBrowserTool(host: host, turn: UUID())
             _ = await tool.call(["action": "open", "url": "https://camping-shop.example.org/"])

@@ -89,12 +89,21 @@ enum BrowserPageScripts {
       const link = el.closest('a[href]');
       return link ? (link.getAttribute('target') ?? document.querySelector('base[target]')?.getAttribute('target') ?? '') : '';
     };
+    // The field or the button of a search: a form that asks for a page (GET), or a search field without a form.
+    const searches = (el) => {
+      const field = 'input[type=search], [role=searchbox], input[name=q], input[name=query], input[name=search], input[name=suche]';
+      if (!el.form) return el.matches(field);
+      const method = String(el.form.getAttribute('method') || 'get').toLowerCase();
+      return method === 'get' && !el.hasAttribute('formmethod') && (el.form.querySelector(field) !== null || above(el, 'search, [role=search]') !== null)
+        && el.form.querySelector('input[type=password], textarea') === null;
+    };
     const factsOf = (el) => ({
       control: controlOf(el),
       inForm: Boolean(el.form || (el.closest('form') !== null) || above(el, 'form') !== null || el.hasAttribute('formaction') || el.hasAttribute('form')),
       opensWindow: !['', '_self', '_top', '_parent'].includes(targetOf(el).toLowerCase()),
       downloads: el.closest('a[download]') !== null,
       sendsTo: el.form ? resolvedFormAction(el) : null,
+      searches: searches(el),
     });
     // An icon says what it is in its picture.
     const pictureName = (el) => {

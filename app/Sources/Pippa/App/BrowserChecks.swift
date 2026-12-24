@@ -13,7 +13,7 @@ enum BrowserChecks {
         defer { try? FileManager.default.removeItem(at: scratch) }
         // Each group has a server and browsers of its own, so they run at the same time.
         let groups: [(String, (BrowserLab, URL) async -> [(Bool, String)])] = [
-            ("held", held), ("sending", sending), ("guards", guards), ("later", later), ("hanging", hanging), ("covered", covered), ("hands", hands), ("person", person), ("files", files), ("panel", panel),
+            ("held", held), ("sending", sending), ("guards", guards), ("later", later), ("hanging", hanging), ("lasting", lasting), ("everyday", everyday), ("covered", covered), ("hands", hands), ("person", person), ("files", files), ("panel", panel),
         ]
         let running = groups.map { name, group in
             Task { @MainActor () -> [(Bool, String)] in
@@ -316,7 +316,7 @@ enum BrowserChecks {
         await w.open("http://shop.example.org/files")
         let result = await w.click("Rechnung")
         let file = (result.data["files"] as? [[String: Any]])?.first, path = file?["path"] as? String ?? ""
-        add(result.done && w.asked == ["open", "site", "save"] && w.cards.last?.message.contains("Rechnung.pdf") == true && w.cards.last?.message.contains("shop.example.org") == true
+        add(result.done && w.asked == ["open", "click", "save"] && w.cards.last?.message.contains("Rechnung.pdf") == true && w.cards.last?.message.contains("shop.example.org") == true
             && kept(w.files) == ["Rechnung.pdf"] && BrowserDownloads.isMarked(URL(fileURLWithPath: path)), "a file from her click is asked about by name, saved with the quarantine mark and named in the result", result.text + "\(w.cards.last ?? ("", "", "")) \(kept(w.files))")
         let evil = await w.click("Bild")
         let wanted = BrowserDownloads.prompt(name: "_.._Bild.app", bytes: 8, site: "shop.example.org", folder: w.pool.filesFolderName).message

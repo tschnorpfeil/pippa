@@ -86,3 +86,8 @@
 "Show in Finder" = "Show in Finder";
 "“%@” couldn’t be saved" = "“%@” couldn’t be saved";
 "Nothing was kept." = "Nothing was kept.";
+"Loading is paused on this page" = "Loading is paused on this page";
+"Loading paused. Scroll or click to go on." = "Loading paused. Scroll or click to go on.";
+"After a click by Pippa this page may show things, but not load or send anything until you use it." = "After a click by Pippa this page may show things, but not load or send anything until you use it.";
+"This page isn’t answering." = "This page isn’t answering.";
+"End Page" = "End Page";

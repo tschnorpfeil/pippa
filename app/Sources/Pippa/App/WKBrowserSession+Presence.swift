@@ -10,22 +10,21 @@ import WebKit
 extension WKBrowserSession {
     // MARK: Her step
 
-    /// What `action` is for the line, and what it means for the page. Returns the step itself.
-    func begin(_ action: BrowserAction, in tab: Tab) -> BrowserAction {
-        var step = action
-        switch action {
-        case .held(let inner): step = inner; hold(tab)
-        // Each of these comes with a yes on a card of its own.
-        case .click, .fill, .select, .form, .press: free(tab); acted(in: tab)
-        default: break
+    /// What `action` is for the line, and what it means for the page.
+    func begin(_ action: BrowserAction, in tab: Tab) throws {
+        if case .held(let step) = action {
+            try hold(tab, for: step)
+            // Pages of one site can hand each other work (`BroadcastChannel`), so the others can only read as well, each until
+            // something ends that for it.
+            let sites = Set(tab.sites.values.map(Self.site))
+            for other in tabs.values where other !== tab && other.hold == nil && !sites.isDisjoint(with: other.sites.values.map(Self.site)) { try hold(other, for: .snapshot) }
         }
-        guard !isOnline else { return step }
+        guard !isOnline else { return }
         tab.isWorking = true
-        tab.moment = BrowserMoment(step: Self.words(step, in: tab.latestSnapshot), phase: .acting)
-        if case .snapshot = step { tab.moment?.phase = tab.latestSnapshot == nil ? .acting : .thinking }
+        tab.moment = BrowserMoment(step: Self.words(action, in: tab.latestSnapshot), phase: .acting)
+        if case .snapshot = action { tab.moment?.phase = tab.latestSnapshot == nil ? .acting : .thinking }
         publish()
         say(tab)
-        return step
     }
 
     func stepEnded(in tab: Tab) {
@@ -51,7 +50,7 @@ extension WKBrowserSession {
         case .wait: .wait
         case .scroll: .scroll
         case .press(let key, _, _): .press(key)
-        case .held(let inner), .again(let inner): words(inner, in: page)
+        case .held(let inner), .again(let inner), .freed(let inner): words(inner, in: page)
         }
     }
 
@@ -63,7 +62,8 @@ extension WKBrowserSession {
     func asks(about action: BrowserAction?, conversation: String?) async {
         guard let tab = tabs[key(for: conversation)] else { return }
         var action = action
-        if case .again(let step) = action { tab.hold?.isAsked = true; action = step }
+        tab.hold?.asked = nil
+        if case .again(let step) = action { tab.hold?.asked = Self.words(step, in: tab.latestSnapshot); tab.hold?.triesAgain = false; action = step }
         guard !isOnline else { return }
         guard let action else {
             tab.moment?.phase = .thinking
@@ -81,6 +81,11 @@ extension WKBrowserSession {
         default: nil
         }
         if let ref, let id = action.snapshotId ?? tab.latestSnapshot?.snapshotId { await frame(tab, ref, snapshotId: id, waits: false) }
+    }
+
+    func refused(conversation: String?) async {
+        guard let tab = tabs[key(for: conversation)], let step = tab.hold?.asked else { return }
+        tab.refused.formUnion(tab.hold?.wanted[step] ?? [])
     }
 
     // MARK: The frame
@@ -151,16 +156,20 @@ extension WKBrowserSession {
         publish()
     }
 
-    /// The one way a running step ends where it is, for Stop and for the person's hand: nothing more is typed, clicked or
-    /// sent. It lasts until they give the page back or ask for something new.
+    /// The one way a running step ends where it is, for Stop and for the person's hand: nothing more is typed, clicked, sent or
+    /// loaded for it, and nothing that happens later brings it back.
     func halt(_ tab: Tab) {
-        tab.isHalted = true
-        for view in [tab.webView, tab.popupWebView] { view?.evaluateJavaScript("window.__pippaHalt = true", in: nil, in: world) { _ in } }
-        Task { await self.makeWay(tab) }
+        tab.halts += 1
+        for case let view? in [tab.webView, tab.popupWebView] {
+            view.evaluateJavaScript("window.__pippaHalts = \(tab.halts)", in: nil, in: world) { _ in }
+            // A page she was loading does not come any more. One that is there stays, with everything in it.
+            if tab.arriving.contains(ObjectIdentifier(view)) || tab.awaitingViews.contains(ObjectIdentifier(view)) { view.stopLoading() }
+        }
+        tab.awaitingViews.removeAll()
+        // The step does not wait for a page that is busy.
+        for reply in tab.replies.values { reply.end() }
+        Task { await self.check(tab) }
     }
-
-    /// Somebody typed or did something in the page: it is not loaded anew for a step any more.
-    func acted(in tab: Tab) { if let view = tab.shownView { tab.pages[ObjectIdentifier(view)]?.isTouched = true } }
 
     func halt(conversation: String?) async { if let tab = tabs[key(for: conversation)] { halt(tab) } }
 
@@ -178,7 +187,6 @@ extension WKBrowserSession {
 
     private func giveBack(_ tab: Tab) {
         tab.hand = .returned
-        tab.isHalted = false
         tab.manualNavigation = false
         tab.latestSnapshot = nil
         publish()
@@ -195,7 +203,6 @@ extension WKBrowserSession {
 
     /// The answer is over, or the page is the person's for a sign-in: nobody is working here any more.
     func endWork(in tab: Tab) {
-        tab.isHalted = false
         guard tab.isWorking || tab.hand != .pippas else { return }
         tab.isWorking = false
         tab.hand = .pippas

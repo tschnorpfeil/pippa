@@ -61,7 +61,7 @@ public struct PippaMCPHost: Sendable {
     public var confirmBrowser: (@Sendable (_ action: String, _ title: String, _ message: String) async -> Bool)?
     /// The same card with a third button, a yes for the clicks on the page's site during this answer (BrowserSteps.swift).
     /// `nil`: `browse` asks for every click.
-    public var confirmBrowserClicks: (@Sendable (_ title: String, _ message: String, _ standing: String) async -> BrowserClickAnswer)?
+    public var confirmBrowserClicks: (@Sendable (_ action: String, _ title: String, _ message: String, _ standing: String) async -> BrowserClickAnswer)?
     /// How long a step waits while the person has the page, before the answer goes on without it.
     public var browserPatience: Duration = .seconds(120)
     /// The person's yes on a card before an `irreversible` or `external` tool runs (`PippaMCPTools.gate`). The app answers
