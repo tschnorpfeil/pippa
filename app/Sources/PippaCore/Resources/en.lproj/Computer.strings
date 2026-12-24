@@ -44,7 +44,7 @@
 "%@ is no longer open." = "%@ is no longer open.";
 "Your Mac is locked, so you couldn’t see what Pippa does in %@. Unlock it and ask again." = "Your Mac is locked, so you couldn’t see what Pippa does in %@. Unlock it and ask again.";
 "May Pippa use %@?" = "May Pippa use %@?";
-"She reads what is in its front window, passwords excluded." = "She reads what is in its front window, passwords excluded.";
+"While she works on this answer, she reads what is in its front window, passwords excluded." = "While she works on this answer, she reads what is in its front window, passwords excluded.";
 "Only Look" = "Only Look";
 "Allow in %@ for This Answer" = "Allow in %@ for This Answer";
 "Select this in %@?" = "Select this in %@?";

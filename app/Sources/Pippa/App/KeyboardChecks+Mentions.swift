@@ -27,8 +27,10 @@ extension KeyboardChecks {
     /// Every thing has look-alikes beside it and a word of its own ("mark-…") only its reader shows.
     static func references(_ check: (Bool, String) -> Void) async {
         let now = Date()
+        // At ten in the morning: counted from now, late in the evening they ran past midnight.
+        let ten = Calendar.current.startOfDay(for: now).addingTimeInterval(36_000)
         func event(_ id: String, _ days: Double, _ mark: String) -> CalendarEvent {
-            CalendarEvent(id: id, title: "Zahnarzt", start: now.addingTimeInterval(days * 86_400 + 3_600), end: now.addingTimeInterval(days * 86_400 + 5_400), allDay: false, calendar: "Privat", location: mark)
+            CalendarEvent(id: id, title: "Zahnarzt", start: ten.addingTimeInterval(days * 86_400), end: ten.addingTimeInterval(days * 86_400 + 1_800), allDay: false, calendar: "Privat", location: mark)
         }
         // Two at the same time, and a series: the same id on three days.
         let events = [event("event-1", 1, "mark-e1"), event("event-2", 1, "mark-e2")] + (3...5).map { event("series", Double($0), "mark-s\($0)") }

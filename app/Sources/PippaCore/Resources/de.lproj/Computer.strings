@@ -44,7 +44,7 @@
 "%@ is no longer open." = "%@ ist nicht mehr offen.";
 "Your Mac is locked, so you couldn’t see what Pippa does in %@. Unlock it and ask again." = "Dein Mac ist gesperrt. Du könntest nicht sehen, was Pippa in %@ tut. Entsperre ihn und frag noch einmal.";
 "May Pippa use %@?" = "Darf Pippa %@ benutzen?";
-"She reads what is in its front window, passwords excluded." = "Sie liest, was im vordersten Fenster steht, außer Passwörtern.";
+"While she works on this answer, she reads what is in its front window, passwords excluded." = "Solange sie an dieser Antwort arbeitet, liest sie, was im vordersten Fenster steht, außer Passwörtern.";
 "Only Look" = "Nur ansehen";
 "Allow in %@ for This Answer" = "In %@ für diese Antwort erlauben";
 "Select this in %@?" = "Das in %@ auswählen?";

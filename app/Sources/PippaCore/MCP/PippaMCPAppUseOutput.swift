@@ -14,7 +14,7 @@ extension PippaMCPAppUseTool {
     /// Before the first look into an app in an answer.
     static func lookCard(_ app: String) -> AppUseCard {
         AppUseCard(title: lookTitle(app),
-                   message: [L("She reads what is in its front window, passwords excluded.", table: "Computer"), standingNote(app)].joined(separator: "\n\n"),
+                   message: [L("While she works on this answer, she reads what is in its front window, passwords excluded.", table: "Computer"), standingNote(app)].joined(separator: "\n\n"),
                    allow: L("Only Look", table: "Computer"), standing: standing(app))
     }
 

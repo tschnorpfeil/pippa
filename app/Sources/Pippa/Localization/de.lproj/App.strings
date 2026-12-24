@@ -57,7 +57,7 @@
 "Asking you" = "Fragt dich";
 "Running a command" = "Führt einen Befehl aus";
 "Searching Photos" = "Sucht in Fotos";
-"Searching files for “%@”" = "Sucht Dateien nach „%@“";
+"Searching files for “%@”" = "Sucht Dateien zu „%@“";
 "Searching the web" = "Sucht im Internet";
 "Select All" = "Alles auswählen";
 "Settings…" = "Einstellungen …";
@@ -103,7 +103,7 @@
 "Loading AI…" = "KI wird geladen …";
 "Drop something on me!" = "Hier ablegen";
 "Writing…" = "Schreibt …";
-"Loading my AI · %lld %%" = "Lädt ihre KI · %lld %%";
+"Loading my AI · %lld %%" = "KI wird geladen · %lld %%";
 "Set up my AI" = "KI einrichten";
 "Your answer is ready" = "Deine Antwort ist da";
 "That didn’t work" = "Das hat nicht geklappt";
