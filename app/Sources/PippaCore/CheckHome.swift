@@ -30,12 +30,12 @@ public enum CheckHome {
         fail(String(cString: strerror(errno)))
     }
 
-    /// Settings for one check, in the run's own home folder: by its bare name a suite would lie in the person's Preferences,
-    /// which macOS keeps apart from the home folder Foundation sees. Directly in that folder: of a path that ends in
-    /// `Library/Preferences/<name>`, macOS may take only the name, and it lies there again. Empty at the start.
+    /// Settings for one check, in the run's own home folder. By its bare name a suite would lie in the person's Preferences,
+    /// which macOS keeps apart from the home folder Foundation sees; so would a path in any `Library/Preferences`. Empty at
+    /// the start.
     public static func defaults(_ name: String) -> UserDefaults? {
         guard ProcessInfo.processInfo.environment[marker] != nil else { return nil }
-        let file = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(name).path
+        let file = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("settings-\(name)").path
         let defaults = UserDefaults(suiteName: file)
         defaults?.removePersistentDomain(forName: file)
         return defaults
