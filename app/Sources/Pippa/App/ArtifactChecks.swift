@@ -7,12 +7,15 @@ import WebKit
 /// call home points at a listener on this Mac; the same page in an ordinary web view proves that the listener would notice.
 @MainActor
 enum ArtifactChecks {
-    static func run() async -> Int32 {
+    static func run(only part: String? = nil) async -> Int32 {
         var failures: Int32 = 0
         func check(_ ok: Bool, _ name: String) {
             print("\(ok ? "PASS" : "FAIL") artifact: \(name)")
             if !ok { failures += 1 }
         }
+        if part == "dark" { await dark(check); return failures == 0 ? 0 : 1 }
+        if part == "panel" { await panel(check); return failures == 0 ? 0 : 1 }
+        if part == "reminders" { await reminders(check); return failures == 0 ? 0 : 1 }
         guard let trap = await Trap.start() else { check(false, "the listener starts"); return 1 }
         defer { trap.stop() }
         let home = "http://127.0.0.1:\(trap.port)"
@@ -81,13 +84,19 @@ enum ArtifactChecks {
         window.orderOut(nil)
 
         let json = #"{"type":"bar","title":"Kosten","unit":"€","labels":["A","B"],"series":[{"name":"S","values":[1,2.5]}]}"#
-        let png = ArtifactView(artifact: Artifact(kind: .chart, source: json, complete: true), chart: ChartSpec(json: json), style: .chat).png()
-        check(png.flatMap { NSBitmapImageRep(data: $0) }.map { $0.pixelsWide == 1440 && $0.pixelsHigh > 400 } == true, "a chart saves as a picture")
+        let drawn = ChartSpec(json: json).flatMap(ChartNumbers.picture)?.png
+        let size = drawn.flatMap { NSBitmapImageRep(data: $0) }.map { ($0.pixelsWide, $0.pixelsHigh) } ?? (0, 0)
+        check(size.0 == 1440 && size.1 > 400, "a chart saves as a picture")
+        await work(check, trap: trap, hostile: hostile)
+        if part != nil { return failures == 0 ? 0 : 1 }
+        await dark(check)
+        await panel(check)
+        await reminders(check)
         return failures == 0 ? 0 : 1
     }
 
     /// Counts what connects to a free port on this Mac.
-    private final class Trap: @unchecked Sendable {
+    final class Trap: @unchecked Sendable {
         private let listener: NWListener
         private let lock = NSLock()
         private var seen: [String] = []

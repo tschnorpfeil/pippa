@@ -50,6 +50,10 @@ struct CopyButton: View {
     static func copy(_ text: String, flag: State<Bool>) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
+        confirm(flag)
+    }
+
+    static func confirm(_ flag: State<Bool>) {
         withAnimation(Theme.quick) { flag.wrappedValue = true }
         Task {
             try? await Task.sleep(for: .seconds(1.5))

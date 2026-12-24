@@ -65,6 +65,8 @@ struct ChatMessage: Codable, Identifiable, Equatable {
     var resumeScope: String?
     /// Read-only records of Pi questions answered or cancelled during this assistant message.
     var answeredQuestions: [AnsweredQuestion]?
+    /// Answer: drafts in it the person corrected; the text still has them as they were written.
+    var drafts: [DraftEdit]?
 }
 
 /// The review before anything from the Mac goes to an online AI: the provider, the person's words and each part Pippa

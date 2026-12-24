@@ -126,6 +126,7 @@ struct ChatView: View {
             forYouState.wrappedValue = false
             panel.browser.selectConversation(id)
         }
+        .followsArtifacts(of: chat)
         .onChange(of: setup.needsAttention) { _, _ in syncSidebar() }
         .onChange(of: chat.conversations.isEmpty) { _, _ in syncSidebar() }
         .onChange(of: proactivity.openChatToken) { _, _ in forYouState.wrappedValue = false }

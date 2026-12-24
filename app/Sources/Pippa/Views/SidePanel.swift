@@ -47,7 +47,10 @@ final class SidePanelModel: ObservableObject {
     /// The artifact the Artifact tab shows; without one in this conversation, the conversation's latest.
     @Published private(set) var artifactID: String?
     /// How wide the person left the panel; the same for every tab, so changing tabs moves nothing.
-    @Published private(set) var width: CGFloat
+    @Published private(set) var chosenWidth: CGFloat
+    /// An artifact was opened large: until the panel closes or its edge is dragged, it takes the room it can get.
+    @Published private(set) var enlarged = false
+    var width: CGFloat { enlarged ? Self.maxWidth : chosenWidth }
 
     let browser: WKBrowserSession
     let artifacts: ArtifactRegistry
@@ -63,13 +66,13 @@ final class SidePanelModel: ObservableObject {
         self.defaults = defaults
         isOpen = defaults?.bool(forKey: "contextPanel") ?? false
         let saved = defaults?.double(forKey: "sidePanelWidth") ?? 0
-        width = saved > 0 ? min(Self.maxWidth, max(Self.minWidth, saved)) : Self.idealWidth
+        chosenWidth = saved > 0 ? min(Self.maxWidth, max(Self.minWidth, saved)) : Self.idealWidth
         // `$isOpen` reports before the session has the new value: only the value passed on counts here.
         browserLink = browser.$isOpen.dropFirst().sink { [weak self] open in self?.browserChanged(open) }
     }
 
     /// Opens the panel on this tab. An artifact nobody registered opens nothing.
-    func show(_ content: SidePanelContent) {
+    func show(_ content: SidePanelContent, enlarged: Bool = false) {
         switch content {
         case .details:
             open(.details)
@@ -77,15 +80,20 @@ final class SidePanelModel: ObservableObject {
         case .artifact(let id):
             guard artifacts.item(id) != nil else { return }
             artifactID = id
+            if enlarged { self.enlarged = true }
             open(.artifact)
         case .browser:
             browser.isOpen = true
         }
     }
 
+    /// The artifact on screen goes on under another id: nothing opens or moves for it.
+    func replace(_ id: String, with other: String) { if artifactID == id { artifactID = other } }
+
     func close() {
         coveredTab = nil
         isOpen = false
+        enlarged = false
         // Closing a page says nothing about Details: whoever keeps it open finds it again.
         if tab != .browser { defaults?.set(false, forKey: "contextPanel") }
         if browser.isOpen { browser.isOpen = false }
@@ -130,7 +138,8 @@ final class SidePanelModel: ObservableObject {
         let width = width.rounded()
         guard width >= Self.minWidth, width <= Self.maxWidth, abs(width - self.width) >= 1,
               !(width < self.width && width >= limit - 1) else { return }
-        self.width = width
+        chosenWidth = width
+        enlarged = false
         defaults?.set(Double(width), forKey: "sidePanelWidth")
     }
 
@@ -154,7 +163,7 @@ final class SidePanelModel: ObservableObject {
             tab = .browser
             isOpen = true
         } else if isOpen, tab == .browser {
-            if let coveredTab { tab = coveredTab } else { isOpen = false }
+            if let coveredTab { tab = coveredTab } else { isOpen = false; enlarged = false }
             coveredTab = nil
         }
     }
@@ -162,7 +171,7 @@ final class SidePanelModel: ObservableObject {
     /// Snapshots only: this panel from now on, nothing read from or written to the person's choices.
     func showForSnapshot(_ content: SidePanelContent?, width: CGFloat = SidePanelModel.idealWidth) {
         defaults = nil
-        self.width = width
+        chosenWidth = width
         close()
         tab = .details
         if let content { show(content) }

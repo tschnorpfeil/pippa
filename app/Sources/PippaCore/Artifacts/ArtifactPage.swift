@@ -88,6 +88,25 @@ public enum ArtifactPage {
     const mark = (el, property, value) => { marks.push([el, property, el.style.getPropertyValue(property)]); el.style.setProperty(property, value); };
     const wipe = () => { for (const [el, property, before] of marks.splice(0).reverse()) before ? el.style.setProperty(property, before) : el.style.removeProperty(property); };
 
+    // White paper a page or drawing brought along. It is not one of its colours: in a dark window it is the quiet light card.
+    const papers = () => {
+        const room = document.getElementById('pippa-artifact').getBoundingClientRect(), found = [];
+        const isPaper = (colour, box) => colour && colour[3] > .95 && Math.max(...colour.slice(0, 3)) - Math.min(...colour.slice(0, 3)) < 12 && light(colour) > .82
+            && box.width >= (room.width - 32) * .9 && box.height >= (room.height - 32) * .9;
+        for (const el of [document.body, ...document.querySelectorAll('body *')].slice(0, 200)) {
+            if (el.namespaceURI !== SVG || el.localName === 'svg') {
+                const style = getComputedStyle(el);
+                if (el.id !== 'pippa-artifact' && style.backgroundImage === 'none' && isPaper(read(style.backgroundColor), el.getBoundingClientRect())) found.push([el, 'background-color']);
+            } else if (el.localName === 'rect' && !el.closest('defs,clipPath,mask,pattern,symbol')) {
+                // Behind everything else in its drawing, and as large.
+                const svg = el.ownerSVGElement.getBoundingClientRect(), box = el.getBoundingClientRect();
+                const fill = getComputedStyle(el).fill;
+                if (fill !== 'none' && !fill.startsWith('url') && box.width >= svg.width * .95 && box.height >= svg.height * .95 && isPaper(read(fill), { width: 1e6, height: 1e6 })) found.push([el, 'fill']);
+            }
+        }
+        return found;
+    };
+
     // A picture with holes, drawn dark: a logo or a formula without a ground.
     const isInkOnly = (image) => {
         try {
@@ -128,6 +147,9 @@ public enum ArtifactPage {
                      stroke: paint(stroke), strokeAlpha: alpha * (parseFloat(style.strokeOpacity) || 0), strokeFree: isOurs(stroke),
                      hidden: style.visibility === 'hidden' || style.display === 'none' || (box.width === 0 && box.height === 0) || alpha === 0 };
         }).filter((thing) => !thing.hidden);
+        // Arrowheads and symbols without a colour go with the lines on the page.
+        for (const el of svg.querySelectorAll('marker *')) if (getComputedStyle(el).fill === probe) mark(el, 'fill', inkOn(ground));
+        for (const el of svg.querySelectorAll('use')) if (getComputedStyle(el).fill === probe) mark(el, 'fill', inkOn(ground));
         svg.style.fill = before;
         const covers = (shape, x, y) => {
             if (x < shape.box.left || x > shape.box.right || y < shape.box.top || y > shape.box.bottom) return false;
@@ -221,8 +243,15 @@ public enum ArtifactPage {
     globalThis.pippaUndress?.();
     globalThis.pippaUndress = wipe;
     let name = dark ? 'dark' : 'light';
+    // Without a ground of its own the page has Pippa's: that one is no paper.
+    root.dataset.pippaGround = name;
+    const paper = dark ? papers() : [];
+    if (paper.length) {
+        name = 'card';
+        for (const [el, property] of paper) mark(el, property, 'var(--pippa-ground)');
+    }
     const lost = paint(name);
-    if (dark && lost > 0) {
+    if (dark && !paper.length && lost > 0) {
         wipe();
         // Drawn for a dark page without saying so: dark is still the better ground.
         if (paint('card') <= lost) name = 'card'; else { wipe(); paint(name); }

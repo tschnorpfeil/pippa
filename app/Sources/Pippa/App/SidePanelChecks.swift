@@ -93,7 +93,7 @@ enum SidePanelChecks {
 
     /// The real chat window, off screen.
     @MainActor
-    private final class Stage {
+    final class Stage {
         let window: NSWindow
 
         init(width: CGFloat = 1300, height: CGFloat = 700) {

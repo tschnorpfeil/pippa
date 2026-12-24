@@ -406,12 +406,9 @@
 "Show Code" = "Code zeigen";
 "Show Table" = "Tabelle zeigen";
 "Show Picture" = "Bild zeigen";
-"Save…" = "Sichern …";
-"Picture" = "Bild";
 "Value" = "Wert";
 "Drawing a chart …" = "Zeichnet ein Diagramm …";
 "Drawing a picture …" = "Zeichnet ein Bild …";
-"%lld more rows – Copy has them all" = "%lld weitere Zeilen – Kopieren nimmt alle mit";
 "Show or hide the panel" = "Seitenbereich ein- oder ausblenden";
 "%lld read or changed" = "%lld gelesen oder geändert";
 "Result" = "Ergebnis";

@@ -86,6 +86,12 @@ if CommandLine.arguments.dropFirst().contains("--check-approvals") {
     }
     app.run()
 }
+// `Pippa --check-artifacts [dark|work|panel|reminders]`: the artifact part of `--check-approvals` alone, or one piece of it.
+if let index = CommandLine.arguments.firstIndex(of: "--check-artifacts") {
+    let part = CommandLine.arguments.dropFirst(index + 1).first
+    Task { @MainActor in exit(await ArtifactChecks.run(only: part)) }
+    app.run()
+}
 // Isolated acceptance run: the harness clones the app under a different bundle ID to keep real preferences intact.
 if CommandLine.arguments.dropFirst().contains("--check-window-lifecycle") {
     app.setActivationPolicy(.regular)
