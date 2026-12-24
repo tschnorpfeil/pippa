@@ -40,6 +40,10 @@ node --experimental-strip-types --test $(ls runtime/pippa-tools/*.test.mjs | gre
 PIPPA_SNAPSHOT_ONLY=<area> app/.build/debug/Pippa --snapshot <folder outside the repo>
 ```
 
+Parallel runs of `PippaChecks` share Vision's compiled model in `~/Library/Caches/PippaChecks`, and a half-written one makes the
+text recognition checks fail. Copy the program beside itself under a name of your own (`app/.build/debug/PippaChecks-b`) and run
+that.
+
 `PIPPA_SNAPSHOT_LIVE=1` draws real glass, one run at a time, and only while the screen is unlocked. Look at the pictures
 with your image reader; never judge a layout from code.
 
