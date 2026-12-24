@@ -22,7 +22,16 @@ Pippa needs an M1 Mac or later with macOS 26.2 or newer. With at least 16 GB of 
 | Does the total in this spreadsheet add up? | A fresh total and a list of any rows the calculation missed. |
 | Tidy up my Downloads. | Files sorted into folders. Moving a file never overwrites another one. |
 
-You can type, dictate or drop files on Pippa. She can open a locked PDF without showing the password to the AI, and fill out a form on a website after you’ve checked the entries. Turn on **Morning overview** for a rundown of your day. More in [What Pippa can do](docs/what-pippa-can-do.md).
+You can type, dictate or drop files on Pippa. She also:
+
+- rewrites, shortens or translates text you selected in another app, and replaces it when you press **Replace**;
+- shows tables you can sort, checklists you can tick and drafts you can correct, and saves answers as PDF or Word;
+- opens websites in her own browser, where you watch and can take over, and asks before she clicks or types;
+- fills your IBAN or address from the **Vault** into a website after your yes and Touch ID or your password;
+- shows your day on the start page, if you say yes, and prepares routines in **For You**;
+- opens anything with ⌘K, and takes `@` for things on your Mac and `/` for what she can do.
+
+She can also open a locked PDF without showing the password to the AI. More in [What Pippa can do](docs/what-pippa-can-do.md).
 
 <p align="center">
   <picture>
@@ -38,7 +47,7 @@ You can type, dictate or drop files on Pippa. She can open a locked PDF without 
 |---|---|
 | Move and rename files | Send an email |
 | Add appointments and reminders | Search the web, asked before the first search in each conversation |
-| Save a reply as a draft | Fill out a web form |
+| Save a reply as a draft | Click or type on a website (one yes can cover plain clicks on a site) |
 | Sort emails into existing folders | Run a command that changes your files or goes online |
 
 The app enforces this, not the AI. Removed files go to the Trash. **Undo** leaves new folders behind, empty, and can’t bring files back from another drive.
@@ -49,7 +58,7 @@ The app enforces this, not the AI. Removed files go to the Trash. **Undo** leave
 
 Once downloaded, Pippa’s built-in AI works offline. You don’t need an account, and the app doesn’t track you.
 
-Pippa goes online to download her AI and updates, to search the web and open websites with your approval, and to send emails when you click **Send**. You can also connect ChatGPT, Claude or another provider. That provider then receives what you type. You review text from your Mac before sharing it. If you turn on **Mac access**, the provider’s AI can read files and apps directly without that review. More in [Privacy and permissions](docs/privacy-and-permissions.md).
+Pippa goes online to download her AI and updates, to search the web and open websites, and to send emails when you click **Send**. The **Vault** keeps details she fills in on websites; letters, mails and files you give her are read by the AI as they are. You can also connect ChatGPT, Claude or another provider. That provider then receives what you type. By default you review text from your Mac before sharing it. If you turn on **Mac access**, the provider’s AI can read files and apps directly without that review. More in [Privacy and permissions](docs/privacy-and-permissions.md).
 
 ## Will Pippa run on my Mac?
 
