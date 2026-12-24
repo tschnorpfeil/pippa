@@ -145,6 +145,16 @@ public struct SearchPassage: Sendable, Equatable {
     public var position: Double
     public var text: String { parts.map(\.text).joined() }
 
+    /// With at most `lead` characters before the first found word, for a narrow place.
+    public func close(_ lead: Int = 14) -> SearchPassage {
+        guard let first = parts.firstIndex(where: \.found), first > 0 else { return self }
+        let before = parts[..<first].map(\.text).joined()
+        guard before.count > lead else { return self }
+        let end = before.suffix(lead)
+        let words = end.firstIndex(where: \.isWhitespace).map { end[end.index(after: $0)...] } ?? ""
+        return SearchPassage(parts: [Part("…" + words)] + parts[first...], position: position)
+    }
+
     /// The part of `text` with the most of the searched words, about `length` characters; `nil` when none is in it.
     public static func find(_ query: String, in text: String, length: Int = 110) -> SearchPassage? {
         find(words: SearchText.words(query), in: text, length: length)

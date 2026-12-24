@@ -5,12 +5,15 @@ import Foundation
 // parked under that conversation; nothing is sent again without a new press of Send. Pure values, so it is checked
 // without a window or Pi (`PippaChecks`).
 
-/// What the composer holds: the person's words and the attached files.
+/// What the composer holds: the person's words, the attached files and what else goes along (`QuestionContext`).
 public struct ShareComposer: Sendable, Equatable {
     public var text: String
     public var files: [URL]
-    public init(text: String = "", files: [URL] = []) { self.text = text; self.files = files }
-    public var isEmpty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && files.isEmpty }
+    public var context: QuestionContext
+    public init(text: String = "", files: [URL] = [], context: QuestionContext = QuestionContext()) {
+        self.text = text; self.files = files; self.context = context
+    }
+    public var isEmpty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && files.isEmpty && context.isEmpty }
 }
 
 /// One review: who receives it, the person's edited words and excerpts, and where it came from.
@@ -25,6 +28,8 @@ public struct ShareDraft: Identifiable, Sendable, Equatable {
     public var files: [URL]
     /// Which part was read from which attached file, so a file removed from the composer takes its part along.
     public var fileOf: [UUID: URL]
+    /// Which part stands for which quote or thing picked with @ (`QuestionContext.keys`): it goes with its chip.
+    public var contextOf: [UUID: String] = [:]
     /// What the composer held when it opened: cleared on Send only if it still holds exactly this, put back after a
     /// failure only into an empty composer. A draft typed meanwhile is never overwritten or cleared.
     public var composer: ShareComposer
@@ -63,7 +68,8 @@ public struct ShareDesk: Sendable, Equatable {
     /// again under the rules as they are now and named for `destination`, which may differ from the last one.
     @discardableResult
     public mutating func open(in conversation: String?, destination: ShareDestination, handoff: Bool, composer: ShareComposer,
-                              fresh candidates: [SharePiece], rules: SourceSharing, explicit: Bool = false) -> [URL] {
+                              fresh candidates: [SharePiece], context: [UUID: String] = [:], rules: SourceSharing,
+                              explicit: Bool = false) -> [URL] {
         if let current = open { park(current) }
         let key = Self.key(conversation, handoff: handoff)
         guard let old = parked.removeValue(forKey: key) else {
@@ -72,14 +78,25 @@ public struct ShareDesk: Sendable, Equatable {
                               handoff: handoff, files: composer.files, conversation: conversation, composer: composer,
                               pending: composer.files.isEmpty ? 0 : 1)
             open?.readingFiles = Set(composer.files)
+            open?.contextOf = context
             return composer.files
         }
         let typed = composer.text.trimmingCharacters(in: .whitespacesAndNewlines)
         let keepsQuestion = explicit || typed.isEmpty || typed == old.composer.text.trimmingCharacters(in: .whitespacesAndNewlines)
         let files = explicit ? old.files : composer.files
         // A part read from a file stays only while that file is attached; one withheld before is read again (the rule may allow it now).
-        let offered = old.plan.pieces.filter { piece in old.fileOf[piece.id].map(files.contains) ?? true }
-        let withheld = old.plan.withheld.filter { old.fileOf[$0.id] == nil }
+        let keys = explicit ? Set(old.contextOf.values) : composer.context.keys
+        var offered = old.plan.pieces.filter { piece in
+            (old.fileOf[piece.id].map(files.contains) ?? true) && (old.contextOf[piece.id].map(keys.contains) ?? true)
+        }
+        var contextOf = old.contextOf.filter { id, _ in offered.contains { $0.id == id } }
+        // Quoted or picked since: its part joins the parked ones.
+        for piece in candidates {
+            guard let key = context[piece.id], keys.contains(key), !contextOf.values.contains(key) else { continue }
+            offered.append(piece)
+            contextOf[piece.id] = key
+        }
+        let withheld = old.plan.withheld.filter { old.fileOf[$0.id] == nil && old.contextOf[$0.id] == nil }
         let kept = Set(offered.compactMap { old.fileOf[$0.id] })
         let unread = files.filter { !kept.contains($0) && !old.readingFiles.contains($0) }
         var plan = SharePlan(destination: destination, question: keepsQuestion ? old.plan.question : typed, candidates: offered, rules: rules)
@@ -88,6 +105,7 @@ public struct ShareDesk: Sendable, Equatable {
                           fileOf: old.fileOf.filter { files.contains($0.value) }, composer: explicit ? old.composer : composer,
                           pending: old.pending + (unread.isEmpty ? 0 : 1), problem: nil, id: old.id)
         open?.readingFiles = old.readingFiles.union(unread)
+        open?.contextOf = contextOf
         return unread
     }
 
@@ -134,7 +152,7 @@ public struct ShareDesk: Sendable, Equatable {
         var restored: ShareComposer?
         if draft.conversation == conversation, composer == draft.composer,
            draft.plan.question != composer.text.trimmingCharacters(in: .whitespacesAndNewlines) {
-            restored = ShareComposer(text: draft.plan.question, files: composer.files)
+            restored = ShareComposer(text: draft.plan.question, files: composer.files, context: composer.context)
             draft.composer = restored!
         }
         park(draft)
@@ -188,6 +206,15 @@ public struct ShareDesk: Sendable, Equatable {
         parked = parked.filter { $0.value.conversation != conversation }
         if open?.conversation == conversation { open = nil }
     }
+
+    /// A conversation is deleted: its reviews, open or parked, for Undo.
+    public mutating func take(_ conversation: String) -> [ShareDraft] {
+        let taken = parked.values.filter { $0.conversation == conversation } + (open?.conversation == conversation ? [open!] : [])
+        forget(conversation)
+        return taken
+    }
+
+    public mutating func put(back drafts: [ShareDraft]) { for draft in drafts { park(draft) } }
 
     private mutating func park(_ draft: ShareDraft) { parked[Self.key(draft.conversation, handoff: draft.handoff)] = draft }
 }
