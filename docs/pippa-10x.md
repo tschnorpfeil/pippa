@@ -80,16 +80,18 @@ Each owns its files. To touch a file another stream owns, keep the change to a f
 ### V Vault
 
 The person keeps details she needs often: name, address, birthday, IBAN, insurance and customer numbers, ID numbers, and
-free entries. Decided by the owner on 24 December 2026, after four reviews of a stricter design: two groups, one simple
-promise each.
+free entries. Decided by the owner on 24 December 2026, after five reviews of stricter designs. The protection covers what
+Pippa fills in on websites, and nothing else.
 
 - **Numbers that identify or pay** (IBAN, card, tax, ID, passport and insurance numbers, and every other entry with nine or
-  more letters and digits that contains a digit): the complete value never reaches the AI, anywhere. Everything a page or
-  window hands to the AI passes one filter that replaces a complete occurrence, whatever the spaces, grouping or case.
-  Guessing one through the filter needs the whole number, so the filter tells nothing.
+  more letters and digits that contains a digit): the AI never gets the complete value from a page. Everything a page hands to
+  the AI passes one filter, which replaces complete occurrences, whatever the spaces, grouping or case, and numbers so alike
+  that trying them out would tell the real one.
 - **Everything else** (name, address, birthday, short numbers) and the **last digits** a website shows again: filled in
   without passing through the AI, but the AI may read them once the website displays them. The card says so in one
   sentence, before the person agrees.
+- **Letters, mails and files the person gives Pippa are read as they are**, numbers included, as before the Vault. A filter
+  there wrote its own marks into the person's files, hid file names, and stopped answers. The Vault page says so.
 
 How it works:
 
@@ -98,7 +100,7 @@ How it works:
 - The model writes `{{vault:IBAN}}` as the text of a field. The app replaces it after the person's yes on one card that
   shows the label, the masked value and **where it goes** (host and field). The placeholder works in a field only, never in
   an address, a search or a file.
-- The filter also covers tool results, journal rows, logs and diagnostics.
+- What the app itself writes about a fill (journal, logs, diagnostics) holds the label, never the value.
 - No recipients to keep track of, no questions on arrival, no piecewise masking, no list of public suffixes. A field that
   is not on the page's own host is refused.
 - No new tool: labels reach the model with the results of `browse` and `app_use` when a page or window has fields.
