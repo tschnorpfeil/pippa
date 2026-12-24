@@ -208,8 +208,10 @@ enum IslandSnapshots {
                 island.showForSnapshot(status())
             }),
         ]
-        for (name, open, prepare) in scenes {
+        let only = ProcessInfo.processInfo.environment["PIPPA_SNAPSHOT_ONLY"]?.split(separator: ",").map(String.init)
+        for (name, open, prepare) in scenes + selectionScenes(folder, status: { status(flash: $0) }) {
             await prepare()
+            if let only, !only.contains(where: name.hasPrefix) { continue }
             for notch in [true, false] {
                 await render(notch: notch, open: open, status: island.status,
                              to: folder.appendingPathComponent("\(name)-\(notch ? "notch" : "menubar").png"))
@@ -222,10 +224,103 @@ enum IslandSnapshots {
         }
         DropFeedback.island.targeted = false
         ProactivityCoordinator.shared.configureForSnapshot(enabled: false)
+        IslandSelection.shared.show(.nothing)
+        IslandActivities.shared.show()
         island.showForSnapshot(status())
         approvals.dismiss("snapshot")
         print(folder.path)
         return 0
+    }
+
+    // MARK: Selected text, the next event, a finished file
+
+    private static var german: Bool { Bundle.module.preferredLocalizations.first == "de" }
+
+    /// A made-up paragraph and its shorter version, in the language of the pictures.
+    private static var paragraph: (long: String, short: String) {
+        german ? ("Leider müssen wir Ihnen mitteilen, dass sich die Lieferung der bestellten Regale aufgrund von Verzögerungen bei unserem Zulieferer voraussichtlich um etwa zwei Wochen nach hinten verschieben wird.",
+                  "Die Regale kommen etwa zwei Wochen später, weil unser Zulieferer im Verzug ist.")
+            : ("Unfortunately we have to inform you that the delivery of the shelves you ordered will probably be postponed by around two weeks because of delays at our supplier.",
+               "Your shelves will arrive about two weeks late because our supplier is behind.")
+    }
+
+    static func selected(_ text: String? = nil, app: String = "TextEdit", placing: SelectedText.Placing = .possible(formatted: false)) -> SelectedText {
+        let text = text ?? paragraph.long
+        return SelectedText(app: FrontApp(name: app, bundleID: "example." + app, pid: 1), element: SelectionHandle(UUID()), text: text,
+                            range: NSRange(location: 0, length: text.utf16.count), placing: placing)
+    }
+
+    private static func selectionScenes(_ folder: URL, status: @escaping (ChatModel.Unseen?) -> IslandStatus) -> [(String, Bool, () async -> Void)] {
+        let chat = ChatModel.shared, island = Island.shared, model = IslandSelection.shared, activities = IslandActivities.shared
+        func clean() {
+            ProactivityCoordinator.shared.configureForSnapshot(enabled: false)
+            chat.showSample([], current: nil, answering: false)
+            chat.frontApp = nil; chat.draft = ""; chat.attachments = []
+            model.show(.nothing); activities.show()
+            island.showForSnapshot(status(nil))
+        }
+        func reading(_ found: SelectionDesk.Reading, app: String = "TextEdit", note: IslandSelection.Note? = nil) {
+            clean()
+            model.show(found, app: app, note: note)
+        }
+        /// The finished answer about a selection.
+        func result(_ text: SelectedText, _ task: SelectionTask = .shorten, answer: String? = nil, note: IslandSelection.Note? = nil) {
+            clean()
+            let question = ChatMessage(role: .user, text: IslandSelection.words(task))
+            let answer = ChatMessage(role: .assistant, text: answer ?? "```draft\n\(paragraph.short)\n```")
+            chat.showSample([Conversation(id: "selection", title: "Shelves", updated: Date(), messages: [question, answer])], current: "selection", answering: false)
+            model.show(.nothing, app: text.app.name, job: .init(selection: text, task: task, conversation: "selection"), note: note)
+            island.showForSnapshot(status(.answer), fresh: answer.id)
+        }
+        func event(_ minutes: Int, link: Bool = true, title: String? = nil) -> Island.Upcoming {
+            let start = Date().addingTimeInterval(Double(minutes) * 60)
+            return .init(event: IslandEvent(id: "e", title: title ?? (german ? "Abstimmung Regale" : "Shelves: next steps"), start: start, end: start.addingTimeInterval(1800),
+                                            place: german ? "Besprechungsraum 3" : "Meeting room 3", join: link ? URL(string: "https://meet.example.org/x") : nil), minutes: minutes)
+        }
+        func closed(_ activity: IslandActivity, names: Bool = false) {
+            clean()
+            island.showForSnapshot(IslandStatus.words(for: activity, chat: chat, names: names))
+        }
+        let long = String(repeating: paragraph.long + " ", count: 6)
+        let file = folder.appendingPathComponent("island-fixtures/\(german ? "Angebot Regale" : "Shelves offer").pdf")
+        return [
+            ("selection", true, { reading(.text(selected())) }),
+            ("selection-long", true, { reading(.text(selected(long, app: "Microsoft Word for the Whole Family"))) }),
+            ("selection-own-words", true, { reading(.text(selected())); chat.draft = german ? "freundlicher und mit neuem Termin" : "friendlier, and suggest a new date" }),
+            ("selection-needs-access", true, { reading(.needsAccess) }),
+            ("selection-refused", true, { reading(.refused(.commands), app: "Terminal") }),
+            ("selection-password", true, { reading(.secret) }),
+            ("selection-too-long", true, { reading(.tooLong(20_000)) }),
+            ("selection-result", true, { result(selected()) }),
+            ("selection-result-long", true, { result(selected(long), .rewrite, answer: "```draft\n\(long)\n\n\(long)\n```") }),
+            ("selection-result-formatted", true, { result(selected(placing: .possible(formatted: true))) }),
+            ("selection-result-not-allowed", true, { result(selected(app: "Example Browser", placing: .notAllowed)) }),
+            ("selection-result-unclear", true, { result(selected(), answer: "Sure! Here is a shorter version:\n\n\(paragraph.short)\n\nShall I make it friendlier?") }),
+            ("selection-result-changed", true, { result(selected(), note: .problem(.changed)) }),
+            ("selection-result-ignored", true, { result(selected(), note: .problem(.ignored(app: "Example Notes"))) }),
+            ("selection-reply", true, { result(selected(), .reply) }),
+            ("selection-explained", true, { result(selected(), .explain, answer: paragraph.short) }),
+            ("selection-replaced", true, { reading(.nothing, note: .placed(PlacedText(app: selected().app, element: SelectionHandle(1), place: NSRange(), text: "", before: ""))) }),
+            ("selection-undone", true, { reading(.nothing, note: .undone(app: "TextEdit")) }),
+            ("selection-undo-changed", true, { reading(.nothing, note: .problem(.undoChanged(app: "TextEdit", old: ""))) }),
+            ("event-closed", false, { closed(.event(event(8).event, minutes: 8)) }),
+            ("event-closed-now", false, { closed(.event(event(0).event, minutes: 0)) }),
+            ("event-closed-names", false, { closed(.event(event(8, title: "Quarterly planning with the whole team and guests").event, minutes: 8), names: true) }),
+            ("event", true, { clean(); island.showForSnapshot(status(nil), upcoming: event(8)) }),
+            ("event-no-link", true, { clean(); island.showForSnapshot(status(nil), upcoming: event(4, link: false)) }),
+            ("event-while-working", true, { clean(); chat.showSample(sample(.working), current: "s1", answering: true); island.showForSnapshot(status(nil), upcoming: event(3)) }),
+            ("event-and-selection", true, { reading(.text(selected())); island.showForSnapshot(status(nil), upcoming: event(9, title: "Quarterly planning with the whole team and guests")) }),
+            ("file-closed", false, { closed(.file(file)) }),
+            ("file", true, {
+                clean()
+                try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try? Data("sample".utf8).write(to: file)
+                var answer = ChatMessage(role: .assistant, text: german ? "Das Angebot liegt in deinen Dokumenten." : "The offer is in your Documents folder.")
+                answer.cards = [.savedDocument(SavedDocumentCard(run: UUID(), path: file.path, folder: "Documents", bytes: 48_000, pages: 2))]
+                chat.showSample([Conversation(id: "file", title: "Offer", updated: Date(), messages: [ChatMessage(role: .user, text: "Offer"), answer])], current: "file", answering: false)
+                island.showForSnapshot(status(.answer), fresh: answer.id)
+            }),
+        ]
     }
 
     /// The morning brief as the island shows it (made-up appointments).

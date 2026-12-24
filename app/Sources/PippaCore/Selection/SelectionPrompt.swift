@@ -2,7 +2,7 @@ import Foundation
 import NaturalLanguage
 
 /// What the person asks for with the selected text.
-public enum SelectionTask: Sendable, Equatable {
+public enum SelectionTask: Sendable, Equatable, Codable {
     case rewrite, shorten, explain
     /// Into this language (`en`, `de`, …).
     case translate(String)
@@ -19,7 +19,7 @@ public enum SelectionTask: Sendable, Equatable {
     }
 
     /// The answer is a finished text rather than something about it. With the person's own words only the AI can tell.
-    var isText: Bool { self != .explain && self != .own }
+    public var isText: Bool { self != .explain && self != .own }
 }
 
 /// The selected text on its way to the AI, and the finished text on its way back.

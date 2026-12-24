@@ -1,0 +1,211 @@
+import AppKit
+import PippaCore
+
+/// `Pippa --check-island [folder]`: the real island on this display with made-up content. Steps its springs by hand, so it
+/// runs without a visible screen, and proves that opening, closing and a new height are one movement and that every way
+/// out ends in the same clean state. With a folder it also leaves the film: one strip of pictures per movement and the
+/// numbers beside it. Reads no calendar, opens no conversation of the person and asks no AI.
+@MainActor
+enum IslandMotionChecks {
+    private struct NoEvents: IslandEventSource { func events(in interval: DateInterval) async -> [CalendarEvent] { [] } }
+
+    private struct Frame { var height, compact, content, drop: CGFloat, picture: NSBitmapImageRep? }
+
+    static func run(into folder: URL?) async -> Int32 {
+        var failures = 0
+        func check(_ ok: Bool, _ name: String) {
+            print("\(ok ? "PASS" : "FAIL") \(name)")
+            if !ok { failures += 1 }
+        }
+        NSApp.setActivationPolicy(.accessory)
+        // For this process only, and before the island exists: a developer may have switched it off.
+        UserDefaults.standard.setVolatileDomain(["showsPill": true, "islandNamesWhenClosed": false], forName: UserDefaults.argumentDomain)
+        IslandActivities.shared.source = NoEvents()
+        SetupModel.shared.showForSnapshot(.ready(adoptedFrom: nil))
+        SettingsModel.shared.showForSnapshot(InferenceSettings())
+        ProactivityCoordinator.shared.configureForSnapshot(enabled: false)
+        let island = Island.shared, chat = ChatModel.shared
+        chat.showSample([], current: nil, answering: false)
+        island.start()
+        guard island.isShown, let presenter = island.presenter, let placement = presenter.placement else {
+            print("No display for the island.")
+            return 2
+        }
+        presenter.reduceMotion = { false }
+        presenter.isFilmed = true
+        if let folder { try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+
+        /// Steps at 60 frames a second until nothing moves, at most two seconds.
+        func film(_ name: String, limit: Int = 120, takesPictures: Bool = true) async -> [Frame] {
+            var frames = [frame(presenter, picture: folder != nil && takesPictures)]
+            for index in 1...limit where !presenter.isStill {
+                presenter.advance(by: 1.0 / 60)
+                if index % 3 == 0 { await Task.yield() }
+                frames.append(frame(presenter, picture: folder != nil && takesPictures && index % 2 == 0))
+            }
+            if let folder { save(name, frames, to: folder) }
+            return frames
+        }
+        /// SwiftUI lays out and reports its height a moment later.
+        func settle() async {
+            for _ in 0..<6 { try? await Task.sleep(for: .milliseconds(60)); presenter.view.layoutSubtreeIfNeeded() }
+        }
+        func rises(_ values: [CGFloat]) -> Bool { zip(values, values.dropFirst()).allSatisfy { $1 >= $0 - 0.01 } }
+        func falls(_ values: [CGFloat]) -> Bool { rises(values.reversed()) }
+        let side = placement.isNotch ? "at the notch" : "under the menu bar"
+
+        // MARK: One movement
+
+        let field = SelectedText(app: FrontApp(name: "TextEdit", bundleID: "test.pippa.editor", pid: 1), element: SelectionHandle(1), text: "A made-up sentence that is a little longer than it needs to be.",
+                                 range: nil, placing: .notAllowed)
+        IslandSelection.shared.show(.nothing)
+        island.toggle()
+        IslandSelection.shared.show(.text(field))
+        await settle()
+        var frames = await film("open")
+        check(frames.count > 10 && rises(frames.map(\.height)) && rises(frames.map(\.content)) && falls(frames.map(\.compact)) && falls(frames.map(\.drop))
+              && frames.last?.content == 1 && frames.last?.drop == 0,
+              "opening \(side): the shape only grows while its content only appears (\(frames.count) frames)")
+        let small = frames.last?.height ?? 0
+
+        // A finished answer replaces the chip while the island is open.
+        let answer = ChatMessage(role: .assistant, text: (1...9).map { "Line \($0) of a made-up answer." }.joined(separator: "\n\n"))
+        chat.showSample([Conversation(id: "film", title: "Film", updated: Date(), messages: [ChatMessage(role: .user, text: "?"), answer])], current: "film", answering: false)
+        IslandSelection.shared.show(.nothing)
+        island.showForSnapshot(.rest, fresh: answer.id)
+        await settle()
+        frames = await film("grow")
+        let tall = frames.last?.height ?? 0
+        check(tall > small + 40 && rises(frames.map(\.height)) && frames.allSatisfy { $0.content == 1 && $0.drop == 0 },
+              "a longer answer \(side): the lower edge moves down once, the content never fades with it (\(Int(small)) to \(Int(tall)) pt)")
+        island.showForSnapshot(.rest)
+        await settle()
+        frames = await film("shrink")
+        check((frames.last?.height ?? 0) < tall - 40 && falls(frames.map(\.height)) && frames.allSatisfy { $0.content == 1 },
+              "less to show \(side): the lower edge moves up once")
+
+        island.showForSnapshot(.rest, fresh: answer.id)
+        await settle()
+        _ = await film("grow-again", takesPictures: false)
+        presenter.close()
+        // What closing clears would change the height: not before the shape is gone.
+        await settle()
+        frames = await film("close")
+        check(frames.count > 8 && falls(frames.map(\.height)) && falls(frames.map(\.content)) && rises(frames.map(\.compact)) && frames.last?.content == 0,
+              "closing \(side): the shape only shrinks while its content only goes (\(frames.count) frames)")
+        check(island.freshAnswer == nil, "an answer that was seen goes once the island is closed")
+
+        // Called back half way: from where it is, without a jump.
+        island.toggle()
+        for _ in 0..<8 { presenter.advance(by: 1.0 / 60) }
+        presenter.close()
+        for _ in 0..<4 { presenter.advance(by: 1.0 / 60) }
+        let before = frame(presenter, picture: false)
+        island.toggle()
+        let after = frame(presenter, picture: false)
+        frames = await film("reversal", takesPictures: false)
+        var directions: [Bool] = []
+        for (one, next) in zip(frames, frames.dropFirst()) where abs(next.height - one.height) > 0.01 { directions.append(next.height > one.height) }
+        let turns = zip(directions, directions.dropFirst()).filter { $0 != $1 }.count
+        check(abs(before.height - after.height) < 0.5 && turns <= 1, "opened again half way out \(side): it turns once and never jumps")
+
+        // Reduce Motion: no shape moves, the window fades.
+        presenter.close(animated: false)
+        presenter.reduceMotion = { true }
+        island.toggle()
+        check(presenter.isStill && frame(presenter, picture: false).content == 1, "with Reduce Motion nothing moves: the open shape stands at once")
+        presenter.close(animated: false)
+        presenter.reduceMotion = { false }
+
+        // MARK: Every way out
+
+        presenter.isFilmed = false
+        func clean() -> String? {
+            let state: [(Bool, String)] = [
+                (!island.isOpen, "open"), (!presenter.isPresented, "presented"), (presenter.isStill && presenter.isIdle, "moving"),
+                (presenter.panel.allowsKey == false && !presenter.panel.isKeyWindow, "has the keyboard"), (!island.dropMode, "drop tray"),
+                (island.freshAnswer == nil, "old answer"), (island.continuing == nil && !island.startsFresh, "conversation choice"),
+                (IslandSelection.shared.reading == .nothing, "selection"), (presenter.panel.alphaValue == 1, "faded"),
+                (chat.draft == "half a question", "draft lost"),
+            ]
+            let wrong = state.filter { !$0.0 }.map(\.1)
+            return wrong.isEmpty ? nil : wrong.joined(separator: ", ")
+        }
+        func post(_ event: NSEvent?) { if let event { NSApp.postEvent(event, atStart: false) } }
+        let elsewhere = NSWindow(contentRect: NSRect(x: 40, y: 40, width: 60, height: 40), styleMask: .borderless, backing: .buffered, defer: false)
+        elsewhere.isReleasedWhenClosed = false
+        elsewhere.orderFrontRegardless()
+        let ways: [(String, () -> Void)] = [
+            ("Escape", {
+                post(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: presenter.panel.windowNumber,
+                                      context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53))
+            }),
+            ("a click in another window of Pippa", {
+                post(NSEvent.mouseEvent(with: .leftMouseDown, location: NSPoint(x: 10, y: 10), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                        windowNumber: elsewhere.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+            }),
+            ("a click in another app", { presenter.pressedOutside() }),
+            ("⌥Space again", { presenter.panel.isKeyWindow ? island.ask(front: nil) : island.toggle() }),
+            ("a display change", { NotificationCenter.default.post(name: NSApplication.didChangeScreenParametersNotification, object: nil) }),
+            ("another Space", { NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.activeSpaceDidChangeNotification, object: nil) }),
+        ]
+        // The display link needs a display that draws; a locked or sleeping one does not.
+        presenter.isFilmed = true
+        for (moment, frames) in [("open", 60), ("half open", 6)] {
+            for (name, leave) in ways {
+                chat.draft = "half a question"
+                island.ask(front: nil)
+                IslandSelection.shared.show(.text(field))
+                island.continuing = "film"
+                for _ in 0..<frames { presenter.advance(by: 1.0 / 60) }
+                let opened = island.isOpen
+                leave()
+                for _ in 0..<40 where island.isOpen { try? await Task.sleep(for: .milliseconds(10)) }
+                for _ in 0..<120 where !presenter.isIdle { presenter.advance(by: 1.0 / 60) }
+                try? await Task.sleep(for: .milliseconds(20))
+                let wrong = clean()
+                check(opened && wrong == nil, "\(name) while \(moment) ends in a clean state\(wrong.map { ": \($0)" } ?? "")")
+            }
+        }
+        chat.draft = ""
+        elsewhere.orderOut(nil)
+        chat.showSample([], current: nil, answering: false)
+        presenter.panel.orderOut(nil)
+        return failures == 0 ? 0 : 1
+    }
+
+    private static func frame(_ presenter: IslandPresenter, picture: Bool) -> Frame {
+        let view = presenter.view!
+        var image: NSBitmapImageRep?
+        if picture, view.bounds.width > 0, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+            view.cacheDisplay(in: view.bounds, to: rep)
+            image = rep
+        }
+        // At the notch the header stays and the drawer below it comes and goes; under the menu bar the whole panel does.
+        return Frame(height: view.shapeHeight, compact: view.compact.alphaValue, content: min(view.panel.alphaValue, view.edge.drawerAlpha), drop: view.edge.drawerOffset, picture: image)
+    }
+
+    /// One strip of at most twelve pictures, and every frame's numbers.
+    private static func save(_ name: String, _ frames: [Frame], to folder: URL) {
+        let numbers = "frame\theight\tcompact\tcontent\tdrop\n" + frames.enumerated().map { index, frame in
+            String(format: "%d\t%.1f\t%.3f\t%.3f\t%.1f", index, frame.height, frame.compact, frame.content, frame.drop)
+        }.joined(separator: "\n") + "\n"
+        try? Data(numbers.utf8).write(to: folder.appendingPathComponent("\(name).tsv"))
+        let all = frames.compactMap(\.picture)
+        guard !all.isEmpty else { return }
+        let step = max(1, Int((Double(all.count) / 12).rounded(.up)))
+        let shown = all.enumerated().filter { $0.offset % step == 0 || $0.offset == all.count - 1 }.map(\.element)
+        let cell = NSSize(width: (shown.map(\.size.width).max() ?? 1) + 12, height: (shown.map(\.size.height).max() ?? 1) + 12)
+        let strip = NSImage(size: NSSize(width: cell.width * CGFloat(min(6, shown.count)), height: cell.height * CGFloat((shown.count + 5) / 6)), flipped: false) { bounds in
+            NSColor(srgbRed: 0.42, green: 0.48, blue: 0.6, alpha: 1).setFill()
+            bounds.fill()
+            for (index, rep) in shown.enumerated() {
+                let origin = NSPoint(x: CGFloat(index % 6) * cell.width + 6, y: bounds.maxY - CGFloat(index / 6) * cell.height - rep.size.height)
+                rep.draw(in: NSRect(origin: origin, size: rep.size), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            }
+            return true
+        }
+        guard let tiff = strip.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else { return }
+        try? png.write(to: folder.appendingPathComponent("\(name).png"))
+    }
+}

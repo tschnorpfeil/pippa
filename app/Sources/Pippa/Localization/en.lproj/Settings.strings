@@ -257,3 +257,7 @@
 "In your macOS Keychain. Pippa tries them on locked PDFs; the AI never sees them." = "In your macOS Keychain. Pippa tries them on locked PDFs; the AI never sees them.";
 "Remove the password for %@" = "Remove the password for %@";
 "The password couldn’t be removed. Please try again." = "The password couldn’t be removed. Please try again.";
+"Next event in Pippa Island" = "Next event in Pippa Island";
+"From ten minutes before it starts, with a button to join. Only if Pippa may read your calendar." = "From ten minutes before it starts, with a button to join. Only if Pippa may read your calendar.";
+"Names in the closed island" = "Names in the closed island";
+"Off: closed, it never names an event, a file or a search, because others may see your screen. macOS doesn’t tell Pippa when it is shared or recorded." = "Off: closed, it never names an event, a file or a search, because others may see your screen. macOS doesn’t tell Pippa when it is shared or recorded.";

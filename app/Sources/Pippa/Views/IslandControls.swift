@@ -46,20 +46,24 @@ struct IslandAIBadge: View {
     }
 }
 
-/// "Open Pippa" (⌘↩). Beside a question it shows without the hint, so the shortcut cannot read as Allow's.
+/// "Open Pippa" (⌘↩). Beside a question it shows without the hint, so the shortcut cannot read as Allow's. `compact`:
+/// beside the question field, a window and the shortcut instead of the words, which left the field no room.
 struct IslandOpenButton: View {
     var hint: Bool
+    var compact = false
     var action: () -> Void
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
-                Text(T("Open Pippa", table: "Island"))
+                if compact { Image(systemName: "macwindow").font(.system(size: 12, weight: .medium)) } else { Text(T("Open Pippa", table: "Island")) }
                 if hint { Text("⌘↩").foregroundStyle(IslandStyle.white(IslandStyle.secondary)) }
             }
         }
         .buttonStyle(IslandButtonStyle())
         .keyboardShortcut(.return, modifiers: .command)
+        .help(compact ? T("Open Pippa", table: "Island") + " (⌘↩)" : "")
+        .accessibilityLabel(T("Open Pippa", table: "Island"))
     }
 }
 

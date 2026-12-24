@@ -83,7 +83,7 @@ public enum IslandActivity: Sendable, Equatable {
     }
 
     /// The event to be on time for: the first to start, as long as one can still be on time or join.
-    static func event(_ facts: Facts, now: Date) -> IslandEvent? {
+    public static func event(_ facts: Facts, now: Date) -> IslandEvent? {
         facts.events.filter { !facts.settledEvents.contains($0.id) && now >= $0.start.addingTimeInterval(-lead) && now < leaves($0) }
             .min { ($0.start, $0.id) < ($1.start, $1.id) }
     }
@@ -93,7 +93,7 @@ public enum IslandActivity: Sendable, Equatable {
     }
 
     /// Full minutes until it starts, counted up: "in 1 minute" until it does. 0: it has started.
-    static func minutes(_ event: IslandEvent, _ now: Date) -> Int { max(0, Int((event.start.timeIntervalSince(now) / 60).rounded(.up))) }
+    public static func minutes(_ event: IslandEvent, _ now: Date) -> Int { max(0, Int((event.start.timeIntervalSince(now) / 60).rounded(.up))) }
 
     /// When something here changes only because time passes; `nil`: nothing will.
     public static func nextChange(_ facts: Facts, now: Date) -> Date? {

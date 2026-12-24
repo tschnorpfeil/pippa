@@ -33,6 +33,11 @@ extension ChatModel {
             if draft.isEmpty && attachments.isEmpty { draft = question.text; attachments = files }
             return
         }
+        if let quote = question.selection {
+            conversations[index].removeTurnForRetry()
+            ask(question.text, about: quote, files: files, in: id)
+            return
+        }
         let original = ShareComposer(text: question.text, files: files)
         guard !original.isEmpty else { return }
         conversations[index].removeTurnForRetry()

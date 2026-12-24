@@ -257,3 +257,7 @@
 "In your macOS Keychain. Pippa tries them on locked PDFs; the AI never sees them." = "In deinem macOS-Schlüsselbund. Pippa probiert sie bei geschützten PDFs aus, die KI bekommt sie nie zu sehen.";
 "Remove the password for %@" = "Passwort für %@ entfernen";
 "The password couldn’t be removed. Please try again." = "Das Passwort ließ sich nicht entfernen. Versuch es bitte noch einmal.";
+"Next event in Pippa Island" = "Nächster Termin in Pippa Island";
+"From ten minutes before it starts, with a button to join. Only if Pippa may read your calendar." = "Ab zehn Minuten vor Beginn, mit einem Knopf zum Beitreten. Nur wenn Pippa deinen Kalender lesen darf.";
+"Names in the closed island" = "Namen in der geschlossenen Island";
+"Off: closed, it never names an event, a file or a search, because others may see your screen. macOS doesn’t tell Pippa when it is shared or recorded." = "Aus: Geschlossen nennt sie keinen Termin, keine Datei und keine Suche, denn andere könnten deinen Bildschirm sehen. macOS sagt Pippa nicht, wann er geteilt oder aufgenommen wird.";

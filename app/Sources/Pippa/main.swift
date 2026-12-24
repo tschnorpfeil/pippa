@@ -81,9 +81,16 @@ if CommandLine.arguments.dropFirst().contains("--check-approvals") {
         let admission = await SharingRouteChecks.admission()
         let artifacts = await ArtifactChecks.run()
         let store = ConversationStoreChecks.run(), routes = SharingRouteChecks.run(), retry = AnswerRetryChecks.run()
-        let panel = await SidePanelChecks.run()
-        exit(max(approvals, store, routes, admission, retry, artifacts, panel))
+        let panel = await SidePanelChecks.run(), island = await IslandFlowChecks.run()
+        exit(max(approvals, store, routes, admission, retry, artifacts, panel, island))
     }
+    app.run()
+}
+// `Pippa --check-island [folder]`: how the island moves and how it closes, on the real island with made-up content; the
+// folder gets the film.
+if let index = CommandLine.arguments.firstIndex(of: "--check-island") {
+    let folder = CommandLine.arguments.count > index + 1 ? URL(fileURLWithPath: CommandLine.arguments[index + 1]) : nil
+    Task { @MainActor in exit(await IslandMotionChecks.run(into: folder)) }
     app.run()
 }
 // Isolated acceptance run: the harness clones the app under a different bundle ID to keep real preferences intact.

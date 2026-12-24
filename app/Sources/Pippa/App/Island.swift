@@ -64,6 +64,18 @@ final class Island: ObservableObject {
     private var answeringID: String?
     /// The island opened by itself for a question and closes again once it is answered.
     private var openedForQuestion = false
+    /// A question came while a film filled the display: the island opens for it as soon as the film no longer does.
+    private var questionWaits = false
+    /// The next event, for its row in the open island whatever else that shows.
+    @Published private(set) var upcoming: Upcoming?
+    struct Upcoming: Equatable { var event: IslandEvent, minutes: Int }
+    /// Looks at what fills the display while the closed island shows something.
+    private var stageWatch: Timer?
+    /// Closes the island by itself once a replaced text was seen; the pointer over it holds it.
+    private var closing: Task<Void, Never>?
+    /// The island is closing: `endOpening` is due.
+    private var endsOpening = false
+    private var seenAnswer: UUID?
     /// True while `openChat()` is closing the island to transition into the chat window (preserves `frontApp`).
     private var openingChat = false
     private var presenting = false
@@ -87,7 +99,9 @@ final class Island: ObservableObject {
     func start() { apply() }
 
     /// Snapshots only (`IslandSnapshots`).
-    func showForSnapshot(_ status: IslandStatus, dropMode: Bool = false, fresh: UUID? = nil, dragPreview: IslandDragPreview? = nil) {
+    func showForSnapshot(_ status: IslandStatus, dropMode: Bool = false, fresh: UUID? = nil, dragPreview: IslandDragPreview? = nil,
+                         upcoming: Upcoming? = nil) {
+        self.upcoming = upcoming
         self.status = status
         self.dropMode = dropMode
         self.dragPreview = dragPreview
@@ -142,18 +156,36 @@ final class Island: ObservableObject {
             dragPreview = nil
             openedForQuestion = false
             wantsFocus = false
-            // "New conversation" counts for this opening only, also when it was closed with Escape or a click outside.
-            startsFresh = false
-            continuing = nil
-            openedAt = nil
-            // Seen: the next time the island opens it starts fresh.
+            closing?.cancel()
+            endsOpening = true
             let chat = ChatModel.shared
-            if !chat.isAnswering && !chat.isMakingPDF { freshAnswer = nil }
+            seenAnswer = chat.isAnswering || chat.isMakingPDF ? nil : freshAnswer
             if !openingChat && chat.draft.isEmpty && chat.attachments.isEmpty { chat.frontApp = nil }
             statusButton?.highlight(false)
         }
-        presenter.onIdle = { [weak self] in self?.refresh() }
+        presenter.onIdle = { [weak self] in
+            self?.endOpening()
+            self?.refresh()
+        }
         return presenter
+    }
+
+    /// What belonged to one opening goes once the island has closed, not while it closes: the content would change and
+    /// its height move against the closing shape.
+    private func endOpening() {
+        guard endsOpening else { return }
+        endsOpening = false
+        // "New conversation" counts for one opening only, also when it was closed with Escape or a click outside.
+        startsFresh = false
+        continuing = nil
+        openedAt = nil
+        IslandSelection.shared.end()
+        // Seen: the next time the island opens it starts fresh. An answer that ended while it closed stays.
+        if let seenAnswer, seenAnswer == freshAnswer {
+            freshAnswer = nil
+            IslandActivities.shared.fileSeen()
+        }
+        seenAnswer = nil
     }
 
     private func watch() {
@@ -169,6 +201,15 @@ final class Island: ObservableObject {
             ProactivityCoordinator.shared.objectWillChange.map { _ in () }.eraseToAnyPublisher())
         // objectWillChange comes before the change: read the models on the next turn of the run loop.
         watches.append(changes.receive(on: RunLoop.main).sink { [weak self] in self?.refresh() })
+        IslandActivities.shared.onChange = { [weak self] in self?.refresh() }
+        IslandActivities.shared.start()
+        // Another app or Space may fill the display, or no longer.
+        for name in [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didActivateApplicationNotification] {
+            watches.append(NSWorkspace.shared.notificationCenter.publisher(for: name).receive(on: RunLoop.main).sink { [weak self] _ in
+                IslandActivities.shared.stageChanged()
+                self?.refresh()
+            })
+        }
         // Not deduplicated: `unseen` stays `.answer` until the chat is opened, and every later answer flashes too.
         watches.append(chat.$unseen.sink { [weak self] unseen in self?.showFlash(unseen) })
         // Inline One PDF completion: show the finished card in the island and pulse Pippa's mark.
@@ -301,8 +342,10 @@ final class Island: ObservableObject {
 
     private func answerEnded(in conversation: String) {
         let message = ChatModel.shared.conversations.first { $0.id == conversation }?.messages.last { $0.role == .assistant }
-        guard let message, isOpen || !ChatWindow.shared.isKey else { return }
+        // A text for another app waits in the island even while the chat window is in front: Replace is only there.
+        guard let message, isOpen || !ChatWindow.shared.isKey || IslandSelection.shared.isAbout(conversation) else { return }
         freshAnswer = message.id
+        IslandActivities.shared.finished(message.error == nil ? message.cards.lazy.flatMap(\.finishedFiles).first : nil)
         if message.error == nil, message.stopped != true { pulseToken &+= 1 }
     }
 
@@ -312,6 +355,7 @@ final class Island: ObservableObject {
             .messages.last { $0.id == completed.messageID && $0.role == .assistant }
         guard message != nil, isOpen || !ChatWindow.shared.isKey else { return }
         freshAnswer = completed.messageID
+        IslandActivities.shared.finished(completed.failed ? nil : message?.cards.lazy.flatMap(\.finishedFiles).first)
         showFlash(completed.failed ? .failed : .answer)
         if !completed.failed { pulseToken &+= 1 }
         refresh()
@@ -334,10 +378,23 @@ final class Island: ObservableObject {
 
     func refresh() {
         defer { updateMenuMark() }
-        let status = IslandStatus.current(chat: .shared, setup: .shared, questions: Approvals.shared.questions.count,
-                                          flash: flash, targeted: DropFeedback.island.targeted)
+        let now = Date(), activities = IslandActivities.shared
+        let facts = IslandStatus.facts(chat: .shared, setup: .shared, questions: Approvals.shared.questions.count, flash: flash,
+                                       targeted: DropFeedback.island.targeted, activities: activities)
+        let activity = IslandActivity.current(facts, now: now)
+        let next = IslandActivity.event(facts, now: now).map { Upcoming(event: $0, minutes: IslandActivity.minutes($0, now)) }
+        if next != upcoming { upcoming = next }
+        activities.wakeUp(at: IslandActivity.nextChange(facts, now: now))
+        // Closed, the island stays out of the way of a film, a call or a full-screen app. Open, the person called it.
+        let covered = !isOpen && isShown && activity.map { hides($0) } == true
+        let status = covered ? .rest : IslandStatus.words(for: activity, chat: .shared, names: activities.namesWhenClosed || isOpen)
         if status != self.status { self.status = status }
+        watchStage(activity != nil && !isOpen && isShown)
         guard isShown, let presenter else { return }
+        if questionWaits, !covered {
+            questionWaits = false
+            if facts.questions > 0 { return reveal() }
+        }
         presenter.setStatusTone(status.tone)
         presenter.view.compact.setAccessibilityValue(status.label)
         // Refreshes come with every token and keystroke: the displays are asked again only when the island has no place
@@ -353,6 +410,19 @@ final class Island: ObservableObject {
         }
         guard let placement = presenter.placement else { return }
         presenter.setCompact(width: compactWidth(status, placement))
+    }
+
+    private func hides(_ activity: IslandActivity) -> Bool {
+        guard let placement = presenter?.placement else { return false }
+        return !activity.shows(on: IslandActivities.shared.stage(on: placement), atNotch: placement.isNotch)
+    }
+
+    /// Nothing says when a film starts to fill the display or ends: while the closed island has something to show, it looks
+    /// every three seconds. At rest nothing runs.
+    private func watchStage(_ on: Bool) {
+        guard on != (stageWatch != nil) else { return }
+        stageWatch?.invalidate()
+        stageWatch = on ? Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.refresh() } } : nil
     }
 
     private func compactWidth(_ status: IslandStatus, _ placement: IslandPlacement) -> CGFloat? {
@@ -404,6 +474,9 @@ final class Island: ObservableObject {
     /// The shortcut: open with the keyboard in the question field. The app in front goes with the next question.
     func ask(front: NSRunningApplication? = NSWorkspace.shared.frontmostApplication) {
         if isOpen, presenter?.panel.isKeyWindow == true { close(); return }
+        guard isShown else { return }
+        if !isOpen { endOpening() }
+        IslandSelection.shared.begin(front)
         AppActions.noteFrontApp(front)
         open(key: true, focus: true)
     }
@@ -418,6 +491,10 @@ final class Island: ObservableObject {
             return
         }
         guard isShown, !isOpen else { return }
+        if hides(.question) {
+            questionWaits = true
+            return refresh()
+        }
         openedForQuestion = true
         open(key: false)
     }
@@ -437,7 +514,9 @@ final class Island: ObservableObject {
 
     private func open(key: Bool, focus: Bool = false, fromStatusItem: Bool = false) {
         guard isShown, let presenter else { return }
+        if !isOpen { endOpening() }
         isCompactHovered = false
+        closing?.cancel()
         if !isOpen, let placement = placement(fromStatusItem: fromStatusItem), placement != presenter.placement {
             presenter.place(placement, compactWidth: compactWidth(status, placement))
         }
@@ -447,6 +526,8 @@ final class Island: ObservableObject {
         isOpen = true
         wantsFocus = focus
         presenter.open(key: key)
+        // What the closed island kept to itself, it says now.
+        refresh()
         if focus { focusToken += 1 }
         if case .menuBar = presenter.placement {
             // After the button's own mouse-up handling, which resets its highlight.
@@ -467,6 +548,54 @@ final class Island: ObservableObject {
     /// The panel's content is on screen: a focus asked for while it was still hidden takes effect now.
     func panelShown() {
         if wantsFocus { focusToken += 1 }
+    }
+
+    // MARK: Selected text
+
+    /// A question about the selection went out: the island follows it, or makes room for the review in the chat window.
+    func selectionSent(in conversation: String) {
+        freshAnswer = nil
+        startsFresh = false
+        continuing = conversation
+        if ChatModel.shared.review != nil { close() }
+    }
+
+    /// The person pressed the shortcut on the same selection again: its answer, with Replace.
+    func showAnswer(_ message: UUID, in conversation: String) {
+        guard isOpen else { return }
+        startsFresh = false
+        continuing = conversation
+        freshAnswer = message
+    }
+
+    /// The new text stands in the other app: that app gets the keyboard back, so ⌘Z works there, while the island says so
+    /// and offers its own Undo for a moment.
+    func textPlaced() {
+        freshAnswer = nil
+        wantsFocus = false
+        presenter?.releaseKeyboard()
+        closeSoon()
+    }
+
+    func closeSoon() {
+        closing?.cancel()
+        closing = Task { [weak self] in
+            var left = 8
+            while left > 0 {
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled, let self, isOpen else { return }
+                if presenter?.isPointerInside != true { left -= 1 }
+            }
+            self?.close()
+        }
+    }
+
+    /// The person joined the event or put it away.
+    func settle(_ event: IslandEvent, join: Bool) {
+        IslandActivities.shared.settle(event)
+        guard join, let link = event.join else { return }
+        close()
+        NSWorkspace.shared.open(link)
     }
 
     /// "Open Pippa" (⌘↩), "Set up my AI", or a click on "Your answer is ready".
@@ -509,6 +638,7 @@ final class Island: ObservableObject {
         guard chat.canMakePDF, !chat.isMakingPDF else { return }
         if VoiceInputModel.shared.isActive { VoiceInputModel.shared.stopForImmediateAction() }
         freshAnswer = nil
+        IslandActivities.shared.finished(nil)
         chat.makePDF()
         if let id = chat.pdfConversationID { continuing = id }
     }
@@ -575,6 +705,7 @@ final class Island: ObservableObject {
         }
         // Like the composer: until the AI can answer, the question stays in the field (the island shows the setup above it).
         guard SetupModel.shared.canAnswer, !chat.composer.isEmpty else { return }
+        if IslandSelection.shared.offered != nil { return IslandSelection.shared.run(.own) }
         let target = followUp?.id
         if chat.hasReviewHere, target != chat.currentID {
             openChat(in: chat.currentID)

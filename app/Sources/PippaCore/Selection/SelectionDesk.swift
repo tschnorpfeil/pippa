@@ -88,7 +88,13 @@ public struct PlacedText: Sendable, Equatable {
     let element: SelectionHandle
     let place: NSRange
     public let text: String
-    let before: String
+    /// What stood there.
+    public let before: String
+
+    /// Pictures and checks only: a real one comes from `SelectionDesk.replace`.
+    public init(app: FrontApp, element: SelectionHandle, place: NSRange, text: String, before: String) {
+        self.app = app; self.element = element; self.place = place; self.text = text; self.before = before
+    }
 }
 
 /// Reads the selection once, puts a text back in its place and takes that back again. Everything here fails closed: when
