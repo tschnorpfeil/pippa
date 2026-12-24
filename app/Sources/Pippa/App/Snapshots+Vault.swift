@@ -75,6 +75,7 @@ extension SnapshotArea {
             settings("page-many", page(samples.count), passwords: ["Gehaltsabrechnung-Oktober.pdf", "Kontoauszug-November.pdf"], shows: true),
             sheet("sheet-new", VaultEntrySheet(page: one, sheet: .add(.card))),
             sheet("sheet-typo", VaultEntrySheet(page: one, sheet: .add(.iban), value: "DE89 3704 0044 0532 0130 01", problem: .wrongIBAN)),
+            sheet("sheet-second", VaultEntrySheet(page: one, sheet: .add(.idNumber), value: "L01X00T47 31.12.2030", problem: .moreThanTheNumber)),
             card("card-iban", [iban]),
             card("card-narrow", width: 640, [iban]),
             card("card-form", [iban, address, (german ? "Betrag" : "Amount", "84,20 €")], submits: true),

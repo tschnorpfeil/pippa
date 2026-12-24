@@ -118,7 +118,8 @@ extension BrowserChecks {
         }
         group {
             // The page held something back since the filling, whatever the last step was.
-            let w = world("keeps"), name = L("It could send what Pippa filled in: %@.", table: "Vault", "IBAN")
+            let w = world("keeps")
+            func why(_ card: (kind: String, title: String, message: String)) -> String { card.message.components(separatedBy: "\n\n")[0] }
             _ = await w.open("http://shop.example.org/keeps")
             // The first click has the card for the site; from the second on the page is held.
             await w.click("Firma"); await w.click("Firma")
@@ -134,12 +135,12 @@ extension BrowserChecks {
             let count = w.cards.count
             await w.click("Laden")
             let clean = w.cards.dropFirst(count)
-            return said(filled.done && before == 0 && refused == 0 && asked.count == 1 && asked.allSatisfy { $0.message.contains(name) && !$0.message.contains(L("On %@, Pippa clicked “%@”.", table: "Tools", "shop.example.org", "Firma")) && !holds($0.message) }
-                        && !clean.contains { $0.message.contains(name) }, "vault: what a page kept trying to send after a filling goes only with a card that names the entry; the next page's card doesn't", "\(before) \(refused) \(w.cards.dropFirst(cards))")
+            return said(filled.done && before == 0 && refused == 0 && asked.count == 1 && asked.allSatisfy { why($0).contains("IBAN") && !why($0).contains("Firma") && !holds($0.message) }
+                        && clean.count == 1 && clean.allSatisfy { why($0).contains("Laden") && !$0.message.contains("IBAN") }, "vault: what a page kept trying to send after a filling goes only with a card that names the entry; the next page's card doesn't", "\(before) \(refused) \(w.cards.dropFirst(cards))")
         }
         group {
             // Nobody works in the page: the person clicks on the link and saves.
-            let w = world("own-file")
+            let w = world("kept-name")
             await w.open("http://shop.example.org/ways")
             w.turns.end(w.turn); w.pool.endWork()
             w.tab.manualNavigation = true
