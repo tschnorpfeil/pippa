@@ -271,7 +271,8 @@ enum IslandMotionChecks {
             await still()
             let unread = model.seen == nil
             key(.keyDown)
-            for _ in 0..<40 { key(.keyDown, again: true) }
+            // As a held key does it: between two repeats there is time to scroll.
+            for _ in 0..<40 { key(.keyDown, again: true); try? await Task.sleep(for: .milliseconds(25)); presenter.view.layoutSubtreeIfNeeded() }
             await settle()
             check(model.seen == nil && access.text.contains(sentence), "⌘R held down shows one more page of a long new text and replaces nothing")
             key(.keyUp)
