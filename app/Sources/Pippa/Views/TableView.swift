@@ -31,16 +31,29 @@ final class RenderedTable {
     /// As written, with inline Markdown.
     let source: (header: [String], rows: [[String]])
     /// How the answer writes its numbers, for what a column of its leaves open (`NumberConvention`).
-    var decimalComma: Bool? = CellValue.regionUsesDecimalComma { didSet { if decimalComma != oldValue { reading = nil; ordered = nil } } }
+    var decimalComma: Bool? = nil { didSet { if decimalComma != oldValue { reading = nil; ordered = nil; summaries = [:] } } }
     var columns: Int { header.count }
+
+    /// Checks count how often numbers are read.
+    static var readForCheck: (() -> Void)?
 
     private var reading: LiveTable?
     /// The whole table read, column by column. Not while it grows: then `isNumeric(growing:)` is enough.
     var live: LiveTable {
         if let reading { return reading }
+        Self.readForCheck?()
         let table = LiveTable(DocumentTable(header: header.map(\.plain), rows: rows.map { $0.cells.map(\.plain) }), decimalComma: decimalComma)
         reading = table
         return table
+    }
+
+    private var summaries: [Int: LiveTable.Summary] = [:]
+    func summary(of column: Int) -> LiveTable.Summary {
+        if let known = summaries[column] { return known }
+        Self.readForCheck?()
+        let summary = live.summary(of: column)
+        summaries[column] = summary
+        return summary
     }
 
     private var ordered: (sort: LiveTable.Sort?, rows: [Int])?
@@ -58,7 +71,7 @@ final class RenderedTable {
             width = max(width, cell.width); word = max(word, cell.word)
             guard isNumeric, !ColumnReader.isBlank(cell.plain) else { return }
             filled += 1
-            isNumeric = ColumnReader.read([cell.plain], decimalComma: true)[0].isNumber
+            isNumeric = ColumnReader.isNumber(cell.plain)
         }
     }
     private var settled: (rows: Int, columns: [Column]) = (0, [])
@@ -514,7 +527,7 @@ struct TableSummary: View {
 
     var body: some View {
         if let column = state.column, column < table.columns {
-            let summary = table.live.summary(of: column)
+            let summary = table.summary(of: column)
             // On one line, or on as many as it takes: never wider than the table it belongs to.
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: Space.l) { facts(summary); notes(summary) }

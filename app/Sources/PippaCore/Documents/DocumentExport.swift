@@ -28,7 +28,7 @@ public enum DocumentExport {
     }
 
     /// `decimalComma`: what the text around the tables says (`NumberConvention`).
-    public static func data(tables: [DocumentTable], format: DocumentFormat, decimalComma: Bool? = CellValue.regionUsesDecimalComma) throws -> Data {
+    public static func data(tables: [DocumentTable], format: DocumentFormat, decimalComma: Bool? = nil) throws -> Data {
         guard tables.contains(where: { $0.columnCount > 0 }) else { throw Failure.empty }
         switch format {
         case .csv: return CSVWriter.data(tables)

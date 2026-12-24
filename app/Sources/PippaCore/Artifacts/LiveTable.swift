@@ -6,7 +6,10 @@ public struct LiveTable: Equatable, Sendable {
     public let table: DocumentTable
     /// Per column: a number in every filled cell. They stand flush right.
     public let isNumeric: [Bool]
-    /// The rows whose label says that they add up others ("Summe", "Total"): they count in no sum.
+    /// Per column, the rows that are the total of others by their label and by their amount: they count in no sum. `nil`: a
+    /// label says so and the amount does not, so nobody can say what to add up.
+    private let columnTotals: [Set<Int>?]
+    /// The rows that are a total in one of the columns.
     private let totalRows: Set<Int>
     /// Those of them at the top and at the end: they stay there however the table is sorted.
     private let heads: Int
@@ -37,26 +40,48 @@ public struct LiveTable: Equatable, Sendable {
     }
 
     public enum Note: Equatable, Sendable {
-        /// Rows that say they are a total are not in it.
+        /// The rows that are a total are not in it.
         case withoutTotals
-        /// One row equals the rows beside it, and nothing says whether it is their total.
+        /// One row is called a total and is not the sum of the others, or equals the rows beside it without being called so.
         case maybeTotal
         /// Why there is no sum: this number could be two different ones.
         case unclear(String)
     }
 
-    public init(_ table: DocumentTable, decimalComma: Bool? = CellValue.regionUsesDecimalComma) {
+    public init(_ table: DocumentTable, decimalComma: Bool? = nil) {
         self.table = table
         self.decimalComma = decimalComma
-        let named = table.rows.indices.filter { Self.isTotal(table.rows[$0]) }
-        // Where every label says it ("Haus A gesamt", "Haus B gesamt"), it is what the rows are about.
-        let totalRows = named.count < table.rows.count ? Set(named) : []
-        self.totalRows = totalRows
-        heads = table.rows.indices.prefix { totalRows.contains($0) }.count
-        totals = table.rows.indices.reversed().prefix { totalRows.contains($0) }.count
         let cells = (0..<table.columnCount).map { Self.cells(table, $0) }, values = cells.map { ColumnReader.read($0, decimalComma: decimalComma) }
         self.values = values
         isNumeric = cells.indices.map { Self.isNumeric(cells[$0], values[$0]) }
+        let named = Set(table.rows.indices.filter { Self.isTotal(table.rows[$0]) })
+        columnTotals = values.map { Self.totals(named, among: $0.map { if case .number(let amount, _) = $0 { amount } else { nil } }) }
+        let totalRows = columnTotals.reduce(into: Set<Int>()) { $0.formUnion($1 ?? []) }
+        self.totalRows = totalRows
+        heads = table.rows.indices.prefix { totalRows.contains($0) }.count
+        totals = table.rows.indices.reversed().prefix { totalRows.contains($0) }.count
+    }
+
+    /// The rows called a total that are one: each is the exact sum of all rows right above it or right below it, up to the end
+    /// of the table, another total or an empty cell; and every other row is in one of these sums. `nil`: they are not.
+    private static func totals(_ named: Set<Int>, among amounts: [Decimal?]) -> Set<Int>? {
+        let claimed = named.filter { amounts[$0] != nil }
+        var covered: Set<Int> = []
+        for total in claimed {
+            let above = Array((0..<total).reversed()), below = Array((total + 1)..<amounts.count)
+            guard let found = rows(above, adding: amounts[total]!, among: amounts, named) ?? rows(below, adding: amounts[total]!, among: amounts, named) else { return nil }
+            covered.formUnion(found)
+        }
+        return claimed.isEmpty || amounts.indices.allSatisfy { amounts[$0] == nil || named.contains($0) || covered.contains($0) } ? claimed : nil
+    }
+
+    private static func rows(_ way: [Int], adding total: Decimal, among amounts: [Decimal?], _ named: Set<Int>) -> [Int]? {
+        var found: [Int] = [], sum = Decimal(0)
+        for row in way {
+            if let amount = amounts[row], !named.contains(row) { found.append(row); sum += amount; continue }
+            if found.count > 1, sum == total { return found }
+        }
+        return found.count > 1 && sum == total ? found : nil
     }
 
     private static func isNumeric(_ cells: [String], _ values: [CellValue]) -> Bool {
@@ -124,36 +149,30 @@ public struct LiveTable: Equatable, Sendable {
 
     public func summary(of column: Int) -> Summary {
         guard values.indices.contains(column) else { return Summary(count: 0) }
-        let all = Self.cells(table, column), values = values[column]
-        let rows = all.indices.filter { !totalRows.contains($0) && !Self.isBlank(all[$0]) }
+        let all = Self.cells(table, column), values = values[column], totals = isNumeric[column] ? columnTotals[column] : totalRows
+        let rows = all.indices.filter { totals?.contains($0) != true && !Self.isBlank(all[$0]) }
         var summary = Summary(count: rows.count)
-        if isNumeric[column], totalRows.contains(where: { !Self.isBlank(all[$0]) }) { summary.notes.append(.withoutTotals) }
         guard rows.count > 1 else { return summary }
         guard isNumeric[column] else {
-            // Each cell is a number, but not all of them written one way, or nobody says which: then none is guessed.
-            let both = rows.map { row in [true, false].map { ColumnReader.read([all[row]], decimalComma: $0)[0] } }
-            if both.allSatisfy({ $0.contains(where: \.isNumber) }), let open = zip(rows, both).first(where: { $1[0] != $1[1] })?.0 { summary.notes.append(.unclear(all[open])) }
+            // Each cell is a number, but one of them could be two, or they are not written one way: then none is guessed.
+            guard rows.allSatisfy({ ColumnReader.isNumber(all[$0]) }) else { return summary }
+            let ways = rows.map { ColumnReader.decimalComma(of: all[$0]) }, way = ways.lazy.compactMap(\.self).first
+            let open = zip(rows, ways).first { row, says in says == nil ? !ColumnReader.read([all[row]], decimalComma: nil)[0].isNumber : says != way }
+            if let open { summary.notes.append(.unclear(all[open.0])) }
             return summary
         }
-        var amounts: [(value: Decimal, style: CellValue.Style)] = []
-        for row in rows {
-            guard case .number(let value, let style) = values[row] else { return summary }
-            amounts.append((value, style))
-        }
-        guard Set(amounts.map { Self.unit($0.style) }).count == 1 else { return summary }
-        let meaning = Self.meaning(header: column < table.header.count ? table.header[column] : "", amounts.map(\.value),
-                                   plain: amounts.allSatisfy { if case .plain(0, false) = $0.style { true } else { false } })
-        guard meaning != .name else { return summary }
-        let sum = amounts.reduce(Decimal(0)) { $0 + $1.value }, average = sum / Decimal(amounts.count)
-        let writer = NumberWriter(sample: all[rows[0]], styles: amounts.map(\.style), comma: Self.usesComma(all) ?? decimalComma ?? CellValue.regionUsesDecimalComma)
-        // Shares of one whole add up; growth rates do not.
-        let isShare = { if case .percent = amounts[0].style { true } else { false } }()
-        let isWhole = sum >= Decimal(string: "0.985")! && sum <= Decimal(string: "1.015")!
-        if meaning == .amount, !isShare || isWhole {
+        var amounts: [Decimal] = [], styles: [CellValue.Style] = []
+        for row in rows { if case .number(let value, let style) = values[row] { amounts.append(value); styles.append(style) } }
+        guard Set(styles.map(Self.unit)).count == 1, let meaning = Self.meaning(of: styles[0], under: column < table.header.count ? table.header[column] : "") else { return summary }
+        guard let totals else { summary.notes.append(.maybeTotal); return summary }
+        if !totals.isEmpty { summary.notes.append(.withoutTotals) }
+        let sum = amounts.reduce(0, +)
+        let writer = NumberWriter(sample: all[rows[0]], styles: styles, comma: all.lazy.compactMap(ColumnReader.decimalComma(of:)).first ?? decimalComma ?? CellValue.regionUsesDecimalComma)
+        if meaning == .adds {
             summary.sum = writer.text(sum, extraDecimals: 0)
-            if Self.holdsTotal(amounts.map(\.value), digits: amounts.map { Self.decimals($0.style) }.max() ?? 0) { summary.notes.append(.maybeTotal) }
+            if Self.holdsTotal(amounts, digits: styles.map(Self.decimals).max() ?? 0) { summary.notes.append(.maybeTotal) }
         }
-        summary.average = writer.text(average, extraDecimals: 2)
+        summary.average = writer.text(sum / Decimal(amounts.count), extraDecimals: 2)
         return summary
     }
 
@@ -179,23 +198,39 @@ public struct LiveTable: Equatable, Sendable {
         return follows(numbers) || follows(numbers.reversed())
     }
 
-    private enum Meaning { case amount, level, name }
+    /// `adds`: a sum says something, and an average too. `differs`: only an average does.
+    private enum Meaning { case adds, differs }
 
-    /// Years, ranks and customer numbers are names made of digits; temperatures and ratings have an average, no sum.
-    private static func meaning(header: String, _ values: [Decimal], plain: Bool) -> Meaning {
-        let words = header.lowercased().split { !$0.isLetter && $0 != "#" && $0 != "°" }.map(String.init)
-        let names: Set<String> = ["#", "pos", "position", "platz", "rang", "rank", "jahr", "year", "plz", "postleitzahl", "zip", "postcode", "kw",
-                                  "woche", "week", "monat", "month", "tag", "day", "seite", "page", "kapitel", "chapter", "schritt", "step",
-                                  "telefon", "phone", "konto", "version", "uhrzeit"]
-        let numbers: Set<String> = ["nr", "no", "id", "nummer", "number"]
-        let levels: Set<String> = ["temperatur", "temperature", "temp", "°", "°c", "°f", "bewertung", "rating", "note", "grade", "score", "alter", "age"]
-        if plain {
-            if words.count == 1, names.contains(words[0]) { return .name }
-            if let last = words.last, numbers.contains(last) || last.hasSuffix("nummer") || last.hasSuffix("nr") { return .name }
-            if values.allSatisfy({ $0 >= 1900 && $0 <= 2100 }) { return .name }
-            if values.count > 2, values.indices.allSatisfy({ values[$0] == Decimal($0 + 1) }) { return .name }
+    private static func words(_ text: String) -> Set<String> { Set(text.split(whereSeparator: \.isWhitespace).map(String.init)) }
+    /// Units of what adds up.
+    private static let quantities = words("""
+        h std std. stunde stunden hour hours hr hrs min min. minute minuten minutes sek sekunden sec seconds mg g kg t mm cm m km m² qm m³ ml cl l liter
+        wh kwh mwh kcal kj mb gb tb stück stk stk. pcs pieces piece units karton kartons kisten boxes paar
+        """)
+    /// Headings that say the same of plain numbers.
+    private static let counts = words("""
+        menge anzahl stückzahl stück betrag summe kosten preis gesamtpreis ausgaben einnahmen umsatz quantity qty count amount cost costs price expenses income
+        revenue sales pieces units stunden minuten hours minutes kg km kwh kcal € $ £ eur euro usd chf
+        """)
+    /// Headings of what does not add up, whatever it is counted in: per something, on average, up to now, how tall.
+    private static let rates = words("""
+        / ø pro per je each unit rate satz stundensatz tagessatz stundenlohn einzelpreis stückpreis einheitspreis grundpreis kilopreis literpreis quadratmeterpreis
+        average avg mean median mittel mittelwert schnitt saldo balance reading running kumuliert cumulative größe höhe breite tiefe size height width depth
+        """)
+    /// Headings of plain numbers that have an average all the same.
+    private static let levels = words("temperatur temperature temp ° °c °f bewertung bewertungen rating ratings note noten grade score alter age")
+
+    /// A sum has to prove that it means something. `nil`: neither it nor an average does.
+    private static func meaning(of style: CellValue.Style, under header: String) -> Meaning? {
+        let marks = "€$£°/ø", heading = Set(header.lowercased().split { !$0.isLetter && !marks.contains($0) }.flatMap { $0.contains("/") ? ["/"] : [String($0)] })
+        if !heading.isDisjoint(with: levels) { return .differs }
+        let isRate = !heading.isDisjoint(with: rates) || heading.contains { $0.hasPrefix("durchschnitt") || $0.hasSuffix("stand") }
+        switch style {
+        case .percent: return .differs
+        case .currency: return isRate ? .differs : .adds
+        case .measure(let before, let after, _, _): return !isRate && before.isEmpty && quantities.contains(after.trimmingCharacters(in: .whitespaces).lowercased()) ? .adds : .differs
+        case .plain: return !isRate && !heading.isDisjoint(with: counts) ? .adds : nil
         }
-        return words.contains(where: levels.contains) ? .level : .amount
     }
 
     // MARK: Reading cells
@@ -212,7 +247,7 @@ public struct LiveTable: Equatable, Sendable {
     private static let endings = ["betrag", "kosten", "preis", "wert", "ergebnis", "umsatz", "stand", "aufwand", "ausgaben", "einnahmen", "gewinn", "zahl", "menge", "dauer",
                                   "zeit", "stunden", "gewicht", "verbrauch", "fläche", "strecke", "rechnung", "bestand", "punkte", "volumen", "leistung"]
 
-    /// Whether the row's label, its first cell with words, says that the row adds up others. The word decides, not the numbers.
+    /// Whether the row's label, its first cell with words, says that the row adds up others. Its amount has to say so too (`totals`).
     static func isTotal(_ row: [String]) -> Bool {
         guard let label = row.first(where: { !isBlank($0) && $0.contains { $0.isLetter || "∑ø".contains($0) } })?.lowercased() else { return false }
         if label.contains("σ") || label.contains("∑") { return true }
@@ -235,15 +270,6 @@ public struct LiveTable: Equatable, Sendable {
     /// Digits behind the decimal mark of the value, which for a percentage is a hundredth.
     private static func decimals(_ style: CellValue.Style) -> Int {
         switch style { case .plain(let d, _), .currency(_, let d, _), .measure(_, _, let d, _): d; case .percent(let d): d + 2 }
-    }
-
-    /// How these cells write their decimals, where one says so.
-    private static func usesComma(_ cells: [String]) -> Bool? {
-        for cell in cells where !isBlank(cell) {
-            let number = ColumnReader.parts(cell).map { $0.number + " €" } ?? cell
-            if let says = CellValue.convention(of: number) { return says.comma }
-        }
-        return cells.contains { $0.hasPrefix("$") || $0.hasPrefix("£") } ? false : nil
     }
 
     /// Writes a sum the way the column writes its numbers: the same unit in the same place, the same marks.

@@ -13,25 +13,25 @@ public enum ColumnReader {
         return measures(cells, decimalComma: decimalComma) ?? values
     }
 
+    /// A number on its own, whatever stands around it and whichever way it is written.
+    public static func isNumber(_ cell: String) -> Bool { [true, false].contains { read([cell], decimalComma: $0)[0].isNumber } }
+
     /// Amounts that all stand with the same words around them.
     private static func measures(_ cells: [String], decimalComma: Bool?) -> [CellValue]? {
-        let filled = cells.indices.filter { !isBlank(cells[$0]) }
-        var numbers: [String] = [], around: (before: String, after: String)?
-        for index in filled {
-            guard let parts = parts(cells[index]) else { return nil }
-            if let around, around.before != parts.before || trimmed(around.after) != trimmed(parts.after) { return nil }
-            around = around ?? (parts.before, parts.after)
-            // The unit says that this is an amount, as a currency does: "1 200 kg" is one, a bare "1 200" may be a name.
-            numbers.append(parts.number + " €")
-        }
-        guard let around else { return nil }
+        let filled = cells.indices.filter { !isBlank(cells[$0]) }, all = filled.compactMap { parts(cells[$0]) }
+        guard let first = all.first, all.count == filled.count, all.allSatisfy({ $0.before == first.before && trimmed($0.after) == trimmed(first.after) }) else { return nil }
+        // "1.30 h" in a German answer is a time on the clock.
+        let isTime = ["h", "std", "std.", "stunde", "stunden", "hr", "hrs", "hour", "hours"].contains(trimmed(first.after).lowercased())
+        if isTime, all.contains(where: { $0.number.suffix(3).first.map { ".,".contains($0) && ($0 == ",") != decimalComma } == true }) { return nil }
         var values = cells.map { CellValue.text($0) }
-        for (index, value) in zip(filled, CellValue.column(numbers, decimalComma: decimalComma)) {
-            guard case .number(let amount, .currency(_, let decimals, let grouped)) = value else { return nil }
-            values[index] = .number(amount, .measure(before: around.before, after: around.after, decimals: decimals, grouped: grouped))
+        for (index, value) in zip(filled, CellValue.column(all.map(\.number), decimalComma: decimalComma, hasUnit: true)) {
+            if case .number(let amount, .plain(let decimals, let grouped)) = value { values[index] = .number(amount, .measure(before: first.before, after: first.after, decimals: decimals, grouped: grouped)) }
         }
         return values
     }
+
+    /// Whether a cell that reads only one way has a decimal comma.
+    static func decimalComma(of cell: String) -> Bool? { CellValue.decimalComma(of: cell) ?? parts(cell).flatMap { CellValue.decimalComma(of: $0.number, hasUnit: true) } }
 
     /// "ca." and the like change what a number means; a currency before it does not.
     private static let before: Set<String> = ["", "€", "$", "£", "CHF", "EUR", "USD", "GBP"]
@@ -62,51 +62,31 @@ public enum ColumnReader {
     }
 }
 
-/// How an answer writes its numbers. "€1,200" alone does not say whether that is a thousand or little more than one.
+/// How an answer writes its numbers. "1,200 kg" alone does not say whether that is a thousand or little more than one.
 public enum NumberConvention {
-    /// Whether the comma is the decimal mark: first the answer's other numbers that read only one way, then the language it
-    /// is written in, then the Mac's `region`. `nil`: its numbers contradict each other, or its ratings and the like its language,
-    /// so what a column leaves open stays text.
-    public static func decimalComma(in blocks: [MarkdownBlock], region: Bool = CellValue.regionUsesDecimalComma) -> Bool? {
-        // An amount says how the answer writes amounts; "4.7" alone may be a rating, a version or a time.
-        var amounts: Set<Bool> = [], others: Set<Bool> = []
-        for block in blocks {
+    /// Whether the comma is the decimal mark: the way of the answer's language, unless one of its numbers is plainly written
+    /// the other way. `nil`: nobody can say.
+    public static func decimalComma(in blocks: [MarkdownBlock]) -> Bool? {
+        guard let language = languageUsesComma(blocks) else { return nil }
+        let says = blocks.contains { block in
             switch block {
-            case .table(_, let rows):
-                for cell in rows.joined() where cell.contains(where: \.isNumber) {
-                    let text = InlineText.plain(cell), unit = ColumnReader.parts(text)
-                    guard let says = CellValue.convention(of: unit.map { $0.number + " €" } ?? text), !says.isForeign else { continue }
-                    if says.isAmount { amounts.insert(says.comma) } else { others.insert(says.comma) }
-                }
-            case .paragraph(let text), .heading(_, let text), .quote(let text): amounts.formUnion(inProse(text))
-            case .list(let items, _): for item in items { amounts.formUnion(inProse(item.text)) }
-            case .code, .artifact, .rule: break
+            case .table(_, let rows): rows.joined().contains { $0.contains(where: \.isNumber) && ColumnReader.decimalComma(of: InlineText.plain($0)) == !language }
+            case .paragraph(let text), .heading(_, let text), .quote(let text): amounts(text).contains(!language)
+            case .list(let items, _): items.contains { amounts($0.text).contains(!language) }
+            case .code, .artifact, .rule: false
             }
         }
-        let all = amounts.union(others)
-        guard all.count < 2 else { return nil }
-        if let says = amounts.first { return says }
-        let language = languageUsesComma(blocks)
-        guard let says = all.first else { return language ?? region }
-        return language == nil || language == says ? says : nil
+        return says ? nil : language
     }
 
-    public static func decimalComma(in markdown: String, region: Bool = CellValue.regionUsesDecimalComma) -> Bool? {
-        decimalComma(in: MarkdownBlock.parse(markdown), region: region)
-    }
+    public static func decimalComma(in markdown: String) -> Bool? { decimalComma(in: MarkdownBlock.parse(markdown)) }
 
-    /// "zusammen 14.180,50 €." has one amount: a number with its currency or per cent sign beside it.
-    private static func inProse(_ text: String) -> [Bool] {
-        guard text.contains(where: \.isNumber), text.contains(where: { "€$£%".contains($0) }) || text.contains("EUR") || text.contains("CHF") else { return [] }
-        let marks = CharacterSet(charactersIn: ".,;:!?()[]*_„“”\"'")
-        let words = InlineText.plain(text).split(whereSeparator: \.isWhitespace).map { $0.trimmingCharacters(in: marks) }
-        let signs: Set<String> = ["€", "EUR", "$", "USD", "£", "GBP", "CHF", "%"]
-        return words.indices.compactMap { index in
-            guard words[index].contains(where: \.isNumber) else { return nil }
-            let after = index + 1 < words.count && signs.contains(words[index + 1]) ? " " + words[index + 1] : ""
-            let before = after.isEmpty && index > 0 && signs.subtracting(["%"]).contains(words[index - 1]) ? words[index - 1] + " " : ""
-            return CellValue.convention(of: before + words[index] + after).flatMap { $0.isAmount && !$0.isForeign ? $0.comma : nil }
-        }
+    /// The amounts in a sentence: numbers with a currency or a per cent sign beside them.
+    private static let amount = try! NSRegularExpression(pattern: #"(?:€|\$|£|EUR|USD|GBP|CHF) ?\d[\d.,']*\d|(?<![\d.,])\d[\d.,']*\d ?(?:€|\$|£|EUR|USD|GBP|CHF|%)"#)
+    private static func amounts(_ text: String) -> [Bool] {
+        guard text.contains(where: \.isNumber) else { return [] }
+        let plain = InlineText.plain(text).replacingOccurrences(of: "\u{00A0}", with: " ")
+        return amount.matches(in: plain, range: NSRange(plain.startIndex..., in: plain)).compactMap { Range($0.range, in: plain).flatMap { CellValue.decimalComma(of: String(plain[$0])) } }
     }
 
     private static func languageUsesComma(_ blocks: [MarkdownBlock]) -> Bool? {

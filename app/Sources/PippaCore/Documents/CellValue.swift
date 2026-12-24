@@ -23,22 +23,25 @@ public enum CellValue: Equatable, Sendable {
     public static var regionUsesDecimalComma: Bool { Locale.current.decimalSeparator == "," }
 
     /// One cell on its own (`column` with just this one).
-    public static func parse(_ raw: String, decimalComma: Bool = regionUsesDecimalComma) -> CellValue {
+    public static func parse(_ raw: String, decimalComma: Bool? = nil) -> CellValue {
         column([raw], decimalComma: decimalComma)[0]
     }
 
+    /// A number in one of the two ways to write it: enough to set it flush right, or to keep its sign.
+    static func isNumber(_ raw: String) -> Bool { [true, false].contains { parse(raw, decimalComma: $0).isNumber } }
+
     /// A column's cells, read with one convention. Only cells that are a number as a whole (sign, currency or percent)
     /// say which: the one, German or English, that explains every one of them; with neither, the column stays text.
-    /// Where both would do, "$" or "£" before a number means English, otherwise `decimalComma` decides: what the text around
-    /// it says (`NumberConvention`), or the region. `nil`: nobody knows, and the column stays text.
+    /// Where both would do, a cell counts only if both read the same, or if its mark groups thousands in the language
+    /// around it (`decimalComma`; `nil`: nobody knows). `hasUnit`: a unit was taken off each cell.
     /// When in doubt a cell stays text: a wrong number is worse than a text cell.
-    public static func column(_ raws: [String], decimalComma region: Bool? = regionUsesDecimalComma) -> [CellValue] {
+    public static func column(_ raws: [String], decimalComma language: Bool? = nil, hasUnit: Bool = false) -> [CellValue] {
         var result = raws.map { CellValue.text($0) }
         var numbers: [(index: Int, cell: Written, german: Reading?, english: Reading?)] = []
         for (index, raw) in raws.enumerated() {
             let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             if let day = isoDay(text) ?? germanDay(text) { result[index] = .date(day); continue }
-            guard let cell = written(text) else { continue }
+            guard let cell = written(text, hasUnit: hasUnit) else { continue }
             let german = read(cell, comma: true), english = read(cell, comma: false)
             if german != nil || english != nil { numbers.append((index, cell, german, english)) }
         }
@@ -49,35 +52,25 @@ public enum CellValue: Equatable, Sendable {
                 && !(found.contains { $0.fraction.count == 3 && $0.whole != "0" } && found.contains { (1...2).contains($0.fraction.count) })
         }
         let german = explains(numbers.map(\.german)), english = explains(numbers.map(\.english))
-        let comma: Bool
-        switch (german, english) {
-        case (false, false): return result
-        case (true, false): comma = true
-        case (false, true): comma = false
-        case (true, true):
-            if numbers.contains(where: { ["$", "£"].contains($0.cell.leadingCurrency) }) { comma = false }
-            else if let region { comma = region }
-            else if numbers.allSatisfy({ $0.german == $0.english }) { comma = false }
-            else { return result }
-        }
+        guard german || english else { return result }
+        let isProven = german != english, comma = isProven ? german : language
         // A mark only one convention explains: the column itself says how it writes.
         let shown = numbers.contains { ($0.german == nil) != ($0.english == nil) && ($0.german ?? $0.english)!.fraction.count < 4 }
         for number in numbers {
-            guard let reading = comma ? number.german : number.english else { continue }
+            guard let reading = comma == false ? number.english : number.german,
+                  isProven || number.german == number.english || (comma != nil && reading.grouped) else { continue }
             // "1.0856" where the comma is the decimal mark may be a section or a version.
-            if reading.fraction.count >= 4, reading.whole != "0", comma != region, !shown { continue }
+            if reading.fraction.count >= 4, reading.whole != "0", comma != language, !shown { continue }
             if let value = value(number.cell, reading) { result[number.index] = value }
         }
         return result
     }
 
-    /// What a cell says about how its text writes numbers, where it reads only one way. `isForeign`: dollars and pounds are
-    /// written the English way in any text and say nothing about the rest of it.
-    static func convention(of raw: String) -> (comma: Bool, isAmount: Bool, isForeign: Bool)? {
-        guard let cell = written(raw.trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
+    /// Whether a cell that reads only one way has a decimal comma.
+    static func decimalComma(of raw: String, hasUnit: Bool = false) -> Bool? {
+        guard let cell = written(raw.trimmingCharacters(in: .whitespacesAndNewlines), hasUnit: hasUnit) else { return nil }
         let german = read(cell, comma: true), english = read(cell, comma: false)
-        guard (german == nil) != (english == nil), (german ?? english)!.fraction.count < 4 else { return nil }
-        return (german != nil, cell.currency != nil || cell.percent, ["$", "£"].contains(cell.leadingCurrency))
+        return (german == nil) != (english == nil) && (german ?? english)!.fraction.count < 4 ? german != nil : nil
     }
 
     /// A cell that is shaped like a number, before any convention reads its marks.
@@ -85,7 +78,8 @@ public enum CellValue: Equatable, Sendable {
         var body: String
         var negative = false, percent = false
         var currency: String?
-        var leadingCurrency: String?
+        /// A currency, a per cent sign or a unit says that this is an amount and no name made of digits.
+        var isAmount = false
         /// "+49…" is a phone number; "+5 €" and "+2,5" are amounts.
         var plus = false
     }
@@ -95,7 +89,7 @@ public enum CellValue: Equatable, Sendable {
         var grouped: Bool
     }
 
-    private static func written(_ text: String) -> Written? {
+    private static func written(_ text: String, hasUnit: Bool) -> Written? {
         var body = text.replacingOccurrences(of: "\u{00A0}", with: " ").replacingOccurrences(of: "\u{202F}", with: " ")
         body = body.replacingOccurrences(of: "\u{2212}", with: "-")
         var cell = Written(body: "")
@@ -111,24 +105,24 @@ public enum CellValue: Equatable, Sendable {
         if body.hasSuffix("%") { cell.percent = true; body = String(body.dropLast()) }
         else {
             for (mark, symbol) in currencies.sorted(by: { $0.key.count > $1.key.count }) {
-                if body.hasPrefix(mark) { cell.currency = symbol; cell.leadingCurrency = symbol; body = String(body.dropFirst(mark.count)); break }
+                if body.hasPrefix(mark) { cell.currency = symbol; body = String(body.dropFirst(mark.count)); break }
                 if body.hasSuffix(mark) { cell.currency = symbol; body = String(body.dropLast(mark.count)); break }
             }
         }
+        cell.isAmount = hasUnit || cell.percent || cell.currency != nil
         if !cell.negative, !cell.plus { sign() }
         body = body.trimmingCharacters(in: .whitespaces)
         if body.hasSuffix("-"), !cell.negative { cell.negative = true; body = String(body.dropLast()).trimmingCharacters(in: .whitespaces) }
         if bracketed {
             // Accounting writes a negative amount so; a bare "(3)" is a footnote.
-            guard !cell.negative, !cell.plus, cell.currency != nil || body.contains(",") || body.contains(".") else { return nil }
+            guard !cell.negative, !cell.plus, cell.isAmount || body.contains(",") || body.contains(".") else { return nil }
             cell.negative = true
         }
         guard body.first?.isNumber == true, body.last?.isNumber == true,
               body.allSatisfy({ $0.isASCII && $0.isNumber || ".,' ".contains($0) }) else { return nil }
-        if cell.plus, cell.currency == nil, !cell.percent, !body.contains(","), !body.contains(".") { return nil }
+        if cell.plus, !cell.isAmount, !body.contains(","), !body.contains(".") { return nil }
         // "12.2026" is a month and a year, not an amount.
-        if cell.currency == nil, !cell.percent,
-           body.range(of: #"^(0?[1-9]|1[0-2])[.,](19|20)[0-9][0-9]$"#, options: .regularExpression) != nil { return nil }
+        if !cell.isAmount, body.range(of: #"^(0?[1-9]|1[0-2])[.,](19|20)[0-9][0-9]$"#, options: .regularExpression) != nil { return nil }
         cell.body = body
         return cell
     }
@@ -150,11 +144,13 @@ public enum CellValue: Equatable, Sendable {
                   groups.dropFirst().allSatisfy({ $0.count == 3 }) else { return nil }
         }
         let whole = groups.joined()
+        // Money never has three decimals: "1.200 €" and "€1,200" are thousands in any language.
+        if cell.currency != nil, fraction.count == 3 { return nil }
         // Leading zeros (postcodes, account parts) and long digit runs (IBAN, order numbers) are names, not amounts.
         if whole.isEmpty || (whole.count > 1 && whole.hasPrefix("0")) || whole.count + fraction.count > 15 { return nil }
         // Spaces group digits in tax, phone and account numbers as much as in amounts: only a unit or decimals say
         // which. The same for more groups than any everyday amount has.
-        if !marks.isEmpty, cell.currency == nil, !cell.percent, fraction.isEmpty,
+        if !marks.isEmpty, !cell.isAmount, fraction.isEmpty,
            marks.first == " " || marks.first == "'" || whole.count > 9 { return nil }
         return Reading(whole: whole, fraction: fraction, grouped: !marks.isEmpty)
     }

@@ -73,7 +73,7 @@ struct ArtifactExport {
     private var blocks: [MarkdownBlock]
     private var table: DocumentTable?
     /// How the numbers in it are written.
-    private var decimalComma: Bool? = CellValue.regionUsesDecimalComma
+    private var decimalComma: Bool?
     private var artifact: Artifact?
 
     static func formats(_ kind: Kind) -> [Format] {

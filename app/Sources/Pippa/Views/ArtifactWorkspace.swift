@@ -12,6 +12,7 @@ struct ArtifactWorkspace: View {
     private let zoomState = State(initialValue: ArtifactZoom())
     private let sourceState = State(initialValue: false)
     private let copiedState = State(initialValue: false)
+    private let stillState = State(initialValue: false)
 
     var body: some View {
         if let entry = library.entry(id, in: conversation),
@@ -137,8 +138,10 @@ struct ArtifactWorkspace: View {
             if sourceState.wrappedValue {
                 ArtifactSource(artifact: artifact)
             } else {
-                ArtifactWebView(artifact: artifact, height: .constant(0), zoom: zoomState.wrappedValue)
+                ArtifactWebView(artifact: artifact, height: .constant(0), zoom: zoomState.wrappedValue, isStill: stillState.projectedValue)
                     .id(artifact.source)
+                    .onChange(of: artifact.source) { stillState.wrappedValue = false }
+                    .safeAreaInset(edge: .top, spacing: 0) { if stillState.wrappedValue { StillNote() } }
                     .overlay(alignment: .bottom) { ZoomBar(zoom: zoomState.wrappedValue).padding(.bottom, Space.l) }
             }
         case .table(let table):

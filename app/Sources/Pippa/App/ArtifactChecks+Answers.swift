@@ -210,4 +210,41 @@ extension ArtifactChecks {
             }
         }
     }
+
+    /// A long table stands in the panel while the person types and Pippa writes the next answer: it is read once, and again
+    /// only when its answer changed.
+    static func reading(_ check: Check) async {
+        Snapshots.reset()
+        let chat = ChatModel.shared, library = ArtifactLibrary.shared
+        let rows = (0..<5_000).map { "| Posten \($0) | \($0 % 900 + 1),50 € | \($0 % 40) kg |" }.joined(separator: "\n")
+        let big = ChatMessage(role: .assistant, text: "Das sind die Posten der Rechnung vom Umzug.\n\n| Posten | Betrag | Gewicht |\n|---|---:|---:|\n\(rows)"), next = ChatMessage(role: .assistant, text: "Neu")
+        chat.showSample([Conversation(id: "big", title: "Big", updated: Date(), messages: [ChatMessage(role: .user, text: "Frage"), big, ChatMessage(role: .user, text: "Neu"), next])],
+                        current: "big", answering: true, writing: true)
+        let stage = SidePanelChecks.Stage(), version = ArtifactLibrary.Version(message: big.id, block: 1)
+        var read = 0
+        defer { stage.close(); RenderedTable.readForCheck = nil; Snapshots.reset() }
+        library.open(version, in: chat)
+        library.table(version).column = 1
+        _ = await stage.holds { stage.columns.panel > 0 }
+        RenderedTable.readForCheck = { read += 1 }
+        func time(_ change: (Int) -> Void) async -> (read: Int, each: Double) {
+            read = 0
+            let begun = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+            for step in 0..<100 {
+                change(step)
+                try? await Task.sleep(for: .milliseconds(3))
+                stage.window.contentView?.layoutSubtreeIfNeeded()
+            }
+            return (read, Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - begun) / 1e8)
+        }
+        let words = await time { step in chat.update(next.id, in: "big") { $0.text += " Wort\(step)" } }
+        let keys = await time { _ in chat.draft += "a" }
+        check(words.read == 0, "100 words of the next answer beside a table of 5,000 rows read no number again (\(words.read) times, \(String(format: "%.1f", words.each)) ms each)")
+        check(keys.read == 0, "nor do 100 keystrokes (\(keys.read) times, \(String(format: "%.1f", keys.each)) ms each)")
+        read = 0
+        chat.draft = ""
+        chat.update(big.id, in: "big") { $0.text += "\n| Noch einer | 1,50 € | 2 kg |" }
+        _ = await stage.holds { read > 0 }
+        check(read > 0 && read <= 8, "an answer that changed is read again, once for each place it stands in (\(read))")
+    }
 }

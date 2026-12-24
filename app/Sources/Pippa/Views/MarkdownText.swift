@@ -95,14 +95,17 @@ final class MarkdownRender {
     private var live = false
     private var closed: [RenderedBlock] = []
     private var closedSource: [MarkdownBlock] = []
-    private var decimalComma: Bool? = CellValue.regionUsesDecimalComma
+    private var decimalComma: Bool?
     private var openSource: [MarkdownBlock] = []
     private var open: [RenderedBlock] = []
     private var nextStamp = 0
 
     private var style: MarkdownStyle?
+    /// What came out for this text the last time: a window is drawn far more often than its answers change.
+    private var last: (text: String, live: Bool, blocks: [RenderedBlock])?
 
     func blocks(for text: String, highlights: [String], style: MarkdownStyle, live: Bool) -> [RenderedBlock] {
+        if let last, last.live == live, highlights == self.highlights, last.text == text { return last.blocks }
         self.style = style
         stream.update(text)
         // A tick or a corrected draft changes one block of a finished answer: the others keep what they have.
@@ -129,6 +132,7 @@ final class MarkdownRender {
             open = stream.open.enumerated().map { make($1, id: closed.count + $0, growing: live) }
         }
         if !live { readNumbers() }
+        last = (text, live, closed + open)
         return closed + open
     }
 
@@ -136,6 +140,7 @@ final class MarkdownRender {
     private func readNumbers() {
         let tables = (closed + open).compactMap { block -> RenderedTable? in if case .table(let table) = block.content { table } else { nil } }
         guard !tables.isEmpty else { return }
+        RenderedTable.readForCheck?()
         let comma = NumberConvention.decimalComma(in: stream.blocks)
         guard comma != decimalComma || tables.contains(where: { $0.decimalComma != comma }) else { return }
         decimalComma = comma
