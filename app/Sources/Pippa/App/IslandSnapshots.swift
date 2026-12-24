@@ -15,7 +15,7 @@ enum IslandSnapshots {
         SettingsModel.shared.showForSnapshot(InferenceSettings())
         let chat = ChatModel.shared, setup = SetupModel.shared, island = Island.shared, approvals = Approvals.shared
         setup.showForSnapshot(.ready(adoptedFrom: nil))
-        // Calm notices off: no nudge from this Mac in any scene but the one made for it.
+        // For You off: no nudge from this Mac in any scene but the one made for it.
         ProactivityCoordinator.shared.configureForSnapshot(enabled: false)
         // A presenter without a window: the sample question waits in `Approvals` instead of an alert.
         approvals.present("snapshot")
@@ -364,7 +364,8 @@ enum IslandSnapshots {
 
     /// `tool`: another notch tool shows right of the housing, like tinyStats, in front of the island.
     static func render(notch: Bool, open: Bool, tool: Bool = true, status: IslandStatus, to file: URL) async {
-        let size = NSSize(width: 640, height: open ? 420 : 110)
+        // Tall enough for the longest panel: a real screen has the room, so a cut-off lower edge would be this picture's.
+        let size = NSSize(width: 640, height: open ? 560 : 110)
         let barHeight: CGFloat = notch ? 32 : 24
         let canvas = Canvas(frame: NSRect(origin: .zero, size: size))
         canvas.barHeight = barHeight

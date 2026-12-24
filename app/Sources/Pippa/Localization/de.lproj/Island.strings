@@ -19,7 +19,7 @@
 "Follow-up" = "Nachfassen";
 
 /* Proactive Pippa: For You, routines. */
-"%lld ready in For You" = "%lld bereit in Für dich";
+"%lld ready in For You" = "%lld bereit in „Für dich“";
 "Calendar change" = "Terminänderung";
 "Due reminder" = "Fällige Erinnerung";
 "Routine" = "Routine";
