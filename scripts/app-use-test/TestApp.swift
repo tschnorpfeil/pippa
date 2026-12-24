@@ -11,8 +11,16 @@ final class FalseMenuButton: NSButton {
     override func accessibilityRole() -> NSAccessibility.Role? { .menuButton }
 }
 
+/// A link that is no text in a text view, as many apps draw them.
+final class LinkButton: NSButton {
+    var url: URL?
+    override func accessibilityRole() -> NSAccessibility.Role? { .link }
+    override func accessibilityURL() -> URL? { url }
+}
+
 @MainActor final class Delegate: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSTableViewDataSource, NSTableViewDelegate {
-    var window: NSWindow!, sheet: NSWindow?, popover: NSPopover?
+    var window: NSWindow!, sheet: NSWindow?, popover: NSPopover?, other: NSWindow?
+    let recipient = NSTextField(string: "")
     let amount = NSTextField(string: "12"), message = NSTextField(string: ""), secret = NSSecureTextField(string: "geheim4711")
     let remember = NSButton(checkboxWithTitle: "Erinnern", target: nil, action: nil), format = NSPopUpButton()
     let table = NSTableView(), notes = NSTextView()
@@ -39,7 +47,7 @@ final class FalseMenuButton: NSButton {
     func applicationDidFinishLaunching(_ notification: Notification) {
         let bar = NSMenu()
         let edit = NSMenu(title: "Bearbeiten")
-        for (title, action) in [("Widerrufen", #selector(undoStep(_:))), ("Kopieren", #selector(copyText(_:))), ("Next", #selector(otherMenuItem(_:)))] { edit.addItem(withTitle: title, action: action, keyEquivalent: "").target = self }
+        for (title, action) in [("Widerrufen", #selector(undoStep(_:))), ("Kopieren", #selector(copyText(_:))), ("Alles auswählen", #selector(everything(_:))), ("Next", #selector(otherMenuItem(_:)))] { edit.addItem(withTitle: title, action: action, keyEquivalent: "").target = self }
         for (name, open) in [(NSMenu.didBeginTrackingNotification, true), (NSMenu.didEndTrackingNotification, false)] {
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { _ in MainActor.assumeIsolated { self.menuIsOpen = open } }
         }
@@ -68,7 +76,11 @@ final class FalseMenuButton: NSButton {
         let nameless = NSButton(image: NSImage(size: NSSize(width: 14, height: 14)), target: self, action: #selector(pressed(_:))); nameless.identifier = .init("nameless"); nameless.title = ""; nameless.setAccessibilityLabel("")
         let buttons = NSStackView(views: [button("Aktualisieren", #selector(pressed(_:))), button("Teilen …", #selector(openSheet)), button("Mehr", #selector(openPopover(_:))),
                                           button("Aktion", #selector(pressed(_:)), FalseMenuButton.self), nameless])
-        let stack = NSStackView(views: [amount, message, secret, remember, format, scroll(table, 130), scroll(notes, 80), buttons])
+        let links = NSStackView(views: [("Webseite", "https://example.org/hilfe"), ("Kurzbefehl", "shortcuts://run-shortcut?name=Test")].map { title, url in
+            let link = LinkButton(title: title, target: self, action: #selector(pressed(_:))); link.url = URL(string: url); return link
+        })
+        recipient.setAccessibilityLabel("An"); recipient.widthAnchor.constraint(equalToConstant: 240).isActive = true
+        let stack = NSStackView(views: [amount, message, secret, remember, format, scroll(table, 130), scroll(notes, 80), buttons, links])
         stack.orientation = .vertical; stack.alignment = .leading; stack.edgeInsets = NSEdgeInsets(top: 14, left: 18, bottom: 14, right: 18)
         window = NSWindow(contentRect: NSRect(x: 240, y: 240, width: 480, height: 480), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
         window.title = "Testfenster"; window.isReleasedWhenClosed = false; window.contentView = stack
@@ -97,8 +109,17 @@ final class FalseMenuButton: NSButton {
         case "title": window.title = "Anderes Fenster"
         case "move": window.setFrameOrigin(NSPoint(x: window.frame.minX + 90, y: window.frame.minY + 40))
         case "close": window.orderOut(nil)
+        case "sheet": openSheet()
+        case "recipient": sheet?.makeFirstResponder(nil); recipient.stringValue = "ben@example.org"
+        case "other window":
+            let other = NSWindow(contentRect: NSRect(x: 300, y: 300, width: 260, height: 120), styleMask: [.titled], backing: .buffered, defer: false)
+            other.title = "Zweites Fenster"; other.isReleasedWhenClosed = false; other.level = .floating; self.other = other
+            other.orderFrontRegardless(); other.makeMain()
+        case "hang":
+            // Long enough for one look and one step; the driver hears about it first.
+            say("done hang"); Thread.sleep(forTimeInterval: 3); return
         case "reset":
-            sheet.map { window.endSheet($0) }; sheet = nil; popover?.close(); popover = nil
+            sheet.map { window.endSheet($0) }; sheet = nil; popover?.close(); popover = nil; other?.close(); other = nil; recipient.stringValue = "anna@example.org"
             rows = ["Entwurf", "Rechnung", "Angebot"]; table.reloadData(); remember.state = .off; format.menu?.cancelTracking(); format.selectItem(at: 0); buildMenu(); window.title = "Testfenster"
             amount.stringValue = "12"; message.stringValue = ""; notes.scroll(.zero); window.orderFrontRegardless()
         case "menu?": say("state menu \(menuIsOpen ? "open" : "closed")")
@@ -122,6 +143,7 @@ final class FalseMenuButton: NSButton {
     @objc func menuItem(_ item: NSMenuItem) { say("event menu \(item.title)") }
     @objc(undo:) func undoStep(_ item: NSMenuItem) { say("event undo") }
     @objc(copy:) func copyText(_ item: NSMenuItem) { say("event copy") }
+    @objc(selectAll:) func everything(_ item: NSMenuItem) { say("event select all") }
     @objc func otherMenuItem(_ item: NSMenuItem) { say("event other menu \(item.title)") }
     @objc func messageSent() { say("event sent \(message.stringValue)") }
     @objc func checked() { say("event checkbox \(remember.state == .on ? "on" : "off")") }
@@ -129,9 +151,9 @@ final class FalseMenuButton: NSButton {
     @objc func pressed(_ button: NSButton) { say("event pressed \(button.title.isEmpty ? button.identifier?.rawValue ?? "" : button.title)") }
     @objc func deleteRow(_ button: NSButton) { say("event deleted \(button.identifier?.rawValue ?? "")") }
     @objc func openSheet() {
-        let sheet = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 110), styleMask: [.titled], backing: .buffered, defer: false)
+        let sheet = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 140), styleMask: [.titled], backing: .buffered, defer: false)
         let send = button("Senden", #selector(pressed(_:))); send.keyEquivalent = "\r"
-        let stack = NSStackView(views: [NSTextField(labelWithString: "Dokument teilen?"), NSStackView(views: [button("Next", #selector(pressed(_:))), send])])
+        let stack = NSStackView(views: [NSTextField(labelWithString: "Dokument teilen?"), recipient, NSStackView(views: [button("Next", #selector(pressed(_:))), send])])
         stack.orientation = .vertical; stack.edgeInsets = NSEdgeInsets(top: 14, left: 14, bottom: 14, right: 14)
         sheet.contentView = stack; self.sheet = sheet; window.beginSheet(sheet)
     }

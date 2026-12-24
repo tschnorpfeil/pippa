@@ -127,7 +127,7 @@ public struct AppElement: Sendable, Equatable {
     public var fingerprint: Int?
     /// Where it sits in a table.
     public var place: AppPlace?
-    /// Host of a link that leaves the app.
+    /// Host of the web page a link opens. A link without one is no web page, and she never opens it.
     public var opens: String?
     public var can: Set<AppStepKind>
     public var enabled: Bool
@@ -162,6 +162,8 @@ public struct AppWindowView: Sendable, Equatable {
     }
     public var app: AppUseApp
     public var window: AppHandle
+    /// The sheet in front of the window, or the window itself.
+    public var front: AppHandle
     public var title: String
     public var items: [Item]
     /// The app's menus by name, without the Apple menu.
@@ -169,8 +171,8 @@ public struct AppWindowView: Sendable, Equatable {
     /// Not everything was read: a limit or the time was used up.
     public var clipped: Bool
 
-    public init(app: AppUseApp, window: AppHandle, title: String, items: [Item], menus: [String] = [], clipped: Bool = false) {
-        self.app = app; self.window = window; self.title = title; self.items = items; self.menus = menus; self.clipped = clipped
+    public init(app: AppUseApp, window: AppHandle, front: AppHandle, title: String, items: [Item], menus: [String] = [], clipped: Bool = false) {
+        self.app = app; self.window = window; self.front = front; self.title = title; self.items = items; self.menus = menus; self.clipped = clipped
     }
 
     public var elements: [AppElement] {
@@ -205,6 +207,8 @@ public enum AppUseError: Error, Sendable, Equatable {
     /// macOS no longer lets Pippa use other apps.
     case noAccess
     case noWindow
+    /// The app is there but did not answer in time.
+    case notAnswering
     /// The Mac is locked or shows another person's session: nobody could see or stop a step.
     case locked
     /// The window or element is not the one that was seen.

@@ -57,6 +57,8 @@ public final class SystemAppOperator: AppOperating, @unchecked Sendable {
         guard !isLocked else { throw AppUseError.locked }
         guard AXIsProcessTrusted() else { throw AppUseError.noAccess }
         guard isSame(app) else { throw AppUseError.notOpen }
+        // Asked first: afterwards nothing tells an app that hangs from one without a window.
+        guard AXUIElementCreateApplication(app.pid).answers else { throw AppUseError.notAnswering }
     }
 
     /// Menus answer even behind the lock screen, so this is asked, not noticed. An unreadable session counts as locked.
@@ -80,7 +82,7 @@ public final class SystemAppOperator: AppOperating, @unchecked Sendable {
             guard let window = Self.frontWindow(element) else { throw AppUseError.noWindow }
             let deadline = Date().addingTimeInterval(Self.lookLimit)
             let result = Self.walk(window, stop: { Date() > deadline })
-            return AppWindowView(app: app, window: Self.handle(window), title: Self.title(window), items: result.items,
+            return AppWindowView(app: app, window: Self.handle(window), front: Self.handle(Self.front(of: window)), title: Self.title(window), items: result.items,
                                  menus: Self.menus(element).map(\.title), clipped: result.clipped)
         }
     }
@@ -113,6 +115,11 @@ public final class SystemAppOperator: AppOperating, @unchecked Sendable {
         return front
     }
 
+    /// The window that was seen, with the sheet or without one as it was seen, is where a menu command would go now.
+    private static func isInFront(_ view: AppWindowView, _ app: AXUIElement) -> Bool {
+        frontWindow(app).map { handle($0) == view.window && handle(front(of: $0)) == view.front } ?? false
+    }
+
     private static func title(_ window: AXUIElement) -> String { AppUseText.line(window.value("AXTitle") as? String ?? "", 200) }
 
     private static func isDialog(_ element: AXUIElement) -> Bool {
@@ -132,7 +139,8 @@ public final class SystemAppOperator: AppOperating, @unchecked Sendable {
         // Only the rows on screen: a table may have a hundred thousand.
         if let role = element.value("AXRole") as? String, role == "AXTable" || role == "AXOutline" {
             let rows = element.elements("AXVisibleRows")
-            if !rows.isEmpty { return rows }
+            // What is selected counts also out of sight: a dialog's button takes it along.
+            if !rows.isEmpty { return rows + element.first(20, "AXSelectedRows").filter { row in !rows.contains { CFEqual($0, row) } } }
         }
         return element.elements("AXChildren")
     }
@@ -217,7 +225,10 @@ public final class SystemAppOperator: AppOperating, @unchecked Sendable {
                   Self.title(window) == view.title,
                   // A modal window of the app that opened since then is what the person would see now.
                   !windows.contains(where: { !CFEqual($0, window) && $0.value("AXModal") as? Bool == true }) else { throw AppUseError.stale }
-            if seen.handle == AppUseSession.menuBar { return seen }
+            if seen.handle == AppUseSession.menuBar {
+                guard Self.isInFront(view, app) else { throw AppUseError.stale }
+                return seen
+            }
             // From the element up to the window or sheet in front: still in it?
             let front = Self.front(of: window)
             var path = [try Self.element(seen.handle)]
@@ -320,7 +331,7 @@ public final class SystemAppOperator: AppOperating, @unchecked Sendable {
                 guard case .pick = step, let menu else { throw AppUseError.unsupported }
                 // The very item from the card, still under the very same titles.
                 let now = try Self.find(menu.path, exact: true, in: app)
-                guard now.item.isSame(menu) else { throw AppUseError.stale }
+                guard now.item.isSame(menu), Self.isInFront(view, app) else { throw AppUseError.stale }
                 try hand.press(now.element, "AXPress")
                 return nil
             }
@@ -473,11 +484,23 @@ private extension AXUIElement {
 
     func elements(_ attribute: String) -> [AXUIElement] { value(attribute).flatMap(SystemAccessibilityFrontReader.axElements) ?? [] }
 
+    func first(_ count: Int, _ attribute: String) -> [AXUIElement] {
+        AXUIElementSetMessagingTimeout(self, SystemAppOperator.readTimeout)
+        var values: CFArray?
+        return AXUIElementCopyAttributeValues(self, attribute as CFString, 0, count, &values) == .success ? values as? [AXUIElement] ?? [] : []
+    }
+
     var actions: Set<String> {
         AXUIElementSetMessagingTimeout(self, SystemAppOperator.readTimeout)
         var names: CFArray?
         guard AXUIElementCopyActionNames(self, &names) == .success else { return [] }
         return Set(names as? [String] ?? [])
+    }
+
+    var answers: Bool {
+        AXUIElementSetMessagingTimeout(self, SystemAppOperator.readTimeout)
+        var role: CFTypeRef?
+        return AXUIElementCopyAttributeValue(self, "AXRole" as CFString, &role) != .cannotComplete
     }
 
     func isSettable(_ attribute: String) -> Bool {
