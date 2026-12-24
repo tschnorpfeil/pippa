@@ -323,8 +323,8 @@ public struct PippaMCPTools: Sendable {
             case "mail_read":
                 // Read like the selected mail: same receipt, same reply identity for a draft.
                 outcome = await scopedMail(name, input, context: context); noted = "mail_selected"
-            case "front_read" where input.tabs == true || input.windowIndex != nil || input.tabIndex != nil:
-                let read = await safariTabsRead(windowIndex: input.windowIndex, tabIndex: input.tabIndex, capturedApp: context.front)
+            case "front_read" where input.tabs == true || input.id != nil:
+                let read = await safariTabsRead(id: input.id, capturedApp: context.front)
                 outcome = read.result; noted = read.noted
             case "front_read" where context.front?.bundleID == Integration.mail.bundleIdentifier:
                 outcome = await scopedMail("mail_selected", input, context: context); noted = "mail_selected"

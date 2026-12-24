@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import CryptoKit
 import Foundation
 
 // "Pippa knows the app in front." When the person calls Pippa, the app they were in is remembered before Pippa
@@ -74,6 +75,28 @@ public struct SafariTab: Sendable, Equatable {
         self.title = title
         self.url = url
         self.active = active
+    }
+
+    public var id: String { Self.id(url: url, title: title) }
+
+    /// Safari has no id for a tab, and its place changes with every tab before it. The address and the title together say
+    /// which page it is (an online bank has one address for all of them). The number of new messages in a title ("(3)
+    /// Inbox") may change meanwhile. Short, because the model copies it.
+    public static func id(url: String, title: String) -> String {
+        let steady = title.replacing(/\(\d+\+?\)/, with: "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return String(SHA256.hash(data: Data((url + "\n" + steady).utf8)).hexString.prefix(16))
+    }
+
+    /// Each tab with the id that opens it. Of several that look alike each says which of how many it is ("…-1of2"):
+    /// once one of them is closed nobody can tell which, and none passes for another.
+    public static func listed(_ tabs: [SafariTab]) -> [(id: String, tab: SafariTab)] {
+        let count = Dictionary(grouping: tabs, by: \.id).mapValues(\.count)
+        var seen: [String: Int] = [:]
+        return tabs.map { tab in
+            guard let all = count[tab.id], all > 1 else { return (tab.id, tab) }
+            seen[tab.id, default: 0] += 1
+            return ("\(tab.id)-\(seen[tab.id] ?? 1)of\(all)", tab)
+        }
     }
 }
 
@@ -296,6 +319,13 @@ enum FrontAppScript {
                 set v to text of theTab
                 if v is not missing value then set theText to v as text
             end try
+            -- The tabs can move between these questions: then the text is another tab's.
+            set theLast to ""
+            try
+                set v to URL of theTab
+                if v is not missing value then set theLast to v as text
+            end try
+            if theLast is not theURL then return {}
             return {theName, theURL, theText}
         end tell
     end tabPage

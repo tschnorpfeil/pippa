@@ -66,9 +66,9 @@ final class MentionSources {
                 let end = host.calendar.date(byAdding: .day, value: 14, to: now) ?? now
                 return .ready(try await host.integrations.events(in: DateInterval(start: now, end: end), limit: 80).events
                     .filter { $0.status != .cancelled && !$0.declined }.map { Self.mention($0, host.calendar) })
-            case .reminders: return .ready(try await host.hostData.openReminders(dueBefore: nil, limit: 100).items.map { Self.mention($0, host.calendar) })
+            case .reminders: return .ready(try await host.hostData.openReminders(dueBefore: nil, limit: 100).items.compactMap { Self.mention($0, host.calendar) })
             case .mail: return .ready(try await host.hostData.searchMail("", unread: false, limit: 30).items.compactMap { Self.mention($0) })
-            case .tabs: return .ready(try await host.front.listSafariTabs().compactMap(Self.mention))
+            case .tabs: return .ready(SafariTab.listed(try await host.front.listSafariTabs()).compactMap { Self.mention($0.tab, id: $0.id) })
             }
         } catch {
             UserMessage.record(error, context: "erwaehnung-" + source.rawValue)
@@ -101,25 +101,27 @@ final class MentionSources {
     func people(_ text: String) async -> [Mention] {
         guard case .ready(let sample) = states[.people], text.count >= 2 else { return [] }
         if isSample { return sample }
-        return ((try? await host().contacts.search(query: text, limit: 6)) ?? []).map(Self.mention)
+        return ((try? await host().contacts.search(query: text, limit: 6)) ?? []).compactMap(Self.mention)
     }
 
     func files(_ text: String) async -> [FileNameSearch.Found] { isSample ? [] : await files(text) }
 
     // MARK: What a row stands for
 
+    // Each carries an id of its own, so its reader opens exactly this one. What has none is not offered.
+
     static func mention(_ event: CalendarEvent, _ calendar: Calendar) -> Mention {
         let day = PippaDates.iso(event.start, calendar)
         return Mention(kind: .event, title: event.title, detail: PippaDates.label(event.start, time: !event.allDay),
-                       open: ["tool": "mcp__pippa__calendar_read", "period": "dates", "start": day, "end": day], key: event.id)
+                       open: ["tool": "mcp__pippa__calendar_read", "period": "dates", "start": day, "end": day, "id": event.id], key: event.id)
     }
 
-    static func mention(_ reminder: ReminderItem, _ calendar: Calendar) -> Mention {
-        Mention(kind: .reminder, title: reminder.title, detail: reminder.due.map { PippaDates.label($0, time: reminder.dueHasTime) } ?? reminder.list,
-                open: ["tool": "mcp__pippa__reminders_read"], key: reminder.id ?? "")
+    static func mention(_ reminder: ReminderItem, _ calendar: Calendar) -> Mention? {
+        guard let id = reminder.id, !id.isEmpty else { return nil }
+        return Mention(kind: .reminder, title: reminder.title, detail: reminder.due.map { PippaDates.label($0, time: reminder.dueHasTime) } ?? reminder.list,
+                       open: ["tool": "mcp__pippa__reminders_read", "id": id])
     }
 
-    /// Without an id Pippa's reader could open another mail with the same subject: not offered then.
     static func mention(_ mail: MailHeader) -> Mention? {
         guard let id = mail.messageID.flatMap(MailReplySource.canonicalMessageID) else { return nil }
         let sender = mail.sender.split(separator: "<").first.map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " \"")) } ?? ""
@@ -128,15 +130,18 @@ final class MentionSources {
                        open: ["tool": "mcp__pippa__mail_read", "message_id": id], key: "")
     }
 
-    static func mention(_ person: ContactSummary) -> Mention {
-        Mention(kind: .person, title: person.name, detail: person.organization ?? person.emails.first ?? "",
-                open: ["tool": "mcp__pippa__contacts_search", "query": person.emails.first ?? person.name])
+    static func mention(_ person: ContactSummary) -> Mention? {
+        guard let id = person.id, !id.isEmpty else { return nil }
+        // The reader wants words too, 120 characters at most; the id decides.
+        let words = [person.name, person.organization ?? "", person.emails.first ?? ""].map(Mention.line).first { !$0.isEmpty } ?? id
+        return Mention(kind: .person, title: person.name, detail: person.organization ?? person.emails.first ?? "",
+                       open: ["tool": "mcp__pippa__contacts_search", "query": String(words.prefix(120)), "id": id])
     }
 
-    static func mention(_ tab: SafariTab) -> Mention? {
+    static func mention(_ tab: SafariTab, id: String) -> Mention? {
         guard let url = URL(string: tab.url), let host = url.host(), ["http", "https"].contains(url.scheme ?? "") else { return nil }
         return Mention(kind: .tab, title: tab.title.isEmpty ? host : tab.title, detail: host.hasPrefix("www.") ? String(host.dropFirst(4)) : host,
-                       open: ["tool": "mcp__pippa__front_read", "window_index": String(tab.windowIndex), "tab_index": String(tab.tabIndex)], key: tab.url)
+                       open: ["tool": "mcp__pippa__front_read", "id": id], key: tab.url)
     }
 
     /// Checks and snapshots: nothing is read from this Mac.

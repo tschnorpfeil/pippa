@@ -150,7 +150,6 @@
 "This note is locked in Notes, so Pippa can’t read it." = "This note is locked in Notes, so Pippa can’t read it.";
 "No tabs are open in Safari." = "No tabs are open in Safari.";
 "Safari tabs" = "Safari tabs";
-"That tab isn’t open in Safari. List the open tabs first and try again." = "That tab isn’t open in Safari. List the open tabs first and try again.";
 "To answer this, I need to search your contacts on this Mac – only when you ask, and I don’t change anything." = "To answer this, I need to search your contacts on this Mac – only when you ask, and I don’t change anything.";
 "Pippa may not read your contacts. To change that, open System Settings → Privacy & Security → Contacts and turn on Pippa." = "Pippa may not read your contacts. To change that, open System Settings → Privacy & Security → Contacts and turn on Pippa.";
 "Read Notes: “%@”" = "Read Notes: “%@”";
@@ -159,3 +158,9 @@
 "Searched Contacts for “%@”: %lld found" = "Searched Contacts for “%@”: %lld found";
 "No reply since yesterday" = "No reply since yesterday";
 "No reply for %lld days" = "No reply for %lld days";
+
+/* Something picked with @ that is gone */
+"This appointment is no longer there: it was deleted or moved to another day." = "This appointment is no longer there: it was deleted or moved to another day.";
+"This reminder is no longer there." = "This reminder is no longer there.";
+"This contact is no longer there." = "This contact is no longer there.";
+"This tab is no longer open in Safari, or it shows another page now." = "This tab is no longer open in Safari, or it shows another page now.";

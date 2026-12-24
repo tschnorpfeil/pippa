@@ -150,7 +150,6 @@
 "This note is locked in Notes, so Pippa can’t read it." = "Diese Notiz ist in Notizen gesperrt, deshalb kann Pippa sie nicht lesen.";
 "No tabs are open in Safari." = "In Safari sind keine Tabs offen.";
 "Safari tabs" = "Safari-Tabs";
-"That tab isn’t open in Safari. List the open tabs first and try again." = "Dieser Tab ist in Safari nicht offen. Lass dir zuerst die offenen Tabs anzeigen und versuch es nochmal.";
 "To answer this, I need to search your contacts on this Mac – only when you ask, and I don’t change anything." = "Dafür muss ich deine Kontakte auf diesem Mac durchsuchen – nur wenn du fragst, und ich ändere nichts.";
 "Pippa may not read your contacts. To change that, open System Settings → Privacy & Security → Contacts and turn on Pippa." = "Pippa darf deine Kontakte nicht lesen. Das änderst du in den Systemeinstellungen unter Datenschutz & Sicherheit → Kontakte: dort Pippa einschalten.";
 "Read Notes: “%@”" = "Notiz gelesen: „%@“";
@@ -159,3 +158,9 @@
 "Searched Contacts for “%@”: %lld found" = "In Kontakten nach „%@“ gesucht: %lld gefunden";
 "No reply since yesterday" = "Seit gestern ohne Antwort";
 "No reply for %lld days" = "Seit %lld Tagen ohne Antwort";
+
+/* Something picked with @ that is gone */
+"This appointment is no longer there: it was deleted or moved to another day." = "Diesen Termin gibt es nicht mehr: Er wurde gelöscht oder auf einen anderen Tag verschoben.";
+"This reminder is no longer there." = "Diese Erinnerung gibt es nicht mehr.";
+"This contact is no longer there." = "Diesen Kontakt gibt es nicht mehr.";
+"This tab is no longer open in Safari, or it shows another page now." = "Dieser Tab ist in Safari nicht mehr offen, oder er zeigt jetzt eine andere Seite.";

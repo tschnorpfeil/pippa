@@ -7,7 +7,7 @@ extension PippaMCPTools {
         guard let period = input.period else { return invalid("period is required.") }
         if case .blocked(let reply) = await ensure(.calendar) { return reply }
         let request = CalendarToolRequest(period: period, start: input.start, end: input.end, days: input.days)
-        let reply = await CalendarReader.toolReply(request, from: host.integrations, now: host.now(), calendar: host.calendar)
+        let reply = await CalendarReader.toolReply(request, from: host.integrations, now: host.now(), calendar: host.calendar, id: input.id)
         switch reply.status {
         case .ok:
             guard let payload = reply.payload, var digest = try? JSONSerialization.jsonObject(with: payload) as? [String: Any] else {
@@ -20,6 +20,8 @@ extension PippaMCPTools {
             return result
         case .invalidRange:
             return invalid("This period cannot be read. Use a period from the list, or dates (YYYY-MM-DD) with at most 31 days.")
+        case .gone:
+            return blocked("not_found", L("This appointment is no longer there: it was deleted or moved to another day.", table: "MCP"))
         case .needsAccess: return blocked("needs_access", Self.notYet(.calendar))
         case .denied: return blocked("denied", Self.denied(.calendar), repair: .calendar)
         case .failed: return blocked("failed", CalendarReadResult.failureText)
@@ -34,12 +36,21 @@ extension PippaMCPTools {
         let now = host.now(), cal = host.calendar
         let end = input.days.flatMap { cal.date(byAdding: .day, value: $0, to: cal.startOfDay(for: now)) }
         do {
-            let fetch = try await host.hostData.openReminders(dueBefore: end, limit: 40)
+            let fetch: HostFetch<ReminderItem>
+            if let id = input.id {
+                guard let one = try await host.hostData.reminder(id: id) else {
+                    return blocked("not_found", L("This reminder is no longer there.", table: "MCP"))
+                }
+                fetch = HostFetch(items: [one], total: 1)
+            } else {
+                fetch = try await host.hostData.openReminders(dueBefore: end, limit: 40)
+            }
             let items = fetch.items.map { item -> [String: Any] in
                 var value: [String: Any] = ["title": item.title, "list": item.list]
                 if let id = item.id, !id.isEmpty { value["id"] = id }
                 if let notes = CalendarDigest.oneLine(item.notes.map(Self.compact), max: 200) { value["notes"] = notes }
                 if let priority = item.priority { value["priority"] = priority }
+                if item.completed { value["completed"] = true }
                 if let due = item.due {
                     value["due"] = Self.dateLabel(due, time: item.dueHasTime, calendar: cal)
                     if due < (item.dueHasTime ? now : cal.startOfDay(for: now)) { value["overdue"] = true }
@@ -49,7 +60,8 @@ extension PippaMCPTools {
             var result = Self.bounded(source: "Reminders on this Mac", data: ["reminders": items, "shown": items.count, "total": fetch.total,
                                                                                "truncated": fetch.total > items.count],
                                       next: "If reminders is not empty, the person sees them as a card under your answer: do not list them again; answer in one or two sentences, copying any due date you mention exactly. If the list is empty, there are no open reminders for this period.", structured: true)
-            if !fetch.items.isEmpty {
+            // The card lists open reminders.
+            if fetch.items.contains(where: { !$0.completed }) {
                 result.card = .reminders(ReminderCard(days: input.days, reminders: fetch.items, total: fetch.total, now: now, calendar: cal))
             }
             return result

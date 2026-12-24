@@ -22,6 +22,8 @@ public struct CalendarToolReply: Sendable, Equatable {
         /// Never asked: the app offers the permission (button), never the tool itself.
         case needsAccess = "needs_access"
         case denied, failed
+        /// The one event asked for by its id is not on that day.
+        case gone
         case invalidRange = "invalid_range"
     }
     public var status: Status

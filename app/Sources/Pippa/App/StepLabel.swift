@@ -86,7 +86,7 @@ enum StepLabel {
             let query = detail("query")
             return query.isEmpty ? T("Searching Photos", table: "App") : T("Searching Photos for “%@”", table: "App", query)
         case "front_read":
-            if args["tabs"] as? Bool == true || args["tab_index"] != nil || args["window_index"] != nil {
+            if args["tabs"] as? Bool == true || args["id"] != nil {
                 return T("Reading Safari tabs", table: "App")
             }
             return T("Reading the app in front", table: "App")

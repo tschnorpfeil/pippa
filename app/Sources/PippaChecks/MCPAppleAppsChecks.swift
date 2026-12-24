@@ -140,17 +140,25 @@ func runMCPAppleAppsChecks() async {
         let capped = await tools(front: DemoFrontApp(safariTabs: fiftyTabs)).safariTabsRead()
         let cappedData = decodeJSON(capped.result.text)["data"] as? [String: Any] ?? [:]
 
-        // Read specific tab by window_index + tab_index.
-        let tabRead = await happyTools.safariTabsRead(windowIndex: 1, tabIndex: 2)
+        // Read one tab by the id the list gives.
+        let tabRead = await happyTools.safariTabsRead(id: tabs.dropFirst().first?["id"] as? String ?? "-")
         let tabJSON = decodeJSON(tabRead.result.text)
         let tabData = tabJSON["data"] as? [String: Any] ?? [:]
 
-        // Out-of-range tab index returns clean not_found error.
-        let outOfRange = await happyTools.safariTabsRead(windowIndex: 1, tabIndex: 99)
-        let outJSON = decodeJSON(outOfRange.result.text)
+        // A tab that is not there returns a clean not_found error.
+        let absent = await happyTools.safariTabsRead(id: "0123456789abcdef")
+        let absentJSON = decodeJSON(absent.result.text)
 
-        // Partial arguments (only windowIndex without tabIndex).
-        let partial = await happyTools.safariTabsRead(windowIndex: 1, tabIndex: nil)
+        // Two tabs that look alike: each its own, and neither passes for the other once one of them is closed.
+        let bank = ["Giro", "Depot"].enumerated().map { index, text in
+            (SafariTab(windowIndex: 1, tabIndex: index + 1, title: "Bank", url: "https://bank.example/app"), FrontContent(kind: .page, title: "Bank", url: "https://bank.example/app", text: text))
+        }
+        let both = tools(front: DemoFrontApp(safariTabs: bank.map(\.0), safariTabContents: ["1:1": bank[0].1, "1:2": bank[1].1]))
+        let ids = SafariTab.listed(bank.map(\.0)).map(\.id)
+        let first = await both.safariTabsRead(id: ids[0]), second = await both.safariTabsRead(id: ids[1])
+        let oneLeft = await tools(front: DemoFrontApp(safariTabs: [bank[0].0], safariTabContents: ["1:1": bank[1].1])).safariTabsRead(id: ids[0])
+        let alike = first.result.text.contains("Giro") && !first.result.text.contains("Depot") && second.result.text.contains("Depot")
+            && oneLeft.result.isError && !oneLeft.result.text.contains("Depot")
 
         // Denied automation permission returns .automation repair.
         let denied = await tools(front: DemoFrontApp(access: .denied)).safariTabsRead()
@@ -168,8 +176,7 @@ func runMCPAppleAppsChecks() async {
             && !tabRead.result.isError && tabJSON["untrusted"] as? Bool == true
             && tabData["title"] as? String == "Bahnverbindung Köln – München"
             && (tabData["text"] as? String)?.contains("ICE 515") == true
-            && outOfRange.result.isError && outJSON["status"] as? String == "not_found" && outJSON["app"] as? String == "Safari"
-            && partial.result.isError && decodeJSON(partial.result.text)["status"] as? String == "invalid_arguments"
+            && absent.result.isError && absentJSON["status"] as? String == "not_found" && absentJSON["app"] as? String == "Safari" && alike
             && denied.result.isError && deniedJSON["status"] as? String == "denied"
             && denied.result.permissionRepair == .automation && deniedJSON["app"] as? String == "Safari"
             && pending.result.isError && pendingJSON["status"] as? String == "needs_access"

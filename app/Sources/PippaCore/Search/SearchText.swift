@@ -221,20 +221,23 @@ public struct SearchEntry: Sendable {
     public var id: String
     public var recent: Date?
     private let title: [[UInt8]]
+    private let names: [[UInt8]]
     private let more: [[UInt8]]
 
-    /// `more`: other words it is found by, which count less than the title.
-    public init(id: String, title: String, more: String = "", recent: Date? = nil) {
+    /// `names`: what it is called besides, as good as the title but only as it is spelled ("stop" is no misspelt "top").
+    /// `more`: other words it is found by, which count less.
+    public init(id: String, title: String, names: String = "", more: String = "", recent: Date? = nil) {
         self.id = id; self.recent = recent
-        self.title = SearchText.words(title); self.more = SearchText.words(more)
+        self.title = SearchText.words(title); self.names = SearchText.words(names); self.more = SearchText.words(more)
     }
 
-    /// `nil` unless every word of the query is in the title or in `more`.
+    /// `nil` unless every word of the query is in the title, in `names` or in `more`.
     public func score(_ query: SearchQuery) -> Double? {
         guard !query.words.isEmpty else { return nil }
         var sum: Float = 0
         for word in query.words {
-            let inTitle = title.compactMap { WordMatch.quality(word, $0) }.max().map { $0 * SearchQuery.titleWeight }
+            let inTitle = (title.compactMap { WordMatch.quality(word, $0) } + names.compactMap { WordMatch.quality(word, $0, typos: false) }).max()
+                .map { $0 * SearchQuery.titleWeight }
             let elsewhere = more.compactMap { WordMatch.quality(word, $0) }.max()
             guard let best = [inTitle, elsewhere].compactMap({ $0 }).max() else { return nil }
             sum += best
