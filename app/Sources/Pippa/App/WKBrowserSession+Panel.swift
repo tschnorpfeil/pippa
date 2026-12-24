@@ -55,7 +55,7 @@ extension ChatModel {
     /// "Ask About This Page": only the site's name goes into the message field. The page's title and text stay where they
     /// are; the AI reads the page itself, marked as a stranger's words.
     func askAboutPage(_ site: String) {
-        let lead = T("About the page on %@ in the browser: ", table: "Browser", site)
+        let lead = T("About the page on %@ in the browser: ", table: "Browser", Vault.shared.cleanPage([site])[0])
         if !draft.hasPrefix(lead) { draft = lead + draft }
         composerFocus += 1
     }

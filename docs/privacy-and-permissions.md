@@ -238,7 +238,9 @@ Pippa fills them into a field of a website when you ask her to.
 - **What the AI gets.** The names of your entries, together with a page that has fields. To fill one in it writes the name, and
   the app types the rest. Choose names that give nothing away. A name with a long number in it is refused.
 - **What you see first.** One card shows the entry's name, its last four characters or first letters, the website and the field.
-  Nothing is typed before you say yes. Each yes counts once.
+  Nothing is typed before you say yes. Each yes counts once: "Allow on … for This Answer" never covers the Vault, and Pippa
+  asks again about the page's other steps once something from it is filled in. It is no yes to sending: the click on the form's
+  button asks on a card of its own.
 - **When she refuses.** The field changed or moved out of sight while you read the card; the form sends to another website; it is
   a search field. This protects you from mistakes, not from a dishonest website: it gets what you say yes to. Entries of the
   Vault go into no address, search, file, mail or other tool.

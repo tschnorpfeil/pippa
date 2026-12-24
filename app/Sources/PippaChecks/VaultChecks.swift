@@ -378,8 +378,9 @@ func runVaultChecks() async {
         await w.browse(["action": "open", "url": address])
         await w.browse(["action": "form", "fields": [["ref": "@e1", "text": "{{vault:Name}}"], ["ref": "@e2", "text": "IBAN: {{ vault: iban }}"], ["ref": "@e3", "text": "Miete"]], "submit": "@e4"])
         let message = w.vaultCards.first?.message ?? ""
-        return w.typed == [["Erika Beispiel", "IBAN: " + iban, "Miete"]] && w.unlock.asked.value.count == 1
-            && message.contains("E••• B•••") && !message.contains("Erika") && message.contains("Miete") && message.contains("“Weiter”")
+        let sends = w.browser.actions.contains { if case .form(_, .some, _) = $0 { true } else { false } }
+        return w.typed == [["Erika Beispiel", "IBAN: " + iban, "Miete"]] && w.unlock.asked.value.count == 1 && !sends && !message.contains("Weiter")
+            && message.contains("E••• B•••") && !message.contains("Erika") && message.contains("Miete")
             && message.contains(L("Pippa hides the complete number of %@ from the AI. It may read %@ once the website shows it.", table: "Vault", "“IBAN”", "“Name”"))
     }
 

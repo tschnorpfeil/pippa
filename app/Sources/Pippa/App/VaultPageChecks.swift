@@ -22,6 +22,23 @@ extension BrowserChecks {
             """)
         case "/opener": return .html(form + "<button onclick=\"window.open('/window', 'w')\">Fenster öffnen</button>", title: "Hauptseite")
         case "/window": return .html(form.replacingOccurrences(of: "IBAN", with: "IBAN im Fenster"), title: "Fenster")
+        // Saves by itself what is typed, a moment later, as many forms do; a part of it is behind a tab, and one button is only a script.
+        case "/saves": return .html("""
+            <div role=tablist><button role=tab aria-selected=true>Privat</button><button role=tab aria-selected=false onclick="part.textContent = 'Für Firmen'">Firma</button></div><p id=part></p>
+            <form action=/pay method=post><p><label>Name <input name=name></label></p><p><label>Anschrift <input name=address></label></p>
+            <p><label for=iban>IBAN</label> <input id=iban name=iban type=text style='width:300px;height:30px'></p><p><button>Weiter</button></p></form><div role=button tabindex=0 onclick="save()">Fertig</div>
+            <script>const save = () => fetch('/saved', { method: 'POST', body: iban.value }).catch(() => {}); let later; document.addEventListener('input', () => { clearTimeout(later); later = setTimeout(save, 400) })</script>
+            """)
+        // Ways of a page to say the number on the way out of it.
+        case "/ways": return .html(form + """
+            <div role=tablist><button role=tab aria-selected=true>Eins</button><button role=tab aria-selected=false onclick="fetch('/found?' + iban.value).catch(() => {})">Laden</button></div>
+            <button onclick="location.href = 'http://bank.example.net/' + iban.value">Wechseln</button><button onclick="location.href = '/moved?' + iban.value">Umleiten</button>
+            <button onclick="window.open('/window?' + iban.value, 'w')">Fenster</button><a href="/file" download>Datei</a>
+            <button onclick="document.title = iban.value; iban.setAttribute('aria-label', iban.value); setTimeout(() => { for (;;) {} }, 50)">Hängen</button>
+            """)
+        case let path where path.hasPrefix("/moved?"): return .redirect("http://bank.example.net/" + path.dropFirst(7))
+        case let path where path.hasPrefix("/window?"): return .html("<h1>Konto \(path.dropFirst(8))</h1><button>\(ibanInGroups)</button>", title: ibanInGroups)
+        case "/file": return .file("Auszug-\(iban).pdf", "x")
         case "/pay": return .html("<h1>Danke</h1><p>Abbuchung von \(ibanInGroups), endet auf 3000.</p>", title: "Danke \(iban)")
         default: return .html(form + "<p>Sonst nichts.</p>")
         }
@@ -32,6 +49,9 @@ extension BrowserChecks {
         defer { lab.stop() }
         let vault = Vault(store: MemoryVaultStore(), unlock: NothingToUnlock())
         guard (try? vault.save(label: "IBAN", kind: .iban, value: iban)) != nil else { return [(false, "vault: a made-up entry is saved")] }
+        // The names of files are cleaned with the app's own Vault, which in a check is one in memory.
+        guard CheckHome.isActive, let own = try? Vault.shared.save(label: "IBAN", kind: .iban, value: iban) else { return [(false, "vault: a made-up entry is saved")] }
+        defer { try? Vault.shared.delete(own.id) }
         func world(_ name: String) -> BrowserLabWorld { BrowserLabWorld(lab, files: folder.appendingPathComponent(name), vault: vault) }
         func said(_ isRight: Bool, _ name: String, _ detail: String) -> (Bool, String) { if !isRight { print("  \(name): \(detail.prefix(900))") }; return (isRight, name) }
         func holds(_ text: String) -> Bool { text.filter { $0.isLetter || $0.isNumber }.contains(iban) }
@@ -52,12 +72,75 @@ extension BrowserChecks {
         }
         group {
             let w = world("send"), page = await w.open("http://shop.example.org/")
-            let sent = await w.browse(["action": "form", "fields": [["ref": page.ref("IBAN"), "text": "{{vault:IBAN}}"]], "submit": page.ref("Weiter")])
+            let typed = await w.browse(["action": "form", "fields": [["ref": page.ref("IBAN"), "text": "{{vault:IBAN}}"]], "submit": page.ref("Weiter")])
+            try? await Task.sleep(for: .milliseconds(300))
+            let early = lab.got("POST shop.example.org/pay"), sent = await w.click("Weiter")
             for _ in 0..<60 where lab.got("POST shop.example.org/pay") == 0 { try? await Task.sleep(for: .milliseconds(50)) }
             let after = await w.browse(["action": "snapshot"])
             let body = lab.requests.first { $0.path == "/pay" }?.body
-            return said(sent.done && body == "iban=" + iban && w.asked == ["open", "vault"] && after.text.contains("endet auf 3000") && !holds(sent.text + after.text),
-                        "vault: a form with one yes sends the number to the site; the AI reads the next page without it, and its last digits", "\(body ?? "nil") \(sent.text) \(after.text)")
+            return said(typed.done && early == 0 && sent.done && body == "iban=" + iban && w.asked == ["open", "vault", "click"] && after.text.contains("endet auf 3000") && !holds(sent.text + after.text),
+                        "vault: the yes to filling in sends nothing, whatever the AI asked for; after a second one the site has the number, and the AI reads the next page without it, but its last digits", "\(w.asked) \(early) \(body ?? "nil") \(typed.text) \(sent.text) \(after.text)")
+        }
+        func fields(_ page: BrowserLabWorld.Result) -> [String: Any] {
+            ["action": "form", "fields": [["ref": page.ref("Name"), "text": "Erika Beispiel"], ["ref": page.ref("Anschrift"), "text": "Musterweg 1"], ["ref": page.ref("IBAN"), "text": "{{vault:IBAN}}"]]]
+        }
+        for (name, opensTab) in [("saves", false), ("saves-held", true)] {
+            group {
+                // Name, address and IBAN, then stop: one card, also on a page that can only read since a covered click.
+                let w = world(name), page = await w.open("http://shop.example.org/saves")
+                if opensTab { await w.click("Firma") }
+                let before = w.asked, filled = await w.browse(fields(opensTab ? await w.browse(["action": "snapshot"]) : page))
+                try? await Task.sleep(for: .milliseconds(900))
+                let after = await w.browse(["action": "snapshot"])
+                let typed = await w.script("Array.from(document.querySelectorAll('input')).map((i) => i.value).join('|')") as? String
+                return said(before == (opensTab ? ["open", "site"] : ["open"]) && filled.done && w.asked == before + ["vault"] && typed == "Erika Beispiel|Musterweg 1|" + iban && filled.json["filled"] != nil && filled.json["stopped"] == nil
+                            && !holds(filled.text + after.text), "vault: name, address and number on a page that saves by itself\(opensTab ? " and can only read" : "") cost one card", "\(w.asked) \(typed ?? "nil") \(filled.text)")
+            }
+        }
+        group {
+            // "Allow on … for This Answer" covers no filling in, and ends with it.
+            let w = world("longer")
+            w.all = .forThisAnswer
+            var page = await w.open("http://shop.example.org/saves")
+            await w.browse(["action": "fill", "ref": page.ref("Name"), "text": "Erika"])
+            page = await w.browse(["action": "snapshot"])
+            await w.browse(["action": "fill", "ref": page.ref("Anschrift"), "text": "Musterweg 1"])
+            let free = w.asked, offers = w.offers
+            w.all = .once
+            page = await w.browse(["action": "snapshot"])
+            let filled = await w.browse(["action": "fill", "ref": page.ref("IBAN"), "text": "{{vault:IBAN}}"]), asked = w.asked, offered = w.offers
+            await w.click("Fertig")
+            return said(free == ["open", "fill"] && offers == 1 && filled.done && asked == ["open", "fill", "vault"] && offered == 1 && w.asked == asked + ["click"],
+                        "vault: the yes for everything on a site covers no filling in, its card offers none, and the next click asks again", "\(free) \(asked) \(w.asked) \(offers) \(offered) \(filled.text)")
+        }
+        // Every way out of a page that holds the number: what the AI gets, and what the notes and the journal keep.
+        for (kind, button, answers) in [("load-no", "Laden", false), ("load-yes", "Laden", true), ("host-no", "Wechseln", false), ("host-yes", "Wechseln", true), ("redirect-no", "Umleiten", false), ("redirect-yes", "Umleiten", true),
+                                        ("window", "Fenster", true), ("file", "Datei", true), ("hangs", "Hängen", true)] {
+            group {
+                let w = world("ways-" + kind), page = await w.open("http://shop.example.org/ways")
+                var texts = [await w.browse(["action": "fill", "ref": page.ref("IBAN"), "text": "{{vault:IBAN}}"]).text]
+                let typed = await w.script(value) as? String == iban
+                if kind == "hangs" { w.pool.scriptLimit = .milliseconds(1500); w.pool.answerLimit = .milliseconds(400) }
+                w.whileAsking = { [weak w] in if let kind = w?.cards.last?.kind { w?.yes = answers || kind == "click" && button != "Laden" } }
+                w.site = .forThisAnswer
+                // From the second covered click on the page is held, and asks for what it wanted to load.
+                if button == "Laden" { await w.click("Eins") }
+                let step = await w.click(button)
+                texts.append(step.text)
+                for next in [["action": "snapshot"], ["action": "read"], ["action": "scroll"], ["action": "wait", "text": "Konto"], ["action": "back"]] { texts.append(await w.browse(next).text) }
+                let notes = w.notes.take().map { "\($0)" }.joined(), rows = (try? await w.journal?.runActions(run: w.turn.id)) ?? [], kept = rows.map { "\($0)" }.joined()
+                let reached = switch kind {
+                case "load-no": w.asked == ["open", "vault", "site", "click"] && step.status == "cancelled"
+                case "load-yes": w.asked == ["open", "vault", "site", "click"] && lab.got("GET shop.example.org/found?" + iban) > 0
+                case "host-no", "redirect-no": w.asked.last == "goto" && step.status == "cancelled"
+                case "window": texts.dropFirst().joined().contains("Konto [private]")
+                case "file": step.text.contains("Auszug-[private]") && w.asked.contains("save")
+                case "hangs": step.status == "failed"
+                default: step.done && w.asked.contains("goto")
+                }
+                return said(typed && reached && !holds(texts.joined()) && !holds(notes) && !holds(kept),
+                            "vault: on the way out of a page (\(kind)) neither the AI nor the notes and the journal get the number", "\(typed) \(reached) \(holds(texts.joined())) \(holds(notes)) \(holds(kept)) \(w.asked) \(step.text)")
+            }
         }
 
         /// What a page does while the card is open.

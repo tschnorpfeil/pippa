@@ -278,7 +278,8 @@ so listing reads no value). Two rules, each in one place:
   anywhere else it is refused. `Vault+Browse.swift` shows one card and unlocks once per answer (`VaultUnlocking`). Only then does it read
   the value. Right before typing, the page script checks that the field is the one on the card and in sight
   (`BrowserFormField.isPrivate`, `isInSight` in `WKBrowserSession.actionScript`). The names come with a page that has fields (`vault`),
-  so the tool list did not grow.
+  so the tool list did not grow. The card offers no longer yes and none covers it. After the filling "Allow on <host> for This
+  Answer" is over. A `submit` in the same call is not pressed: `filled` tells the AI that the button is a step of its own.
 
 Checks, picture runs and `PIPPA_DEMO=1` use a Vault in memory and never reach the Keychain or Touch ID (`Vault.shared`).
 

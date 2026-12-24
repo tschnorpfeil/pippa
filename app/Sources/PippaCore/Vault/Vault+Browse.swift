@@ -2,7 +2,9 @@ import Foundation
 
 // Filling in from the Vault, the one way a value leaves it. The AI writes `{{vault:Label}}` as the text of a field. One card
 // shows label, masked value, website and field; after the person's yes and Touch ID or the password the app types the value.
-// - The yes belongs to this one step: the values go into it and are not kept, so doing it again asks again.
+// - The yes belongs to this one step: the values go into it and are not kept, so doing it again asks again. No longer yes for a
+//   site covers it, and one that covered everything on the page ends with it.
+// - It is a yes to filling in, none to sending: a `submit` in the same call is left to a step, and a card, of its own.
 // - The field is on the page itself (`browse` sees no frames), and its form sends to the page's own host.
 // - The page checks once more, right before typing, that the field is the same and in sight
 //   (`BrowserFormField.isPrivate`, WKBrowserSession.actionScript).
@@ -41,7 +43,7 @@ extension Vault {
 extension PippaMCPBrowserTool {
     /// What one card asked for. The values are read only after the yes.
     struct VaultFill {
-        let fields: [BrowserFormField], entries: [VaultEntry], submit: String?, site: String
+        let fields: [BrowserFormField], entries: [VaultEntry], site: String
         let title: String, message: String
         /// For the journal: which entries went into which fields, without a mask.
         let record: String
@@ -92,13 +94,10 @@ extension PippaMCPBrowserTool {
             records.append(L("%@ into “%@”", table: "Vault", names.joined(separator: ", "), label))
         }
         var message = L("On %@, from your Vault:", table: "Vault", site) + "\n\n" + lines.joined(separator: "\n")
-        if let submit {
-            if submit.submitsForm, let raw = submit.formAction, !Self.stays(raw, on: page) { throw Self.goesElsewhere }
-            message += "\n\n" + L("Then: %@", table: "Tools", Self.clickPrompt(page: Self.shortHost(site), element: submit).message)
-        }
+        if let submit, submit.submitsForm, let raw = submit.formAction, !Self.stays(raw, on: page) { throw Self.goesElsewhere }
         if page.scheme?.lowercased() != "https" { message += "\n\n" + L("This site isn’t encrypted. Others on the network could read along.", table: "Vault") }
         message += "\n\n" + Self.whatTheAIReads(used.map { entry in (entry.label, (try? host.vault.value(entry.id)).map(entry.kind.isKeptFromAI) ?? false) })
-        return VaultFill(fields: fields.map(\.field), entries: used, submit: submit?.ref, site: site, title: L("May Pippa fill this in?", table: "Vault"),
+        return VaultFill(fields: fields.map(\.field), entries: used, site: site, title: L("May Pippa fill this in?", table: "Vault"),
                          message: message, record: L("On %@: %@", table: "Vault", site, records.joined(separator: "; ")))
     }
 
@@ -137,7 +136,7 @@ extension PippaMCPBrowserTool {
             return filled
         }
         guard let fields else { throw Self.vaultUnreadable }
-        return .form(fields: fields, submit: fill.submit, snapshotId: snapshot)
+        return .form(fields: fields, submit: nil, snapshotId: snapshot)
     }
 
     /// The page is not what the card showed any more.
