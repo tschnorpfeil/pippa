@@ -74,6 +74,16 @@ export function vaultFilter(env: Record<string, string | undefined> = process.en
 	};
 }
 
+/** Pi's own way out, and the placeholder. What it returns belongs into the guarded `fetch`. */
+export function guardVault(pi: any, filter = vaultFilter()): VaultFilter["cleanBody"] | undefined {
+	if (filter) pi.on("before_provider_request", (event: any) => filter.cleanPayload(event?.payload));
+	pi.on("tool_call", (event: any) => {
+		const reason = String(event?.toolName ?? "").startsWith("mcp__pippa__") ? undefined : misplacedVault(event?.input);
+		return reason ? { block: true, reason } : undefined;
+	});
+	return filter?.cleanBody;
+}
+
 /** `{{vault:Name}}` in a tool of this process: it would stand there as it is. */
 export function misplacedVault(input: unknown): string | undefined {
 	if (!/\{\{\s*vault\s*:/i.test(JSON.stringify(input ?? {}))) return undefined;

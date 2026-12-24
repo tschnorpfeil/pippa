@@ -3,9 +3,10 @@
 //
 //   node --experimental-strip-types --test runtime/pippa-tools/vault.test.mjs
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-const { vaultFilter, misplacedVault, WITHHELD } = await import("./vault.ts");
+const { vaultFilter, guardVault, misplacedVault, WITHHELD } = await import("./vault.ts");
 const { guardFetch } = await import("./transport.ts");
 
 const NUMBER = "DE89370400440532013000", token = "ab".repeat(32), url = "http://127.0.0.1:5123/mcp";
@@ -82,27 +83,14 @@ test("a placeholder in a file, a command or a search is refused; in browse the a
 	assert.equal(misplacedVault(undefined), undefined);
 });
 
-test("Pippa's tools install both doors before Pi's first request, also for an online AI, and refuse the placeholder", async () => {
-	const before = { ...process.env }, own = globalThis.fetch;
-	try {
-		for (const extra of [{}, { PIPPA_EGRESS: "online", PIPPA_EGRESS_TOOLS: "ask" }, { PIPPA_READ_ONLY: "1" }]) {
-			const pippa = app();
-			Object.defineProperty(globalThis, "fetch", { value: pippa.send, writable: true, configurable: true });
-			Object.assign(process.env, env, extra);
-			let load;
-			try { load = (await import("./pippa-tools.ts")).default; }
-			catch (error) { if (String(error).includes("pi-coding-agent")) return; throw error; }
-			const handlers = {};
-			load({ on: (name, handler) => { (handlers[name] ??= []).push(handler); }, registerTool() {}, registerCommand() {}, appendEntry() {} });
-			let sent = payload();
-			for (const handler of handlers.before_provider_request) sent = (await handler({ payload: sent })) ?? sent;
-			assert.doesNotMatch(sent.messages[0].content, /DE89/, JSON.stringify(extra));
-			const block = handlers.tool_call.map((handler) => handler({ toolName: "write", input: { path: "a", content: "{{vault:IBAN}}" } }, {})).find(Boolean);
-			assert.equal(block?.block, true);
-			for (const name of Object.keys(extra)) delete process.env[name];
-		}
-	} finally {
-		Object.defineProperty(globalThis, "fetch", { value: own, writable: true, configurable: true });
-		for (const name of Object.keys(process.env)) if (!(name in before)) delete process.env[name];
-	}
+test("both doors open with Pippa's tools, before any branch for an online AI or a routine", async () => {
+	const handlers = {}, pippa = app();
+	const cleanBody = guardVault({ on: (name, handler) => { handlers[name] = handler; } }, vaultFilter(env, pippa.send));
+	assert.doesNotMatch((await handlers.before_provider_request({ payload: payload() })).messages[0].content, /DE89/);
+	assert.doesNotMatch(await cleanBody("https://ai.example/", JSON.stringify({ text: NUMBER })), /DE89/);
+	assert.equal(handlers.tool_call({ toolName: "write", input: { content: "{{vault:IBAN}}" } }).block, true);
+	assert.equal(handlers.tool_call({ toolName: "mcp__pippa__browse", input: { text: "{{vault:IBAN}}" } }), undefined);
+	const source = readFileSync(new URL("./pippa-tools.ts", import.meta.url), "utf8");
+	const start = source.indexOf("export default function"), door = source.indexOf("refuseRedirects(globalThis, guardVault(pi));");
+	assert.ok(door > start && door < source.indexOf("const online = egress();"));
 });

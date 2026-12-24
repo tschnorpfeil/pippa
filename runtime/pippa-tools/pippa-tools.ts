@@ -50,7 +50,7 @@ import { registerLocalContextGuard } from "./context-guard.mjs";
 import { blockReason, egress, hideWorkingFolder, onlyAllowedTools, readOnly, readOnlyBlockReason } from "./egress.ts";
 import { assertMovableEntry, checkedFile, fileToolPath, guarded, isProtected, PROTECTED_REASON, protection, toolCallReason } from "./protected.ts";
 import { refuseRedirects } from "./transport.ts";
-import { misplacedVault, vaultFilter } from "./vault.ts";
+import { guardVault } from "./vault.ts";
 
 type ExtensionAPI = any;
 
@@ -73,13 +73,7 @@ export const BUILTIN_DESCRIPTIONS: Record<string, string> = {
 export default function (pi: ExtensionAPI) {
 	// A provider request is never replayed to another address (transport.ts).
 	// Nor does one carry a complete number of the Vault (vault.ts).
-	const vault = vaultFilter();
-	refuseRedirects(globalThis, vault?.cleanBody);
-	if (vault) pi.on("before_provider_request", (event: any) => vault.cleanPayload(event?.payload));
-	pi.on("tool_call", (event: any) => {
-		const reason = String(event?.toolName ?? "").startsWith("mcp__pippa__") ? undefined : misplacedVault(event?.input);
-		return reason ? { block: true, reason } : undefined;
-	});
+	refuseRedirects(globalThis, guardVault(pi));
 	// An online AI answers: only `ask`, every other call blocked, no working-folder path (egress.ts).
 	// If both online egress and read-only mode are set, fail closed and register no tools.
 	const online = egress();
