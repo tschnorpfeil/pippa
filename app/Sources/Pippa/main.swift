@@ -81,9 +81,14 @@ if CommandLine.arguments.dropFirst().contains("--check-approvals") {
         let admission = await SharingRouteChecks.admission()
         let artifacts = await ArtifactChecks.run()
         let store = ConversationStoreChecks.run(), routes = SharingRouteChecks.run(), retry = AnswerRetryChecks.run()
-        let panel = await SidePanelChecks.run()
-        exit(max(approvals, store, routes, admission, retry, artifacts, panel))
+        let panel = await SidePanelChecks.run(), browser = await BrowserChecks.run()
+        exit(max(approvals, store, routes, admission, retry, artifacts, panel, browser))
     }
+    app.run()
+}
+// `Pippa --check-browser`: only the browser on its invented pages, part of `--check-approvals`.
+if CommandLine.arguments.dropFirst().contains("--check-browser") {
+    Task { @MainActor in exit(await BrowserChecks.run()) }
     app.run()
 }
 // Isolated acceptance run: the harness clones the app under a different bundle ID to keep real preferences intact.
@@ -98,6 +103,11 @@ if CommandLine.arguments.dropFirst().contains("--check-island-drop") {
     setvbuf(stdout, nil, _IOLBF, 0)
     Task { @MainActor in exit(await IslandDropCheck.run()) }
     app.run()
+}
+// A check this build does not know must never start Pippa itself, with the person's own data.
+if let unknown = CommandLine.arguments.dropFirst().first(where: { $0.hasPrefix("--check") }) {
+    print("unknown check: \(unknown)")
+    exit(2)
 }
 // First launch from the disk image or Downloads: offer once to move to Applications.
 if AppMover.runIfNeeded() { exit(0) }

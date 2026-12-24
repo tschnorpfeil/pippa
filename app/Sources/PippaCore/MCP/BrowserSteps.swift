@@ -82,6 +82,15 @@ public enum BrowserHand: Sendable, Equatable {
 /// The person's answer on a card that offers the yes for the whole site.
 public enum BrowserClickAnswer: Sendable, Equatable { case no, once, forThisAnswer }
 
+extension PippaMCPBrowserTool {
+    /// Whether a page may load `url` by itself after a covered click on `page`: the same site, and no address that buys,
+    /// deletes or signs out, as for a link.
+    public static func staysCovered(_ url: URL, from page: URL) -> Bool {
+        guard let origin = BrowserClickRules.origin(page), isAllowedURL(url), BrowserClickRules.origin(url) == origin else { return false }
+        return BrowserClickRules.sameDocument(url, page) || !BrowserClickRules.raises(address: url)
+    }
+}
+
 /// Which clicks "Allow clicks on this site for this answer" covers. The reasoning is in PippaMCPBrowser.swift.
 enum BrowserClickRules {
     enum Way: Equatable {
@@ -93,7 +102,7 @@ enum BrowserClickRules {
 
     /// `nil`: this click always asks.
     static func covered(_ element: BrowserElementRef, on page: URL) -> Way? {
-        guard staysHere(element, on: page), !raises(element.name) else { return nil }
+        guard staysHere(element, on: page), !raises(element) else { return nil }
         if let raw = element.href, let url = web(raw, on: page), !sameDocument(url, page) {
             // A button inside a link may do anything of its own; a link says where it leads.
             guard element.role == "link", origin(url) == origin(page), PippaMCPBrowserTool.isAllowedURL(url), !raises(address: url) else { return nil }
@@ -106,7 +115,7 @@ enum BrowserClickRules {
     /// Whether the card for this click may offer the longer yes: a click that stays on this page's site and is not one of
     /// the things that always ask. Its own effect may still be unknown; then the yes covers it this once.
     static func offers(_ element: BrowserElementRef, on page: URL) -> Bool {
-        guard staysHere(element, on: page), !raises(element.name) else { return false }
+        guard staysHere(element, on: page), !raises(element) else { return false }
         guard let raw = element.href, let url = web(raw, on: page) else { return true }
         return origin(url) == origin(page) && !raises(address: url)
     }
@@ -151,8 +160,18 @@ enum BrowserClickRules {
         return folded.range(of: stems, options: .regularExpression) != nil || folded.range(of: wholeWords, options: .regularExpression) != nil
     }
 
+    /// The refusal of a consent tool says "Do not consent" or "Ohne Zustimmung fortfahren": the refused word raises nothing
+    /// there. Only on the handle such a tool uses for refusing; anywhere else the word counts.
+    static func raises(_ element: BrowserElementRef) -> Bool {
+        guard element.facts.control == .refusal else { return raises(element.name) }
+        return raises(element.name.replacingOccurrences(of: refusals, with: " ", options: .regularExpression))
+    }
+    private static let refusals = "(?i)((do not|don['’]t|without|not|nicht|ohne|keine?r?) (consent(ing)?|agree(ing)?|accept(ing)?|allow(ing)?|einwilligen|einwilligung|zustimmen|zustimmung|akzeptieren|annehmen|erlauben|zulassen)"
+        + "|disagree|(nur|only|just) (technisch )?(notwendige|erforderliche|essenzielle|essentielle|necessary|essential|required)( cookies)? (akzeptieren|erlauben|zulassen|annehmen|speichern)"
+        + "|(accept|allow) (only )?(strictly )?(necessary|essential|required)( cookies)?( only)?)"
+
     /// The path and query of a link: `/warenkorb/add`, `?action=delete`.
-    private static func raises(address url: URL) -> Bool {
+    static func raises(address url: URL) -> Bool {
         let parts = [url.path(percentEncoded: false), url.query(percentEncoded: false) ?? ""].joined(separator: " ")
         return raises(parts.replacingOccurrences(of: "[^\\p{L}\\p{N}]+", with: " ", options: .regularExpression))
     }

@@ -62,9 +62,15 @@ command before a command goes online and keeps no yes for a later call. Changing
 still asked once per answer, with copies of the files the command names. `browse` keeps its own question per step
 (`PippaActionClasses.asksPerStep`): a `form` step (several fields and an optional submit) is one question that lists every
 value, a plain link without a query to another page of the current host, allowed in the same answer, loads like `open` without one, and `read` pages through the text of
-the latest snapshot (up to 40,000 characters, 2,500 at a time). Acting steps (`click`, `fill`, `select`, `form`, `back`)
-return a compact page view (800 characters and 40 refs) so multi-step flows stay light, while `open`, `snapshot` and
-handoffs keep the full page. In the local window (`WKBrowserSession`), each conversation keeps its own browser tab on
+the latest snapshot (up to 40,000 characters, 2,500 at a time). `wait` (for a text, or until the page is quiet) and
+`scroll` change nothing and ask nothing; `press` sends one key of a short closed list. Steps return a compact page view
+(800 characters and 40 refs) that says what is new (`BrowserChange`), while `open`, `snapshot` and handoffs keep the full
+page. The first card for a click also offers "Allow clicks on this site for this answer": an allow list judged by
+structure (`BrowserClickRules`), held by the app while the click runs (`BrowserAction.held`), with the reasoning in the
+header of `PippaMCPBrowser.swift`. Everything a page says reaches the model through `PippaMCPBrowserTool.seen(_:)`. A click
+or key of the person in the page, or **Take Over**, pauses her until **Continue**; the frame and the line that show her
+steps are drawn by the app, never in the page (`WKBrowserSession+Presence.swift`). Files are asked about by name, keep the
+quarantine mark and go to Downloads (`BrowserDownloads`). In the local window (`WKBrowserSession`), each conversation keeps its own browser tab on
 `WKWebsiteDataStore.default()` (at most 3 live `WKWebView`s, evicting the oldest idle tab while keeping its URL and
 title), supports real child-window OAuth popups under the same URL and private-DNS guards, and lets web source chips
 open directly in Pippa's browser panel.
@@ -322,7 +328,8 @@ PIPPA_PI_CLI=<pi>/dist/bundle/cli.js node --experimental-strip-types --test runt
 node --test runtime/pippa-auth/*.test.mjs                               # Provider/login bridge, turn preparation with the bundled Pi (no network)
 node --experimental-strip-types --test runtime/pippa-local-server/test/autostart.test.mjs   # terminal autostart, fake server
 scripts/check-downloads.sh                                              # downloader fixtures; build PippaChecks first
-app/.build/debug/Pippa --check-approvals                                # questions, conversation files and the side panel, no window on screen
+app/.build/debug/Pippa --check-approvals                                # questions, conversation files, side panel and browser, no window on screen
+app/.build/debug/Pippa --check-browser                                  # only the browser part of it: invented and hostile pages, no network
 app/.build/debug/Pippa --snapshot <folder>                              # sample windows as PNGs, no system glass
 PIPPA_SNAPSHOT_LIVE=1 app/.build/debug/Pippa --snapshot <folder>        # the same, drawn by the window server with Liquid Glass
 PIPPA_SNAPSHOT_ONLY=answers,panel app/.build/debug/Pippa --snapshot <folder>  # only these areas, or scenes whose name starts like this

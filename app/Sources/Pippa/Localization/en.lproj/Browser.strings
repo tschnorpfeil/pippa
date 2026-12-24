@@ -3,3 +3,85 @@
   Module Pippa, looked up with T("…", table: "Browser"): Pippa's browser.
   Key = the English text itself. Format: "English key" = "Translation";
 */
+
+/* The page's bar and its menu */
+"Forward" = "Forward";
+"Secure connection" = "Secure connection";
+"More for this page" = "More for this page";
+"Show Text Only" = "Show Text Only";
+"Show the Page" = "Show the Page";
+"Find in Page…" = "Find in Page…";
+"Size: %@" = "Size: %@";
+"Larger" = "Larger";
+"Smaller" = "Smaller";
+"Actual Size" = "Actual Size";
+"Open in Your Usual Browser" = "Open in Your Usual Browser";
+"Loading the page" = "Loading the page";
+"Loading %@" = "Loading %@";
+"Find in this page" = "Find in this page";
+"Not found" = "Not found";
+"Previous" = "Previous";
+"Next" = "Next";
+"Close" = "Close";
+"There is no longer text on this page" = "There is no longer text on this page";
+
+/* No page to show */
+"Try Again" = "Try Again";
+"Pippa can’t open this address" = "Pippa can’t open this address";
+"The browser opens public websites only, never this Mac, your home network or files." = "The browser opens public websites only, never this Mac, your home network or files.";
+"Your Mac is offline" = "Your Mac is offline";
+"Connect to the internet, then try again." = "Connect to the internet, then try again.";
+"There is no website at this address" = "There is no website at this address";
+"Check the address for a typo." = "Check the address for a typo.";
+"The connection isn’t secure" = "The connection isn’t secure";
+"Somebody could read along or change the page, so it stays closed." = "Somebody could read along or change the page, so it stays closed.";
+"The website takes too long to answer" = "The website takes too long to answer";
+"It may be busy. Try again in a moment." = "It may be busy. Try again in a moment.";
+"The website couldn’t be loaded" = "The website couldn’t be loaded";
+"Try again, or open the page in your usual browser." = "Try again, or open the page in your usual browser.";
+"The page stopped working" = "The page stopped working";
+"Load it again to go on." = "Load it again to go on.";
+
+/* What Pippa does in the page, and who has it */
+"Pippa needs your answer in the chat" = "Pippa needs your answer in the chat";
+"Pippa is using this page" = "Pippa is using this page";
+"Pippa opens %@" = "Pippa opens %@";
+"Pippa reads the page" = "Pippa reads the page";
+"Pippa clicks in the page" = "Pippa clicks in the page";
+"Pippa clicks “%@”" = "Pippa clicks “%@”";
+"Pippa fills in a field" = "Pippa fills in a field";
+"Pippa fills in “%@”" = "Pippa fills in “%@”";
+"Pippa chooses from a list" = "Pippa chooses from a list";
+"Pippa chooses in “%@”" = "Pippa chooses in “%@”";
+"Pippa fills in the form" = "Pippa fills in the form";
+"Pippa presses %@" = "Pippa presses %@";
+"Pippa scrolls" = "Pippa scrolls";
+"Pippa waits for the page" = "Pippa waits for the page";
+"Pippa goes back a page" = "Pippa goes back a page";
+"You’re using the page, so Pippa waits" = "You’re using the page, so Pippa waits";
+"Take Over" = "Take Over";
+"Continue" = "Continue";
+"Stop" = "Stop";
+"Use the page yourself. Pippa waits until you choose Continue." = "Use the page yourself. Pippa waits until you choose Continue.";
+"Stop the answer" = "Stop the answer";
+
+/* Asking about the page */
+"Ask About This Page" = "Ask About This Page";
+"Starts a question about the page in the message field" = "Starts a question about the page in the message field";
+"The online AI you chose can’t see this browser. Choose the AI on this Mac, or allow Mac access." = "The online AI you chose can’t see this browser. Choose the AI on this Mac, or allow Mac access.";
+"About the page on %@ in the browser: " = "About the page on %@ in the browser: ";
+
+/* Files from pages */
+"The website wants to save “%@”" = "The website wants to save “%@”";
+"Save “%@”?" = "Save “%@”?";
+"From %@" = "From %@";
+"This file can start something on your Mac. Only save it if you trust the website." = "This file can start something on your Mac. Only save it if you trust the website.";
+"Don’t Save" = "Don’t Save";
+"Save" = "Save";
+"Loading “%@”" = "Loading “%@”";
+"Cancel" = "Cancel";
+"“%@” is saved" = "“%@” is saved";
+"It’s in %@ and in your message field." = "It’s in %@ and in your message field.";
+"Show in Finder" = "Show in Finder";
+"“%@” couldn’t be saved" = "“%@” couldn’t be saved";
+"Nothing was kept." = "Nothing was kept.";

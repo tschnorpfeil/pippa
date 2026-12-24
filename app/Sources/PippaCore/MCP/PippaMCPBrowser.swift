@@ -529,7 +529,8 @@ public struct PippaMCPBrowserTool: Sendable {
                 return (Self.notDone("cancelled", tell: L("Not done: the answer was stopped.", table: "Tools"), isError: true), detail)
             }
             action = .open(url)
-        case "click", "fill", "select", "form", "press", "scroll" where request.ref != nil:
+        case "click", "fill", "select", "form", "press",
+             "scroll" where request.ref != nil:
             guard let captured = await browser.currentSnapshot(conversation: conversation) else {
                 return (Self.stale("Nothing is captured in the browser now. Call browse with action snapshot, then use its refs."), "")
             }

@@ -25,10 +25,12 @@ enum PippaMCPService {
     /// Binds the MCP tools to one answer: writes outside an answer are refused (`requireActiveWriteTurn`).
     static func begin(_ turn: PippaMCPTurn) {
         currentHost.turns.begin(turn)
+        WKBrowserSession.shared.endWork()
         onBeginTurn?(turn.id)
     }
     static func end(_ turn: PippaMCPTurn) {
         currentHost.turns.end(turn)
+        WKBrowserSession.shared.endWork()
         serverEgress?.onlineBrowser?.end(turn)
     }
 
@@ -170,6 +172,9 @@ enum PippaMCPService {
                     await confirmBrowser(title: title, message: message, asksForAccess: asksForAccess)
                 }
             }
+            wire(session, turns: turns, approvals: approvals) { title, message, options in
+                await confirmBrowser(title: title, message: message, asksForAccess: asksForAccess, options: options)
+            }
             fresh.browser = session
             // The banner goes to the tab of the conversation whose answer asked for it.
             fresh.onBrowserHandoff = { _, _ in
@@ -181,6 +186,7 @@ enum PippaMCPService {
             }
         }
         fresh.confirmBrowser = { _, title, message in await confirmBrowser(title: title, message: message, asksForAccess: asksForAccess) }
+        fresh.confirmBrowserClicks = { title, message, standing in await confirmClicks(title: title, message: message, standing: standing, asksForAccess: asksForAccess) }
         fresh.documentPasswords = .shared
         fresh.askDocumentPassword = { request in await askPassword(request, asksForAccess: asksForAccess) }
         // Irreversible and external tools: the same question card, answered only by its button (PippaMCPTools.gate).
@@ -203,6 +209,40 @@ enum PippaMCPService {
             return false
         }
         return await Confirmations.ask(request) == .confirmed(true)
+    }
+
+    /// The same card with a third button: the yes that lasts for the answer. Only a click on it says so.
+    static func confirmClicks(title: String, message: String, standing: String, asksForAccess: Bool) async -> BrowserClickAnswer {
+        let options = [T("Don’t Allow", table: "App"), T("Allow", table: "App"), standing]
+        let request = PiUIRequest(id: UUID().uuidString, method: "confirm", title: title, message: message,
+                                  options: options, placeholder: nil, prefill: nil, timeout: nil)
+        guard asksForAccess else {
+            if case .headless(let declined) = PiSession.shared.interaction { declined(request) }
+            return .no
+        }
+        return switch await Confirmations.ask(request) {
+        case .confirmed(true): .once
+        case .value(standing): .forThisAnswer
+        default: .no
+        }
+    }
+
+    /// The panel's browser tells the approvals where its pages are and when a step wanted too much, and asks about files.
+    static func wire(_ session: WKBrowserSession, turns: PippaMCPTurns, approvals: PippaMCPBrowserApprovals,
+                     confirm: @escaping @MainActor (_ title: String, _ message: String, _ options: [String]) async -> Bool) {
+        session.onArrival = { url, tabKey in approvals.arrived(at: url, conversation: tabKey == WKBrowserSession.defaultKey ? nil : tabKey) }
+        session.onBrokenHold = { _ in approvals.endClicks() }
+        session.askToSave = { file, folder in
+            guard let turn = turns.active, !turn.writes.snapshot.cancelled else { return false }
+            let prompt = BrowserDownloads.prompt(name: file.name, bytes: file.bytes, site: file.site, folder: folder)
+            guard await confirm(prompt.title, prompt.message, [T("Don’t Save", table: "Browser"), T("Save", table: "Browser")]) else { return false }
+            return turns.active === turn && !turn.writes.snapshot.cancelled
+        }
+        session.onPersonsFile = { file, tabKey in
+            // Into the message field of the conversation on screen; elsewhere the file waits in Downloads.
+            guard tabKey == ChatModel.shared.currentID ?? WKBrowserSession.defaultKey else { return }
+            ChatModel.shared.askAbout(file)
+        }
     }
 
     /// The secure card for a locked PDF. `Pippa --ask` never shows it: the question counts as declined.
@@ -318,6 +358,8 @@ enum PippaMCPService {
             egress.onlineBrowser = PippaMCPOnlineBrowser(approvals: approvals) { turn in
                 if demo { return DemoBrowserOperator() }
                 guard let session = WKBrowserSession.makeOnline() else { return nil }
+                session.onArrival = { url, _ in approvals.arrived(at: url, conversation: turn.writes.conversation) }
+                session.onBrokenHold = { _ in approvals.endClicks() }
                 session.authorizeNavigation = { url, _, _ in
                     await authorizeNavigation(url, turn: turn, approvals: approvals, isCurrent: { turns.active === turn }) { title, message in
                         await confirm?("open", title, message) == true
