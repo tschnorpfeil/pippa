@@ -2,7 +2,7 @@ import AppKit
 import PippaCore
 import SwiftUI
 
-/// The next event in the open island. Alone: title, time and place, and where its button leads. Above something else: one line.
+/// The next event in the open island. Alone: title, time and place, and where its button leads. Above something else: without time and place.
 struct IslandEventCard: View {
     let upcoming: Island.Upcoming
     var slim = false
@@ -43,12 +43,9 @@ struct IslandEventCard: View {
                         Text(Self.when(upcoming.minutes)).font(IslandStyle.small).monospacedDigit()
                             .foregroundStyle(IslandStyle.white(IslandStyle.secondary + 0.1)).fixedSize()
                             .contentTransition(.numericText())
-                        if slim, let host { small(host) }
                     }
-                    if !slim {
-                        small(details).lineLimit(2).frame(idealWidth: 90, alignment: .leading)
-                        if let host { small(host) }
-                    }
+                    if !slim { small(details).lineLimit(2).frame(idealWidth: 90, alignment: .leading) }
+                    if let host { small(host) }
                 }
                 .accessibilityElement(children: .combine)
                 Spacer(minLength: 0)

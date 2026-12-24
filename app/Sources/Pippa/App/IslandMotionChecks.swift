@@ -228,6 +228,29 @@ enum IslandMotionChecks {
                     presenter.close(animated: false)
                 }
             }
+            // Its button stands wherever the event does, as long as the host it leads to fits beside it. SwiftUI has its buttons
+            // there only for an assistive app.
+            NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true as NSNumber, with: "AXEnhancedUserInterface")
+            let title = "A made-up event with a title that is far too long for one line", endless = String(repeating: "a", count: 60)
+            var wrong: [String] = []
+            for (url, label) in [("https://zoom.us/j/1", "Join"), ("https://accounts.google.com.praxis.example/t/1", "Open Link"), ("https://\(endless).example/x", nil)] {
+                for works in [false, true] {
+                    var event = made
+                    (event.title, event.url) = (title, url)
+                    let run = [ChatMessage(role: .user, text: "?"), ChatMessage(role: .assistant, text: "")]
+                    chat.showSample(works ? [Conversation(id: "run", title: "", updated: Date(), messages: run)] : [], current: works ? "run" : nil, answering: works)
+                    activities.show(events: [IslandEvent(event)])
+                    island.toggle()
+                    await still()
+                    func has(_ key: String) -> Bool { button(T(key, table: "Today") + ", " + title, in: presenter.view.panel) != nil }
+                    func isThere() -> Bool { button(T("Put this event away", table: "Island"), in: presenter.view.panel) != nil }
+                    await until { isThere() && label.map(has) != false }
+                    if !isThere() || ["Join", "Open Link"].filter(has) != [label].compactMap(\.self) { wrong.append("\(url), \(works ? "above a running answer" : "alone")") }
+                    presenter.close(animated: false)
+                }
+            }
+            chat.showSample([], current: nil, answering: false)
+            check(wrong.isEmpty, "an event keeps its button, also above a running answer, unless the host it leads to doesn't fit: \(wrong)")
             func same(_ name: String) -> Bool { heights[name].map { $0.count == 2 && abs($0[0] - $0[1]) < 0.5 } == true }
             check(!same("nothing") && same("a selection") && same("its result"), "the next event shows in the open island, but not under a selection or its new text (\(heights))")
 
@@ -290,9 +313,7 @@ enum IslandMotionChecks {
             presenter.close(animated: false)
             presenter.panel.isKeyForCheck = nil
 
-            // The old text, from both places that offer it, into a pasteboard of its own. SwiftUI only has its buttons there
-            // for an assistive app.
-            NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true as NSNumber, with: "AXEnhancedUserInterface")
+            // The old text, from both places that offer it, into a pasteboard of its own.
             let board = NSPasteboard.withUniqueName(), general = model.pasteboard
             model.pasteboard = board
             for (name, show) in [("under the new text", { result("Short.", for: selection); model.show(.nothing, job: model.job, note: .problem(.unclear(app: "TextEdit", old: "The old text."))) }),
@@ -377,18 +398,23 @@ enum IslandMotionChecks {
     /// The button with this label, pressed as VoiceOver presses it. SwiftUI's elements answer to the names of the
     /// accessibility methods, not to the protocol.
     private static func press(_ label: String, in view: NSView) -> Bool {
+        guard let found = button(label, in: view) else { return false }
+        found.perform(NSSelectorFromString("accessibilityPerformPress"))
+        return true
+    }
+
+    private static func button(_ label: String, in view: NSView) -> NSObject? {
         func get(_ object: NSObject, _ name: String) -> Any? { object.responds(to: NSSelectorFromString(name)) ? object.value(forKey: name) : nil }
         var seen: Set<ObjectIdentifier> = [], open: [NSObject] = [view]
         while let object = open.popLast() {
             guard seen.insert(ObjectIdentifier(object)).inserted else { continue }
             if get(object, "accessibilityLabel") as? String == label, get(object, "accessibilityRole") as? String == NSAccessibility.Role.button.rawValue {
-                object.perform(NSSelectorFromString("accessibilityPerformPress"))
-                return true
+                return object
             }
             open += (object as? NSView)?.subviews ?? []
             open += ((get(object, "accessibilityChildren") as? [Any]) ?? []).compactMap { $0 as? NSObject }
         }
-        return false
+        return nil
     }
 
     private static func until(_ done: () -> Bool) async {

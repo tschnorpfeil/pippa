@@ -135,6 +135,7 @@ enum IslandFlowChecks {
         check(started.count == 1 && sent.hasPrefix(IslandSelection.words(.shorten) + "\n\nund freundlicher") && sent.contains(">>>\n" + sentence + "\n<<<end")
               && sent.contains(editor.name) && !sent.contains("Guten Tag") && started.first?.text.contains(sentence) == false && chat.composer.isEmpty && model.reading == .nothing,
               "Shorten sends the person's words and only the selection, marked as data, and empties the field")
+        check(IslandSelectionResult.showsDraft("```draft\nDear Ms Kim,\n```\nKind regards") && !IslandSelectionResult.showsDraft("Dear Ms Kim,"), "beside a draft with its own blue button, Copy is not blue as well")
 
         let written = "Gern, hier ist sie:\n\n```draft\n\(short)\n```\n"
         if let reply = await ask(field, .shorten, answer: written), let id = started.first?.id, let text = model.text(in: reply, of: id) {

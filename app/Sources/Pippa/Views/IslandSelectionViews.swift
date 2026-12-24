@@ -113,6 +113,10 @@ struct IslandSelectionResult: View {
     private let next = State(initialValue: CGFloat(0))
 
     private var canReplace: Bool { text != nil && model.canReplace }
+    /// A draft in the answer has a blue button of its own.
+    static func showsDraft(_ answer: String) -> Bool {
+        MarkdownBlock.parse(answer).contains { if case .artifact(let artifact) = $0 { artifact.kind == .draft } else { false } }
+    }
 
     /// One sentence on what Replace does or why it is not there.
     private var remark: String? {
@@ -164,7 +168,7 @@ struct IslandSelectionResult: View {
                     model.copy(text ?? answer)
                     copied.wrappedValue = true
                 }
-                .buttonStyle(IslandButtonStyle(prominent: !canReplace))
+                .buttonStyle(IslandButtonStyle(prominent: text == nil ? !Self.showsDraft(answer) : !canReplace))
                 if case .problem(let problem) = model.note, let old = problem.old {
                     Button(T("Copy Old Text", table: "Island")) { model.copy(old) }.buttonStyle(IslandButtonStyle())
                 }
