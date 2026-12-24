@@ -83,7 +83,7 @@ public final class SystemAppOperator: AppOperating, @unchecked Sendable {
             let deadline = Date().addingTimeInterval(Self.lookLimit)
             let result = Self.walk(window, stop: { Date() > deadline })
             return AppWindowView(app: app, window: Self.handle(window), front: Self.handle(Self.front(of: window)), title: Self.title(window), items: result.items,
-                                 menus: Self.takesCommands(Self.handle(window), element) ? Self.menus(element).map(\.title) : [], clipped: result.clipped)
+                                 menus: Self.takesCommands(Self.handle(window), element) ? Self.menus(element).map(\.title) : [], clipped: result.clipped, unlisted: result.unlisted)
         }
     }
 
@@ -186,6 +186,7 @@ public final class SystemAppOperator: AppOperating, @unchecked Sendable {
             if let row = place[0], let column = place[1] { node.cell = AppPlace(row: row + 1, column: column + 1) }
         }
         if node.role == "AXTable" || node.role == "AXOutline" {
+            node.selectedRows = element.count("AXSelectedRows")
             node.columns = element.elements("AXColumns").prefix(60).map { column in
                 let header = column.element("AXHeader")
                 return AppUseText.line(header?.value("AXTitle") as? String ?? header?.value("AXValue") as? String ?? column.value("AXTitle") as? String ?? "", 120)
@@ -502,6 +503,12 @@ private extension AXUIElement {
         AXUIElementSetMessagingTimeout(self, SystemAppOperator.readTimeout)
         var values: CFArray?
         return AXUIElementCopyAttributeValues(self, attribute as CFString, 0, count, &values) == .success ? values as? [AXUIElement] ?? [] : []
+    }
+
+    func count(_ attribute: String) -> Int? {
+        AXUIElementSetMessagingTimeout(self, SystemAppOperator.readTimeout)
+        var count: CFIndex = 0
+        return AXUIElementGetAttributeValueCount(self, attribute as CFString, &count) == .success ? count : nil
     }
 
     var actions: Set<String> {

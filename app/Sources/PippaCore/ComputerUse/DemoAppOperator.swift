@@ -95,7 +95,7 @@ public final class DemoAppOperator: AppOperating, @unchecked Sendable {
         let result = AppUseWalk.collect(root, facts: \.fact, children: \.children, handle: { AppHandle($0.id) })
         let sheet = root.children.first { $0.fact.role == "AXSheet" }.map { "sheet \($0.id)" } ?? "window \(windowID)"
         return AppWindowView(app: app, window: AppHandle("window \(windowID)"), front: AppHandle(sheet), title: AppUseText.line(root.fact.name), items: result.items,
-                             menus: takesCommands ? menus.keys.filter { !$0.contains(">") }.sorted() : [], clipped: result.clipped)
+                             menus: takesCommands ? menus.keys.filter { !$0.contains(">") }.sorted() : [], clipped: result.clipped, unlisted: result.unlisted)
     }
 
     public func recheck(_ element: AppElement, in view: AppWindowView) async throws -> AppElement {

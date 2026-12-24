@@ -25,13 +25,15 @@ public struct AppNode: Sendable, Equatable {
     public var columns: [String]
     /// Where a cell says it stands in its table. Counting would miss columns that are hidden or not on screen.
     public var cell: AppPlace?
+    /// How many rows of a table are selected, also those that are not among its children here.
+    public var selectedRows: Int?
 
     public init(role: String, subrole: String? = nil, name: String = "", value: String? = nil, enabled: Bool = true, focused: Bool = false,
                 selected: Bool = false, modal: Bool = false, actions: Set<String> = [], settable: Set<String> = [], frame: CGRect? = nil,
-                url: URL? = nil, index: Int? = nil, columns: [String] = [], cell: AppPlace? = nil) {
+                url: URL? = nil, index: Int? = nil, columns: [String] = [], cell: AppPlace? = nil, selectedRows: Int? = nil) {
         self.role = role; self.subrole = subrole; self.name = name; self.value = value; self.enabled = enabled; self.focused = focused
         self.selected = selected; self.modal = modal; self.actions = actions; self.settable = settable; self.frame = frame
-        self.url = url; self.index = index; self.columns = columns; self.cell = cell
+        self.url = url; self.index = index; self.columns = columns; self.cell = cell; self.selectedRows = selectedRows
     }
 }
 
@@ -70,11 +72,13 @@ public enum AppUseWalk {
         public var items: [AppWindowView.Item]
         public var visited: Int
         public var clipped: Bool
+        /// Selected rows of tables in a dialog that are not among the items.
+        public var unlisted = 0
     }
 
     public static func collect<Node>(_ root: Node, in context: Context = Context(), facts: (Node) -> AppNode, children: (Node) -> [Node], handle: (Node) -> AppHandle,
                                      stop: () -> Bool = { false }) -> Result {
-        var visited = 0, clipped = false, found = 0, popovers: [AppWindowView.Item] = []
+        var visited = 0, clipped = false, unlisted = 0, found = 0, popovers: [AppWindowView.Item] = []
         /// `wide`: holds something too large to be one thing.
         typealias Found = (items: [AppWindowView.Item], wide: Bool)
 
@@ -116,6 +120,9 @@ public enum AppUseWalk {
                         below += part.items; wide = wide || part.wide
                     }
                 }
+            }
+            if context.inDialog, let selected = fact.selectedRows {
+                unlisted += max(0, selected - below.count { if case .element(let row) = $0 { row.role == .row && row.selected } else { false } })
             }
             // Which of two "Delete" buttons is this one: the texts of its row, or of the small group around it.
             let texts = below.compactMap(word)
@@ -161,7 +168,7 @@ public enum AppUseWalk {
         // The same line twice in a row says nothing new.
         var kept: [AppWindowView.Item] = []
         for item in items { if case .text = item, kept.last == item { continue }; kept.append(item) }
-        return Result(items: kept, visited: visited, clipped: clipped)
+        return Result(items: kept, visited: visited, clipped: clipped, unlisted: unlisted)
     }
 
     /// What an item says about its row: a text, a cell's text, or what stands in a field.
@@ -219,6 +226,7 @@ public enum AppUseWalk {
         if fact.settable.contains("AXFocused"), role.isText || [.table, .list, .slider].contains(role) { element.can.insert(.key) }
         if role.isText || [.popUp, .slider, .checkBox, .radioButton, .tab, .cell].contains(role), let value = fact.value {
             element.value = AppUseText.line(value, maxValue)
+            if value.count > maxValue { element.length = value.count }
         }
         if element.can.contains(.set) { element.fingerprint = (fact.value ?? "").hashValue }
         return element

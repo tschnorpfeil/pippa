@@ -222,15 +222,18 @@ extension PippaMCPAppUseTool {
 /// What is filled in and selected in a dialog, for the card of the button that takes it along. A secret field has no value here.
 struct DialogContent: Equatable {
     /// `value` is `nil` where the name says it all: a selected row, a box that is ticked.
-    struct Entry: Equatable { var name: String; var value: String?; var isField = false }
+    /// `fingerprint` and `length` speak for the whole value of a field, of which `value` may be the beginning.
+    struct Entry: Equatable { var name: String; var value: String?; var isField = false; var fingerprint: Int?; var length: Int? }
     static let shown = 4, valueLimit = 80
     var entries: [Entry]
     var clipped: Bool
+    /// Selected rows Pippa did not read.
+    var unlisted: Int
 
     init(_ view: AppWindowView) {
         let inside = view.elements.filter(\.inDialog)
         func name(_ element: AppElement) -> String { element.called.isEmpty ? element.role.title : element.called }
-        let fields = inside.filter { $0.role.isText && $0.can.contains(.set) && $0.value?.isEmpty == false }.map { Entry(name: name($0), value: $0.value, isField: true) }
+        let fields = inside.filter { $0.role.isText && $0.can.contains(.set) && $0.value?.isEmpty == false }.map { Entry(name: name($0), value: $0.value, isField: true, fingerprint: $0.fingerprint, length: $0.length) }
         let rows = inside.filter { $0.role == .row && $0.selected }, places = Set(rows.map { $0.place?.row })
         // A cell of a selected row says it once more.
         let selected = (rows + inside.filter { $0.role == .cell && $0.selected && !places.contains($0.place?.row) }).map { Entry(name: $0.name.isEmpty ? $0.place?.title ?? name($0) : $0.name) }
@@ -243,7 +246,7 @@ struct DialogContent: Equatable {
         }
         // Whom it goes to may be typed or selected: both come before the rest.
         entries = fields.prefix(2) + selected.prefix(2) + fields.dropFirst(2) + selected.dropFirst(2) + choices
-        clipped = view.clipped
+        clipped = view.clipped; unlisted = view.unlisted
     }
 
     /// A few lines, and how much they leave out. The app's words stand between quotation marks.
@@ -252,13 +255,14 @@ struct DialogContent: Equatable {
         var lines = entries.prefix(Self.shown).map { entry in
             var line = quoted(PippaMCPAppUseTool.titled(entry.name))
             if let value = entry.value {
-                let rest = value.count - Self.valueLimit
+                let rest = (entry.length ?? value.count) - Self.valueLimit
                 line += " – " + quoted(AppUseText.cited(String(value.prefix(Self.valueLimit))) + (rest > 0 ? "…" : ""))
                 if rest > 0 { line += " " + L("and %lld more characters", table: "Computer", rest) }
             }
             return "\(entry.isField ? L("Filled in", table: "Computer") : L("Selected", table: "Computer")): \(line)"
         }
-        let left = [entries.count > Self.shown ? L("%lld more", table: "Computer", entries.count - Self.shown) : nil, clipped ? L("what Pippa couldn’t read", table: "Computer") : nil].compactMap { $0 }
+        let more = max(0, entries.count - Self.shown) + unlisted
+        let left = [more > 0 ? L("%lld more", table: "Computer", more) : nil, clipped ? L("what Pippa couldn’t read", table: "Computer") : nil].compactMap { $0 }
         if !left.isEmpty { lines.append("\(L("Not shown", table: "Computer")): \(left.joined(separator: ", "))") }
         return lines
     }

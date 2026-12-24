@@ -98,32 +98,45 @@ export function personal(path, home) {
 const USUAL = ['Documents', 'Desktop', 'Downloads'];
 const fold = text => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
-/** Files in the usual folders with every word in their name or in a folder's. For what Spotlight has not indexed (yet). */
-export async function byName(words, home, { entries = 5000, depth = 4 } = {}) {
+/**
+ * Files in the usual folders with every word in their name or in a folder's. For what Spotlight has not indexed (yet).
+ * `all`: every name was looked at. Each folder has its own limit, so a full one does not hide the others, and one that
+ * does not answer (a network drive) holds nobody up.
+ */
+export async function byName(words, home, { entries = 5000, depth = 4, ms = 3000, list = readdir } = {}) {
  const hits = [];
- let level = USUAL.map(name => join(home, name)), left = entries;
- for (; depth > 0 && level.length; depth--) {
-  const below = [];
-  for (const folder of level) {
-   for (const entry of await readdir(folder, { withFileTypes: true }).catch(() => [])) {
-    if (left-- <= 0) return hits;
-    const path = join(folder, entry.name);
-    if (!personal(path, home)) continue;
-    const name = fold(path.slice(home.length + 1).split('/').slice(1).join('/'));
-    if (entry.isDirectory()) below.push(path);
-    else if (entry.isFile() && words.every(word => named(name, fold(word)))) hits.push(path);
+ let all = true, over = false, timer;
+ const look = async top => {
+  let level = [top], left = entries;
+  for (let deep = 0; deep < depth && level.length; deep++) {
+   const below = [];
+   for (const folder of level) {
+    for (const entry of await list(folder, { withFileTypes: true }).catch(() => [])) {
+     if (over) return;
+     if (left-- <= 0) { all = false; return; }
+     const path = join(folder, entry.name);
+     if (!personal(path, home)) continue;
+     const name = fold(path.slice(home.length + 1).split('/').slice(1).join('/'));
+     if (entry.isDirectory()) below.push(path);
+     else if (entry.isFile() && words.every(word => named(name, fold(word)))) hits.push(path);
+    }
    }
+   level = below;
   }
-  level = below;
- }
- return hits;
+  if (level.length) all = false;
+ };
+ const late = new Promise(done => { timer = setTimeout(() => { over = true; all = false; done(); }, ms); });
+ await Promise.race([Promise.all(USUAL.map(name => look(join(home, name)))), late]);
+ clearTimeout(timer);
+ return { hits, all };
 }
 
 function mdfind(args) {
  return new Promise(done => execFile('/usr/bin/mdfind', args, { timeout: 30000, maxBuffer: 16 * 1024 * 1024 }, (error, stdout) => done({ stdout: String(stdout ?? ''), error })));
 }
 
-export async function search(query, year, home = process.env.CFFIXED_USER_HOME || homedir(), { kind, sort = 'newest', run = mdfind, maxChars = 5500, keep = () => true } = {}) {
+/** `names`: whether the usual folders may be opened when Spotlight has nothing. Not in the background, where macOS would ask nobody. */
+export async function search(query, year, home = process.env.CFFIXED_USER_HOME || homedir(), { kind, sort = 'newest', run = mdfind, maxChars = 5500, keep = () => true, names = true } = {}) {
  checkYear(year);
  const parsed = parseQuery(query, kind);
  const { words } = parsed;
@@ -161,22 +174,25 @@ export async function search(query, year, home = process.env.CFFIXED_USER_HOME |
   byQuery.set(insideQuery, group);
  }
  const inside = await Promise.all([...byQuery.entries()].map(([insideQuery, group]) => find(group, insideQuery)));
- let paths = [...new Set([...direct, ...inside.flat()])];
- // The year is looked for in the content, which a name doesn't tell.
- const names = !paths.length && !year;
- if (names) paths = await byName(words, home);
  const kindExt = parsed.kind ? KINDS[parsed.kind] : undefined;
- const found = [];
- for (const path of paths) {
-  // A named file type is a filter: "die PDF" means only PDFs.
-  if (kindExt && !kindExt.includes(extname(path).toLowerCase().slice(1))) continue;
-  // `keep`: Pippa's own and Pi's folders stay out, also behind a symlink (protected.ts).
-  if (!keep(path)) continue;
-  try {
-   const info = await stat(path);
-   if (info.isFile()) found.push({ path, info });
-  } catch { unavailable.push({ folder: path, reason: 'no longer accessible' }); }
- }
+ const present = async paths => {
+  const found = [];
+  for (const path of paths) {
+   // A named file type is a filter: "die PDF" means only PDFs.
+   if (kindExt && !kindExt.includes(extname(path).toLowerCase().slice(1))) continue;
+   // `keep`: Pippa's own and Pi's folders stay out, also behind a symlink (protected.ts).
+   if (!keep(path)) continue;
+   try {
+    const info = await stat(path);
+    if (info.isFile()) found.push({ path, info });
+   } catch { unavailable.push({ folder: path, reason: 'no longer accessible' }); }
+  }
+  return found;
+ };
+ let found = await present([...new Set([...direct, ...inside.flat()])]);
+ // The year is looked for in the content, which a name doesn't tell.
+ const looked = names && !found.length && !year ? await byName(words, home) : undefined;
+ if (looked) found = await present(looked.hits);
  found.sort(sort === 'name'
   ? (a, b) => basename(a.path).localeCompare(basename(b.path)) || a.path.localeCompare(b.path)
   : (a, b) => b.info.mtimeMs - a.info.mtimeMs || a.path.localeCompare(b.path));
@@ -196,8 +212,8 @@ export async function search(query, year, home = process.env.CFFIXED_USER_HOME |
   ...(found.length > count ? { left_out: found.length - count } : {}),
   ...(unavailable.length ? { unavailable: unavailable.slice(0, 5) } : {}),
   ...(error ? { error: error.killed ? 'The search stopped after 30 seconds; the matches so far are listed.' : 'The search did not finish; the matches so far are listed.' } : {}),
-  note: names && found.length ? 'Spotlight has none of these; found by name in Documents, Desktop and Downloads. Other files may match by their content.' : 'Searched content, file names and folder names in the home folder and iCloud Drive. Cloud files not downloaded, files Spotlight has not indexed and scans without recognized text can be missing.',
-  ...(!found.length && !error ? { next: 'Nothing matched these words, which does not show there is no such file. If this was your first search for it, search once more with one other word (a synonym, or the other language: Rechnung/invoice). If not, look once at the names in ~/Documents, ~/Downloads and ~/Desktop with list_folder and read what may be it. Then stop: tell the person what you found, or that you found nothing and which words you tried.' } : {}),
+  note: looked && found.length ? `${error ? 'Spotlight did not finish' : 'Spotlight has none of these'}; found by name in Documents, Desktop and Downloads${looked.all ? '' : ', where not every name could be looked at'}. Other files may match by their content.` : 'Searched content, file names and folder names in the home folder and iCloud Drive. Cloud files not downloaded, files Spotlight has not indexed and scans without recognized text can be missing.',
+  ...(!found.length && !error ? { next: 'Nothing matched these words, which does not show there is no such file. If this was your first search for it, search once more with one other word (a synonym, or the other language: Rechnung/invoice). ' + (names ? 'If not, look once at the names in ~/Documents, ~/Downloads and ~/Desktop with list_folder and read what may be it. ' : '') + 'Then stop: tell the person what you found, or that you found nothing and which words you tried.' } : {}),
  }), files.length, maxChars);
 }
 

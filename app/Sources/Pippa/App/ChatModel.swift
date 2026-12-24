@@ -780,6 +780,8 @@ final class ChatModel: ObservableObject {
             for message in conversations.first(where: { $0.id == id })?.messages.drop(while: { $0.id != question.id }) ?? [] where message.role == .assistant {
                 update(message.id, in: id) { $0.session = session }
             }
+            // A question still open (Stop) closes before the times are set: waiting for the person was no work.
+            Approvals.shared.cancelAll()
             update(last, in: id) { message in
                 message.cards = FileSearchCard.focused(MailCard.focused(cards, on: message.text), on: message.text)
                 // The person may have made a reminder from the text while it came in.

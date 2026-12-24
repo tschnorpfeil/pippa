@@ -82,6 +82,13 @@ test("move_files: the target named as folder is where the files belong, when the
 	assert.equal((await goals({ folder: target, groups: [{ files: names, into: "Rechnungen" }] }))[0], target);
 	assert.equal((await goals({ folder: target, groups: [{ files: ["r2.pdf", "r3.pdf"], into: "Rechnungen" }] }))[0], target);
 	assert.equal((await goals({ folder: target, groups: [{ files: ["r2.pdf"], into: "Rechnungen" }, { files: ["r2.pdf"], into: "Alt" }] }))[0], target);
+	// A file of that name in the working folder is the one named, when nothing else says which: never the other one.
+	await writeFile(join(work, "r2.pdf"), "a third");
+	for (const raw of [{ files: ["r2.pdf"], folder: target }, { groups: [{ files: ["r2.pdf"], into: target }] }]) {
+		const { folder, groups } = moveArguments(raw), plan = await planMoves(folder, groups, work);
+		assert.ok(plan.items.every((i) => i.error), JSON.stringify(plan.items));
+	}
+	assert.deepEqual(await goals({ files: [join(theirs, "r2.pdf")], folder: target }), [theirs, join(target, "r2.pdf")], "a whole path says which");
 });
 
 test("result cap follows the context window; bash keeps the end, MCP results stay whole, short ones untouched", () => {

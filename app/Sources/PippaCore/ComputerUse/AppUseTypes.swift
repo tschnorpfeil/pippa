@@ -125,6 +125,8 @@ public struct AppElement: Sendable, Equatable {
     public var value: String?
     /// The whole value as it was, compared before a step; never shown.
     public var fingerprint: Int?
+    /// Characters of the whole value, where `value` is only its beginning.
+    public var length: Int?
     /// Where it sits in a table.
     public var place: AppPlace?
     /// Host of the web page a link opens. A link without one is no web page, and she never opens it.
@@ -170,9 +172,11 @@ public struct AppWindowView: Sendable, Equatable {
     public var menus: [String]
     /// Not everything was read: a limit or the time was used up.
     public var clipped: Bool
+    /// Selected rows of tables in a dialog that are not among the items (`AppUseWalk.Result`).
+    public var unlisted: Int
 
-    public init(app: AppUseApp, window: AppHandle, front: AppHandle, title: String, items: [Item], menus: [String] = [], clipped: Bool = false) {
-        self.app = app; self.window = window; self.front = front; self.title = title; self.items = items; self.menus = menus; self.clipped = clipped
+    public init(app: AppUseApp, window: AppHandle, front: AppHandle, title: String, items: [Item], menus: [String] = [], clipped: Bool = false, unlisted: Int = 0) {
+        self.app = app; self.window = window; self.front = front; self.title = title; self.items = items; self.menus = menus; self.clipped = clipped; self.unlisted = unlisted
     }
 
     public var elements: [AppElement] {

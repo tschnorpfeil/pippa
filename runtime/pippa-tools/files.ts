@@ -98,7 +98,8 @@ export function moveArguments(raw: any): any {
 
 /**
  * Models also give the target as `folder`, or no `folder` at all: the files lie beside the new subfolder, not in it.
- * Returns that target when it is the only one and every file is found next to it and none in it; otherwise nothing.
+ * Returns that target when it is the only one and every file is found next to it, none in it and none of that name in
+ * the working folder, which a bare name could mean as well; otherwise nothing.
  */
 async function besideTarget(rawFolder: unknown, groups: [unknown, unknown][], cwd: string): Promise<string | undefined> {
 	const intos = groups.map(([into]) => String(into ?? "").trim());
@@ -108,8 +109,9 @@ async function besideTarget(rawFolder: unknown, groups: [unknown, unknown][], cw
 	if (intos.some((into) => ![target, join(target, basename(target))].includes(resolvePath(into, target)))) return undefined;
 	const names = groups.flatMap(([, files]) => (Array.isArray(files) ? files : [files])).map((name) => String(name ?? "").trim());
 	for (const name of names) {
-		const inside = resolvePath(name, target), beside = resolvePath(name, dirname(target));
-		if (!name || dirname(beside) !== dirname(target) || beside === target || !(await exists(beside)) || (inside !== beside && (await exists(inside)))) return undefined;
+		const beside = resolvePath(name, dirname(target));
+		if (!name || dirname(beside) !== dirname(target) || beside === target || !(await exists(beside))) return undefined;
+		for (const other of [resolvePath(name, target), resolvePath(name, cwd)]) if (other !== beside && (await exists(other))) return undefined;
 	}
 	return names.length ? target : undefined;
 }

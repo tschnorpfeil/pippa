@@ -131,6 +131,17 @@ func runAppUseGuardChecks() async {
         let many = await card(root([field(42, "An", people)] + (0..<5).map { field(43 + $0, "Feld \($0)", "Wert \($0)") }, (0..<6).map { row($0, "Kontakt \($0)", true) })).0?.message ?? ""
         let lines = many.components(separatedBy: "\n\n").first { $0.contains("person1@") }?.components(separatedBy: "\n") ?? []
         guard (2...5).contains(lines.count), lines[0].contains("person1@example.org"), !lines[0].contains("person12@"), lines[0].contains("\(people.count - 80)"), lines.last?.contains("8") == true, many.count < 900 else { print("  \(many)"); return false }
+        // What is selected out of sight and the end of a very long text count too, also when they change after the yes.
+        let long = String(repeating: "a", count: 9_000)
+        func big(_ text: String, _ selected: Int) -> Node { World.window([Node(40, AppNode(role: "AXSheet"), [field(42, "Text", text), Node(59, AppNode(role: "AXTable", name: "Kontakte", selectedRows: selected), [row(0, "Anna Beispiel", true), row(1, "Ben Muster", false)]), World.button(41, "Senden")])]) }
+        let whole = await card(big(long, 500)).0?.message ?? ""
+        guard whole.range(of: "8.?920", options: .regularExpression) != nil, whole.contains("499") else { print("  understated: \(whole)"); return false }
+        for next in [(long.dropLast() + "b", 500), (long[...], 501)] {
+            let w = World(DemoAppOperator(root: big(long, 500)), change: { _ in }), r = await w.see(), app = w.app, count = LockedBox(0)
+            app.onRecheck { app in count.mutate { $0 += 1 }; if count.value == 2 { app.change(42) { $0.fact.value = String(next.0) }; app.change(59) { $0.fact.selectedRows = next.1 } } }
+            let done = await w.act("press", r.ref("“Senden”"))
+            guard done.status == "stale_ref", app.steps.isEmpty else { print("  sent something else at its end: \(done.text)"); return false }
+        }
         // What the card said is what is sent: a recipient that changed meanwhile stops the step.
         for change in [{ $0.change(42) { $0.fact.value = "ben@example.org" } }, { $0.change(62) { $0.fact.selected = true } }] as [@Sendable (DemoAppOperator) -> Void] {
             let w = World(DemoAppOperator(root: few), change: { _ in }), r = await w.see(), app = w.app, count = LockedBox(0)

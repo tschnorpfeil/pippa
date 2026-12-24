@@ -212,7 +212,7 @@ export default function (pi: ExtensionAPI) {
 		annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
 		async execute(_id: string, params: any) {
 			const result = await search(String(params?.query ?? ""), params?.year ? String(params.year) : undefined, undefined,
-				{ kind: params?.kind ? String(params.kind) : undefined, sort: params?.sort === "name" ? "name" : "newest", maxChars: FACT_RESULT_CHARS, keep: outside });
+				{ kind: params?.kind ? String(params.kind) : undefined, sort: params?.sort === "name" ? "name" : "newest", maxChars: FACT_RESULT_CHARS, keep: outside, names: !readOnlyGuard });
 			return { content: [{ type: "text", text: JSON.stringify(result) }], details: result };
 		},
 	});

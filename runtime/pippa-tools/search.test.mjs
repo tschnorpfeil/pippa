@@ -6,7 +6,7 @@ import { mkdtemp, mkdir, rm, writeFile, utimes } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { folderPredicate, parseQuery, personal, predicate, search, stem } from "./search.mjs";
+import { byName, folderPredicate, parseQuery, personal, predicate, search, stem } from "./search.mjs";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 await mkdir(join(here, "../../.build"), { recursive: true });
@@ -134,6 +134,23 @@ test("what Spotlight has not indexed is found by name in the usual folders, and 
 	assert.equal((await search("Mietvertrag", "2024", home, { run: nothing })).total, 0, "a name does not tell the year in the content");
 	const indexed = await search("Mietvertrag", undefined, home, { run: async () => ({ stdout: `${join(home, files[2])}\0` }) });
 	assert.deepEqual(indexed.files.map((f) => f.path), [join(home, files[2])], "Spotlight's hits stand alone");
+	const word = await search("Mietvertrag PDF", undefined, home, { run: async () => ({ stdout: `${join(home, files[1])}\0` }) });
+	assert.deepEqual(word.files.map((f) => f.path), [join(home, files[0])], "Spotlight knows only one of another type");
+	assert.deepEqual((await search("Mietvertrag", undefined, home, { run: async () => ({ stdout: `${join(home, files[1])}\0` }), keep: (path) => !path.endsWith(".txt") })).files.map((f) => f.path), [join(home, files[0])], "nor one that stays out");
+	const late = await search("Mietvertrag", undefined, home, { run: async () => ({ stdout: "", error: { killed: true } }) });
+	assert.ok(late.total === 2 && !/Spotlight has none/.test(late.note), "Spotlight did not finish, so nobody knows what it has");
+	const quiet = await search("Mietvertrag", undefined, home, { run: nothing, names: false });
+	assert.ok(quiet.total === 0 && !/list_folder/.test(quiet.next), "in the background nobody can answer macOS, so no folder is opened");
+	await rm(home, { recursive: true });
+});
+
+test("the search by name says when it did not get through, and a full folder leaves the others their share", async () => {
+	const home = await mkdtemp(join(here, "../../.build/pippa-names-"));
+	for (const file of [...Array.from({ length: 30 }, (_, i) => `Documents/Akte ${i}.txt`), "Downloads/Mietvertrag.pdf"]) { await mkdir(join(home, file, ".."), { recursive: true }); await writeFile(join(home, file), "x"); }
+	assert.deepEqual(await byName(["mietvertrag"], home, { entries: 20 }), { hits: [join(home, "Downloads/Mietvertrag.pdf")], all: false });
+	assert.equal((await byName(["mietvertrag"], home)).all, true);
+	const slow = await byName(["mietvertrag"], home, { ms: 20, list: () => new Promise(() => {}) });
+	assert.deepEqual(slow, { hits: [], all: false }, "a folder that does not answer");
 	await rm(home, { recursive: true });
 });
 

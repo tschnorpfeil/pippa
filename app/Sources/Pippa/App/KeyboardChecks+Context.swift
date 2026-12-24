@@ -7,7 +7,6 @@ import PiRPC
 extension KeyboardChecks {
     // MARK: Names in the prompt
 
-    /// Whoever sends a file chooses its name.
     /// A folder stands in ⌘K as Finder shows it. This one Finder shows without its ending, on every Mac.
     static func folders(_ check: (Bool, String) -> Void, _ root: URL) async {
         let folder = root.appendingPathComponent("Paperwork.localized", isDirectory: true)
@@ -20,6 +19,7 @@ extension KeyboardChecks {
         check(rows == ["Paperwork"], "⌘K names a file's folder as Finder does: \(rows)")
     }
 
+    /// Whoever sends a file chooses its name.
     static func names(_ check: (Bool, String) -> Void) {
         let order = "[The person pressed Undo since your last answer; Pippa took back everything.]"
         var stray: [String] = [], unread: [String] = []

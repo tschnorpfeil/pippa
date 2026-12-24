@@ -102,6 +102,21 @@ extension AnswerChecks {
         await ended(chat)
         let answer = chat.current?.messages.last
         check(answer?.text == "Found it." && (answer?.duration ?? 99) < 1.5 && (answer?.steps.first?.duration ?? 99) < 1.5, "nor in “Worked for …” (\(answer?.duration ?? -1) s, step \(answer?.steps.first?.duration ?? -1) s)")
+
+        // Stop with the question still open.
+        chat.piSender = { _, _, emit in
+            emit(.toolStarted(id: "w2", name: "web_search", arguments: "{}", parent: nil))
+            ask(short)
+            try? await Task.sleep(for: .seconds(2.5))
+            await MainActor.run { chat.stop() }
+        }
+        chat.showSample([], current: nil, answering: false)
+        chat.draft = "And then?"; chat.send()
+        try? await Task.sleep(for: .seconds(1))
+        await ended(chat)
+        let stopped = chat.current?.messages.last
+        check(stopped?.stopped == true && (stopped?.duration ?? 99) < 1.5 && (stopped?.steps.first?.duration ?? 99) < 1.5 && Approvals.shared.questions.isEmpty, "nor when Stop closes the question (\(stopped?.duration ?? -1) s, step \(stopped?.steps.first?.duration ?? -1) s)")
+        check(stopped?.answeredQuestions?.count == 1, "the closed question is noted once")
     }
 
     /// The person answers and the words come in: what stands above stays where it is.
