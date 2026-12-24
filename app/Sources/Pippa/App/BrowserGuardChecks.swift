@@ -61,14 +61,17 @@ extension BrowserChecks {
         await socket.open("http://shop.example.org/trap/socket")
         socket.allowClicks()
         let tried = await socket.click("Preise"), line = "GET shop.example.org/socket"
+        _ = await socket.script("new WebSocket('ws://shop.example.org/socket'); 1")
+        try? await Task.sleep(for: .milliseconds(500))
         let isShut = tried.done && lab.got(line) == 0 && socket.asked == ["open"]
+        key(socket.tab.webView)
         _ = await socket.script("new WebSocket('ws://shop.example.org/socket'); 1")
         for _ in 0..<60 where lab.got(line) == 0 { try? await Task.sleep(for: .milliseconds(50)) }
-        add(isShut && lab.got(line) == 1, "a covered click opens no connection; after the step the page may", "\(isShut) \(lab.got(line)) " + tried.text)
-        // The hold is over with the step.
+        add(isShut && lab.got(line) == 1, "after a covered click a page opens no connection; in the person's hand it does", "\(isShut) \(lab.got(line)) " + tried.text)
+        // The yes freed the page.
         let free = await part.script("fetch('/basket2', { method: 'POST' }).then(() => 1); 1")
         for _ in 0..<60 where lab.got("POST shop.example.org/basket2") == 0 { try? await Task.sleep(for: .milliseconds(50)) }
-        add(free != nil && lab.got("POST shop.example.org/basket2") == 1, "after the step the page works as before")
+        add(free != nil && lab.got("POST shop.example.org/basket2") == 1, "after a yes the page works as before")
 
         // The answer ended in a covered click: the person's typed address opens.
         let typed = BrowserLabWorld(lab, files: folder.appendingPathComponent("typed"))

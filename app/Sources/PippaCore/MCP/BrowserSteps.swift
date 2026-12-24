@@ -90,6 +90,25 @@ public enum BrowserHand: Sendable, Equatable {
 /// The person's answer on a card that offers the yes for the whole site.
 public enum BrowserClickAnswer: Sendable, Equatable { case no, once, forThisAnswer }
 
+extension BrowserElementRef {
+    private func looksLike(_ other: BrowserElementRef) -> Bool {
+        func plain(_ element: BrowserElementRef) -> BrowserElementRef {
+            var element = element
+            element.ref = ""; element.value = nil; element.facts.inView = false
+            return element
+        }
+        return plain(self) == plain(other)
+    }
+
+    /// The element of `page` that `ref` names in `old`, when both have it: the same words and structure, and of several
+    /// that look alike the one in the same place.
+    public static func same(as ref: String, of old: [BrowserElementRef], in page: [BrowserElementRef]) -> BrowserElementRef? {
+        guard let element = old.first(where: { $0.ref == ref }) else { return nil }
+        let before = old.filter(element.looksLike), now = page.filter(element.looksLike)
+        return now.count == before.count ? now[before.firstIndex { $0.ref == ref }!] : now.count == 1 ? now[0] : nil
+    }
+}
+
 extension PippaMCPBrowserTool {
     /// Whether a page may load `url` by itself after a covered click on `page`: the same site and an address that only shows
     /// something, as for a link.
@@ -113,7 +132,7 @@ enum BrowserClickRules {
         guard staysHere(element, on: page), !raises(element) else { return nil }
         if let raw = element.href, let url = web(raw, on: page), !sameDocument(url, page) {
             // A button inside a link may do anything of its own; a link says where it leads.
-            guard element.role == "link", origin(url) == origin(page), PippaMCPBrowserTool.isAllowedURL(url), reads(url) else { return nil }
+            guard element.role == "link", origin(url) == origin(page), PippaMCPBrowserTool.isAllowedURL(url), shows(element, at: url) else { return nil }
             return .load(url)
         }
         guard element.facts.control != nil else { return nil }
@@ -163,7 +182,7 @@ enum BrowserClickRules {
     /// Words of buying, sending, deleting, agreeing, signing in and saving. They only ever add a question: a page that
     /// leaves them out gains nothing, because without them the structure still has to allow the click.
     static func raises(_ words: String) -> Bool {
-        spellings(words).contains { $0.range(of: stems, options: .regularExpression) != nil || $0.range(of: wholeWords, options: .regularExpression) != nil }
+        matches(words, [stems, wholeWords])
     }
 
     /// Lower case without umlauts, as "kündigen" and as "kuendigen" would both come out: "kundigen".
@@ -182,7 +201,15 @@ enum BrowserClickRules {
         + "|disagree|(nur|only|just) (das |die |the )?(technisch )?(notwendige|erforderliche|essenzielle|essentielle|necessary|essential|required)( cookies)? (akzeptieren|erlauben|zulassen|annehmen|speichern)"
         + "|(accept|allow) (only )?(strictly )?(necessary|essential|required)( cookies)?( only)?)"
 
-    // MARK: What a link's address says
+    // MARK: What a link and its address say
+
+    /// A link Pippa may follow by herself: neither its words nor its address say that it does something. They are all there is
+    /// to go by, and the lists below are never complete.
+    static func shows(_ element: BrowserElementRef, at url: URL) -> Bool { reads(url) && !raises(element.name) && !matches(element.name, [verbs]) }
+
+    private static func matches(_ words: String, _ patterns: [String]) -> Bool {
+        spellings(words).contains { spelling in patterns.contains { spelling.range(of: $0, options: .regularExpression) != nil } }
+    }
 
     /// An address that only shows something: no verb of acting in it, and no query beyond paging and sorting. A request to
     /// read can still change something on the site, and nobody can tell from outside; the address is all there is to go by.
@@ -196,11 +223,21 @@ enum BrowserClickRules {
     }
 
     /// A verb of acting in the path or the query: `/logout`, `/warenkorb/add/5`, `/vertrag/kuendigen`, `?vote=up`. Verbs only:
-    /// `/warenkorb` and `/bestellungen` show something.
+    /// `/warenkorb` and `/bestellungen` show something. What somebody searches for does nothing.
     static func acts(_ url: URL) -> Bool {
-        let address = url.path(percentEncoded: false) + " " + (url.query(percentEncoded: false) ?? "")
-        let words = address.replacingOccurrences(of: "(\\p{Ll})(\\p{Lu})", with: "$1 $2", options: .regularExpression)
-        return spellings(words).contains { $0.range(of: actingStems, options: .regularExpression) != nil || $0.range(of: actingWords, options: .regularExpression) != nil }
+        let path = url.path(percentEncoded: false)
+        let query = (url.query(percentEncoded: false) ?? "").split(separator: "&").map { $0.split(separator: "=", maxSplits: 1).map(String.init) }
+        let searches: Set = ["q", "query", "search", "suche", "suchbegriff", "s", "term", "keyword", "keywords", "text"]
+        let words = ([path] + query.map { pair in searches.contains(pair[0].lowercased()) ? pair[0] : pair.joined(separator: " ") }).joined(separator: " ")
+        let asked = query.filter { $0.count == 2 && ["action", "aktion", "act", "cmd", "command", "op", "task", "mode"].contains($0[0].lowercased()) }.map { "/action/" + $0[1] }
+        return matches(words.replacingOccurrences(of: "(\\p{Ll})(\\p{Lu})", with: "$1 $2", options: .regularExpression), [actingStems, actingWords, verbs])
+            || ([path] + asked).contains { matches($0, [lastPart]) }
+    }
+
+    /// The same page of a site, in whatever spelling and with whatever query.
+    static func samePath(_ a: URL, _ b: URL) -> Bool {
+        func path(_ url: URL) -> String { url.path(percentEncoded: false).lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "/")) }
+        return origin(a) != nil && origin(a) == origin(b) && path(a) == path(b)
     }
 
     private static let actingStems = "(kaufen|bestellen|bezahlen|abonnier|kundig|losch|entfern|verwerf|absend|abschick|abgeben|abschliess|ausfuhr|durchfuhr|"
@@ -209,6 +246,22 @@ enum BrowserClickRules {
         + "purchas|checkout|subscri|donat|delet|remov|submit|publish|accept|agree|consent|confirm|activat|approv|revok|logout|logoff|signout|unlink)"
     private static let actingWords = "(?<![\\p{L}\\p{N}])(buy|pay|order|add|send|share|vote|like|follow|set|save|update|erase|destroy|cancel|allow|reset|clear|apply|redeem|transfer|execute|exec|do|"
         + "register|install|senden|buchen|teilen|speichern|andern|melden|hinzu|zahlen|kaufe|jetzt)(?![\\p{L}\\p{N}])"
+
+    /// Verbs in links and addresses beyond those above, in the form that tells somebody to do it: "beenden", not "beendet",
+    /// "Beendigung" or "Sperrmüll".
+    private static let verbs = "(beenden|absagen|zusagen|verschieben|umbuchen|austragen|eintragen|austreten|beitreten|einreichen|einsenden|versenden|verschicken|"
+        + "zuruck(ziehen|nehmen|geben|senden|schicken|setzen|treten)|koppeln|verknupfen|verbinden|trennen|sperren|blockieren|begleichen|widersprechen|"
+        + "auszahlen|einzahlen|abbuchen|abheben|aufladen|hochladen|leeren|ablehnen|abweisen|freigeben|unterschreiben|unterzeichnen|signieren|starten|"
+        + "stoppen|pausieren|fortsetzen|melden|verlassen|archivieren|merken|verkaufen|bieten|ersteigern|einschalten|ausschalten|abschalten|aktualisieren|erneuern|"
+        + "umbenennen|ubertragen|ubernehmen|uberschreiben|zuweisen|weiterleiten|beantworten|kommentieren|bewerten|empfehlen|entfolgen|einladen|teilnehmen|"
+        + "beantragen|bewerben|anfordern|vereinbaren|genehmigen|quittieren|erledigen|umtauschen|reklamieren|"
+        + "(?<![a-z0-9])(terminate|withdraw|refund|redeem|renew|upgrade|downgrade|reschedule|postpone|decline|reject|deny|unblock|ban|mute|unmute|unfollow|upvote|downvote|dislike|"
+        + "enroll|unenroll|invite|rename|empty|wipe|purge|restore|revert|rollback|restart|reboot|shutdown|enable|disable|unlock|unpair|disconnect|verify|dismiss|resolve|reopen|"
+        + "rebook|reserve|deposit|grant|upload|trigger|deploy|notify|snooze|assign|unassign|cancel|opt-?(in|out)))(?![a-z0-9])"
+    /// Words that name a page as often as they do something: they act where a longer address ends in them, `/server/start`
+    /// and not `/start` or `/de/start`.
+    private static let lastPart = "/[^/]{3,}/([^/]+/)*([^/]*[-_])?(schliessen|wechseln|einstellen|umstellen|end|close|start|stop|run|report|return|archive|sign|move|change|book|rate|link|trade|sync|import|"
+        + "join|leave|quit|lock|block|forward|claim|charge|merge|connect|pair|kill|launch|reply|sell|bid|pause|resume)(\\.[a-z]+)?(/[0-9]+)?/?$"
 
     private static let stems = "(?i)(kauf|bestell|bezahl|warenkorb|einkaufswagen|abonn|kundig|losch|entfern|verwerf|absend|abschick|abgeb|"
         + "veroffentlich|akzept|zustimm|einwillig|einverstand|erlaub|zulass|gestatt|annehm|verstanden|bestatig|anmeld|abmeld|einlogg|auslogg|registrier|herunterlad|download|"

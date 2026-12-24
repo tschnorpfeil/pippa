@@ -10,15 +10,15 @@ import WebKit
 extension WKBrowserSession {
     // MARK: Her step
 
-    /// What `action` is for the line, and what the yes for a site means for it. Returns the step itself.
+    /// What `action` is for the line, and what it means for the page. Returns the step itself.
     func begin(_ action: BrowserAction, in tab: Tab) -> BrowserAction {
-        var step = action, isHeld = false
-        if case .held(let inner) = action { step = inner; isHeld = true }
-        switch step {
-        case .snapshot, .wait, .scroll: break
-        default: if isHeld { hold(tab) }
+        var step = action
+        switch action {
+        case .held(let inner): step = inner; hold(tab)
+        // Each of these comes with a yes on a card of its own.
+        case .click, .fill, .select, .form, .press: free(tab); acted(in: tab)
+        default: break
         }
-        tab.brokeHold = false; tab.unsent = nil; tab.reloadsAfterHold = false
         guard !isOnline else { return step }
         tab.isWorking = true
         tab.moment = BrowserMoment(step: Self.words(step, in: tab.latestSnapshot), phase: .acting)
@@ -30,7 +30,7 @@ extension WKBrowserSession {
 
     func stepEnded(in tab: Tab) {
         guard tab.modelActions == 0 else { return }
-        endHold(in: tab)
+        tab.leaves = nil
         guard !isOnline else { return }
         if tab.hand == .persons { tab.manualNavigation = true }
         tab.moment?.phase = .thinking
@@ -51,7 +51,7 @@ extension WKBrowserSession {
         case .wait: .wait
         case .scroll: .scroll
         case .press(let key, _, _): .press(key)
-        case .held(let inner): words(inner, in: page)
+        case .held(let inner), .again(let inner): words(inner, in: page)
         }
     }
 
@@ -61,7 +61,10 @@ extension WKBrowserSession {
     }
 
     func asks(about action: BrowserAction?, conversation: String?) async {
-        guard !isOnline, let tab = tabs[key(for: conversation)] else { return }
+        guard let tab = tabs[key(for: conversation)] else { return }
+        var action = action
+        if case .again(let step) = action { tab.hold?.isAsked = true; action = step }
+        guard !isOnline else { return }
         guard let action else {
             tab.moment?.phase = .thinking
             clearFrame(of: tab)
@@ -94,7 +97,7 @@ extension WKBrowserSession {
         let isNew = tab.place == nil
         tab.watch += 1
         let arguments: [String: Any] = ["ref": ref, "snapshotId": snapshotId, "token": tab.watch, "reveal": isSeen(tab)]
-        let raw = try? await view.callAsyncJavaScript(BrowserPageScripts.watch, arguments: arguments, in: nil, contentWorld: world) as? [String: Any]
+        let raw = await ask(view, BrowserPageScripts.watch, arguments)
         guard tab.shownView === view, let raw else { return }
         tab.place = BrowserPlace(raw)
         publish()
@@ -135,7 +138,6 @@ extension WKBrowserSession {
         // What she knew about the page is old from now on, and a no to a file counted for what the page did, not for this.
         tab.latestSnapshot = nil
         tab.refusesFiles = false
-        endHold(in: tab)
         if tab.isWorking, tab.hand != .persons {
             tab.hand = .persons
             clearFrame(of: tab)
@@ -154,7 +156,11 @@ extension WKBrowserSession {
     func halt(_ tab: Tab) {
         tab.isHalted = true
         for view in [tab.webView, tab.popupWebView] { view?.evaluateJavaScript("window.__pippaHalt = true", in: nil, in: world) { _ in } }
+        Task { await self.makeWay(tab) }
     }
+
+    /// Somebody typed or did something in the page: it is not loaded anew for a step any more.
+    func acted(in tab: Tab) { if let view = tab.shownView { tab.pages[ObjectIdentifier(view)]?.isTouched = true } }
 
     func halt(conversation: String?) async { if let tab = tabs[key(for: conversation)] { halt(tab) } }
 
@@ -189,7 +195,6 @@ extension WKBrowserSession {
 
     /// The answer is over, or the page is the person's for a sign-in: nobody is working here any more.
     func endWork(in tab: Tab) {
-        endHold(in: tab)
         tab.isHalted = false
         guard tab.isWorking || tab.hand != .pippas else { return }
         tab.isWorking = false

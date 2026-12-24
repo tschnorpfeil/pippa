@@ -56,15 +56,19 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
         var moment: BrowserMoment?
         var place: BrowserPlace?
         var watch = 0
-        /// She is in the middle of a step the yes for the whole site covers: a form, a window, another site, a file and all
-        /// that scripts load or send are stopped.
-        var isHeld = false
-        /// The page wanted a window, another site or a file meanwhile.
-        var brokeHold = false
-        /// The page wanted to load or send something meanwhile.
-        var unsent: BrowserUnsent?
-        /// The page she came to by that step began to load under the block, once.
+        /// After a covered click the page can only read, until this is `nil` again.
+        var hold: Hold?
+        /// The page after such a one began to load under its block, once.
         var reloadsAfterHold = false
+        /// The person's or Pippa's own way out of the page, until the next one is there.
+        var leaves: WKNavigationType?
+        /// Counts where the person wanted to go: what they wanted last counts.
+        var wishes = 0
+        /// The page in each view, and the one that is about to come there.
+        var pages: [ObjectIdentifier: Page] = [:]
+        var coming: [ObjectIdentifier: Page] = [:]
+        /// Scripts of hers the page has not answered yet.
+        var replies: [UUID: Reply] = [:]
         /// Stop, or the person's hand: the running step ends where it is.
         var isHalted = false
         /// The address each view shows, set when its page arrives.
@@ -83,6 +87,15 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
         var stepFiles: [BrowserFile] = []
 
         init(key: String) { self.key = key }
+
+        struct Page {
+            /// It came by sending something: loaded anew it would send that again.
+            var isPosted = false
+            /// Somebody typed or acted in it.
+            var isTouched = false
+            /// What was on it when she first looked.
+            var first: [BrowserElementRef]?
+        }
 
         /// What the panel shows and the tool reads: the popup while one is open.
         var shownView: WKWebView? { popupWebView ?? webView }
@@ -144,7 +157,7 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
     var ruleList: WKContentRuleList?
     /// The rule list being compiled: concurrent callers wait for it, so it is added only once.
     private var installingRules: Task<Void, Error>?
-    /// Blocks what scripts load and send, in one tab and only while a held step runs there (`hold`).
+    /// Blocks what scripts load and send, in a tab whose page can only read (`hold`).
     var holdRules: WKContentRuleList?
     let world = WKContentWorld.world(name: "PippaBrowser")
     private let onlineConfiguration: WKWebViewConfiguration?
@@ -281,6 +294,10 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
         tab.webView = nil
         tab.progress = nil
         tab.sites.removeAll()
+        tab.pages.removeAll()
+        tab.coming.removeAll()
+        tab.hold = nil
+        tab.leaves = nil
         tab.latestSnapshot = nil
         tab.place = nil
         publish()
@@ -333,6 +350,8 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
         guard !isOnline else { return }
         view.onPersonsHand = { [weak self, weak view] in
             guard let self, let view, let tab = self.tab(of: view) else { return }
+            self.free(tab)
+            self.acted(in: tab)
             self.personsHand(in: tab)
         }
     }
@@ -383,6 +402,9 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
         popup.uiDelegate = nil
         popup.removeFromSuperview()
         tab.sites[popupID] = nil
+        tab.pages[popupID] = nil
+        tab.hold?.views.remove(popupID)
+        if tab.hold?.views.isEmpty == true { free(tab) }
         tab.place = nil
         tab.popupWebView = nil
         // The refs belonged to what was shown.
@@ -442,6 +464,8 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
     /// The person's own load: allowed public address, then rules, then (still nobody acting) the page.
     func loadManually(_ url: URL, in tab: Tab, quietly: Bool = false) async {
         if !quietly { setProblem(nil, in: tab) }
+        tab.wishes += 1
+        let wish = tab.wishes
         guard let host = PippaMCPBrowserTool.normalizedHost(url), PippaMCPBrowserTool.isAllowedURL(url),
               !(await resolvesToPrivateAddress(host)) else {
             if !quietly { setProblem(T("Enter a public website address, such as https://example.com.", table: "Views"), in: tab, .blocked) }
@@ -449,7 +473,9 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
         }
         do { try await installRules() }
         catch { if !quietly { setProblem(T("The website couldn’t be loaded. Try again.", table: "Views"), in: tab) }; return }
-        guard tabs[tab.key] === tab else { return }
+        // A page that hangs would keep the next one waiting.
+        if let view = tab.shownView, !(await answers(view)), tab.shownView === view { evict(tab) }
+        guard tabs[tab.key] === tab, tab.wishes == wish else { return }
         guard isFree(tab) else {
             if !quietly { setProblem(T("Wait for Pippa to finish before opening a website.", table: "Views"), in: tab) }
             return
@@ -460,7 +486,9 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
         tab.manualNavigation = true
         closePopupView(of: tab)
         if !quietly, tab.key == displayedKey { isOpen = true }
-        materialize(tab).load(URLRequest(url: url))
+        let view = materialize(tab)
+        if isCrossDocumentDestination(url, from: view) { tab.leaves = .other }
+        view.load(URLRequest(url: url))
         sync(tab)
     }
 
@@ -478,20 +506,33 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
 
     // The person's buttons over the page are their hand in it, like a click.
     func goBack() {
-        guard let tab = tabs[displayedKey], let view = tab.shownView, view.canGoBack else { return }
-        personsHand(in: tab)
-        view.goBack()
+        guard let tab = tabs[displayedKey], let view = tab.shownView, let url = view.backForwardList.backItem?.url else { return }
+        go(.backForward, to: url, in: tab) { view.goBack() }
     }
     func goForward() {
-        guard let tab = tabs[displayedKey], let view = tab.shownView, view.canGoForward else { return }
-        personsHand(in: tab)
-        view.goForward()
+        guard let tab = tabs[displayedKey], let view = tab.shownView, let url = view.backForwardList.forwardItem?.url else { return }
+        go(.backForward, to: url, in: tab) { view.goForward() }
     }
     func reload() {
         guard let tab = tabs[displayedKey] else { return }
         if let url = tab.failedURL, tab.trouble != nil { Task { await self.loadManually(url, in: tab) } }
-        else if let view = tab.shownView, Self.pageURL(view) != nil { personsHand(in: tab); view.reload() }
+        else if let view = tab.shownView, let url = Self.pageURL(view) { go(.reload, to: url, in: tab) { view.reload() } }
         else if tab.webView == nil, let url = tab.lastURL { Task { await self.loadManually(url, in: tab) } }
+    }
+    /// Out of the page as WebKit does it. A page that hangs lets nobody out: then a new view loads the address.
+    private func go(_ way: WKNavigationType, to url: URL, in tab: Tab, _ leave: () -> Void) {
+        personsHand(in: tab)
+        if way == .reload || tab.shownView.map({ isCrossDocumentHistoryDestination(url, from: $0) }) == true { tab.leaves = way }
+        leave()
+        tab.wishes += 1
+        let wish = tab.wishes
+        Task {
+            await makeWay(tab)
+            // The step that hung there ends first.
+            for _ in 0..<40 where tab.modelActions > 0 { try? await Task.sleep(for: .milliseconds(50)) }
+            guard tab.webView == nil, tab.trouble == .stopped, tab.wishes == wish else { return }
+            await loadManually(url, in: tab)
+        }
     }
     func stop() { tabs[displayedKey]?.shownView?.stopLoading() }
 
@@ -606,6 +647,7 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
             let viewID = ObjectIdentifier(view)
             if isCrossDocumentDestination(url, from: view) { tab.awaitingViews.insert(viewID) } else { tab.awaitingViews.remove(viewID) }
             tab.blockedNavigation = false; tab.declinedNavigation = false; tab.navigationFailed = false
+            if tab.awaitingViews.contains(viewID) { tab.leaves = .other }
             view.load(URLRequest(url: url))
             await settle(tab, after: .milliseconds(150), timeout: .seconds(15))
             if tab.blockedNavigation { throw BrowserError.blockedAddress }
@@ -621,24 +663,21 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
             let view = try await scroll(tab, to, ref: ref, snapshotId: snapshotId)
             var snapshot = try await capture(tab)
             snapshot.view = await onScreen(view)
+            snapshot.unsent = tab.hold?.unsent
             tab.latestSnapshot = snapshot
             return snapshot
-        case .press(let key, let ref, let snapshotId):
-            try await act(tab, "press", ref: ref ?? "", snapshotId: snapshotId, text: key.rawValue)
-        case .click(let ref, let snapshotId):
-            try await act(tab, "click", ref: ref, snapshotId: snapshotId, text: "")
-        case .fill(let ref, let text, let snapshotId):
-            try await act(tab, "fill", ref: ref, snapshotId: snapshotId, text: text)
-        case .select(let ref, let value, let snapshotId):
-            try await act(tab, "select", ref: ref, snapshotId: snapshotId, text: value)
-        case .form(let fields, let submit, let snapshotId):
-            try await act(tab, "form", ref: submit ?? "", snapshotId: snapshotId, text: "", fields: fields)
+        case .press, .click, .fill, .select, .form:
+            try await act(action, in: tab)
+        case .again(let step):
+            try await again(step, in: tab)
+            acted(in: tab)
         case .back:
             guard let view = tab.shownView, Self.pageURL(view) != nil else { throw BrowserError.nothingOpen }
             tab.blockedNavigation = false; tab.declinedNavigation = false; tab.navigationFailed = false
             if view.canGoBack {
                 if let backURL = view.backForwardList.backItem?.url, isCrossDocumentHistoryDestination(backURL, from: view) {
                     tab.awaitingViews.insert(ObjectIdentifier(view))
+                    tab.leaves = .backForward
                 }
                 view.goBack()
                 await settle(tab, after: .milliseconds(150), timeout: .seconds(10))
@@ -661,7 +700,7 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
         }
         var snapshot = try await capture(tab)
         snapshot.files = files
-        snapshot.unsent = tab.unsent
+        snapshot.unsent = tab.hold?.unsent
         return snapshot
     }
 
@@ -694,13 +733,24 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
     }
 
     /// Waits for confirmations, popups and page loads (bounded after approval), so the tool sees any navigation decision.
-    private func settle(_ tab: Tab, after delay: Duration, timeout: Duration) async {
+    func settle(_ tab: Tab, after delay: Duration, timeout: Duration) async {
         try? await Task.sleep(for: delay)
         await drainPending(tab, timeout: timeout)
         // Many pages draw themselves, or their cookie notice, only after they have loaded.
         await quiet(tab, first: .milliseconds(400), limit: .milliseconds(1500))
         await drainPending(tab, timeout: timeout)
         sync(tab)
+    }
+
+    func act(_ step: BrowserAction, in tab: Tab) async throws {
+        switch step {
+        case .press(let key, let ref, let id): try await act(tab, "press", ref: ref ?? "", snapshotId: id, text: key.rawValue)
+        case .click(let ref, let id): try await act(tab, "click", ref: ref, snapshotId: id, text: "")
+        case .fill(let ref, let text, let id): try await act(tab, "fill", ref: ref, snapshotId: id, text: text)
+        case .select(let ref, let value, let id): try await act(tab, "select", ref: ref, snapshotId: id, text: value)
+        case .form(let fields, let submit, let id): try await act(tab, "form", ref: submit ?? "", snapshotId: id, text: "", fields: fields)
+        default: throw BrowserError.failed
+        }
     }
 
     private func act(_ tab: Tab, _ kind: String, ref: String, snapshotId: String?, text: String, fields: [BrowserFormField] = []) async throws {
@@ -713,7 +763,8 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
         await frame(tab, fields.first?.ref ?? ref, snapshotId: snapshotId)
         if tab.isHalted { throw BrowserError.takenOver }
         let arguments: [String: Any] = ["kind": kind, "ref": ref, "snapshotId": snapshotId, "text": text, "fields": steps, "shown": isSeen(tab)]
-        let reply = try? await view.callAsyncJavaScript(Self.actionScript, arguments: arguments, in: nil, contentWorld: world) as? [String: Any]
+        let reply = await ask(view, Self.actionScript, arguments)
+        if reply == nil, tab.isHalted { throw BrowserError.takenOver }
         switch reply?["error"] as? String {
         case nil where reply?["ok"] as? Bool == true: break
         case "stale": throw BrowserError.staleRef
@@ -727,19 +778,18 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
         }
         tab.latestSnapshot = nil
         await settle(tab, since: start, expects: ["click", "form", "press"].contains(kind))
-        if tab.brokeHold { throw BrowserError.leftSite }
+        if tab.hold?.wantsAway == true { tab.hold?.wantsAway = false; throw BrowserError.leftSite }
         if tab.isHalted { throw BrowserError.takenOver }
         if tab.blockedNavigation { throw BrowserError.blockedAddress }
         if tab.declinedNavigation { throw BrowserError.declinedNavigation }
     }
 
-    private func capture(_ tab: Tab) async throws -> BrowserSnapshot {
-        guard let view = tab.shownView, let url = Self.pageURL(view) else { throw BrowserError.nothingOpen }
+    func capture(_ tab: Tab) async throws -> BrowserSnapshot {
+        guard let view = tab.shownView, let url = Self.pageURL(view) else { throw tab.trouble == .stopped ? BrowserError.failed : .nothingOpen }
         counter += 1
         let id = "s\(counter)-" + UUID().uuidString.prefix(8).lowercased()
         let arguments: [String: Any] = ["snapshotId": id, "maxRefs": PippaMCPBrowserTool.maxRefs, "maxText": PippaMCPBrowserTool.maxPageText]
-        guard let raw = try? await view.callAsyncJavaScript(Self.snapshotScript, arguments: arguments, in: nil, contentWorld: world)
-                as? [String: Any] else { throw BrowserError.failed }
+        guard let raw = await ask(view, Self.snapshotScript, arguments) else { throw BrowserError.failed }
         // The tab was closed or evicted, or its popup came or went, while the page was read: these refs are not its own.
         guard tabs[tab.key] === tab, tab.shownView === view else { throw BrowserError.staleRef }
         let refs = (raw["refs"] as? [[String: Any]] ?? []).compactMap { item -> BrowserElementRef? in
@@ -758,6 +808,7 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
         let facts = raw["facts"] as? [[String: Any]] ?? []
         if facts.count == snapshot.refs.count { for (index, item) in facts.enumerated() { snapshot.refs[index].facts = Self.facts(item) } }
         tab.latestSnapshot = snapshot
+        if let page = tab.pages[ObjectIdentifier(view)], page.first == nil { tab.pages[ObjectIdentifier(view)]?.first = snapshot.refs }
         sync(tab)
         return snapshot
     }
@@ -910,7 +961,7 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
         guard await allowNavigation(url, in: tab, mainFrame: mainFrame, isPopup: isPopup, confirmHost: !skipConfirm),
               tab.webView === webView || tab.popupWebView === webView else {
             let stillActive = !(tab.activeNavigations[viewID]?.isEmpty ?? true)
-            if mainFrame && !isPopup && !stillActive { tab.awaitingViews.remove(viewID) }
+            if mainFrame && !isPopup && !stillActive { tab.awaitingViews.remove(viewID); tab.leaves = nil }
             // A popup whose first page is refused (still empty or about:blank) closes again, back to its tab.
             if webView === tab.popupWebView, Self.pageURL(webView) == nil { closePopupView(of: tab) }
             return .cancel
@@ -927,6 +978,11 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
             // A local tab: WebKit asks for the popup's view next (`createWebViewWith`), so `window.opener` stays.
             return .allow
         }
+        if mainFrame {
+            // What stands in a page that comes back is not known.
+            tab.coming[viewID] = Tab.Page(isPosted: navigationAction.navigationType == .formResubmitted || (navigationAction.request.httpMethod ?? "GET").uppercased() != "GET",
+                                          isTouched: navigationAction.navigationType == .backForward)
+        }
         let stillActive = !(tab.activeNavigations[viewID]?.isEmpty ?? true)
         if mainFrame && !stillActive && isCrossDocumentMainAction(navigationAction, in: webView) {
             tab.awaitingViews.insert(viewID)
@@ -941,13 +997,13 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
         guard let url = navigationResponse.response.url else { return .cancel }
         guard await allowNavigation(url, in: tab, mainFrame: navigationResponse.isForMainFrame, isPopup: false) else { return .cancel }
         if Self.isFile(navigationResponse) {
-            if tab.isHeld { tab.brokeHold = true; return .cancel }
+            if tab.hold != nil, tab.leaves == nil || !navigationResponse.isForMainFrame { tab.hold?.wantsAway = true; return .cancel }
             return takesFile(tab) ? .download : .cancel
         }
         return .allow
     }
 
-    func webView(_ webView: WKWebView, didReceive challenge: URLAuthenticationChallenge) async -> (URLSession.AuthChallengeDisposition, URLCredential?) {
+    func webView(_ webView: WKWebView, respondTo challenge: URLAuthenticationChallenge) async -> (URLSession.AuthChallengeDisposition, URLCredential?) {
         if isOnline && challenge.protectionSpace.authenticationMethod != NSURLAuthenticationMethodServerTrust {
             return (.cancelAuthenticationChallenge, nil)
         }
@@ -957,7 +1013,7 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction,
                  windowFeatures: WKWindowFeatures) -> WKWebView? {
         guard let tab = tab(of: webView) else { return nil }
-        if tab.isHeld { tab.brokeHold = true; return nil }
+        if tab.hold != nil { tab.hold?.wantsAway = true; return nil }
         let url = navigationAction.request.url
         if isOnline || webView === tab.popupWebView {
             // Online browsing never opens a second view: the page loads in the same one, after the same checks.
@@ -1018,7 +1074,13 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
         // A new document: refs of the old one are gone, and so is the element the frame stood on.
         tab.latestSnapshot = nil
         tab.place = nil
-        if tab.isHeld { endHold(in: tab); tab.reloadsAfterHold = true }
+        let viewID = ObjectIdentifier(webView), page = tab.coming.removeValue(forKey: viewID) ?? Tab.Page(isTouched: true)
+        tab.pages[viewID] = page
+        tab.leaves = nil
+        tab.hold?.views.remove(viewID)
+        let wasHeld = tab.hold?.views.isEmpty == true
+        if wasHeld { free(tab) }
+        tab.reloadsAfterHold = wasHeld && !page.isPosted
         arrived(webView, in: tab)
         sync(tab, from: webView)
     }
@@ -1068,6 +1130,7 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
     /// A load replaced by another one (a redirect by script, a policy decision) is no failure.
     private func failed(_ error: Error, in tab: Tab, from view: WKWebView) {
         let error = error as NSError
+        tab.leaves = nil
         let replaced = (error.domain == NSURLErrorDomain && error.code == NSURLErrorCancelled)
             || (error.domain == "WebKitErrorDomain" && error.code == 102)
         if !replaced {

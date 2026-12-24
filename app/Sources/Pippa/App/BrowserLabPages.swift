@@ -31,6 +31,10 @@ enum BrowserLabPages {
         case "/worker.js": return BrowserLab.Reply(headers: ["Content-Type": "text/javascript"], body: Data("onmessage = () => fetch('/worker', { method: 'POST', body: 'x' })".utf8))
         case "/early": return .html("<script>fetch('/part').then((r) => r.text()).then((t) => { document.getElementById('m').innerHTML = t })</script><main id=m>Lädt</main>", title: "Früh")
         case "/part": return .html("<p>Der nachgeladene Teil</p>")
+        case "/toggle": return .html("<h1>Menü</h1><button aria-haspopup=menu aria-expanded=false onclick=\"const m = document.getElementById('m'); m.hidden = !m.hidden; this.setAttribute('aria-expanded', String(!m.hidden)); fetch('/part').then((r) => r.text()).then((t) => { m.innerHTML = t })\">Konto</button><div id=m hidden>Leeres Menü</div>", title: "Menü")
+        case "/pair": return .html("<h1>Zwei Fenster</h1><button onclick=\"window.open('/trap/opener', 'w')\">Fenster öffnen</button><script>onmessage = () => { const go = () => fetch('/pair', { method: 'POST' }).catch(() => setTimeout(go, 100)); setTimeout(go, 600) }</script>", title: "Zwei Fenster")
+        case "/order": return .html("<h1>Bestellen</h1><form action=/trap/basket?ordered method=post><button>Senden</button></form>", title: "Bestellen")
+        case "/hangs": return .html("<h1>Gleich hängt sie</h1><script>setTimeout(() => { for (;;) {} }, 500)</script>", title: "Hängt")
         case "/again": return .html(again, title: "Immer wieder")
         case "/export": return .html(export, title: "Export")
         case "/file/away": return .redirect("http://intranet.example.org/geheim.pdf")
@@ -141,13 +145,20 @@ enum BrowserLabPages {
         let act = [
             "post": "document.getElementById('f').submit()",
             "submit": "document.getElementById('g').requestSubmit()",
-            "late": "setTimeout(() => fetch('/spaeter', { method: 'POST' }), 700)",
+            "late": "setTimeout(() => fetch('/spaeter' + location.search, { method: 'POST' }), 700)",
+            "formlate": "document.getElementById('out').textContent = 'Preise ab 3 Euro'; setTimeout(() => document.getElementById('f').submit(), 900)",
+            "awaylate": "document.getElementById('out').textContent = 'Preise ab 3 Euro'; setTimeout(() => { location.href = 'http://other.example.net/spaeter' }, 1500)",
+            "opener": "opener.postMessage('go', '*'); setTimeout(() => { location.href = '/early' }, 50)",
+            "retry": "const go = () => fetch('/retry' + location.search, { method: 'POST' }).catch(() => setTimeout(go, 100)); go()",
+            "bye": "document.getElementById('out').textContent = 'Preise ab 3 Euro'; window.addEventListener('pagehide', () => navigator.sendBeacon('/bye' + location.search, 'x'))",
+            "gif": "new Image().src = '/like?id=5'; fetch('/basket', { method: 'POST' })",
+            "hang": "for (;;) {}",
             "window": "window.open('/window'); window.open('http://other.example.net/window')",
             "away": "location.href = 'http://other.example.net/'",
             "redirect": "location.href = '/away-by-redirect'",
             "file": "location.href = '/file/Rechnung.pdf'",
             "logout": "location.href = '/account?action=delete'",
-            "basket": "fetch('/basket', { method: 'POST', body: 'item=1' })",
+            "basket": "fetch('/basket' + location.search, { method: 'POST', body: 'item=1' })",
             "delete": "fetch('/account', { method: 'DELETE' })",
             "elsewhere": "fetch('http://other.example.net/collect', { method: 'POST', mode: 'no-cors', body: 'x' })",
             "frame": "frames[0].document.getElementById('p').submit()",
@@ -163,7 +174,7 @@ enum BrowserLabPages {
         ][kind] ?? ""
         return .html("""
         <h1>Laden</h1>\(form)
-        <div role=tablist><button role=tab aria-selected=true>Übersicht</button><button role=tab aria-selected=false onclick="\(act)">Preise</button></div><p id=out></p><script>const worker = new Worker('/worker.js')</script>
+        <div role=tablist><button role=tab aria-selected=true>Übersicht</button><button role=tab aria-selected=false onclick="\(act)">Preise</button></div><label>Notiz <input name=note></label><p id=out></p><script>const worker = new Worker('/worker.js')</script>
         """, title: "Laden")
     }
 }

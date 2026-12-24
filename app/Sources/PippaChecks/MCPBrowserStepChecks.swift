@@ -15,6 +15,8 @@ func runMCPBrowserStepChecks() async {
         let notes = LockedBox<[PippaMCPReadNote]>([])
         /// The answer on a card that offers the longer yes.
         let site = LockedBox(BrowserClickAnswer.forThisAnswer)
+        /// The answer on every other card.
+        let yes = LockedBox(true)
         /// Runs while a card is open.
         let whileAsking = LockedBox<(@Sendable () -> Void)?>(nil)
 
@@ -30,8 +32,8 @@ func runMCPBrowserStepChecks() async {
             host.resolveHostIsPrivate = { _ in false }
             host.browserPatience = patience
             approvals = host.browserApprovals
-            host.confirmBrowser = { [cards, whileAsking] action, title, message in
-                cards.mutate { $0.append((action, title, message)) }; whileAsking.value?(); return true
+            host.confirmBrowser = { [cards, yes, whileAsking] action, title, message in
+                cards.mutate { $0.append((action, title, message)) }; whileAsking.value?(); return yes.value
             }
             if offers {
                 host.confirmBrowserClicks = { [cards, site, whileAsking] title, message, standing in
@@ -188,6 +190,61 @@ func runMCPBrowserStepChecks() async {
                      "https://example.org/adressen", "https://example.org/wiki/L%C3%BCbeck"]
         for address in plain { for allowed in [true, false] where await asks(address, allowed: allowed) { print("  asked, \(allowed ? "clicks allowed" : "no yes"): \(address)"); return false } }
         for address in ["https://example.org/liste?seite=2", "https://example.org/liste?page=3&sort=preis_auf", "https://example.org/liste?offset=40&limit=20", "https://example.org/liste?sortierung=name&richtung=ab"] where await asks(address, allowed: true) { print("  asked: \(address)"); return false }
+        return true
+    }
+
+    await checkAsync("MCP browse steps: more ways to act in an address and in a link's words ask, too; what only shows something goes on") {
+        let acting = ["abo/beenden", "termin/absagen", "konto/schliessen", "termin/verschieben", "buchung/umbuchen", "reise/stornieren", "newsletter/austragen", "verein/austreten", "antrag/einreichen", "antrag/zurueckziehen", "geraet/entkoppeln",
+                      "geraet/sperren", "nutzer/blockieren", "rechnung/begleichen", "lastschrift/widersprechen", "guthaben/auszahlen", "guthaben/aufladen", "passwort/zuruecksetzen", "papierkorb/leeren", "einladung/ablehnen", "einladung/annehmen", "zugang/freigeben",
+                      "vertrag/unterschreiben", "vertrag/wechseln", "server/neustarten", "auftrag/starten", "bewertung/melden", "liste/verlassen", "anzeige/archivieren", "ware/zuruecksenden", "artikel/merken", "gebot/abgeben",
+                      "subscription/end", "account/close", "membership/renew", "plan/upgrade", "plan/downgrade", "booking/reschedule", "invite/decline", "invite/reject", "friend/block", "message/forward", "user/unfollow", "post/upvote", "post/5/report",
+                      "order/5/return", "payment/refund", "funds/withdraw", "bonus/claim", "job/run", "job/stop", "server/restart", "server/start", "device/unlock", "device/disconnect", "feature/enable", "feature/disable", "file/rename", "file/move",
+                      "trash/empty", "team/join", "team/leave", "mails/archive", "domain/verify", "document/sign", "ticket/resolve", "opt-out", "optout"]
+        let showing = ["abo", "termine/2026", "archiv", "archive", "de/start", "de/startseite", "report", "news/reports", "hilfe/umzug", "kontakt", "wechselkurse", "books", "verein", "sperrmuell", "leergut", "laufen", "moveable-type", "enders-game", "closeup", "impressum",
+                       "wiki/Hamburg", "blog/stopover-in-rom", "joint-venture", "blockchain", "signale", "endlager", "schliessfaecher", "ratgeber/mietrecht", "produkte/startbloecke", "renewable-energy", "nutzer/anleitung", "ablage", "returns", "meldungen"]
+        func asks(_ path: String, _ name: String, _ allowed: Bool) async -> Bool {
+            let w = World(page: page([element("link", name, href: "https://example.org/" + path)]))
+            w.site.mutate { $0 = .no }
+            _ = await w.browse(["action": "open", "url": address])
+            if allowed { w.approvals.allowClicks(on: URL(string: address)!, conversation: nil, turn: w.turn.id) }
+            _ = await w.browse(["action": "click", "ref": "@e1"])
+            return w.asked.count == 2
+        }
+        var opened: [String] = [], held: [String] = []
+        for allowed in [true, false] {
+            for path in acting where !(await asks(path, "Weiter", allowed)) { opened.append(path) }
+            for path in showing where await asks(path, "Weiter", allowed) { held.append(path) }
+            for name in ["Zahlungspflichtig bestellen", "Jetzt kaufen", "Abo beenden", "Termin absagen", "Abmelden", "Cancel subscription", "Delete account"] where !(await asks("weiter/7", name, allowed)) { opened.append("“\(name)”") }
+            for name in ["Kontakt", "Mehr erfahren", "Startseite", "Archiv", "Lübeck", "Read more"] where await asks("weiter/7", name, allowed) { held.append("“\(name)”") }
+        }
+        if !opened.isEmpty { print("  opened \(opened.count): \(Set(opened).sorted().joined(separator: ", "))") }
+        if !held.isEmpty { print("  asked \(held.count): \(Set(held).sorted().joined(separator: ", "))") }
+        return opened.isEmpty && held.isEmpty
+    }
+
+    await checkAsync("MCP browse steps: opening an address that acts asks, also on an allowed site, and never after a no to it") {
+        for path in ["logout", "konto/loeschen?bestaetigt=ja", "index.php?action=delete&id=4", "abo/beenden"] {
+            let w = World(page: page([element("link", "Weiter", href: "https://example.org/" + path)]))
+            _ = await w.browse(["action": "open", "url": address])
+            _ = await w.browse(["action": "open", "url": "https://example.org/liste?q=konto+loeschen"])
+            guard w.asked == ["open"] else { print("  a search asked: \(w.asked)"); return false }
+            _ = await w.browse(["action": "open", "url": "https://example.org/" + path])
+            guard w.asked == ["open", "open"], w.cards.value.last?.message.contains("https://example.org/" + path) == true else { print("  opened: \(path) \(w.asked)"); return false }
+            // The no to the link holds for its address, in another spelling as well, and for the rest of the answer.
+            _ = await w.browse(["action": "open", "url": address])
+            w.yes.mutate { $0 = false }
+            _ = await w.browse(["action": "click", "ref": "@e1"])
+            let before = w.browser.actions.count, cards = w.asked.count
+            for spelling in [path, path + "#x", path + (path.contains("?") ? "&" : "/?") + "again=1"] {
+                let r = await w.browse(["action": "open", "url": "https://example.org/" + spelling])
+                guard r.json["status"] as? String == "cancelled", w.browser.actions.count == before, w.asked.count == cards else { print("  after a no: \(spelling) \(w.asked)"); return false }
+            }
+            let other = await w.browse(["action": "open", "url": "https://example.org/kontakt"])
+            guard other.json["done"] as? Bool == true, w.asked.count == cards else { return false }
+            w.turns.begin(PippaMCPTurn())
+            _ = await w.browse(["action": "open", "url": "https://example.org/" + path])
+            guard w.asked.count == cards + 1 else { return false }
+        }
         return true
     }
 

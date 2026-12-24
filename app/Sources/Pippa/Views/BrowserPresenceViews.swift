@@ -51,7 +51,7 @@ struct BrowserLine: View {
         .accessibilityElement(children: .contain)
     }
 
-    /// The buttons keep their words and their place from step to step; in a narrow panel the line gives way.
+    /// The buttons keep their words and their place from step to step; in a narrow panel the line takes a second row.
     private var strip: some View {
         HStack(spacing: Space.m) {
             if browser.isWorking || browser.isPaused {
@@ -62,7 +62,7 @@ struct BrowserLine: View {
                     .accessibilityHidden(true)
                 Text(text)
                     .font(Typo.footnote.weight(.medium)).foregroundStyle(Theme.ink)
-                    .lineLimit(1).truncationMode(.tail)
+                    .lineLimit(2).truncationMode(.tail).multilineTextAlignment(.leading)
                     .frame(minWidth: 0, alignment: .leading)
                     .help(browser.isPaused ? T("Pippa waits while you use the page", table: "Browser") : text)
                     .accessibilityAddTraits(.updatesFrequently)

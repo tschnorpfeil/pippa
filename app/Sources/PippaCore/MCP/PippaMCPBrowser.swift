@@ -9,8 +9,9 @@ import Foundation
 // - opening a new host needs the person's OK (`PippaMCPHost.confirmBrowser`), and so does every click, fill,
 //   select and form step; a whole form (fields and its submit) is one OK that lists every value. Following a plain
 //   link without a query to another page of the current host, allowed in this answer, is opening that address, so
-//   it loads the link's own address (no click on the page) without a second card, unless the address holds a verb of
-//   acting such as `/logout` (`allowedLinkTarget`). No one to ask means nothing happens;
+//   it loads the link's own address (no click on the page) without a second card, unless its words or its address say that
+//   it does something, such as `/logout` (`allowedLinkTarget`). `open` asks for such an address on every site, and after a
+//   no to it, or to a link that leads there, it stays closed for the answer. No one to ask means nothing happens;
 // - page text is read in parts (`read` with `from`): the first part comes with the snapshot;
 // - `wait`, `scroll` and reading change nothing and never ask; after each step Pi gets what is new (`BrowserChange`);
 // - passwords, 2FA and CAPTCHAs are the person's: values of password fields are never captured, filling them is
@@ -33,23 +34,29 @@ import Foundation
 //    window, a file, an agreement, and every button whose effect its structure does not tell, such as "Load more".
 // 2. Words only add questions. "Buy", "Löschen" or "Akzeptieren" on a tab asks; no word ever makes a click pass. The list
 //    is incomplete by nature, and nothing depends on it being complete.
-// 3. What a click does is held by the app, not by the page (`BrowserAction.held`), from the click until the step is over:
-//    - sending a form in any frame, opening a window, another site or a file is stopped before it happens;
-//    - everything scripts load or send by themselves, in every frame and to every host, is blocked by a content rule
-//      (`WKBrowserSession.holdRuleJSON`). It would be enough to block what is not GET or HEAD, but WebKit compares a rule's
-//      `request-method` with the method of the page, not of the request (macOS 27.2), and tells the app only the address.
-//      So a part that a page loads by script is blocked, too, and asks.
-//      A new WebSocket is blocked as well, but WebKit does not say so: the page goes without it and nobody is asked.
+// 3. What a click does is held by the app, not by the page (`BrowserAction.held`):
+//    From a covered click on, the page can only read. That ends when the page is loaded anew or left, when the person's own
+//    hand clicks or types in it, or with a yes on a card for this page. Nothing else ends it: not the end of the step, a
+//    changed page, the card, a no, Stop, Take Over or the end of the answer. No clock decides it.
+//    Sending a form in any frame, opening a window, another site or a file is stopped before it happens. Everything scripts
+//    load or send by themselves, in every frame and to every host, is blocked by a content rule
+//    (`WKBrowserSession.holdRuleJSON`). It would be enough to block what is not GET or HEAD, but WebKit compares a rule's
+//    `request-method` with the method of the page, not of the request (macOS 27.2), and tells the app only the address. So a
+//    part that a page loads by script is blocked, too, and asks. A new WebSocket is blocked as well, but WebKit does not say
+//    so: the page goes without it and nobody is asked.
 //    A page that wanted a window, another site or a file ends the yes. One that wanted to load or send something was stopped,
-//    and the click was not covered: if nothing on the page changed, Pippa asks for this click alone and then does it once
-//    more, without the block. If the page did change, that stays, the AI is told what was stopped, and the next click on the
-//    same element asks: a second click at once would close the menu that the first one opened.
+//    and the click was not covered: if nothing on the page changed, Pippa asks for this click alone. If the page did change,
+//    that stays, the AI is told what was stopped, and the next click on the same element asks. After the yes she does the
+//    click once more, on the page loaded anew if nobody typed or acted in it (`BrowserAction.again`).
 // What this does not stop, because nothing can tell it from reading or it needs no click:
-// - a request to read that changes something on the server. Scripts, pictures and pages are still loaded with GET, also from
-//   an address like `/like?id=5` that a hostile page picks itself. For links Pippa loads herself the address is looked at
-//   (`BrowserClickRules.reads`: no verb of acting, no query beyond paging and sorting); that helps with honest pages only;
+// - a request to read that changes something on the server. A site that acts on a plain GET can be reached this way: scripts,
+//   pictures and pages are still loaded with GET, also from an address like `/like?id=5` that a hostile page picks itself.
+//   For links and addresses Pippa loads herself the words are looked at (`BrowserClickRules.shows`, `acts`). Those lists are
+//   never complete, and they help with honest pages only;
 // - what goes through a connection that was open before the click (a WebSocket);
-// - what a page does after the step, or without any click: any open page can do that at any time.
+// - what a page does without any click, and what the next page does: any open page can do that at any time;
+// - a page that tries again for the first time after a yes, on a page somebody typed into: it may send what the repeated
+//   click sends as well.
 // The yes belongs to one site (scheme, host and port), one conversation's page and one answer. It ends with the answer, on
 // Stop, and when the page leaves that site, also for a moment. It is given on the card only
 // (`PippaMCPHost.confirmBrowserClicks`), never by an argument, a page or a saved setting.
@@ -93,7 +100,7 @@ public struct BrowserSnapshot: Sendable, Equatable {
     public var view: BrowserView?
     /// What the last step saved, after the person's yes to each name.
     public var files: [BrowserFile] = []
-    /// What the page wanted during a held step and did not get.
+    /// What the page wanted since the last held step and did not get.
     public var unsent: BrowserUnsent?
     public init(snapshotId: String, url: String, title: String, text: String, refs: [BrowserElementRef], truncated: Bool = false,
                 loginDetected: Bool = false, captchaDetected: Bool = false) {
@@ -126,9 +133,12 @@ public indirect enum BrowserAction: Sendable, Equatable {
     case scroll(BrowserScroll, ref: String?, snapshotId: String?)
     /// One key on `ref`, or on what has the focus.
     case press(BrowserKey, ref: String?, snapshotId: String?)
-    /// A step the yes for the whole site covers: it may show another part of this site and nothing else. A window, another
-    /// site or a file is stopped (`leftSite`), and so is all that forms and scripts send (`BrowserSnapshot.unsent`).
+    /// A step the yes for the whole site covers: it may show another part of this site and nothing else. From then on the page
+    /// can only read: a window, another site or a file is stopped (`leftSite`), and so is all that forms and scripts send
+    /// (`BrowserSnapshot.unsent`).
     case held(BrowserAction)
+    /// The step a held one was stopped at, once more after a yes on the card that said so.
+    case again(BrowserAction)
 }
 
 extension BrowserAction {
@@ -136,14 +146,14 @@ extension BrowserAction {
     public var snapshotId: String? {
         switch self {
         case .click(_, let id), .fill(_, _, let id), .select(_, _, let id), .form(_, _, let id), .scroll(_, _, let id), .press(_, _, let id): id
-        case .held(let inner): inner.snapshotId
+        case .held(let inner), .again(let inner): inner.snapshotId
         case .open, .snapshot, .back, .close, .wait: nil
         }
     }
 }
 
 /// Why an action did not run. Every case is raised before the page is changed, except `failed`, `declinedNavigation`,
-/// `leftSite` and `takenOver`.
+/// `leftSite`, `elementGone` and `takenOver`.
 public enum BrowserError: Error, Sendable, Equatable {
     case nothingOpen
     case staleRef
@@ -153,6 +163,8 @@ public enum BrowserError: Error, Sendable, Equatable {
     case noSuchOption
     /// A held step wanted to open a window or another site, or save a file. It was stopped.
     case leftSite
+    /// The page was loaded anew for a step after a yes, and what the step was about is not on it.
+    case elementGone
     /// The person used the page or pressed Stop while the step was running.
     case takenOver
     case failed
@@ -202,9 +214,24 @@ public final class PippaMCPBrowserApprovals: @unchecked Sendable {
 
     public func approve(_ host: String, turn: UUID?) {
         guard let turn else { return }
+        lock.withLock { begin(turn); hosts.insert(host) }
+    }
+
+    private func begin(_ turn: UUID) { if self.turn != turn { self.turn = turn; hosts = []; refusals = [] } }
+
+    /// Addresses the person said no to in this answer: links they did not want followed, and addresses that act.
+    private var refusals: [URL] = []
+
+    func refuse(_ url: URL, turn: UUID?) {
+        guard let turn else { return }
+        lock.withLock { begin(turn); refusals.append(url) }
+    }
+
+    /// The very address, and one that acts also with another query: a no to `/logout` is one to `/logout?now=1`.
+    func refuses(_ url: URL, turn: UUID?) -> Bool {
         lock.withLock {
-            if self.turn != turn { self.turn = turn; hosts = [] }
-            hosts.insert(host)
+            guard let turn, self.turn == turn else { return false }
+            return refusals.contains { BrowserClickRules.sameDocument($0, url) || BrowserClickRules.acts(url) && BrowserClickRules.samePath($0, url) }
         }
     }
 
@@ -212,6 +239,8 @@ public final class PippaMCPBrowserApprovals: @unchecked Sendable {
     private var clickSite: ClickSite?
     /// Steps on that site after which the page wanted to load or send something. Each asks from then on.
     private var askingSteps: Set<String> = []
+    /// The last step that asked nobody. What the page wants from now on, it wants because of this one.
+    private var coveredStep = ""
 
     /// "Allow clicks on this site for this answer", for the page `conversation` shows now.
     public func allowClicks(on page: URL, conversation: String?, turn: UUID?) {
@@ -232,7 +261,9 @@ public final class PippaMCPBrowserApprovals: @unchecked Sendable {
 
     public func endClicks() { lock.withLock { clickSite = nil } }
 
-    func asksFromNowOn(_ step: String) { lock.withLock { _ = askingSteps.insert(step) } }
+    func covers(_ step: String) { lock.withLock { coveredStep = step } }
+    /// The page wanted to load or send something since the last covered step, however much later: that step asks from now on.
+    func wasStopped() { lock.withLock { _ = askingSteps.insert(coveredStep) } }
     func asks(_ step: String) -> Bool { lock.withLock { askingSteps.contains(step) } }
 }
 
@@ -559,9 +590,13 @@ public struct PippaMCPBrowserTool: Sendable {
             guard Self.isAllowedURL(url), let name = Self.normalizedHost(url) else { return (Self.blockedAddress(), "") }
             if await host.resolveHostIsPrivate(name) { return (Self.blockedAddress(), Self.shortHost(name)) }
             detail = Self.shortHost(name)
-            if !host.browserApprovals.approved(name, turn: turn) {
+            if host.browserApprovals.refuses(url, turn: turn) { return (declined, detail) }
+            // An address that acts is no page to look at: it asks like the link that leads to it, on every site.
+            let acts = BrowserClickRules.acts(url)
+            if acts || !host.browserApprovals.approved(name, turn: turn) {
                 let prompt = Self.openHostPrompt(url)
                 if let refusal = await confirm("open", prompt.title, prompt.message) {
+                    if acts { host.browserApprovals.refuse(url, turn: turn) }
                     return (refusal, detail)
                 }
                 if writes.snapshot.cancelled {
@@ -646,7 +681,7 @@ public struct PippaMCPBrowserTool: Sendable {
                 // Esc closes, and arrows move within tabs or a menu. Return sends, and any key in a field belongs to its form.
                 if clicksAllowed, key != .enter,
                    element.map({ $0.facts.control != nil && !$0.facts.inForm && !BrowserClickRules.raises($0.name) }) ?? (key == .escape) {
-                    if host.browserApprovals.asks(step) { (title, message) = Self.unsentPrompt(page: page, element: element, key: key, .script) }
+                    if host.browserApprovals.asks(step) { (title, message) = Self.unsentPrompt(page: page, element: element, key: key, .script); action = .again(action) }
                     else { needsOK = false; action = .held(action) }
                 }
             default:
@@ -670,7 +705,7 @@ public struct PippaMCPBrowserTool: Sendable {
                             if let name = Self.normalizedHost(url), !(await host.resolveHostIsPrivate(name)) { action = .open(url); needsOK = false }
                         case .click?:
                             step = Self.stepName(element)
-                            if host.browserApprovals.asks(step) { (title, message) = Self.unsentPrompt(page: page, element: element, key: nil, .script) }
+                            if host.browserApprovals.asks(step) { (title, message) = Self.unsentPrompt(page: page, element: element, key: nil, .script); action = .again(action) }
                             else { needsOK = false; action = .held(action) }
                         case nil: break
                         }
@@ -683,7 +718,12 @@ public struct PippaMCPBrowserTool: Sendable {
                 await browser.asks(about: action, conversation: conversation)
                 let answer = await confirm(request.action, title, message, offersClicksOn: offersClicksOn)
                 await browser.asks(about: nil, conversation: conversation)
-                if let refusal = answer.refusal { return (refusal, detail) }
+                if let refusal = answer.refusal {
+                    // A no to a link is a no to its address, by whatever way.
+                    if request.action == "click", let raw = elements[request.ref!]?.href, let url = URL(string: raw, relativeTo: pageURL)?.absoluteURL,
+                       pageURL.map({ BrowserClickRules.sameDocument(url, $0) }) != true { host.browserApprovals.refuse(url, turn: turn) }
+                    return (refusal, detail)
+                }
                 if writes.snapshot.cancelled {
                     return (Self.notDone("cancelled", tell: L("Not done: the answer was stopped.", table: "Tools"), isError: true), detail)
                 }
@@ -707,11 +747,13 @@ public struct PippaMCPBrowserTool: Sendable {
         case "scroll": action = .scroll(BrowserScroll(rawValue: request.value!)!, ref: nil, snapshotId: nil)
         default: action = .snapshot
         }
+        if case .held = action { host.browserApprovals.covers(step) }
         let outcome = await perform(action, request: request, browser: browser, detail: detail, mutating: mutating)
         await complete(row, outcome.result)
-        guard case .held(let held) = action, let page = outcome.page, let unsent = page.unsent else { return (outcome.result, outcome.detail) }
-        host.browserApprovals.asksFromNowOn(step)
-        return outcome.isUnchanged ? await askForUnsent(unsent, held, page, request, browser, detail) : (outcome.result, outcome.detail)
+        guard let page = outcome.page, let unsent = page.unsent else { return (outcome.result, outcome.detail) }
+        host.browserApprovals.wasStopped()
+        guard case .held(let held) = action, outcome.isUnchanged else { return (outcome.result, outcome.detail) }
+        return await askForUnsent(unsent, held, page, request, browser, detail)
     }
 
     /// Nothing on the page changed, because the page wanted to load or send something first: a card for this step alone,
@@ -721,8 +763,8 @@ public struct PippaMCPBrowserTool: Sendable {
         let page = await seen(page)
         let ref: String?, again: BrowserAction, key: BrowserKey?
         switch step {
-        case .click(let old, _): ref = old; key = nil; again = .click(ref: old, snapshotId: page.snapshotId)
-        case .press(let pressed, let old, _): ref = old; key = pressed; again = .press(pressed, ref: old, snapshotId: page.snapshotId)
+        case .click(let old, _): ref = old; key = nil; again = .again(.click(ref: old, snapshotId: page.snapshotId))
+        case .press(let pressed, let old, _): ref = old; key = pressed; again = .again(.press(pressed, ref: old, snapshotId: page.snapshotId))
         default: return (failed(dispatched: true), detail)
         }
         // The page did not change, so the refs are the same; the page itself checks once more that the element is.
@@ -733,7 +775,7 @@ public struct PippaMCPBrowserTool: Sendable {
         await browser.asks(about: nil, conversation: conversation)
         if refusal != nil {
             return (Self.notDone("cancelled", tell: L("Not done: you said no.", table: "Tools"), isError: false, dispatched: true,
-                                 next: "The step was done, but the page wanted to load or send something for it, and the person said no. Nothing was sent. Do not try another way; answer with what you have."), detail)
+                                 next: "The step was done. What the page wanted to load or send for it was stopped, and the person said no to it, so it stays stopped. Do not try another way; answer with what you have."), detail)
         }
         if writes.snapshot.cancelled { return (stopped, detail) }
         if let instead = await yieldToPerson(browser, request, answered: true) { return instead }
@@ -824,7 +866,7 @@ public struct PippaMCPBrowserTool: Sendable {
             case .blockedAddress: return ended(Self.blockedAddress(dispatched: mutating))
             case .declinedNavigation:
                 return ended(Self.notDone("cancelled", tell: L("Not done: you said no.", table: "Tools"), isError: mutating, dispatched: mutating,
-                                     next: "Nothing happened. Do not try another way; answer with what you have."))
+                                     next: (mutating ? "The step was done, but the person said no to where it led." : "Nothing happened.") + " Do not try another way; answer with what you have."))
             case .nothingOpen:
                 return ended(Self.notDone("unavailable", tell: L("Nothing is open in Pippa’s browser yet.", table: "Tools"),
                                      error: "Open a page first: browse with action open and a url.", isError: true, dispatched: mutating))
@@ -833,6 +875,9 @@ public struct PippaMCPBrowserTool: Sendable {
             case .leftSite:
                 host.browserApprovals.endClicks()
                 return ended(Self.notDone("blocked", error: "This step wanted to open a window or another website, or save a file, and the person has not allowed that. Pippa stopped it. If it is needed, take a new snapshot and do the step again: the person is then asked.",
+                                     isError: true, dispatched: true))
+            case .elementGone:
+                return ended(Self.notDone("stale_ref", error: "The page was loaded again for this step, and the element is not on it as it first shows. Call browse with action snapshot and go on from there.",
                                      isError: true, dispatched: true))
             case .takenOver where writes.snapshot.cancelled:
                 return ended(Self.notDone("cancelled", tell: L("Not done: the answer was stopped.", table: "Tools"), isError: true, dispatched: mutating))
@@ -849,8 +894,8 @@ public struct PippaMCPBrowserTool: Sendable {
     /// The address of a plain link to another page on this page's own host, allowed in this answer, with no query.
     /// Following it is the same as `open` on an address Pi could name, so it needs no second card. `nil` for anything
     /// else, which keeps its card: buttons and form submits, other hosts, links with a query (Pi never sees `href`, so a
-    /// query may carry a token the page put there, such as `?token=` on a delete or unsubscribe link), links whose address
-    /// acts (`/logout`, `/warenkorb/add/5`), and links to this same page (`#`, `""`, `#section`), which usually run the page's own script.
+    /// query may carry a token the page put there, such as `?token=` on a delete or unsubscribe link), links whose words or
+    /// address act (`/logout`, `/warenkorb/add/5`), and links to this same page (`#`, `""`, `#section`), which usually run the page's own script.
     private func allowedLinkTarget(_ element: BrowserElementRef, page: String) async -> URL? {
         func withoutFragment(_ url: URL) -> String? {
             guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
@@ -859,7 +904,7 @@ public struct PippaMCPBrowserTool: Sendable {
         }
         guard element.role == "link", !element.submitsForm, let raw = element.href,
               let url = URL(string: raw.trimmingCharacters(in: .whitespacesAndNewlines)), Self.isAllowedURL(url),
-              url.query == nil, BrowserClickRules.reads(url), !element.facts.downloads, let current = URL(string: page),
+              url.query == nil, BrowserClickRules.shows(element, at: url), !element.facts.downloads, let current = URL(string: page),
               let name = Self.normalizedHost(url), name == Self.normalizedHost(current),
               let target = withoutFragment(url), target != withoutFragment(current),
               host.browserApprovals.approved(name, turn: turn),
@@ -957,8 +1002,12 @@ public struct PippaMCPBrowserTool: Sendable {
     public static func openHostPrompt(_ url: URL) -> (title: String, message: String) {
         let shown = url.absoluteString.count > 200 ? String(url.absoluteString.prefix(199)) + "…" : url.absoluteString
         return (L("May Pippa open this web page?", table: "Tools"),
-                L("Pippa wants to open this page in her browser:\n\n%@", table: "Tools", shown))
+                L("Pippa wants to open this page in her browser:\n\n%@", table: "Tools", shown)
+                    + (acts(url) ? "\n\n" + L("Its address says that opening it does something, such as signing out or deleting.", table: "Tools") : ""))
     }
+
+    /// Whether the address says that loading it does something. The app loads no such page a second time by itself.
+    public static func acts(_ url: URL) -> Bool { BrowserClickRules.acts(url) }
 
     static func isSensitive(_ element: BrowserElementRef) -> Bool {
         if element.sensitive { return true }
@@ -980,7 +1029,7 @@ public struct PippaMCPBrowserTool: Sendable {
         let moreRefs = compact && snapshot.refs.count > maxActionRefs ? " More elements: browse snapshot." : ""
         var said: [String: Any] = [:]
         if snapshot.unsent != nil {
-            said["stopped"] = "The page also wanted to load or send something for this step. Pippa blocked that, so never say that something was sent, ordered or saved. If something is missing, do the same step again: the person is then asked."
+            said["stopped"] = "Since the last covered step the page wanted to load or send something. Pippa stopped that, and the page can only be read now, so never say that something was sent, ordered or saved. If something is missing, do that step again and the person is asked, or open the page's address again."
         }
         return done(data, source: source(snapshot.url), said: said,
                     next: "Answer from data." + moreText + moreRefs + " To act, call browse with click, fill, select or form (several fields and the submit button, one OK), refs from refs and this snapshot_id.")
@@ -1206,7 +1255,7 @@ public struct PippaMCPBrowserTool: Sendable {
         let wanted = unsent == .form ? L("The page then wanted to send something.", table: "Tools")
             : L("The page then wanted to load or send something. Pippa can’t tell which.", table: "Tools")
         return (unsent == .form ? L("May the page send something?", table: "Tools") : L("May the page load or send something?", table: "Tools"),
-                did + " " + wanted + "\n\n" + L("Pippa stopped it. If you allow it, she does this once more and lets the page go on. That counts for this one step only.", table: "Tools"))
+                did + " " + wanted + "\n\n" + L("Pippa stopped it. If you allow it, she does this once more, and the page may load and send again.", table: "Tools"))
     }
 
     static func shortHost(_ host: String) -> String {
@@ -1285,7 +1334,7 @@ public final class DemoBrowserOperator: BrowserOperating, @unchecked Sendable {
                 return (current, index)
             }
             var step = action
-            if case .held(let inner) = action { step = inner }
+            if case .held(let inner) = action { step = inner } else if case .again(let inner) = action { step = inner }
             switch step {
             case .open(let url):
                 guard PippaMCPBrowserTool.isAllowedURL(url) else { throw BrowserError.blockedAddress }
@@ -1335,7 +1384,7 @@ public final class DemoBrowserOperator: BrowserOperating, @unchecked Sendable {
                 guard let url = tab.history.last else { throw BrowserError.nothingOpen }
                 if let ref { _ = try element(ref, id) }
                 tab.current = fresh(url)
-            case .held: throw BrowserError.failed
+            case .held, .again: throw BrowserError.failed
             case .close:
                 tab = Tab()
                 return nil

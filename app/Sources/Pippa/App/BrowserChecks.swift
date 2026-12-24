@@ -13,7 +13,7 @@ enum BrowserChecks {
         defer { try? FileManager.default.removeItem(at: scratch) }
         // Each group has a server and browsers of its own, so they run at the same time.
         let groups: [(String, (BrowserLab, URL) async -> [(Bool, String)])] = [
-            ("held", held), ("sending", sending), ("guards", guards), ("covered", covered), ("hands", hands), ("person", person), ("files", files), ("panel", panel),
+            ("held", held), ("sending", sending), ("guards", guards), ("later", later), ("hanging", hanging), ("covered", covered), ("hands", hands), ("person", person), ("files", files), ("panel", panel),
         ]
         let running = groups.map { name, group in
             Task { @MainActor () -> [(Bool, String)] in
@@ -99,7 +99,8 @@ enum BrowserChecks {
         w.yes = true
         let before = w.asked.count, link = await w.click("Weiter zur Liste")
         out.append((link.done && w.asked.count == before && w.pool.currentURL?.absoluteString == "http://shop.example.org/list?page=2" && page.done, "a link to the same site opens without another question"))
-        _ = await w.browse(["action": "open", "url": "http://other.example.net/"])
+        // Another page than the one behind "Andere Seite": they said no to that one.
+        _ = await w.browse(["action": "open", "url": "http://other.example.net/start"])
         _ = await w.open("http://shop.example.org/parts")
         out.append((!w.approvals.clicksAllowed(on: URL(string: "http://shop.example.org/")!, conversation: "lab", turn: w.turn.id), "leaving the site and coming back ends the yes"))
         return out

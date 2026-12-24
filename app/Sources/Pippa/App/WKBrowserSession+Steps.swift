@@ -2,7 +2,7 @@ import Foundation
 import PippaCore
 import WebKit
 
-/// Waiting until a page is quiet, scrolling, and what the yes for a whole site holds back.
+/// Waiting until a page is quiet, scrolling, what a page may still do after a covered click, and pages that hang.
 extension WKBrowserSession {
     // MARK: Until the page is quiet
 
@@ -10,8 +10,7 @@ extension WKBrowserSession {
 
     /// `nil` while the page is between two documents.
     func pulse(_ view: WKWebView) async -> Pulse? {
-        guard let raw = try? await view.callAsyncJavaScript(BrowserPageScripts.pulse, arguments: [:], in: nil, contentWorld: world) as? [String: Any],
-              let changes = raw["n"] as? Int else { return nil }
+        guard let raw = await ask(view, BrowserPageScripts.pulse), let changes = raw["n"] as? Int else { return nil }
         return Pulse(changes: changes, isBusy: raw["busy"] as? Bool ?? false, page: view.url)
     }
 
@@ -41,7 +40,7 @@ extension WKBrowserSession {
     func settle(_ tab: Tab, since start: Pulse?, expects: Bool) async {
         try? await Task.sleep(for: .milliseconds(expects ? 120 : 60))
         await drainPending(tab, timeout: .seconds(10))
-        guard !tab.isHalted, !tab.brokeHold else { return sync(tab) }
+        guard !tab.isHalted, tab.hold?.wantsAway != true else { return sync(tab) }
         // In a new document there is no "before" to compare with.
         let isSame = start != nil && tab.shownView?.url == start?.page
         await quiet(tab, since: isSame ? start : nil, first: .milliseconds(expects ? 1300 : 250), limit: .seconds(3))
@@ -56,7 +55,7 @@ extension WKBrowserSession {
         guard let view = tab.shownView, Self.pageURL(view) != nil else { throw BrowserError.nothingOpen }
         let start = await pulse(view)
         let arguments: [String: Any] = ["to": to.rawValue, "ref": ref ?? "", "snapshotId": snapshotId ?? ""]
-        let reply = try? await view.callAsyncJavaScript(BrowserPageScripts.scroll, arguments: arguments, in: nil, contentWorld: world) as? [String: Any]
+        let reply = await ask(view, BrowserPageScripts.scroll, arguments)
         if reply?["error"] as? String == "stale" { throw BrowserError.staleRef }
         guard reply?["ok"] as? Bool == true else { throw BrowserError.failed }
         await quiet(tab, since: start, first: .milliseconds(reply?["moved"] as? Bool == true ? 900 : 150), limit: .seconds(4))
@@ -65,7 +64,7 @@ extension WKBrowserSession {
     }
 
     func onScreen(_ view: WKWebView) async -> BrowserView? {
-        let raw = try? await view.callAsyncJavaScript(BrowserPageScripts.view, arguments: ["limit": 4000], in: nil, contentWorld: world) as? [String: Any]
+        let raw = await ask(view, BrowserPageScripts.view, ["limit": 4000])
         guard let text = raw?["text"] as? String else { return nil }
         return BrowserView(text: text, atEnd: raw?["atEnd"] as? Bool ?? true)
     }
@@ -76,7 +75,25 @@ extension WKBrowserSession {
                             sendsTo: raw["sendsTo"] as? String, inView: raw["inView"] as? Bool ?? false)
     }
 
-    // MARK: What the yes for a site holds back
+    // MARK: Read only
+
+    /// A page after a covered click. No clock, card or answer ends it (the header of PippaMCPBrowser.swift says what does).
+    struct Hold {
+        /// The page and a window it opened: together they are one, and it takes both to be gone.
+        var views: Set<ObjectIdentifier>
+        /// The page wanted a window, another site or a file.
+        var wantsAway = false
+        /// The page wanted to load or send something, since the last covered click.
+        var unsent: BrowserUnsent?
+        /// Where to, and whether it wanted that once more by itself while a card asked about it.
+        var stopped: Set<URL> = []
+        var isAsked = false, triesAgain = false
+
+        mutating func stop(_ what: BrowserUnsent, _ url: URL) {
+            unsent = unsent ?? what
+            if !stopped.insert(url).inserted, isAsked { triesAgain = true }
+        }
+    }
 
     /// Everything a script can load or send by itself: `fetch`, old requests, beacons, pings, event streams, new sockets,
     /// also from workers and in every frame. Pictures, styles, scripts and pages still load; those can only be read.
@@ -97,47 +114,156 @@ extension WKBrowserSession {
         }
     }
 
-    /// From here until the step is over (`stepEnded`), the page can only show what it has and read.
+    /// From this covered click on the page can only read.
     func hold(_ tab: Tab) {
-        guard !tab.isHeld, let holdRules else { return }
-        tab.isHeld = true
-        for content in contents(of: tab) { content.add(holdRules) }
+        guard let holdRules else { return }
+        if tab.hold == nil {
+            tab.hold = Hold(views: Set([tab.webView, tab.popupWebView].compactMap { $0.map(ObjectIdentifier.init) }))
+            for content in contents(of: tab) { content.add(holdRules) }
+        }
+        tab.hold?.unsent = nil
     }
 
-    /// Over with the step, with another page, with the answer and with everything the person does in the browser.
-    func endHold(in tab: Tab) {
-        guard tab.isHeld else { return }
-        tab.isHeld = false
+    /// The person's own hand in the page, a yes on a card for it, or no page any more.
+    func free(_ tab: Tab) {
+        guard tab.hold != nil else { return }
+        tab.hold = nil
         if let holdRules { for content in contents(of: tab) { content.remove(holdRules) } }
     }
 
-    /// While a covered click runs: only pages of the same site may load, without a form, a window or a file. Frames of
-    /// other sites live their own life, as they do without a click, but no frame sends a form.
+    /// What a page that can only read may load by itself: pages of its own site, without a form, a window or a file. Frames
+    /// of other sites live their own life, as they do without a click, but no frame sends a form.
     func holds(_ action: WKNavigationAction, to url: URL, in tab: Tab, view: WKWebView) -> Bool {
-        guard tab.isHeld else { return true }
-        if [.formSubmitted, .formResubmitted].contains(action.navigationType) || (action.request.httpMethod ?? "GET").uppercased() != "GET" {
-            tab.unsent = .form
-            return false
-        }
-        var isAllowed = action.targetFrame != nil && !action.shouldPerformDownload
-        if isAllowed, action.targetFrame?.isMainFrame == true {
-            isAllowed = tab.sites[ObjectIdentifier(view)].map { PippaMCPBrowserTool.staysCovered(url, from: $0) } ?? false
-        }
-        if !isAllowed { tab.brokeHold = true }
-        return isAllowed
+        guard tab.hold != nil else { return true }
+        let isPage = action.targetFrame?.isMainFrame == true, way = action.navigationType
+        let sends = [.formSubmitted, .formResubmitted].contains(way) || (action.request.httpMethod ?? "GET").uppercased() != "GET"
+        // The person or Pippa leaves the page. Going back or loading again may bring back what a form once brought.
+        if isPage, let leaves = tab.leaves, leaves == .other ? way == .other && !sends : way == leaves || way == .formResubmitted { return true }
+        if sends { tab.hold?.stop(.form, url); return false }
+        if action.targetFrame != nil, !action.shouldPerformDownload,
+           !isPage || tab.sites[ObjectIdentifier(view)].map({ PippaMCPBrowserTool.staysCovered(url, from: $0) }) == true { return true }
+        tab.hold?.wantsAway = true
+        return false
     }
 
     /// WebKit tells its delegate what a content rule blocked, by address only. The method is not in its public headers; if
     /// it ever goes, the block stays and only the question after it is missing.
     @objc(_webView:contentRuleListWithIdentifier:performedAction:forURL:)
     func webView(_ webView: WKWebView, contentRuleList identifier: String, performed action: NSObject, for url: URL) {
-        guard identifier == Self.holdRuleName, let tab = tab(of: webView), tab.modelActions > 0 else { return }
-        if tab.isHeld { tab.unsent = tab.unsent ?? .script }
+        guard identifier == Self.holdRuleName, let tab = tab(of: webView) else { return }
+        if tab.hold != nil { tab.hold?.stop(.script, url) }
         else if tab.reloadsAfterHold {
-            // The step led to another page of the site, and that page asked for something before the block was gone.
+            // The next page asked for something before the block was gone.
             tab.reloadsAfterHold = false
             tab.awaitingViews.insert(ObjectIdentifier(webView))
             webView.reload()
         }
+    }
+
+    /// A step the page was stopped at, once more after a yes. A page in which nobody typed or acted is loaded anew first: it
+    /// knows nothing of the first click, so a menu opens instead of closing, and what the old page still had planned is gone
+    /// with it. Otherwise the block goes and the step is done again, but not when the page tries by itself: that would send
+    /// twice. A page that tries for the first time after the yes cannot be told from one that never does.
+    func again(_ step: BrowserAction, in tab: Tab) async throws {
+        guard let view = tab.shownView, let url = Self.pageURL(view), let hold = tab.hold else { return try await act(step, in: tab) }
+        let viewID = ObjectIdentifier(view), old = tab.latestSnapshot
+        guard let old, step.snapshotId == old.snapshotId else { throw BrowserError.staleRef }
+        if let page = tab.pages[viewID], !page.isTouched, !page.isPosted, !PippaMCPBrowserTool.acts(url),
+           step.ref == nil || BrowserElementRef.same(as: step.ref!, of: old.refs, in: page.first ?? []) != nil {
+            tab.blockedNavigation = false; tab.declinedNavigation = false; tab.navigationFailed = false
+            tab.awaitingViews.insert(viewID)
+            view.reload()
+            await settle(tab, after: .milliseconds(150), timeout: .seconds(15))
+            if tab.isHalted { throw BrowserError.takenOver }
+            if tab.declinedNavigation { throw BrowserError.declinedNavigation }
+            guard tab.hold == nil, !tab.navigationFailed else { throw BrowserError.failed }
+            let fresh = try await capture(tab)
+            guard let ref = step.ref else { return try await act(.press(.escape, ref: nil, snapshotId: fresh.snapshotId), in: tab) }
+            guard let same = BrowserElementRef.same(as: ref, of: old.refs, in: fresh.refs) else { throw BrowserError.elementGone }
+            return try await act(step.on(same.ref, of: fresh.snapshotId), in: tab)
+        }
+        let start = await pulse(view)
+        free(tab)
+        guard hold.triesAgain else { return try await act(step, in: tab) }
+        tab.latestSnapshot = nil
+        await settle(tab, since: start, expects: true)
+    }
+
+    // MARK: Scripts, and pages that do not answer
+
+    /// How long a page may take for one script of Pippa's, and how long to say that it is there at all.
+    static let scriptLimit = Duration.seconds(10), answerLimit = Duration.seconds(2)
+
+    @MainActor
+    final class Reply {
+        private var waiting: CheckedContinuation<Void, Never>?
+        private(set) var value: [String: Any]?
+        private(set) var isIn = false, isOver = false
+
+        func wait(_ start: () -> Void) async { await withCheckedContinuation { waiting = $0; start() } }
+        func came(_ answer: [String: Any]?) { guard !isOver else { return }; value = answer; isIn = true; end() }
+        func end() { isOver = true; waiting?.resume(); waiting = nil }
+    }
+
+    /// Every script of Pippa's goes through here. `nil`: the page answered with nothing, or not in time. Then it hangs, and it
+    /// has to make way.
+    func ask(_ view: WKWebView, _ script: String, _ arguments: [String: Any] = [:]) async -> [String: Any]? {
+        let reply = await reply(of: view, script, arguments, within: Self.scriptLimit)
+        if !reply.isIn, let tab = tab(of: view) { giveUp(tab) }
+        return reply.value
+    }
+
+    private func reply(of view: WKWebView, _ script: String, _ arguments: [String: Any], within limit: Duration) async -> Reply {
+        let reply = Reply(), tab = tab(of: view), id = UUID()
+        tab?.replies[id] = reply
+        // The time this Mac sleeps does not count.
+        let clock = Task { @MainActor in
+            try? await Task.sleep(for: limit, clock: .suspending)
+            reply.end()
+        }
+        await reply.wait {
+            view.callAsyncJavaScript(script, arguments: arguments, in: nil, in: world) { result in reply.came((try? result.get()) as? [String: Any]) }
+        }
+        clock.cancel()
+        tab?.replies[id] = nil
+        return reply
+    }
+
+    func answers(_ view: WKWebView) async -> Bool { await reply(of: view, "return {}", [:], within: Self.answerLimit).isIn }
+
+    /// After Stop, Take Over and the person's own buttons: whoever wants the page gets one that works.
+    func makeWay(_ tab: Tab) async {
+        guard let view = tab.shownView, !(await answers(view)), tab.shownView === view else { return }
+        giveUp(tab)
+    }
+
+    /// The page's view goes, with every step that waits for it. A new one loads the address when somebody asks for it.
+    private func giveUp(_ tab: Tab) {
+        guard tab.webView != nil else { return }
+        let replies = tab.replies.values
+        // Without its view the page would go on turning in a process of its own. WebKit has no public word for ending it.
+        let end = Selector(("_killWebContentProcessAndResetState"))
+        for view in [tab.webView, tab.popupWebView] { if let view, view.responds(to: end) { view.perform(end) } }
+        evict(tab)
+        for reply in replies { reply.end() }
+        tab.failedURL = tab.lastURL
+        tab.trouble = .stopped
+        tab.navigationProblem = BrowserTrouble.stopped.text
+        publish()
+    }
+}
+
+extension BrowserAction {
+    /// The one element a click or a key is about.
+    var ref: String? {
+        switch self {
+        case .click(let ref, _): ref
+        case .press(_, let ref, _): ref
+        default: nil
+        }
+    }
+
+    func on(_ ref: String, of snapshotId: String) -> BrowserAction {
+        if case .press(let key, _, _) = self { .press(key, ref: ref, snapshotId: snapshotId) } else { .click(ref: ref, snapshotId: snapshotId) }
     }
 }

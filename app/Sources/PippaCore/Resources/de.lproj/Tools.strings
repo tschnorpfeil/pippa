@@ -76,7 +76,8 @@
 "The page then wanted to load or send something. Pippa can’t tell which." = "Danach wollte die Seite etwas laden oder senden. Was von beidem, kann Pippa nicht erkennen.";
 "May the page send something?" = "Darf die Seite etwas senden?";
 "May the page load or send something?" = "Darf die Seite etwas laden oder senden?";
-"Pippa stopped it. If you allow it, she does this once more and lets the page go on. That counts for this one step only." = "Pippa hat das gestoppt. Wenn du es erlaubst, macht sie denselben Schritt noch einmal und lässt die Seite weitermachen. Das gilt nur für diesen einen Schritt.";
+"Pippa stopped it. If you allow it, she does this once more, and the page may load and send again." = "Pippa hat das gestoppt. Wenn du es erlaubst, macht sie denselben Schritt noch einmal, und die Seite darf wieder laden und senden.";
+"Its address says that opening it does something, such as signing out or deleting." = "Laut Adresse passiert beim Öffnen etwas, zum Beispiel eine Abmeldung oder eine Löschung.";
 "You have the page. Tell me when I should go on." = "Du hast die Seite. Sag mir, wenn ich weitermachen soll.";
 "the page you’re using" = "die Seite, die du gerade benutzt";
 "May Pippa press this key?" = "Darf Pippa diese Taste drücken?";

@@ -37,7 +37,7 @@ extension WKBrowserSession {
         if article != nil { return closeReader() }
         guard let view = shownWebView, let page = currentURL else { return }
         Task {
-            let raw = try? await view.callAsyncJavaScript(BrowserPageScripts.reader, arguments: [:], in: nil, contentWorld: world) as? [String: Any]
+            let raw = await ask(view, BrowserPageScripts.reader)
             guard shownWebView === view, currentURL == page else { return }
             showArticle(Self.article(raw ?? [:]))
         }

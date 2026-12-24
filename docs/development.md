@@ -66,10 +66,13 @@ the latest snapshot (up to 40,000 characters, 2,500 at a time). `wait` (for a te
 `scroll` change nothing and ask nothing; `press` sends one key of a short closed list. Steps return a compact page view
 (800 characters and 40 refs) that says what is new (`BrowserChange`), while `open`, `snapshot` and handoffs keep the full
 page. The first card for a click also offers "Allow clicks on this site for this answer": an allow list judged by
-structure (`BrowserClickRules`), held by the app while the click runs (`BrowserAction.held`), with the reasoning in the
-header of `PippaMCPBrowser.swift`. During such a click forms, windows, other sites and files are stopped, and a content rule
-blocks everything scripts load or send (`WKBrowserSession+Steps.swift`); by kind, not by method, because WebKit compares a
-rule's `request-method` with the page's own request. If that left the page as it was, a card asks for this click alone.
+structure (`BrowserClickRules`), held by the app (`BrowserAction.held`), with the reasoning in the header of
+`PippaMCPBrowser.swift`. From such a click on the page can only read (`WKBrowserSession.hold`): forms, windows, other sites and
+files are stopped, and a content rule blocks everything scripts load or send, by kind and not by method, because WebKit
+compares a rule's `request-method` with the page's own request. That ends when the page is loaded anew or left, with the
+person's own click or key in it, or with a yes on a card for it, never by a clock, Stop or the end of the answer. If the click
+left the page as it was, a card asks for this click alone. `open` asks for an address that acts (`/logout`) on every site.
+A script of Pippa's that a page does not answer in time ends the step, and the page makes way for a new view (`giveUp`).
 Everything a page says reaches the model through `PippaMCPBrowserTool.seen(_:)`, and its words inside a sentence of Pippa's
 go through `BrowserWords.label`. A click, key or inserted text of the person in the page, or **Take Over**, pauses her until
 **Continue**; Stop and Take Over use the same `halt`. The frame and the line that show her steps are drawn by the app, never
