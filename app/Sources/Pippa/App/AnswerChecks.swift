@@ -237,6 +237,11 @@ enum AnswerChecks {
             await stage.wait(0.5)
             let request = PiUIRequest(id: "rest", method: "confirm", title: "Darf Pippa das?", message: message ?? "")
             if message != nil { Task { _ = await Approvals.shared.ask(request) } }
+            func isAtEnd() -> Bool { stage.top > 100 && stage.below < 1 }
+            let questions = message == nil ? 0 : 1
+            let isReady = await stage.holds { Approvals.shared.questions.count == questions && isAtEnd() }
+            check(isReady, "with \(name) to answer, the conversation is at its end (\(Approvals.shared.questions.count) questions, top \(Int(stage.top)), \(Int(stage.below)) below)")
+            // What a new card still settles is no part of the rest.
             await stage.wait(1.5)
             var passes = 0
             let counter = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 0) { _, _ in passes += 1 }
@@ -245,8 +250,7 @@ enum AnswerChecks {
             try? await Task.sleep(for: .seconds(1.5))
             let busy = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - before) / 1.5e9 * 100
             CFRunLoopRemoveObserver(CFRunLoopGetMain(), counter, .commonModes)
-            let isReady = Approvals.shared.questions.count == (message == nil ? 0 : 1) && stage.top > 100 && stage.below < 1
-            check(isReady && busy < 10, "with \(name) to answer, the window is at rest at the end (\(Int(busy)) % of the main thread, \(passes) passes)")
+            check(isAtEnd() && busy < 10, "with \(name) to answer, the window is at rest there (\(Int(busy)) % of the main thread, \(passes) passes, \(Int(stage.below)) below)")
             Approvals.shared.cancelAll()
             stage.close()
         }
