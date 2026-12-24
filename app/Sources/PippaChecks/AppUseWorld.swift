@@ -11,9 +11,15 @@ final class AppUseTestStage: AppUseStaging, @unchecked Sendable {
     let answered = LockedBox<[Bool]>([])
     /// What the gate says right before an action.
     let gate = LockedBox<AppUseAdmission>(.go)
+    /// How many more actions the person lets pass before they take over. `nil`: all.
+    let actions = LockedBox<Int?>(nil)
     func show(_ moment: AppUseMoment) async { moments.mutate { $0.append(moment) } }
     func admit(_ app: AppUseApp, answered yes: Bool) async -> AppUseAdmission { answered.mutate { $0.append(yes) }; return admission.value }
-    func standing(_ app: AppUseApp) -> AppUseAdmission { gate.value }
+    func standing(_ app: AppUseApp) -> AppUseAdmission {
+        guard let left = actions.value else { return gate.value }
+        actions.mutate { $0 = max(0, left - 1) }
+        return left > 0 ? gate.value : .paused
+    }
 }
 
 /// The Vault as its stream builds it, with one invented value: it asks itself, and its redaction knows the value before it

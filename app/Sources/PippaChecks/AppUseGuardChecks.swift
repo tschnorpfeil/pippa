@@ -117,28 +117,27 @@ func runAppUseGuardChecks() async {
     await checkAsync("App use guard: after the yes only the exact path runs, never one that begins like it") {
         let app = DemoAppOperator(menus: ["Ablage": ["Löschen", "Löschen aller Notizen im Ordner"]])
         // The very item gets the longer name while the card is open.
-        let w = World(app, answer: { card in if card.message.contains("Löschen") { app.replaceMenus(["Ablage": ["Löschen aller Notizen im Ordner"]], newItems: false) }; return .once })
+        let w = World(app, answer: { card in if card.message.contains("Löschen") { app.replaceMenus(["Ablage": ["Löschen aller Notizen im Ordner"]]) }; return .once })
         let r = await w.see(), done = await w.act("pick", r.menuRef, "Ablage > Löschen")
         return w.stepCards.count == 1 && done.status == "stale_ref" && app.steps.isEmpty
     }
-    await checkAsync("App use guard: after the yes another item under the same title does not run") {
-        let app = DemoAppOperator()
-        let w = World(app, answer: { card in if card.message.contains("Sichern") { app.replaceMenus(DemoAppOperator.exampleMenus) }; return .once })
-        let r = await w.see(), done = await w.act("pick", r.menuRef, "Ablage > Sichern")
+    await checkAsync("App use guard: after the yes the same title at another place in the menu does not run") {
+        let app = DemoAppOperator(menus: ["Ablage": ["Löschen"]])
+        let w = World(app, answer: { card in if card.message.contains("Löschen") { app.replaceMenus(["Ablage": ["Neu", "Löschen"]]) }; return .once })
+        let r = await w.see(), done = await w.act("pick", r.menuRef, "Ablage > Löschen")
+        return w.stepCards.count == 1 && done.status == "stale_ref" && app.steps.isEmpty
+    }
+    await checkAsync("App use guard: after the yes another command under the same title does not run") {
+        let app = DemoAppOperator(menus: ["Ablage": ["Löschen"]])
+        app.identify("Löschen", "deleteLine:")
+        let w = World(app, answer: { card in if card.message.contains("Löschen") { app.identify("Löschen", "deleteAll:") }; return .once })
+        let r = await w.see(), done = await w.act("pick", r.menuRef, "Ablage > Löschen")
         return w.stepCards.count == 1 && done.status == "stale_ref" && app.steps.isEmpty
     }
     await checkAsync("App use guard: two items by the same name are none, and nobody is asked about them") {
         let w = World(DemoAppOperator(menus: ["Ablage": ["Löschen", "Löschen …"]])), r = await w.see()
         let done = await w.act("pick", r.menuRef, "Ablage > Löschen")
         return done.status == "not_found" && w.stepCards.isEmpty && w.app.steps.isEmpty
-    }
-    await checkAsync("App use guard: a reason to ask that comes up after the yes stops the step") {
-        // The same item under the same title, but it no longer is the app's Undo.
-        let app = DemoAppOperator(menus: ["Bearbeiten": ["Undo Typing"]]), looks = LockedBox(0)
-        app.identify("Undo Typing", "undo:")
-        app.onRecheck { app in looks.mutate { $0 += 1 }; if looks.value == 2 { app.identify("Undo Typing", "send:") } }
-        let w = World(app), r = await w.see(), done = await w.act("pick", r.menuRef, "Bearbeiten > Undo Typing")
-        return w.stepCards.isEmpty && done.status == "stale_ref" && app.steps.isEmpty
     }
 
     // MARK: 3. What the card names is what is used
@@ -334,6 +333,10 @@ func runAppUseGuardChecks() async {
         if !missing.isEmpty { print("  not in both no-effect lists: \(missing.sorted())") }
         return own.isSuperset(of: ["paused", "handoff_required", "stale_ref", "blocked"]) && missing.isEmpty
     }
+
+    // MARK: The script for a real window
+
+    await checkAsync("App use guard: the script for the real test app runs through with its invented twin") { await runAppUseScript(InventedTestApp(), quiet: true) == 0 }
 
     // MARK: 10. The frame
 

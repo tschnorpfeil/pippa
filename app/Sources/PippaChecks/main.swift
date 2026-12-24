@@ -54,6 +54,7 @@ await focused("PIPPA_RELIABILITY_CHECKS", "Reliability") {
     await runPermissionRepairChecks()
     await runDeadlineChecks()
 }
+if let bundle = ProcessInfo.processInfo.environment["PIPPA_APP_USE_REAL"] { exit(await runAppUseRealChecks(bundle)) }
 await focused("PIPPA_APP_USE_CHECKS", "App use") { await runAppUseChecks(); await runAppUseGuardChecks() }
 await focused("PIPPA_DURABLE_JOB_CHECKS", "Durable job") { await runDurableJobChecks() }
 await focused("PIPPA_FILE_PREPARATION_CHECKS", "File preparation") { await runFilePreparationChecks() }
