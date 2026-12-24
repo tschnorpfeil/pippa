@@ -169,7 +169,7 @@ func runMCPBrowserStepChecks() async {
 
     await checkAsync("MCP browse steps: a consent tool's refusal passes in the words it uses, and those words help nothing else") {
         let words = ["Do not consent", "Don’t accept", "Nicht einwilligen", "Ohne Zustimmung fortfahren", "Ohne Einwilligung fortfahren", "Continue without Accepting", "Disagree and close",
-                     "Nur notwendige Cookies akzeptieren", "Nur essenzielle Cookies speichern", "Accept only necessary cookies", "Alle ablehnen", "Reject all"]
+                     "Nur notwendige Cookies akzeptieren", "Nur das Notwendige akzeptieren", "Nur essenzielle Cookies speichern", "Accept only necessary cookies", "Alle ablehnen", "Reject all"]
         func passes(_ name: String, _ control: BrowserElementFacts.Control) async -> Bool {
             let w = World(page: page([element("button", name) { $0.control = control }]))
             _ = await w.browse(["action": "open", "url": address])
@@ -178,7 +178,7 @@ func runMCPBrowserStepChecks() async {
             return w.asked == ["open"]
         }
         for word in words where !(await passes(word, .refusal)) { print("  still asks: \(word)"); return false }
-        for word in words.prefix(10) where await passes(word, .tab) { print("  passed as a tab: \(word)"); return false }
+        for word in words.prefix(11) where await passes(word, .tab) { print("  passed as a tab: \(word)"); return false }
         for word in ["Nicht zustimmen und kaufen", "Alle akzeptieren", "Zustimmen", "Agree", "Accept all necessary and other cookies, then accept"] where await passes(word, .refusal) { print("  passed: \(word)"); return false }
         return true
     }

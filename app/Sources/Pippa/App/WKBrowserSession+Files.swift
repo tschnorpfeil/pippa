@@ -146,6 +146,9 @@ extension WKBrowserSession: WKDownloadDelegate {
         if let staged = job.staged { try? FileManager.default.removeItem(at: staged.deletingLastPathComponent()) }
         guard let tab, tab.file?.id == job.offer else { return }
         tab.fileDownload = nil
+        // It failed while the question was still open.
+        tab.fileAnswer?.resume(returning: false)
+        tab.fileAnswer = nil
         tab.file?.phase = phase
         publish()
     }

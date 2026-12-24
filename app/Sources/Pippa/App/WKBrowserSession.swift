@@ -681,8 +681,8 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
     private func settle(_ tab: Tab, after delay: Duration, timeout: Duration) async {
         try? await Task.sleep(for: delay)
         await drainPending(tab, timeout: timeout)
-        // Scripts often render or navigate after load; a short pause catches most of it.
-        try? await Task.sleep(for: .milliseconds(250))
+        // Many pages draw themselves, or their cookie notice, only after they have loaded.
+        await quiet(tab, first: .milliseconds(400), limit: .milliseconds(1500))
         await drainPending(tab, timeout: timeout)
         sync(tab)
     }
@@ -813,7 +813,11 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
         if !mainFrame && !isPopup && (scheme == "blob" || scheme == "data") { return true }
         guard PippaMCPBrowserTool.isAllowedURL(url), let host = PippaMCPBrowserTool.normalizedHost(url),
               !(await resolvesToPrivateAddress(host)) else {
-            if mainFrame || isPopup { tab.blockedNavigation = true }
+            if mainFrame || isPopup {
+                tab.blockedNavigation = true
+                // Their own click led there: without a word it would look as if nothing had happened.
+                if tab.manualNavigation { setProblem(BrowserTrouble.blocked.text, in: tab, .blocked) }
+            }
             return false
         }
         // The person's own browsing (a typed address, Open in Pippa) needs no card; neither does their sign-in.
@@ -1208,9 +1212,11 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
     window.__pippaSnapshot = snapshotId;
     window.__pippaHalt = false;
     const body = (String(document.body ? document.body.innerText : '') + '\n' + shadowText()).replace(/[ \t\f\v\u00a0]+/g, ' ').replace(/\s*\n\s*/g, '\n').trim().slice(0, maxText + 1);
-    const captchaFrame = Array.from(document.querySelectorAll('iframe')).some((frame) =>
-      /recaptcha|hcaptcha|turnstile|challenges\.cloudflare\.com|captcha/i.test(frame.src || ''));
-    const captcha = captchaFrame || !!document.querySelector('.g-recaptcha, .h-captcha, .cf-turnstile, [id*="captcha" i], [class*="captcha" i]');
+    // Only a check the person can see is theirs to do. Many ordinary pages carry one that never asks anything, with a badge.
+    const asksForCheck = (el) => { const box = el.getBoundingClientRect(); return visible(el) && box.width >= 40 && box.height >= 40 && !el.closest('.grecaptcha-badge') && !el.querySelector('.grecaptcha-badge'); };
+    const captcha = Array.from(document.querySelectorAll('iframe')).some((frame) =>
+      /recaptcha|hcaptcha|turnstile|challenges\.cloudflare\.com|captcha/i.test(frame.src || '') && asksForCheck(frame))
+      || Array.from(document.querySelectorAll('.g-recaptcha, .h-captcha, .cf-turnstile, [id*="captcha" i], [class*="captcha" i]')).some(asksForCheck);
     return {
       url: location.href, title: clean(document.title, 200), text: body.slice(0, maxText), truncated: body.length > maxText,
       refs: out, loginDetected: login, captchaDetected: captcha, facts,
@@ -1317,7 +1323,7 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
     // Somebody watches: the frame stands on each field for a moment before it changes, and stopping still helps.
     const show = async (step) => {
       if (kind !== 'form' || !shown || document.visibilityState !== 'visible') return;
-      webkit.messageHandlers.pippaPlace.postMessage({ step: step.ref });
+      window.webkit?.messageHandlers?.pippaPlace?.postMessage({ step: step.ref });
       window.__pippaRefs.get(step.ref)?.scrollIntoView({ block: 'center', behavior: 'instant' });
       await new Promise((done) => setTimeout(done, 240));
     };

@@ -138,6 +138,11 @@ enum BrowserChecks {
         let none = await w.browse(["action": "wait"])
         add(none.done && none.json["dispatched"] as? Bool != true, "wait without text ends when the page is quiet", none.text)
 
+        let late = await w.browse(["action": "open", "url": "http://shop.example.org/late"])
+        add(late.ref("Weiter") != "@e9999", "a page that draws itself after loading is waited for", late.text)
+        let badge = await w.browse(["action": "open", "url": "http://shop.example.org/badge"]), robot = await w.browse(["action": "open", "url": "http://shop.example.org/robot"])
+        add(badge.done && robot.status == "handoff_required", "a hidden robot check with its badge stops nobody; one that asks is the person's", badge.text + robot.text)
+
         // Keys.
         await w.open("http://shop.example.org/keys")
         var page = await w.browse(["action": "snapshot"])
@@ -236,12 +241,27 @@ enum BrowserChecks {
         add(!w.pool.isPaused && !w.pool.isWorking && w.pool.moment == nil, "with the answer the line and the pause are over")
         key(w.tab.webView)
         add(!w.pool.isPaused, "a key in the page while no answer uses it pauses nothing")
+        _ = await w.script("location.href = 'http://127.0.0.1:9/'")
+        for _ in 0..<40 where w.pool.trouble == nil { try? await Task.sleep(for: .milliseconds(50)) }
+        add(w.pool.trouble == .blocked && w.pool.hasPage, "a link of a page to this Mac stays closed, and the panel says why", "\(String(describing: w.pool.trouble))")
 
         // A sign-in is the person's from the start.
         w.pool.showHandoff("Bitte melde dich an.", conversation: "lab")
         key(w.tab.webView)
         add(!w.pool.isPaused && !w.pool.isWorking, "during a sign-in the person's keys are no interruption")
         w.pool.finishHandoff()
+
+        // A window the page opened is a page like any other: steps, pause and going back.
+        w.site = .once
+        await w.open("http://shop.example.org/opener")
+        let opened = await w.click("Fenster"), inside = await w.browse(["action": "fill", "ref": opened.ref("Name"), "text": "Kim"])
+        let typed = await w.script("document.querySelector('[name=name]').value")
+        key(w.tab.popupWebView)
+        let pausedInWindow = w.pool.isPaused
+        w.pool.giveBack()
+        add(w.tab.popupWebView != nil && inside.done && typed as? String == "Kim" && pausedInWindow, "in a window a page opened, her steps and the person's keys work the same", opened.text + inside.text)
+        w.pool.closePopup()
+        w.nextAnswer()
 
         // Stop on the line.
         await w.open("http://shop.example.org/form")
@@ -294,6 +314,10 @@ enum BrowserChecks {
         _ = await no.browse(["action": "click", "ref": page.ref("Viele")])
         try? await Task.sleep(for: .milliseconds(600))
         add(kept(no.files).isEmpty && no.asked.filter { $0 == "save" }.count == 1, "a page that wants to save many files gets one question, and after a no none", "\(no.asked) \(kept(no.files))")
+
+        // Their own click asks again.
+        key(no.tab.webView)
+        add(no.pool.takesFile(no.tab), "after a no, a click of the person can bring the question again")
 
         // A protected folder: no question, no file.
         let closed = world("closed")

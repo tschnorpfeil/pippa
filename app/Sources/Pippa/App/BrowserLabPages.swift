@@ -19,6 +19,10 @@ enum BrowserLabPages {
         case "/files": return .html(files, title: "Dateien")
         case "/file/bild": return .file("", "erfunden", disposition: "attachment; filename*=UTF-8''..%2F..%2FBild%E2%80%AE.app")
         case "/article": return .html(article, title: "Der lange Weg | Zeitung")
+        case "/opener": return .html("<h1>Hauptseite</h1><button onclick=\"window.open('/form', 'w')\">Fenster öffnen</button>", title: "Hauptseite")
+        case "/late": return .html("<main id=m>Lädt</main><script>setTimeout(() => { m.innerHTML = '<h1>Fertig</h1><button>Weiter</button>' }, 300)</script>", title: "Spät")
+        case "/badge": return .html("<h1>Kontakt</h1><button>Öffnungszeiten</button><div class=grecaptcha-badge style='position:fixed;right:0;bottom:0;width:256px;height:60px'><iframe src='/recaptcha/anchor?size=invisible' width=256 height=60></iframe></div><div class=g-recaptcha style='display:none'></div>")
+        case "/robot": return .html("<h1>Prüfung</h1><div class=g-recaptcha><iframe src='/recaptcha/anchor' width=304 height=78></iframe></div><button>Weiter</button>")
         case "/odd": return .html(odd, title: "Besonderes")
         case "/many":
             return .html("<header style='position:sticky;top:0;background:#fff'>Kopfleiste</header>" + (1...300).map { "<p style='height:30px'><a href='/a/\($0)'>Verweis \($0)</a></p>" }.joined() + "<p><a href='/last'>Ganz unten</a></p>", title: "Viel")

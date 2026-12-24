@@ -167,7 +167,7 @@ enum BrowserClickRules {
         return raises(element.name.replacingOccurrences(of: refusals, with: " ", options: .regularExpression))
     }
     private static let refusals = "(?i)((do not|don['’]t|without|not|nicht|ohne|keine?r?) (consent(ing)?|agree(ing)?|accept(ing)?|allow(ing)?|einwilligen|einwilligung|zustimmen|zustimmung|akzeptieren|annehmen|erlauben|zulassen)"
-        + "|disagree|(nur|only|just) (technisch )?(notwendige|erforderliche|essenzielle|essentielle|necessary|essential|required)( cookies)? (akzeptieren|erlauben|zulassen|annehmen|speichern)"
+        + "|disagree|(nur|only|just) (das |die |the )?(technisch )?(notwendige|erforderliche|essenzielle|essentielle|necessary|essential|required)( cookies)? (akzeptieren|erlauben|zulassen|annehmen|speichern)"
         + "|(accept|allow) (only )?(strictly )?(necessary|essential|required)( cookies)?( only)?)"
 
     /// The path and query of a link: `/warenkorb/add`, `?action=delete`.

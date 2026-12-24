@@ -25,6 +25,7 @@ extension WKBrowserSession {
         tab.moment = BrowserMoment(step: Self.words(step, in: tab.latestSnapshot), phase: .acting)
         if case .snapshot = step { tab.moment?.phase = tab.latestSnapshot == nil ? .acting : .thinking }
         publish()
+        say(tab)
         return step
     }
 
@@ -68,6 +69,7 @@ extension WKBrowserSession {
         tab.isWorking = true
         tab.moment = BrowserMoment(step: Self.words(action, in: tab.latestSnapshot), phase: .asking)
         publish()
+        say(tab)
         let ref: String? = switch action {
         case .click(let ref, _), .fill(let ref, _, _), .select(let ref, _, _): ref
         case .form(let fields, let submit, _): submit ?? fields.first?.ref
@@ -129,8 +131,9 @@ extension WKBrowserSession {
     /// before her next step, and a step that is running stops where it is.
     func personsHand(in tab: Tab) {
         guard !isOnline else { return }
-        // What she knew about the page is old from now on.
+        // What she knew about the page is old from now on, and a no to a file counted for what the page did, not for this.
         tab.latestSnapshot = nil
+        tab.refusesFiles = false
         if tab.isWorking, tab.hand != .persons {
             tab.hand = .persons
             clearFrame(of: tab)
@@ -184,6 +187,13 @@ extension WKBrowserSession {
     }
 
     func endWork() { for tab in tabs.values { endWork(in: tab) } }
+
+    /// The line, for whoever hears the panel instead of seeing it: what she does, never that she looks or waits.
+    private func say(_ tab: Tab) {
+        guard isOpen, tab.key == displayedKey, NSWorkspace.shared.isVoiceOverEnabled, let moment = tab.moment, moment.phase != .thinking,
+              ![.look, .wait, .scroll].contains(moment.step) || moment.phase == .asking else { return }
+        Self.announce(moment.text, priority: moment.phase == .asking ? .high : .low)
+    }
 
     static func announce(_ text: String, priority: NSAccessibilityPriorityLevel = .high) {
         guard let window = NSApp?.mainWindow else { return }

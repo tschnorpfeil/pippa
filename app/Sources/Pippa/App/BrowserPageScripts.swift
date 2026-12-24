@@ -225,7 +225,7 @@ enum BrowserPageScripts {
       if (window.__pippaWatch !== token) return;
       const place = measured();
       const now = JSON.stringify(place);
-      if (now !== last) { last = now; webkit.messageHandlers.pippaPlace.postMessage(place ?? { token, gone: true }); }
+      if (now !== last) { last = now; window.webkit?.messageHandlers?.pippaPlace?.postMessage(place ?? { token, gone: true }); }
       if (place) requestAnimationFrame(follow);
     };
     requestAnimationFrame(follow);
@@ -240,7 +240,9 @@ enum BrowserPageScripts {
     const weight = (el) => Array.from(el.querySelectorAll('p')).filter(shown).reduce((sum, p) => sum + text(p).length, 0);
     const named = Array.from(document.querySelectorAll('article, main, [role=main]')).filter(shown);
     let best = named.sort((a, b) => weight(b) - weight(a))[0] ?? null;
-    if (!best || weight(best) < 200) {
+    const all = weight(document.body);
+    // A marked part that holds little of the page's text is a teaser, not the article.
+    if (!best || weight(best) < 200 || weight(best) < all * 0.35) {
       // Without a marked article: the box that holds most of the paragraphs directly.
       const scores = new Map();
       for (const p of Array.from(document.querySelectorAll('p')).filter(shown)) {
@@ -249,6 +251,7 @@ enum BrowserPageScripts {
       }
       const top = Array.from(scores).sort((a, b) => b[1] - a[1])[0];
       if (top && top[1] > (best ? weight(best) : 0)) best = top[0];
+      if (best && weight(best) < all * 0.35) best = document.body;
     }
     if (!best) best = document.body;
     const skip = 'nav, aside, footer, form, button, [role=navigation], [role=complementary], [aria-hidden=true], .mw-editsection, .noprint, sup.reference';
