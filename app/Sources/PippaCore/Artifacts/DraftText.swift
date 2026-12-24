@@ -87,7 +87,7 @@ public struct DraftEdit: Codable, Equatable, Sendable {
         let german = source.range(of: #"(?im)^[*\s]*(an|betreff)[*\s]*:"#, options: .regularExpression) != nil
         // Three backticks at the start of a line would end the block, and the rest of the draft would be out of it.
         var safe = text
-        safe.body = body.components(separatedBy: "\n").map { line in
+        safe.body = body.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n").components(separatedBy: "\n").map { line in
             let start = line.prefix { $0.isWhitespace }
             return line.dropFirst(start.count).hasPrefix("```") ? start + "\u{2019}\u{2019}\u{2019}" + line.dropFirst(start.count + 3) : line
         }.joined(separator: "\n")
@@ -97,10 +97,12 @@ public struct DraftEdit: Codable, Equatable, Sendable {
 
 extension DraftText {
     public init(to: String, subject: String, body: String) {
-        let trimmed = to.trimmingCharacters(in: .whitespacesAndNewlines)
-        (recipient, address) = trimmed.isEmpty ? (nil, nil) : Self.person(trimmed)
-        // One line each, whatever was pasted: a line break here would end the header in a mail program.
-        self.subject = subject.split(whereSeparator: \.isNewline).joined(separator: " ")
+        // One line each, whatever was pasted: a line break here would end the header in a mail program, and the line in the
+        // draft. Read again, the line loses the marks of bold text around it, so they go now.
+        func line(_ text: String) -> String { text.split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: CharacterSet(charactersIn: "*").union(.whitespaces)) }
+        let name = line(to)
+        (recipient, address) = name.isEmpty ? (nil, nil) : Self.person(name)
+        self.subject = line(subject)
         self.body = body
     }
 

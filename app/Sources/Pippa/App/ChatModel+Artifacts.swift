@@ -54,9 +54,26 @@ extension ChatModel {
         (conversations.first { $0.id == id }?.messages ?? []).flatMap { message in message.known.map { AnswerChanges(from: $0, to: message.text).notes } ?? [] }
     }
 
-    func toldPi(in id: String) {
+    /// What a question tells Pi beside its words: how many of the undone things, and the answers as they were then.
+    struct News {
+        var undone: Int
+        var texts: [UUID: String]
+    }
+
+    func news(in id: String) -> News {
+        let changed = conversations.first { $0.id == id }?.messages.filter { $0.known != nil } ?? []
+        return News(undone: undoneNotes[id]?.count ?? 0, texts: Dictionary(uniqueKeysWithValues: changed.map { ($0.id, $0.text) }))
+    }
+
+    /// Pi has answered, so it knows. What the person changed since then it does not know yet.
+    func told(_ news: News, in id: String) {
+        let later = Array((undoneNotes[id] ?? []).dropFirst(news.undone))
+        undoneNotes[id] = later.isEmpty ? nil : later
         guard let index = conversations.firstIndex(where: { $0.id == id }) else { return }
-        for message in conversations[index].messages.indices where conversations[index].messages[message].known != nil { conversations[index].messages[message].known = nil }
+        for message in conversations[index].messages.indices {
+            guard let text = news.texts[conversations[index].messages[message].id] else { continue }
+            conversations[index].messages[message].known = text == conversations[index].messages[message].text ? nil : text
+        }
     }
 
     // MARK: Ask Again

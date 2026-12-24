@@ -210,6 +210,8 @@ final class ChatModel: ObservableObject {
     private var queuedOrder: [String] = []
     /// Checks capture the actual question here so no test message reaches Pi.
     var startForCheck: (@MainActor (_ id: String, _ text: String, PiSession.Outgoing) -> Void)?
+    /// Checks answer in Pi's place.
+    var answerForCheck: (@MainActor (PiSession.Outgoing, @escaping (PiRPCEvent) -> Void) async throws -> Void)?
     /// "Stop" was pressed for the running answer.
     var stopRequested = false
     /// Counts answers, so a late result of an earlier one never lands on a newer one.
@@ -408,8 +410,7 @@ final class ChatModel: ObservableObject {
 
     private func sendNow(_ text: String, files: [String], front: String?, in id: String, destination: ShareDestination?, limited: Bool) {
         guard let outgoing = Self.outgoing(text, files: files, frontApp: front, undone: undoneNotes[id] ?? [], changed: changesForPi(in: id), online: limited) else { return }
-        if !limited { undoneNotes[id] = nil; toldPi(in: id) }
-        ask(text, files: files, outgoing: outgoing, in: id, destination: destination?.label)
+        ask(text, files: files, outgoing: outgoing, in: id, destination: destination?.label, tells: limited ? nil : news(in: id))
     }
 
     /// The person takes a waiting message back: its words and files return to its composer.
@@ -561,7 +562,7 @@ final class ChatModel: ObservableObject {
     /// (shown on both). `review`: the approved review it came from; if the answer fails, refused or mid-way, the review is
     /// parked there with its edits and its words go back only into an empty composer (`ShareDesk.failed`), never resent.
     func ask(_ text: String, files: [String], outgoing: PiSession.Outgoing, in conversation: String? = nil, handoff: Bool = false,
-             destination: String? = nil, shared: [String]? = nil, review: ShareReview? = nil) {
+             destination: String? = nil, shared: [String]? = nil, review: ShareReview? = nil, tells news: News? = nil) {
         let id = conversation ?? currentID ?? UUID().uuidString.lowercased()
         ensureConversation(id, text: text, files: files, fallback: shared?.first ?? "")
         if let startForCheck { startForCheck(id, text, outgoing); return }
@@ -593,6 +594,7 @@ final class ChatModel: ObservableObject {
                     self.update(self.activeReplyID ?? reply.id, in: id) { $0.run = RunSummary(run: turnID) }
                     self.save(id)
                 }) {
+                    if let answerForCheck = self.answerForCheck { return try await answerForCheck(outgoing) { self.apply($0, in: id) } }
                     try await PiSession.shared.ask(outgoing, conversation: id, handoff: handoff, onStarting: { self.starting($0) }) {
                         self.apply($0, in: id)
                     }
@@ -650,6 +652,8 @@ final class ChatModel: ObservableObject {
                     message.error = nil
                 }
             }
+            // Without an answer nobody knows whether Pi has heard it: the next question says it again.
+            if let news, !stopped, conversations.first(where: { $0.id == id })?.messages.first(where: { $0.id == last })?.error == nil { told(news, in: id) }
             // Done before the stats: a slow `get_session_stats` never leaves the window stuck in "answering".
             end()
             if !stopped {
