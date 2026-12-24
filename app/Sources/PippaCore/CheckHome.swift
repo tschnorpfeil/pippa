@@ -1,0 +1,37 @@
+import Foundation
+
+/// A home folder of its own for every check and picture run, so that none of them reads or changes the person's Pippa:
+/// conversations, journal, learned questions, settings, caches and logs all follow the home folder.
+public enum CheckHome {
+    private static let marker = "PIPPA_CHECK_HOME"
+
+    /// `--check…` and `--snapshot…` are runs of this kind.
+    public static func isNeeded(_ arguments: [String]) -> Bool {
+        arguments.dropFirst().contains { $0.hasPrefix("--check") || $0.hasPrefix("--snapshot") }
+    }
+
+    /// The first statement of a program: starts it once more (same process) with an empty home folder. Foundation reads
+    /// the home folder once, so it can't be changed later. The run ends rather than use the person's folder.
+    public static func enter() {
+        if let home = ProcessInfo.processInfo.environment[marker] {
+            // A folder made below, named after this process: gone when the run ends.
+            if home.hasSuffix("/pippa-check-home-\(getpid())") {
+                atexit { try? FileManager.default.removeItem(atPath: ProcessInfo.processInfo.environment["PIPPA_CHECK_HOME"] ?? "") }
+            }
+            return
+        }
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("pippa-check-home-\(getpid())", isDirectory: true)
+        guard (try? FileManager.default.createDirectory(at: home.appendingPathComponent("Library"), withIntermediateDirectories: true)) != nil,
+              let program = Bundle.main.executablePath else { fail("no folder for this run") }
+        setenv(marker, home.path, 1)
+        setenv("CFFIXED_USER_HOME", home.path, 1)
+        var arguments = CommandLine.arguments.map { strdup($0) } + [nil]
+        execv(program, &arguments)
+        fail(String(cString: strerror(errno)))
+    }
+
+    private static func fail(_ why: String) -> Never {
+        FileHandle.standardError.write(Data("This run needs a home folder of its own: \(why)\n".utf8))
+        exit(2)
+    }
+}

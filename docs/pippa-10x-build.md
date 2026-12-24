@@ -40,6 +40,10 @@ node --experimental-strip-types --test $(ls runtime/pippa-tools/*.test.mjs | gre
 PIPPA_SNAPSHOT_ONLY=<area> app/.build/debug/Pippa --snapshot <folder outside the repo>
 ```
 
+Every `--check…` and `--snapshot…` run and `PippaChecks` starts in an empty home folder of its own (`CheckHome`), so it never
+reads or changes the person's Pippa. The Keychain is not part of that: a check uses a stand-in or a service of its own and
+deletes it afterwards. A program that lacks `CheckHome` is run with `CFFIXED_USER_HOME=<temporary folder>`.
+
 `PIPPA_SNAPSHOT_LIVE=1` draws real glass, one run at a time, and only while the screen is unlocked. Look at the pictures
 with your image reader; never judge a layout from code.
 
@@ -49,6 +53,8 @@ with your image reader; never judge a layout from code.
 - Stay in your files. In someone else's file, change a few lines and name them in the report. No new dependency.
 - Made-up data only. No mail, no real calendar, no files, accounts or online AI of the person, no `Pippa --ask`.
 - Nothing outside your worktree and temporary folders. No push, no pull request, no subagents.
+- Others build and check on this Mac at the same time. End a process only by its PID and only when it belongs to your
+  worktree, never with `pkill -f`. Trust a result only when its build ended with "Build complete!".
 - Commit on your worktree's branch in sensible steps, each message ending with a `Co-Authored-By` line for your model.
 
 ## Report
