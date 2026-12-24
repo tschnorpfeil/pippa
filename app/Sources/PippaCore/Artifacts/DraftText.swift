@@ -57,9 +57,10 @@ public struct DraftText: Equatable, Sendable {
     }
 }
 
-/// What the person made of a draft. It stays with the answer; the draft as it was written is still in the text.
+/// What the person made of a draft. The answer's text holds their version (`written`), so everything that reads the answer
+/// has it; beside it stay the first wording and the three fields as they were typed.
 public struct DraftEdit: Codable, Equatable, Sendable {
-    /// The place of the draft's block in the answer, and the draft it was made from: an edit never lands on another one.
+    /// The place of the draft's block in the answer, and the draft as it was written first.
     public var block: Int
     public var source: String
     public var to: String
@@ -79,30 +80,18 @@ public struct DraftEdit: Codable, Equatable, Sendable {
     public var text: DraftText { DraftText(to: to, subject: subject, body: body) }
     public var isChanged: Bool { self != DraftEdit(block: block, source: source) }
 
-    /// The draft as the text of its block, with the words the first version used for its lines at the top.
+    /// The draft as the text of its block, with the words the first version used for its lines at the top. Read again, it is
+    /// the same draft.
     public var written: String {
         guard isChanged else { return source }
-        return text.written(german: source.range(of: #"(?im)^[*\s]*(an|betreff)[*\s]*:"#, options: .regularExpression) != nil)
-    }
-
-    /// An answer's blocks with the corrected drafts in place of the first ones.
-    public static func apply(_ edits: [DraftEdit], to blocks: [MarkdownBlock]) -> [MarkdownBlock] {
-        var blocks = blocks
-        for edit in edits where blocks.indices.contains(edit.block) {
-            if case .artifact(var draft) = blocks[edit.block], draft.kind == .draft, draft.source == edit.source {
-                draft.source = edit.written
-                blocks[edit.block] = .artifact(draft)
-            }
-        }
-        return blocks
-    }
-
-    /// The same for the answer's own text, for Copy.
-    public static func apply(_ edits: [DraftEdit], to text: String) -> String {
-        edits.reduce(text) { text, edit in
-            guard !edit.source.isEmpty, let range = text.range(of: edit.source) else { return text }
-            return text.replacingCharacters(in: range, with: edit.written)
-        }
+        let german = source.range(of: #"(?im)^[*\s]*(an|betreff)[*\s]*:"#, options: .regularExpression) != nil
+        // Three backticks at the start of a line would end the block, and the rest of the draft would be out of it.
+        var safe = text
+        safe.body = body.components(separatedBy: "\n").map { line in
+            let start = line.prefix { $0.isWhitespace }
+            return line.dropFirst(start.count).hasPrefix("```") ? start + "\u{2019}\u{2019}\u{2019}" + line.dropFirst(start.count + 3) : line
+        }.joined(separator: "\n")
+        return safe.written(german: german)
     }
 }
 
@@ -122,7 +111,10 @@ extension DraftText {
     }
 
     fileprivate func written(german: Bool) -> String {
-        [to.isEmpty ? nil : (german ? "An: " : "To: ") + to, subject.isEmpty ? nil : (german ? "Betreff: " : "Subject: ") + subject,
-         to.isEmpty && subject.isEmpty ? nil : "", body].compactMap { $0 }.joined(separator: "\n")
+        let subject = (german ? "Betreff: " : "Subject: ") + subject
+        // Without a line at the top, a body that starts like one ("An: alle") would be read as one.
+        guard !to.isEmpty || !self.subject.isEmpty || DraftText(body).to != "" || DraftText(body).subject != "" else { return body }
+        return [to.isEmpty ? nil : (german ? "An: " : "To: ") + to, self.subject.isEmpty && !to.isEmpty ? nil : subject, "", body]
+            .compactMap { $0 }.joined(separator: "\n")
     }
 }

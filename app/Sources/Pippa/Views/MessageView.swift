@@ -164,7 +164,7 @@ struct MessageView: View, Equatable {
                 Spacer(minLength: Space.m)
                 HStack(spacing: Space.xxs) {
                     if !message.text.isEmpty {
-                        CopyButton(text: DraftEdit.apply(message.drafts ?? [], to: message.text))
+                        CopyButton(text: message.text)
                         if message.error == nil { ArtifactExportButton(kind: .answer) { ArtifactExport(answer: message, title: chat.current?.title ?? "Pippa") } }
                     }
                     if isLast && message.error == nil {

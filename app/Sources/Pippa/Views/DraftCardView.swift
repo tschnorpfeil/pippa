@@ -2,8 +2,8 @@ import AppKit
 import PippaCore
 import SwiftUI
 
-/// A draft that is only text in the answer: corrected right here, then copied or opened as a new email. What was written
-/// first stays one click away. Nothing of it is in Mail yet (`MailDraftCardView` shows a draft Mail has).
+/// A draft that is only text in the answer: corrected right here, then copied or opened as a new email. The correction goes
+/// into the answer; what was written first stays one click away. Nothing of it is in Mail yet (`MailDraftCardView` shows a draft Mail has).
 struct DraftCardView: View {
     var artifact: Artifact
     var block: Int
@@ -18,7 +18,7 @@ struct DraftCardView: View {
     private let hoverState = State(initialValue: false)
 
     private var edit: DraftEdit { answer?.draft(block, source: artifact.source) ?? DraftEdit(block: block, source: artifact.source) }
-    private var original: DraftEdit { DraftEdit(block: block, source: artifact.source) }
+    private var original: DraftEdit { DraftEdit(block: block, source: edit.source) }
     private var showsOriginal: Bool { originalState.wrappedValue && edit.isChanged }
     private var shown: DraftEdit { showsOriginal ? original : edit }
     private var editable: Bool { !island && !showsOriginal && artifact.complete && answer.map { !$0.live } == true }
@@ -78,7 +78,9 @@ struct DraftCardView: View {
             HStack(alignment: .firstTextBaseline, spacing: Space.s) {
                 Text(name).font(Typo.footnote).foregroundStyle(Theme.ink3).frame(minWidth: 44, alignment: .leading)
                 if editable {
-                    TextField(name, text: Binding(get: { value }, set: set), prompt: Text(verbatim: "–"))
+                    // A long address goes on in the next line rather than out of sight.
+                    TextField(name, text: Binding(get: { value }, set: set), prompt: Text(verbatim: "–"), axis: .vertical)
+                        .lineLimit(1...3)
                         .textFieldStyle(.plain).labelsHidden()
                         .font(Typo.callout.weight(.medium)).foregroundStyle(Theme.ink)
                 } else {

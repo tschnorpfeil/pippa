@@ -57,3 +57,12 @@
 "Share…" = "Teilen …";
 "The picture couldn’t be made. Please try again." = "Das Bild ließ sich nicht erstellen. Bitte versuch es noch einmal.";
 "This is too long for one picture. Please choose PDF." = "Das ist zu lang für ein einzelnes Bild. Bitte nimm PDF.";
+"your ticks" = "deine Häkchen";
+"your changes to the draft" = "deine Änderungen am Entwurf";
+"Undo for its reminders (they stay in Reminders)" = "das Rückgängig für die Erinnerungen (sie bleiben in Erinnerungen)";
+"Ask again?" = "Noch einmal fragen?";
+"The new answer takes the place of this one. You lose %@." = "Die neue Antwort ersetzt diese. Verloren gehen: %@.";
+"No sum: a row already adds up others" = "Keine Summe: Eine Zeile rechnet schon andere zusammen";
+"No sum: “%@” already adds up other rows" = "Keine Summe: „%@“ rechnet schon andere Zeilen zusammen";
+"No sum: “%@” can be read as two different numbers" = "Keine Summe: „%@“ lässt sich als zwei verschiedene Zahlen lesen";
+"This can’t be saved in that format. Please choose PDF or Picture." = "Das lässt sich in diesem Format nicht sichern. Bitte nimm PDF oder Bild.";

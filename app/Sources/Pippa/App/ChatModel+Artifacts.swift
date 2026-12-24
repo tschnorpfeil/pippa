@@ -15,22 +15,77 @@ extension ChatModel {
         conversations.first { $0.id == id }?.messages.first { $0.id == message }
     }
 
-    /// Ticks or clears one box. The tick goes into the answer's own text, so Copy, a restart and an export have it.
-    func tick(_ index: Int, done: Bool, in message: UUID) {
+    /// Changes the text of a finished answer: the one text that is shown, copied, exported, sent on and saved. Pi hears of it
+    /// with the next question, so the text it knows stays beside it until then.
+    private func change(_ message: UUID, _ apply: (inout ChatMessage) -> Void) {
         guard let id = conversation(ofFinished: message) else { return }
-        update(message, in: id) { if let text = MarkdownBlock.tick(index, done: done, in: $0.text) { $0.text = text } }
+        update(message, in: id) { message in
+            let before = message.text
+            apply(&message)
+            guard message.text != before else { return }
+            let known = message.known ?? before
+            message.known = known == message.text ? nil : known
+        }
         save(id)
     }
 
-    /// Keeps what the person made of a draft; one back in its first wording has no edit.
+    /// Ticks or clears one box. The tick goes into the answer's own text, so Copy, a restart and an export have it.
+    func tick(_ index: Int, done: Bool, in message: UUID) {
+        change(message) { if let text = MarkdownBlock.tick(index, done: done, in: $0.text) { $0.text = text } }
+    }
+
+    /// Puts the person's version of a draft into the answer; the first wording is kept beside it until they are back at it.
     func edit(_ edit: DraftEdit, in message: UUID) {
-        guard let id = conversation(ofFinished: message) else { return }
-        update(message, in: id) { message in
-            var drafts = (message.drafts ?? []).filter { $0.block != edit.block }
-            if edit.isChanged { drafts.append(edit) }
+        change(message) { message in
+            guard let new = MarkdownBlock.replaceDraft(edit.block, with: edit.written, in: message.text) else { return }
+            // Where the result starts is counted in characters: a draft before that place moves it.
+            if let lead = message.lead, new.start < lead { message.lead = max(0, lead + new.text.count - message.text.count) }
+            message.text = new.text
+            let drafts = (message.drafts ?? []).filter { $0.block != edit.block } + (edit.isChanged ? [edit] : [])
             message.drafts = drafts.isEmpty ? nil : drafts
         }
-        save(id)
+        // Its name in the panel is its subject.
+        if let current, current.messages.contains(where: { $0.id == message }) { ArtifactLibrary.shared.refresh(current, in: self) }
+    }
+
+    // MARK: What Pi does not know yet
+
+    func changesForPi(in id: String) -> [String] {
+        (conversations.first { $0.id == id }?.messages ?? []).flatMap { message in message.known.map { AnswerChanges(from: $0, to: message.text).notes } ?? [] }
+    }
+
+    func toldPi(in id: String) {
+        guard let index = conversations.firstIndex(where: { $0.id == id }) else { return }
+        for message in conversations[index].messages.indices where conversations[index].messages[message].known != nil { conversations[index].messages[message].known = nil }
+    }
+
+    // MARK: Ask Again
+
+    /// What goes with an answer that is asked for again.
+    struct RetryQuestion: Equatable {
+        var conversation: String
+        var loses: [String]
+    }
+
+    /// The person ticked, corrected or handed on something in this answer: nothing happens before they agree to lose it.
+    func asksBeforeRetry(_ answer: ChatMessage, in id: String) -> Bool {
+        let changes = answer.known.map { AnswerChanges(from: $0, to: answer.text) }
+        var loses: [String] = []
+        if let changes, !(changes.ticked + changes.cleared).isEmpty { loses.append(T("your ticks", table: "Artifacts")) }
+        if answer.drafts?.isEmpty == false { loses.append(T("your changes to the draft", table: "Artifacts")) }
+        if Checklist.handedOver(answer.receipts, in: answer.text) > 0 { loses.append(T("Undo for its reminders (they stay in Reminders)", table: "Artifacts")) }
+        guard !loses.isEmpty else { return false }
+        retryQuestion = RetryQuestion(conversation: id, loses: loses)
+        // Asked from Pippa Island, the question needs its window.
+        if startForCheck == nil { ChatWindow.shared.show() }
+        return true
+    }
+
+    /// Their answer: ask again and let it go.
+    func confirmRetry() {
+        guard let question = retryQuestion else { return }
+        retryQuestion = nil
+        retry(in: question.conversation, confirmed: true)
     }
 
     /// Beside the Undo buttons (`undoing`): this answer's items are on their way to Reminders.
@@ -49,8 +104,10 @@ extension ChatModel {
         Task {
             for title in titles {
                 // Deleted or asked again meanwhile: nothing more is added for an answer that is gone.
-                guard self.message(message, in: id) != nil, let receipt = await PippaMCPService.addReminder(title, run: run, conversation: id) else { break }
-                update(message, in: id) { message in
+                guard self.message(message, in: id) != nil, var receipt = await PippaMCPService.addReminder(title, run: run, conversation: id) else { break }
+                // In full: two items may start with the same words.
+                receipt.name = title
+                update(message, in: id) { [receipt] message in
                     if message.run == nil { message.run = RunSummary(run: run) }
                     // A second try takes the place of the first one that failed.
                     if let failed = message.receipts.firstIndex(where: { $0.action == receipt.action && $0.outcome == "failed" && $0.name == receipt.name }) {

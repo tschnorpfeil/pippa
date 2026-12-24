@@ -29,9 +29,9 @@ struct AnswerContext: Equatable {
             && a.isAddingReminders == b.isAddingReminders
     }
 
-    /// What the person made of this draft; as it was written while they changed nothing.
+    /// What the person made of this draft, with its first wording; as it stands there while they changed nothing.
     func draft(_ block: Int, source: String) -> DraftEdit {
-        drafts.first { $0.block == block && $0.source == source } ?? DraftEdit(block: block, source: source)
+        drafts.first { $0.block == block && $0.written == source } ?? DraftEdit(block: block, source: source)
     }
 
     func version(_ block: Int) -> ArtifactLibrary.Version { .init(message: message, block: block) }
@@ -72,7 +72,7 @@ final class ArtifactLibrary {
     private(set) var entries: [String: [Entry]] = [:]
     /// The version chosen in the panel; the latest where nothing was chosen.
     private var chosen: [String: Version] = [:]
-    @ObservationIgnored private var read: [UUID: (text: String, items: [AnswerArtifact])] = [:]
+    @ObservationIgnored private var read: [UUID: (message: ChatMessage, items: [AnswerArtifact])] = [:]
     @ObservationIgnored private var tables: [String: TableState] = [:]
     @ObservationIgnored private let registry: ArtifactRegistry
     @ObservationIgnored private let panel: SidePanelModel
@@ -88,8 +88,15 @@ final class ArtifactLibrary {
         // Opened earlier in the answer that is still being written: it stays.
         let opened = opened ?? entries[conversation.id]?.compactMap(\.versions.last).first { $0.message == live }
         let answers = conversation.messages.filter { $0.role == .assistant && ($0.id != live || opened?.message == $0.id) }
-        let items = answers.map(items(of:))
-        let fresh = AnswerArtifact.versions(items).compactMap { places -> Entry? in
+        let items = answers.map { items(of: $0, live: $0.id == live) }
+        // The person may have renamed a draft: which ones belong together is told by how they were made.
+        let made = zip(answers, items).map { answer, items in
+            items.map { item in
+                guard let edit = answer.drafts?.first(where: { $0.block == item.block }) else { return item }
+                return AnswerArtifact.all(in: [.artifact(Artifact(kind: .draft, source: edit.source, complete: true))])[0]
+            }
+        }
+        let fresh = AnswerArtifact.versions(made).compactMap { places -> Entry? in
             let versions = places.map { Version(message: answers[$0.answer].id, block: items[$0.answer][$0.item].block) }
             // Of an unfinished answer only what was opened: the rest may still turn into something else.
             if answers[places.last!.answer].id == live, versions.last != opened { return nil }
@@ -99,6 +106,8 @@ final class ArtifactLibrary {
         let old = entries[conversation.id] ?? []
         guard fresh != old || fresh.contains(where: { registry.item($0.id) == nil }) else { return }
         entries[conversation.id] = fresh
+        // Something newer is there: that is what the person waits for, also when they looked at an older one.
+        for entry in fresh where (old.first { $0.id == entry.id }?.versions.count ?? .max) < entry.versions.count { chosen[entry.id] = nil }
         for entry in old where !fresh.contains(where: { $0.id == entry.id }) {
             // Opened while it was written, it turned out to be the next version of an earlier one: the panel follows.
             if panel.artifactID == entry.id, let now = fresh.first(where: { $0.versions.contains(entry.versions.last!) }) {
@@ -119,11 +128,21 @@ final class ArtifactLibrary {
         })
     }
 
-    private func items(of message: ChatMessage) -> [AnswerArtifact] {
-        if let known = read[message.id], known.text == message.text { return known.items }
+    /// What is finished in an answer. Half a drawing, or the table a stopped answer broke off in, is no artifact, except while
+    /// it is still being written.
+    private func items(of message: ChatMessage, live: Bool = false) -> [AnswerArtifact] {
+        if !live, let known = read[message.id], known.message.text == message.text, known.message.stopped == message.stopped, known.message.error == message.error { return known.items }
         // Most answers are words only.
-        let items = message.text.contains("|") || message.text.contains("```") ? AnswerArtifact.all(in: message.text) : []
-        read[message.id] = (message.text, items)
+        guard message.text.contains("|") || message.text.contains("```") else { return [] }
+        let blocks = MarkdownBlock.parse(message.text), brokeOff = message.stopped == true || message.error != nil
+        let items = AnswerArtifact.all(in: blocks).filter { item in
+            switch item.content {
+            case .picture(let artifact): live || (artifact.complete && (artifact.kind != .chart || ChartSpec(json: artifact.source) != nil))
+            case .draft(let artifact): live || artifact.complete
+            case .table: live || !brokeOff || item.block < blocks.count - 1
+            }
+        }
+        if !live { read[message.id] = (message, items) }
         return items
     }
 
@@ -189,9 +208,17 @@ final class ArtifactLibrary {
 }
 
 extension View {
-    /// Keeps the panel's artifacts in step with the conversation on screen.
-    func followsArtifacts(of chat: ChatModel) -> some View {
-        onChange(of: chat.currentID, initial: true) { ArtifactLibrary.shared.refresh(chat.current, in: chat) }
+    /// Keeps the panel's artifacts in step with the conversation on screen, and asks before an answer the person worked on goes.
+    func worksWithAnswers(of chat: ChatModel) -> some View {
+        confirmationDialog(T("Ask again?", table: "Artifacts"), isPresented: Binding(get: { chat.retryQuestion != nil }, set: { if !$0 { chat.retryQuestion = nil } }),
+                           presenting: chat.retryQuestion) { _ in
+            Button(T("Ask Again", table: "App"), role: .destructive) { chat.confirmRetry() }
+            Button(T("Cancel", table: "App"), role: .cancel) {}
+        } message: { question in
+            let language = Locale(identifier: Bundle.module.preferredLocalizations.first ?? "en")
+            Text(T("The new answer takes the place of this one. You lose %@.", table: "Artifacts", question.loses.formatted(.list(type: .and).locale(language))))
+        }
+        .onChange(of: chat.currentID, initial: true) { ArtifactLibrary.shared.refresh(chat.current, in: chat) }
             .onChange(of: chat.answeringID) { ArtifactLibrary.shared.refresh(chat.current, in: chat) }
             .onChange(of: chat.current?.messages.count) { if !chat.isAnsweringHere { ArtifactLibrary.shared.refresh(chat.current, in: chat) } }
     }

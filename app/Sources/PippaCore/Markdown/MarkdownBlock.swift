@@ -58,6 +58,27 @@ public enum MarkdownBlock: Equatable, Sendable {
         }
         return nil
     }
+
+    /// The text with another draft in the fence that is its block number `block`; `start` is where that fence begins, in
+    /// characters. `nil`: there is no finished draft in that place.
+    public static func replaceDraft(_ block: Int, with draft: String, in text: String) -> (text: String, start: Int)? {
+        var state = MarkdownLineState(), blocks: [MarkdownBlock] = []
+        let lines = text.utf8.split(separator: 0x0A, omittingEmptySubsequences: false).map(Substring.init)
+        var line = 0, fence: Int?
+        while line < lines.count {
+            if !state.isInFence { fence = nil }
+            let usedNext = state.take(lines[line], next: line + 1 < lines.count ? lines[line + 1] : nil, into: &blocks)
+            if state.isInFence { fence = fence ?? line }
+            else if let fence, blocks.count == block + 1 {
+                guard case .artifact(let artifact) = blocks[block], artifact.kind == .draft else { return nil }
+                let start = lines[fence].startIndex, body = lines[fence].endIndex..<lines[line].startIndex
+                return (text.replacingCharacters(in: body, with: draft.isEmpty ? "\n" : "\n" + draft + "\n"), text.distance(from: text.startIndex, to: start))
+            }
+            if blocks.count > block { return nil }
+            line += usedNext ? 2 : 1
+        }
+        return nil
+    }
 }
 
 /// What the parser carries from one line to the next: the paragraph or list being collected, or an open code fence or
@@ -75,6 +96,8 @@ struct MarkdownLineState: Sendable {
     private var ordered = false
     /// Boxes to tick found so far.
     private(set) var checks = 0
+
+    var isInFence: Bool { if case .code = mode { true } else { false } }
 
     /// A line starting with "|" may be a table head; only the line under it tells.
     func needsNextLine(_ raw: Substring) -> Bool {

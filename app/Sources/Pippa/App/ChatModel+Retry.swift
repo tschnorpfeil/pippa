@@ -6,7 +6,8 @@ import PippaCore
 extension ChatModel {
     /// The last answer failed: ask the same question again.
     /// An approved question is never sent again as it was: it goes back through the review (no replay).
-    func retry(in conversationID: String? = nil) {
+    /// What the person made of the answer goes with it: that is asked first, unless `confirmed`.
+    func retry(in conversationID: String? = nil, confirmed: Bool = false) {
         let targetID = conversationID ?? currentID
         guard !isAnswering, review == nil, let id = targetID else { return }
         if currentID != id {
@@ -17,6 +18,7 @@ extension ChatModel {
         guard let index = conversations.firstIndex(where: { $0.id == id }) else { return }
         let messages = conversations[index].messages
         guard messages.count >= 2, messages[messages.count - 1].role == .assistant, messages[messages.count - 2].role == .user else { return }
+        if !confirmed, asksBeforeRetry(messages[messages.count - 1], in: id) { return }
         let question = messages[messages.count - 2]
         let files = question.files.map { URL(fileURLWithPath: $0) }
         if question.shared != nil, let route = reviewRoute {
