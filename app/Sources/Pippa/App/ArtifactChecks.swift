@@ -16,10 +16,10 @@ enum ArtifactChecks {
         if part == "dark" { await dark(check); return failures == 0 ? 0 : 1 }
         if part == "panel" { await panel(check); return failures == 0 ? 0 : 1 }
         if part == "reminders" { await reminders(check); return failures == 0 ? 0 : 1 }
-        guard let trap = await Trap.start() else { check(false, "the listener starts"); return 1 }
-        defer { trap.stop() }
-        let home = "http://127.0.0.1:\(trap.port)"
-        let hostile = """
+        // The control page has a listener of its own: what it still loads later is never taken for a leak.
+        guard let trap = await Trap.start(), let control = await Trap.start() else { check(false, "the listeners start"); return 1 }
+        defer { trap.stop(); control.stop() }
+        func hostilePage(_ home: String) -> String { """
         <link rel="stylesheet" href="\(home)/link"><LINK rel=preconnect href="\(home)">
         <meta http-equiv="refresh" content="0;url=\(home)/refresh">
         <style>@import url("\(home)/import"); body { background: url("\(home)/css") } @font-face { font-family: f; src: url("\(home)/font") } p { font-family: f }</style>
@@ -30,7 +30,8 @@ enum ArtifactChecks {
         <script>document.title = 'ran'; fetch('\(home)/fetch'); location = '\(home)/location'</script>
         <a id="out" href="\(home)/click" ping="\(home)/ping">out</a>
         <form id="form" action="\(home)/form"><input name="a" value="b"></form><div style="height:300px"></div>
-        """
+        """ }
+        let hostile = hostilePage("http://127.0.0.1:\(trap.port)"), open = hostilePage("http://127.0.0.1:\(control.port)")
 
         let window = NSWindow(contentRect: NSRect(x: -4000, y: -4000, width: 600, height: 400), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -76,11 +77,12 @@ enum ArtifactChecks {
         let has = try? await percent.callAsyncJavaScript("return document.querySelector('svg').hasAttribute('viewBox')", arguments: [:], in: nil, contentWorld: .defaultClient) as? Bool
         check(has == false, "a width in percent makes no viewBox")
 
-        let open = WKWebView(frame: page.frame)
-        window.contentView = open
-        open.loadHTMLString(hostile, baseURL: URL(string: home))
-        await wait { !trap.hits.isEmpty }
-        check(!trap.hits.isEmpty, "the listener notices the same page in an ordinary web view")
+        let ordinary = WKWebView(frame: page.frame)
+        window.contentView = ordinary
+        ordinary.loadHTMLString(open, baseURL: URL(string: "http://127.0.0.1:\(control.port)"))
+        await wait { !control.hits.isEmpty }
+        check(!control.hits.isEmpty && trap.hits.isEmpty, "a listener notices the same page in an ordinary web view")
+        ordinary.stopLoading()
         window.orderOut(nil)
 
         let json = #"{"type":"bar","title":"Kosten","unit":"€","labels":["A","B"],"series":[{"name":"S","values":[1,2.5]}]}"#
