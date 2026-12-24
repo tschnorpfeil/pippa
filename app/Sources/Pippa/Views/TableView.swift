@@ -19,6 +19,25 @@ final class RenderedTable {
     private(set) lazy var live = LiveTable(DocumentTable(header: header.map(\.plain), rows: rows.map { $0.map(\.plain) }))
     var columns: Int { header.count }
 
+    /// What the rows before the last one say about each column. The last one is still being written while an answer comes
+    /// in: until the next begins this holds, so a word costs a word and not the whole table.
+    private struct Column { var width: CGFloat = 0, word: CGFloat = 0, isNumeric = false }
+    private var settled: [Column]?
+
+    private func settledColumns() -> [Column] {
+        if let settled { return settled }
+        let done = rows.dropLast(), read = LiveTable(DocumentTable(header: header.map(\.plain), rows: done.map { $0.map(\.plain) }))
+        let columns = (0..<columns).map { column in
+            Column(width: done.map { $0[column].width }.max() ?? 0, word: done.map { $0[column].word }.max() ?? 0,
+                   isNumeric: read.isNumeric.indices.contains(column) && read.isNumeric[column])
+        }
+        settled = columns
+        return columns
+    }
+
+    /// Per column: numbers, flush right. `growing`: as far as the finished rows say.
+    func isNumeric(growing: Bool) -> [Bool] { growing && rows.count > 1 ? settledColumns().map(\.isNumeric) : live.isNumeric }
+
     /// The numbers of a chart: plain text, whatever signs it holds.
     init(numbers table: DocumentTable, island: Bool) {
         header = table.header.map { Self.measured(AttributedString($0), $0, island: island) }
@@ -36,6 +55,7 @@ final class RenderedTable {
             return (0..<columns).map { Self.cell($0 < row.count ? row[$0] : "", island: island) }
         }
         source = (header, rows)
+        if let kept, kept.rows.count == rows.count { settled = kept.settled }
     }
 
     private static func cell(_ raw: String, island: Bool) -> Cell {
@@ -74,16 +94,17 @@ final class RenderedTable {
     private static let widest: CGFloat = 300
 
     /// Column widths that fill `available`; wider than that only where the longest words need it.
-    func widths(in available: CGFloat, sortable: Bool) -> [CGFloat] {
+    func widths(in available: CGFloat, sortable: Bool, growing: Bool = false) -> [CGFloat] {
         guard columns > 0 else { return [] }
+        let settled = settledColumns(), numeric = isNumeric(growing: growing)
         var natural = [CGFloat](), least = [CGFloat]()
         for column in 0..<columns {
             let head = header[column].word + (sortable ? Self.arrow : 0)
-            let cells = rows.map { $0[column] }
-            let widest = max(cells.map(\.width).max() ?? 0, header[column].width + (sortable ? Self.arrow : 0), 24)
-            let word = max(cells.map(\.word).max() ?? 0, head, 24)
+            let last = rows.last?[column]
+            let widest = max(settled[column].width, last?.width ?? 0, header[column].width + (sortable ? Self.arrow : 0), 24)
+            let word = max(settled[column].word, last?.word ?? 0, head, 24)
             // A number never breaks; neither does what is short.
-            let whole = live.isNumeric[column] || widest <= 90
+            let whole = numeric[column] || widest <= 90
             natural.append(min(widest, max(Self.widest, word)) + 2 * Self.padding)
             least.append((whole ? widest : min(max(word, 60), 200)) + 2 * Self.padding)
         }
@@ -139,7 +160,7 @@ struct TableView: View {
     private var isCut: Bool { !large && !expandedState.wrappedValue && table.rows.count > Self.shownRows + 5 }
 
     var body: some View {
-        let widths = table.widths(in: width, sortable: !island), whole = widths.reduce(0, +)
+        let widths = table.widths(in: width, sortable: !island, growing: live), whole = widths.reduce(0, +)
         VStack(alignment: .leading, spacing: 0) {
             Group {
                 if whole > width + 1 {
@@ -172,18 +193,19 @@ struct TableView: View {
     private static let space = "pippa.table"
 
     private func content(_ widths: [CGFloat], width: CGFloat) -> some View {
-        let order = table.live.order(live ? nil : state.sort), totals = table.live.totals
+        let order = live ? Array(table.rows.indices) : table.live.order(state.sort), totals = live ? 0 : table.live.totals
+        let numeric = table.isNumeric(growing: live)
         let shown = isCut ? Array(order.prefix(Self.shownRows)) : order
         return VStack(alignment: .leading, spacing: 0) {
-            head(widths)
+            head(widths, numeric)
                 .background(Theme.chatInset)
                 .overlay(alignment: .bottom) { Rectangle().fill(Theme.hairline).frame(height: 1) }
                 .zIndex(1)
                 // Follows the window's edge while its rows scroll by. Moved while drawing, so nothing is laid out again.
                 .visualEffect { [island, large] content, proxy in content.offset(y: island ? 0 : Self.stick(proxy, below: large ? 0 : Self.fade)) }
             // Lazy only where there is much: rows out of sight would otherwise change the height while scrolling.
-            if large && shown.count > 60 { LazyVStack(alignment: .leading, spacing: 0) { rows(shown, widths, totals: totals) } }
-            else { rows(shown, widths, totals: totals) }
+            if large && shown.count > 60 { LazyVStack(alignment: .leading, spacing: 0) { rows(shown, widths, numeric, totals: totals) } }
+            else { rows(shown, widths, numeric, totals: totals) }
         }
         .frame(width: width, alignment: .leading)
         .coordinateSpace(.named(Self.space))
@@ -200,10 +222,10 @@ struct TableView: View {
         return min(top - place.minY, max(0, table.height - proxy.size.height * 2))
     }
 
-    private func head(_ widths: [CGFloat]) -> some View {
+    private func head(_ widths: [CGFloat], _ numeric: [Bool]) -> some View {
         HStack(alignment: .bottom, spacing: 0) {
             ForEach(0..<table.columns, id: \.self) { column in
-                let trailing = table.live.isNumeric[column]
+                let trailing = numeric[column]
                 if island || live {
                     cell(table.header[column].text, head: true, trailing: trailing).frame(width: widths[column], alignment: trailing ? .trailing : .leading)
                 } else {
@@ -231,12 +253,12 @@ struct TableView: View {
         state.column = column
     }
 
-    private func rows(_ order: [Int], _ widths: [CGFloat], totals: Int) -> some View {
+    private func rows(_ order: [Int], _ widths: [CGFloat], _ numeric: [Bool], totals: Int) -> some View {
         ForEach(Array(order.enumerated()), id: \.element) { place, row in
             let isTotal = row >= table.rows.count - totals
             HStack(alignment: .firstTextBaseline, spacing: 0) {
                 ForEach(0..<table.columns, id: \.self) { column in
-                    let trailing = table.live.isNumeric[column]
+                    let trailing = numeric[column]
                     cell(table.rows[row][column].text, head: false, trailing: trailing, strong: isTotal)
                         .frame(width: widths[column], alignment: trailing ? .trailing : .leading)
                 }
