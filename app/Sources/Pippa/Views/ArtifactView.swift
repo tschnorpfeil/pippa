@@ -17,6 +17,7 @@ struct ArtifactView: View {
     private let copiedState = State(initialValue: false)
     private let tableState = State(initialValue: TableState())
     private let heightState: State<CGFloat>
+    private let stillState = State(initialValue: false)
 
     init(artifact: Artifact, chart: ChartSpec?, style: MarkdownStyle, block: Int = 0) {
         self.artifact = artifact; self.chart = chart; self.style = style; self.block = block
@@ -55,7 +56,8 @@ struct ArtifactView: View {
             } else if sourceState.wrappedValue {
                 ArtifactSource(artifact: artifact).frame(height: min(max(heightState.wrappedValue, 160), 400))
             } else {
-                ArtifactWebView(artifact: artifact, height: heightState.projectedValue).frame(height: heightState.wrappedValue)
+                ArtifactWebView(artifact: artifact, height: heightState.projectedValue, isStill: stillState.projectedValue).frame(height: heightState.wrappedValue)
+                if stillState.wrappedValue { StillNote() }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -89,6 +91,15 @@ struct ArtifactView: View {
         .glass(Radius.row, interactive: true)
         .padding(Space.s)
         .opacity(shown ? 1 : 0)
+    }
+}
+
+/// Under a page that could not be made safe to press, where its picture stands (`ShutPage`).
+struct StillNote: View {
+    var body: some View {
+        Text(T("Shown as a picture: this page couldn’t be made safe to click.", table: "Artifacts"))
+            .font(Typo.footnote).foregroundStyle(Theme.ink3).fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, Space.l).padding(.vertical, Space.s)
     }
 }
 

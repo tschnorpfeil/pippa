@@ -207,6 +207,38 @@ extension ArtifactChecks {
         defer { animated.close() }
         let movers = await animated.read("[...document.querySelectorAll('set, animate')].map((e) => e.getAttribute('attributeName')).join()") as? String
         check(movers == "x", "no animation can give a link its address back, and the others stay (\(movers ?? "–"))")
+        // The person's own hand, with real events, on pages whose parts are named like what Pippa's script asks for.
+        for (name, source) in [("an ordinary page", ""), ("a picture named querySelectorAll", "<img name='querySelectorAll'>"), ("a field named removeAttribute", "<form><input name='removeAttribute'></form>"),
+                               ("a part named like Pippa's own", "<p id='pippaUndress' style='margin:0'></p>")] {
+            let page = "<style>body{margin:0} #pippa-artifact{padding:0} input,img{position:absolute;right:0;width:20px;height:20px} a:hover,a:focus,button:hover{background:url('\(home)/hover')}</style>\(source)"
+                + "<a id='big' href='\(home)/hand' style='display:block;height:140px;background:#eee'>a link</a><form action='\(home)/form'><button id='send' formaction='\(home)/send' style='display:block;width:100%;height:140px'>Send</button></form>"
+            let bench = await Bench(Artifact(kind: .html, source: page, complete: true), dark: false)
+            defer { bench.close() }
+            let before = trap.hits.count
+            guard let window = bench.page.window else { check(false, "the page has a window"); continue }
+            window.makeFirstResponder(bench.page)
+            for y: CGFloat in [250, 90] {
+                func mouse(_ type: NSEvent.EventType) -> NSEvent {
+                    NSEvent.mouseEvent(with: type, location: NSPoint(x: 100, y: y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                       context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+                }
+                bench.page.mouseMoved(with: mouse(.mouseMoved))
+                try? await Task.sleep(for: .milliseconds(100))
+                bench.page.mouseDown(with: mouse(.leftMouseDown))
+                bench.page.mouseUp(with: mouse(.leftMouseUp))
+                try? await Task.sleep(for: .milliseconds(200))
+                for (characters, code) in [("\t", UInt16(48)), ("\r", 36), (" ", 49)] {
+                    for type in [NSEvent.EventType.keyDown, .keyUp] {
+                        if let key = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                                                      characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code) { type == .keyDown ? bench.page.keyDown(with: key) : bench.page.keyUp(with: key) }
+                    }
+                }
+            }
+            try? await Task.sleep(for: .milliseconds(300))
+            let left = await bench.read("[...Document.prototype.querySelectorAll.call(document, '[href], [action], [formaction]')].length") as? Int
+            check(trap.hits.count == before && left == 0 && bench.page.isShut && !bench.page.isStill && bench.page.ground != nil,
+                  "a hand over it, clicks and keys reach nothing: \(name) (\(left ?? -1) addresses left) \(trap.hits.dropFirst(before))")
+        }
         // Until then nothing can be pressed.
         let bare = ArtifactWebView.Page.make()
         check(bare.hitTest(NSPoint(x: 50, y: 50)) == nil && animated.page.hitTest(NSPoint(x: 50, y: 50)) != nil, "a page can be pressed only once its links are gone")

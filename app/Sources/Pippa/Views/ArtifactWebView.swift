@@ -10,6 +10,8 @@ struct ArtifactWebView: NSViewRepresentable {
     @Binding var height: CGFloat
     /// In the panel: fills its room and can be zoomed; without it, as tall as its content.
     var zoom: ArtifactZoom?
+    /// The page could not be shut, so its picture stands here (`ShutPage`).
+    var isStill: Binding<Bool>?
     @Environment(\.colorScheme) private var scheme
 
     static let tallest: CGFloat = 560
@@ -25,6 +27,7 @@ struct ArtifactWebView: NSViewRepresentable {
         page.dark = scheme == .dark
         // Seen once it has its ground: never white first in a dark window.
         page.alphaValue = 0
+        page.stilled = { if isStill?.wrappedValue == false { isStill?.wrappedValue = true } }
         if let zoom {
             page.zooms(with: zoom, pans: artifact.kind == .svg)
             page.measured = { _ in }
@@ -46,64 +49,12 @@ struct ArtifactWebView: NSViewRepresentable {
         page.stopLoading()
     }
 
-    @MainActor
-    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
-        private var loading = false
+    typealias Coordinator = ShutPage.Guardian
 
-        /// Loads the page once the block on every address is in place. Without the block nothing loads.
-        func show(_ html: String, in page: Page) {
-            Task { @MainActor [weak page] in
-                // Also not when the card is gone by now.
-                guard let rules = await Self.blockAll(), let page, page.measured != nil else { return }
-                page.configuration.userContentController.add(rules)
-                load(html, in: page)
-            }
-        }
-
-        func load(_ html: String, in page: Page) {
-            loading = true
-            page.loadHTMLString(html, baseURL: nil)
-        }
-
-        /// Compiled once for all cards; a failure is tried again with the next card.
-        private static var rules: Task<WKContentRuleList?, Never>?
-        static func blockAll() async -> WKContentRuleList? {
-            let task = rules ?? Task { await compile() }
-            rules = task
-            let list = await task.value
-            if list == nil { rules = nil }
-            return list
-        }
-
-        private static func compile() async -> WKContentRuleList? {
-            let json = "[" + ["https?:", "wss?:", "ftp:", "file:"].map {
-                #"{"trigger":{"url-filter":"^\#($0)"},"action":{"type":"block"}}"#
-            }.joined(separator: ",") + "]"
-            return try? await WKContentRuleListStore.default()?.compileContentRuleList(forIdentifier: "pippa-artifact", encodedContentRuleList: json)
-        }
-
-        /// Only Pippa's own load goes through; a link or a redirect in the page goes nowhere.
-        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
-            defer { loading = false }
-            return loading && action.navigationType == .other && action.targetFrame?.isMainFrame == true
-                && action.request.url?.absoluteString == "about:blank" ? .allow : .cancel
-        }
-
-        func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction,
-                     windowFeatures: WKWindowFeatures) -> WKWebView? { nil }
-
-        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-            guard let page = webView as? Page else { return }
-            page.loaded = true
-            page.dress()
-        }
-    }
-
-    final class Page: WKWebView {
+    final class Page: ShutPage {
         var measured: ((CGFloat) -> Void)?
-        var loaded = false
         /// The window is dark: the page gets its ground and inks for it (`ArtifactPage.dress`).
-        var dark = false { didSet { if dark != oldValue, loaded { dress() } } }
+        var dark = false { didSet { if dark != oldValue, isShut { dress() } } }
         /// What the page stands on: "light", "dark" or "card"; `nil` until it is dressed.
         private(set) var ground: String?
         private var measuredWidth: CGFloat = 0
@@ -113,13 +64,7 @@ struct ArtifactWebView: NSViewRepresentable {
         private var pans = false
 
         static func make() -> Page {
-            let configuration = WKWebViewConfiguration()
-            configuration.websiteDataStore = .nonPersistent()
-            configuration.defaultWebpagePreferences.allowsContentJavaScript = false
-            configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
-            configuration.mediaTypesRequiringUserActionForPlayback = .all
-            configuration.allowsAirPlayForMediaPlayback = false
-            let page = Page(frame: NSRect(x: 0, y: 0, width: 600, height: 200), configuration: configuration)
+            let page = Page(frame: NSRect(x: 0, y: 0, width: 600, height: 200), configuration: configuration())
             page.allowsLinkPreview = false
             page.allowsBackForwardNavigationGestures = false
             // Files dropped here belong to the conversation, like anywhere else in the window.
@@ -127,10 +72,18 @@ struct ArtifactWebView: NSViewRepresentable {
             return page
         }
 
+        override var isWanted: Bool { measured != nil }
+        var stilled: (() -> Void)?
+        override func ready() {
+            if isStill { stilled?() }
+            // A page that nobody can press is still there to look at.
+            if isShut { dress() } else { alphaValue = 1; measured?(bounds.height) }
+        }
+
         /// Pippa's own scripts, apart from the page: an SVG without a viewBox gets one so it scales, then ground and
         /// inks, then the height.
         func dress() {
-            guard loaded else { return }
+            guard isShut else { return }
             let script = """
             for (const svg of document.querySelectorAll('svg:not([viewBox])')) {
                 const size = (name) => /^\\s*\\d+(\\.\\d+)?\\s*(px)?\\s*$/i.test(svg.getAttribute(name) ?? '') ? parseFloat(svg.getAttribute(name)) : 0;
@@ -149,7 +102,7 @@ struct ArtifactWebView: NSViewRepresentable {
         }
 
         func measure() {
-            guard measured != nil, loaded, bounds.width > 0 else { return }
+            guard measured != nil, isShut, bounds.width > 0 else { return }
             measuredWidth = bounds.width
             measurement += 1
             let current = measurement
@@ -169,7 +122,7 @@ struct ArtifactWebView: NSViewRepresentable {
 
         override func setFrameSize(_ size: NSSize) {
             super.setFrameSize(size)
-            if loaded, abs(size.width - measuredWidth) > 1 { measure() }
+            if isShut, abs(size.width - measuredWidth) > 1 { measure() }
         }
 
         /// A page that fits scrolls the conversation, not itself.
@@ -180,9 +133,6 @@ struct ArtifactWebView: NSViewRepresentable {
                 super.scrollWheel(with: event)
             }
         }
-
-        /// Nothing to press before it is dressed: only then its links are gone.
-        override func hitTest(_ point: NSPoint) -> NSView? { ground == nil ? nil : super.hitTest(point) }
 
         /// WebKit's menu offers downloads, new windows and searches; Copy stays on ⌘C and in the card.
         override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) { menu.removeAllItems() }

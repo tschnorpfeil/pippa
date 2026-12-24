@@ -67,6 +67,79 @@ public enum ArtifactPage {
     return JSON.stringify(walk(document.body));
     """
 
+    // MARK: Nothing leads out of it
+
+    /// Pippa's own script, run apart from the page as soon as it has loaded: takes every address out of it, for pressing a
+    /// link already looks its address up. A page may name its parts like what a script asks for (`<img name="querySelectorAll">`,
+    /// `<input name="removeAttribute">` in a form), so nothing is asked of the page or its elements directly, and the names
+    /// that could stand in the way of the scripts after this one go too. Says "shut" at its end; `isShut` does not take its word.
+    public static let shut = """
+    const read = (type, name) => { const get = Object.getOwnPropertyDescriptor(type.prototype, name).get; return (node) => get.call(node); };
+    const name = read(Element, 'localName'), space = read(Element, 'namespaceURI'), attributes = read(Element, 'attributes');
+    const { removeAttributeNode, setAttribute, closest, remove } = Element.prototype;
+    const addresses = new Set('href src srcset imagesrcset action formaction ping poster background data cite longdesc usemap manifest profile codebase classid archive lowsrc dynsrc'.split(' '));
+    // These are read, not followed.
+    const words = /^(alt|title|placeholder|value|label|content|summary|abbr|class|id|style|aria-.*|xmlns.*)$/;
+    for (const el of [...Document.prototype.querySelectorAll.call(document, '*')]) {
+        const own = name(el).toLowerCase(), isDrawn = space(el) === 'http://www.w3.org/2000/svg' && own !== 'a', isPicture = /^(img|image|feimage)$/.test(own);
+        if (own === 'meta') continue;
+        // An animation could bring an address back.
+        if (/^(set|animate)/.test(own) && [...attributes(el)].some((a) => a.localName === 'attributeName' && /href/i.test(a.value))) { remove.call(el); continue; }
+        for (const attribute of [...attributes(el)]) {
+            const key = attribute.localName.toLowerCase().split(':').pop(), value = attribute.value.trim();
+            // A part of the same drawing, or a picture's own bytes.
+            const isInside = (isDrawn && key === 'href' && value.startsWith('#')) || (isPicture && /^(href|src)$/.test(key) && /^data:image\\//i.test(value));
+            if (addresses.has(key) ? !isInside : (!words.test(attribute.name) && /^([a-z][a-z0-9+.-]*:)?\\/\\//i.test(value))
+                || (key === 'attributename' && /href/i.test(value)) || (key === 'name' && /^(img|form)$/.test(own)) || (key === 'id' && own === 'img' && closest.call(el, 'form'))) removeAttributeNode.call(el, attribute);
+        }
+        // Out of its form, a field no longer stands in for what the form itself can do.
+        if (/^(button|fieldset|input|output|select|textarea)$/.test(own)) setAttribute.call(el, 'form', '');
+    }
+    return 'shut';
+    """
+
+    /// The second look, made another way: every element that is there now, with its attributes as `[name, value]`.
+    static let look = """
+    const walker = Document.prototype.createTreeWalker.call(document, document, NodeFilter.SHOW_ELEMENT), found = [];
+    const { getAttributeNames, getAttribute } = Element.prototype;
+    const ask = (name) => Object.getOwnPropertyDescriptor(Element.prototype, name).get;
+    const local = ask('localName'), space = ask('namespaceURI'), tree = ask('shadowRoot');
+    while (TreeWalker.prototype.nextNode.call(walker)) {
+        const el = Object.getOwnPropertyDescriptor(TreeWalker.prototype, 'currentNode').get.call(walker);
+        found.push([local.call(el), space.call(el) ?? '', tree.call(el) ? 'tree' : '', ...getAttributeNames.call(el).flatMap((key) => [key, (getAttribute.call(el, key) ?? '').trim().slice(0, 300)])]);
+    }
+    return JSON.stringify(found);
+    """
+
+    /// Whether what `look` saw leads nowhere: no address on any element, nothing that loads or embeds, no tree of its own.
+    static func isShut(_ seen: String) -> Bool {
+        guard let all = try? JSONSerialization.jsonObject(with: Data(seen.utf8)) as? [[String]], all.contains(where: { $0.first == "body" }) else { return false }
+        let embeds: Set<String> = ["script", "link", "base", "template", "iframe", "frame", "frameset", "object", "embed", "applet", "portal"]
+        let text: Set<String> = ["alt", "title", "placeholder", "value", "label", "content", "summary", "abbr", "class", "id", "style"]
+        return all.allSatisfy { element in
+            guard element.count >= 3, element.count % 2 == 1, element[2].isEmpty, !embeds.contains(element[0].lowercased()) else { return false }
+            let name = element[0].lowercased(), isDrawn = element[1].hasSuffix("/2000/svg") && name != "a"
+            return stride(from: 3, to: element.count, by: 2).allSatisfy { place in
+                let full = element[place].lowercased(), key = full.split(separator: ":").last.map(String.init) ?? full, value = element[place + 1].lowercased()
+                switch key {
+                case "href", "src", "poster", "background", "data":
+                    return (isDrawn && key == "href" && value.hasPrefix("#")) || (["img", "image", "feimage"].contains(name) && ["href", "src"].contains(key) && value.hasPrefix("data:image/"))
+                case "action", "formaction", "ping", "srcset", "imagesrcset", "usemap", "cite", "longdesc", "manifest", "codebase", "archive": return false
+                case "attributename": return !value.contains("href")
+                case "http-equiv" where name == "meta": return ["content-security-policy", "x-dns-prefetch-control"].contains(value)
+                default:
+                    if text.contains(full) || full.hasPrefix("aria-") || full.hasPrefix("xmlns") { return true }
+                    return !value.hasPrefix("//") && value.range(of: "^[a-z][a-z0-9+.-]*://", options: .regularExpression) == nil
+                }
+            }
+        }
+    }
+
+    /// In place of a page that could not be shut: its picture, and nothing else.
+    static func still(_ png: Data?, width: Double) -> String {
+        document(body: "<body><div id=\"\(rootID)\" style=\"padding:0\">" + (png.map { "<img alt=\"\" width=\"\(Int(width))\" src=\"data:image/png;base64,\($0.base64EncodedString())\">" } ?? "") + "</div></body>")
+    }
+
     // MARK: Dark windows
 
     static let ink = "#202735", darkInk = "#edf1f7", darkGround = "#17171a", cardGround = "#f1f0ec"
@@ -263,10 +336,8 @@ public enum ArtifactPage {
         return lost;
     }
 
-    // Nothing leads out of it: pressing a link would already look its address up. An animation could bring one back.
-    for (const el of document.querySelectorAll('a, area, form, [formaction]')) for (const name of ['href', 'xlink:href', 'ping', 'action', 'formaction']) el.removeAttribute(name);
-    for (const el of document.querySelectorAll('set, animate')) if (/href/i.test(el.getAttribute('attributeName') ?? '')) el.remove();
-    globalThis.pippaUndress?.();
+    // A part of the page may have this name.
+    if (typeof globalThis.pippaUndress === 'function') globalThis.pippaUndress();
     globalThis.pippaUndress = wipe;
     let name = dark ? 'dark' : 'light';
     // Without a ground of its own the page has Pippa's: that one is no paper.
