@@ -96,6 +96,13 @@ if let index = CommandLine.arguments.firstIndex(of: "--check-island") {
     Task { @MainActor in exit(await IslandMotionChecks.run(into: folder)) }
     app.run()
 }
+// `Pippa --check-selection <app> <other app>`: selected text, Replace and Undo through macOS itself, from the real island,
+// in the two invented apps that scripts/check-selection.sh builds. Needs an unlocked screen.
+if let index = CommandLine.arguments.firstIndex(of: "--check-selection") {
+    let apps = CommandLine.arguments.dropFirst(index + 1).prefix(2).map { URL(fileURLWithPath: $0) }
+    Task { @MainActor in exit(await SelectionRealChecks.run(apps)) }
+    app.run()
+}
 // Isolated acceptance run: the harness clones the app under a different bundle ID to keep real preferences intact.
 if CommandLine.arguments.dropFirst().contains("--check-window-lifecycle") {
     app.setActivationPolicy(.regular)

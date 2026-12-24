@@ -40,7 +40,6 @@ import WebKit
         second.contentView = other
         second.initialFirstResponder = other
         window.makeKeyAndOrderFront(nil)
-        NSApp.activate()
         Thread.detachNewThread {
             while let line = readLine() { DispatchQueue.main.async { MainActor.assumeIsolated { self.run(line.split(separator: " ").map(String.init)) } } }
             DispatchQueue.main.async { NSApp.terminate(nil) }
@@ -59,14 +58,15 @@ import WebKit
         var reply = ""
         switch words.first {
         case "reset": second.orderOut(nil); window.makeFirstResponder(nil); reset()
+        // As after a click on it in the Dock. The older call: a program started from a script may not ask nicely.
+        case "front": NSApp.activate(ignoringOtherApps: true); window.makeKeyAndOrderFront(nil)
+        case "key": reply = NSApp.isActive && (window.isKeyWindow || second.isKeyWindow) ? "yes" : "no"
         // Another window comes to the front, as after a click; the first one keeps its selection.
         case "window":
             (words[1] == "second" ? second : window)?.makeKeyAndOrderFront(nil)
-            NSApp.activate()
         case "focus":
             let views: [String: NSView] = ["text": text, "field": field, "secret": secret, "fixed": fixed, "web": web]
             window.makeKeyAndOrderFront(nil)
-            NSApp.activate()
             window.makeFirstResponder(views[words[1]])
             if words[1] == "web" {
                 web.evaluateJavaScript("const r=document.createRange();r.selectNodeContents(document.getElementById('b'));const s=getSelection();s.removeAllRanges();s.addRange(r);''") { _, _ in Self.done("") }
