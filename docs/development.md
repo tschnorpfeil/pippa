@@ -67,10 +67,14 @@ the latest snapshot (up to 40,000 characters, 2,500 at a time). `wait` (for a te
 (800 characters and 40 refs) that says what is new (`BrowserChange`), while `open`, `snapshot` and handoffs keep the full
 page. The first card for a click also offers "Allow clicks on this site for this answer": an allow list judged by
 structure (`BrowserClickRules`), held by the app while the click runs (`BrowserAction.held`), with the reasoning in the
-header of `PippaMCPBrowser.swift`. Everything a page says reaches the model through `PippaMCPBrowserTool.seen(_:)`. A click
-or key of the person in the page, or **Take Over**, pauses her until **Continue**; the frame and the line that show her
-steps are drawn by the app, never in the page (`WKBrowserSession+Presence.swift`). Files are asked about by name, keep the
-quarantine mark and go to Downloads (`BrowserDownloads`). In the local window (`WKBrowserSession`), each conversation keeps its own browser tab on
+header of `PippaMCPBrowser.swift`. During such a click forms, windows, other sites and files are stopped, and a content rule
+blocks everything scripts load or send (`WKBrowserSession+Steps.swift`); by kind, not by method, because WebKit compares a
+rule's `request-method` with the page's own request. If that left the page as it was, a card asks for this click alone.
+Everything a page says reaches the model through `PippaMCPBrowserTool.seen(_:)`, and its words inside a sentence of Pippa's
+go through `BrowserWords.label`. A click, key or inserted text of the person in the page, or **Take Over**, pauses her until
+**Continue**; Stop and Take Over use the same `halt`. The frame and the line that show her steps are drawn by the app, never
+in the page (`WKBrowserSession+Presence.swift`). Files are asked about by name, keep the quarantine mark and go to Downloads
+(`BrowserDownloads`); a no lasts until the person uses the page or asks something new. In the local window (`WKBrowserSession`), each conversation keeps its own browser tab on
 `WKWebsiteDataStore.default()` (at most 3 live `WKWebView`s, evicting the oldest idle tab while keeping its URL and
 title), supports real child-window OAuth popups under the same URL and private-DNS guards, and lets web source chips
 open directly in Pippa's browser panel.
