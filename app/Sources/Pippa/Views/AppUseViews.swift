@@ -80,7 +80,7 @@ struct AppUseSettings: View {
         let on = settings.inferenceSettings.appUse
         SettingsSection(title: T("Other apps", table: "Computer"),
                         footer: failureState.wrappedValue
-                            ?? T("Never in password fields, password managers, browsers, Terminal, the Finder or System Settings. She can’t undo what she does in other apps.", table: "Computer")) {
+                            ?? T("Never in password fields, password managers, mail and message apps, browsers, Terminal, the Finder or System Settings. She can’t undo what she does in other apps.", table: "Computer")) {
             SettingsRow(title: T("Let Pippa use other apps", table: "Computer"),
                         detail: T("Reads the window, fills in fields and clicks buttons in apps you ask her to use.", table: "Computer"),
                         info: T("She asks before she starts, and you see every step. Esc stops her.", table: "Computer")) {
@@ -163,6 +163,9 @@ enum AppUseWords {
         let unclear = summary.appUnclear.map { $0 == 1 ? T("1 step needs checking", table: "Computer") : T("%lld steps need checking", table: "Computer", $0) }
         return ([other.primary, words].filter { !$0.isEmpty }.joined(separator: ", "), [other.unclear, unclear].compactMap { $0 }.joined(separator: ", ").nilIfEmpty)
     }
+
+    /// Before an answer with steps in other apps is replaced.
+    static var stays: String { T("What Pippa did in other apps stays: she can’t undo it, and she may do it again.", table: "Computer") }
 
     /// The permission page: why Pippa has Accessibility. The sentence for people who leave the switch off stays as it was.
     static func accessibilityWhy(on: Bool) -> String {

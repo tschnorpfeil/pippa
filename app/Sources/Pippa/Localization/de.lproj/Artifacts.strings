@@ -61,6 +61,7 @@
 "your changes to the draft" = "deine Änderungen am Entwurf";
 "Undo for what Pippa changed on your Mac (it stays)" = "das Rückgängig für das, was Pippa auf deinem Mac geändert hat (es bleibt)";
 "Ask again?" = "Noch einmal fragen?";
+"The new answer takes the place of this one." = "Die neue Antwort ersetzt diese.";
 "The new answer takes the place of this one. You lose %@." = "Die neue Antwort ersetzt diese. Verloren gehen: %@.";
 "This can’t be saved in that format. Please choose PDF or Picture." = "Das lässt sich in diesem Format nicht sichern. Bitte nimm PDF oder Bild.";
 "without 1 total row" = "ohne 1 Summenzeile";

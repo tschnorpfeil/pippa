@@ -1,6 +1,6 @@
 import Foundation
 
-// What `app_use` says: the cards for the person, the bounded lists for the AI, one line for receipt and journal.
+// What `app_use` says: the cards for the person, the bounded lists for the AI, one line for the journal.
 
 extension PippaMCPAppUseTool {
     static let stop = "Nothing was done. Repeat the sentence in tell if there is one. Do not try another way."
@@ -114,20 +114,15 @@ extension PippaMCPAppUseTool {
         }
     }
 
-    static func notDoneLine(_ app: String?) -> String {
-        app.map { L("Not done in %@", table: "Computer", $0) } ?? L("Not done in the app", table: "Computer")
-    }
-
-    static func unclearLine(_ app: AppUseApp) -> String { L("Not confirmed in %@", table: "Computer", AppUseText.line(app.name, 40)) }
-
     // MARK: Results for the AI
 
-    static func notDone(_ status: String, tell: String? = nil, error: String? = nil, next: String = stop, repair: PermissionRepairTarget? = nil,
+    /// The AI repeats `tell` word for word: at most the app's own name, never a title, a label or a text of its window.
+    static func notDone(_ status: String, tell: String? = nil, error: String? = nil, next: String = stop,
                         extra: [String: Any] = [:]) -> PippaMCPToolResult {
         var value: [String: Any] = ["done": false, "status": status, "dispatched": false, "next": next]
         if let tell { value["tell"] = tell }
         if let error { value["error"] = error }
-        return PippaMCPToolResult(text: PippaMCPTools.json(value.merging(extra) { a, _ in a }), isError: status != "declined", permissionRepair: repair)
+        return PippaMCPToolResult(text: PippaMCPTools.json(value.merging(extra) { a, _ in a }), isError: status != "declined")
     }
 
     /// One element in one line: `@a4 text field “Rent” = “980” (row 2)`. A text of the window stands in quotes without a

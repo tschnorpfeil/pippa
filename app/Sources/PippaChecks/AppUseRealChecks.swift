@@ -114,12 +114,11 @@ func runAppUseScript(_ target: any AppUseTarget, quiet: Bool = false) async -> (
         let next = await a.world.act("pick", a.seen.menuRef, "Bearbeiten > Next"), events = await target.events()
         return (!copy.isError && none == 0 && !next.isError && a.asked.count == 1 && events == ["copy", "other menu Next"], (copy.text, next.text, events, a.asked))
     }
-    await guardCheck("Undo runs without a card once for one step of hers, then it asks") {
+    await guardCheck("Undo asks, also right after a step of hers") {
         let a = await Answer(target)
         await a.world.act("set", a.seen.ref("“Betrag”"), "64,20")
-        let mine = await a.world.act("pick", a.seen.menuRef, "Bearbeiten > Widerrufen"), none = a.asked.count
-        let more = await a.world.act("pick", a.seen.menuRef, "Bearbeiten > Widerrufen"), events = await target.events()
-        return (!mine.isError && none == 0 && !more.isError && a.asked.count == 1 && events == ["undo", "undo"], (mine.text, more.text, events, a.asked))
+        let done = await a.world.act("pick", a.seen.menuRef, "Bearbeiten > Widerrufen"), events = await target.events()
+        return (!done.isError && a.asked.count == 1 && a.asked[0].standing == nil && events == ["undo"], (done.text, events, a.asked))
     }
     await guardCheck("a menu item that got a longer name while the card was open does not run") {
         let a = await Answer(target, answer: .once, meanwhile: "rename menu"), done = await a.world.act("pick", a.seen.menuRef, "Ablage > Löschen"), events = await target.events()

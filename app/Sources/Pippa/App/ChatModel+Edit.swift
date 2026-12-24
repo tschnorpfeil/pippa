@@ -32,12 +32,15 @@ extension ChatModel {
         var answers: Int
         /// Something below was changed on the Mac: it stays, but its Undo goes with the answer.
         var keepsChanges: Bool
+        /// Pippa did something in other apps below: it stays without any Undo, and she may do it again.
+        var keepsSteps = false
     }
 
     var editScope: EditScope? {
         guard let editing, let messages = current?.messages, let index = messages.firstIndex(where: { $0.id == editing }) else { return nil }
         let below = messages[index...].filter { $0.role == .assistant }
-        return EditScope(index: index, answers: below.count, keepsChanges: below.contains(where: Self.keepsChanges))
+        return EditScope(index: index, answers: below.count, keepsChanges: below.contains(where: Self.keepsChanges),
+                         keepsSteps: below.contains { $0.run?.appSteps != nil })
     }
 
     /// Something this answer changed on the Mac is still as it left it: it stays, but its Undo goes with the answer.

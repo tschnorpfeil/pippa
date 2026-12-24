@@ -8,8 +8,12 @@ extension ChatModel {
     static let localScope = "on-this-mac"
 
     /// What Pi receives with Continue: the session still holds everything the stopped answer did.
-    static let stepResumePrompt = "[Your last answer stopped at the limit for steps in other apps, and the person pressed Continue. Look at the app again with see, "
-        + "then go on where you stopped. Do not repeat steps that are already done.]"
+    /// `apps`: the switch is still on; without it Pi has no tool for other apps.
+    static func stepResumePrompt(apps: Bool) -> String {
+        "[Your last answer stopped at the limit for steps in other apps, and the person pressed Continue. "
+            + (apps ? "Look at the app again with see, then go on where you stopped. Do not repeat steps that are already done.]"
+                : "Since then they turned off using other apps, so you cannot go on there. Say what is still open, and that they can turn it on again in Pippa's settings under Permissions.]")
+    }
 
     /// `text`: Pi's `pippa-loop-stop` entry. Only one with a step limit ends in Continue; the other brakes speak through the answer.
     func stoppedAtStepLimit(_ text: String, in id: String) {

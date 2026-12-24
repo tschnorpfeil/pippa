@@ -18,7 +18,7 @@ the window's sidebar, so you can search for it and pick it up later.
 
 While using the local AI, choose **Ask [provider]…** to get one online answer. Pippa shows who will receive the question
 and which text you can include. You can shorten an excerpt before sending it. Your next question uses the Mac again.
-Settings → **AI → Sharing with online AI** has a separate rule for Mail, Documents, Calendar, Reminders and Photos.
+Settings → **AI → Choose per app** has a separate rule for Mail, Documents, Calendar, Reminders and Photos.
 An explicitly enabled **Allow Mac access** grant lets the selected online AI use Pippa’s Mac tools directly; tool
 results and direct file attachments then go to that provider without an excerpt review. The grant is off by default
 and belongs to that provider, model and account. See [privacy and permissions](privacy-and-permissions.md).
@@ -66,7 +66,7 @@ explicit Mac access.
 | **A change to a text file** | Ask her to change something in it. The answer shows what was removed and added, with Undo. |
 | **A new document** | Ask for a PDF, Word or RTF document, or a table as CSV or Excel. She saves a new file and never overwrites one. |
 | **A tidier inbox** | Ask "Sort my inbox into my folders." Pippa looks at the folders you already have in each account, with how many mails they hold and a few examples, works out first what would go where without moving anything, then moves the mails from the inbox into those folders in small batches. She never creates a folder and never moves into Trash, Junk, Sent or Drafts. She checks each moved mail in its new folder. If one does not show up, she stops and names it. Large sorting jobs are for an online AI with Mac access: in a test inbox of 240 made-up mails, it sorted all 190 that belonged in a folder correctly. The AI on this Mac did not finish that test and moved nothing wrongly. |
-| **A reply ready to review** | Pippa finds and reads your newest matching mails in Apple Mail, including document attachments, keeps the account and original message identity for a reply, and saves an unsent draft in the same thread, from a mail she read or an inbox/sent search result. Mail stays in the background, so you can keep working. Review it in Mail and send it yourself, or ask Pippa to send it: a card shows recipient, subject and text, and the mail goes out only when you press **Send**. She sends nothing else. |
+| **A reply ready to review** | Pippa finds and reads your newest matching mails in Apple Mail, including document attachments, keeps the account and original message identity for a reply, and saves an unsent draft in the same thread, from a mail she read or an inbox/sent search result. Mail stays in the background, so you can keep working. Review it in Mail and send it yourself, or ask Pippa to send it: a card shows recipient, subject and text, and the mail goes out only when you press **Send**. |
 | **A clearer piece of writing** | Shorten a text, make it clearer and friendlier, fix spelling, summarize it or turn notes into a checklist. |
 
 A few more things she can do when you ask:
@@ -109,7 +109,8 @@ A few more things she can do when you ask:
 - **Working in other apps.** Off by default, under Settings → Permissions. "Put these three numbers into the open Numbers
   table": she fills in fields, clicks buttons and chooses menu items, one visible step at a time. She asks before she
   starts. If you allow the app for the answer, filling in fields and selecting rows need no further question. Buttons,
-  pop-up menus and other commands still do. She never touches passwords and stops when you press Esc.
+  pop-up menus and other commands still do. She never touches passwords, and Stop or Esc in that app ends it. Apps for
+  mail and messages she leaves to you: she writes a draft, or a text to copy.
 - **Remembering.** Tell her a fact about yourself, such as your doctor's name, and she keeps it for later
   conversations. Ask her to forget it, and it's gone. She never keeps account, card or ID numbers
   or passwords among these facts; for a number she offers the Vault.

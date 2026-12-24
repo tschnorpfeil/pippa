@@ -55,7 +55,8 @@ public final class SystemAppOperator: AppOperating, @unchecked Sendable {
     /// Before every look and step: allowed by macOS, still that app in that process, and a screen the person can see.
     private static func ready(_ app: AppUseApp) throws {
         guard !isLocked else { throw AppUseError.locked }
-        guard AXIsProcessTrusted(), isSame(app) else { throw AppUseError.notOpen }
+        guard AXIsProcessTrusted() else { throw AppUseError.noAccess }
+        guard isSame(app) else { throw AppUseError.notOpen }
     }
 
     /// Menus answer even behind the lock screen, so this is asked, not noticed. An unreadable session counts as locked.

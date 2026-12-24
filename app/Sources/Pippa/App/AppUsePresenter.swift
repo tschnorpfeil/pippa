@@ -4,7 +4,8 @@ import PippaCore
 import SwiftUI
 
 /// What the person sees while Pippa works in another app: a frame around the element in use, one line with what she
-/// does, and Stop. It also keeps the person first: Esc stops her, and their own mouse or keyboard in that app pauses her.
+/// does, and Stop. It also keeps the person first: Esc in another app stops her, and their own mouse or keyboard in that
+/// app pauses her.
 ///
 /// Neither window ever takes the keyboard. The frame lets every click through; the line stands beside the element.
 @MainActor
@@ -29,7 +30,9 @@ final class AppUsePresenter: ObservableObject {
     private var following: Timer?
     /// Checks replace it with invented windows.
     var windows: () -> [AppUseWindow] = AppUseWindow.onScreen
-    private var monitors: [Any] = []
+    private var monitor: Any?
+    /// The app of the last step. The person's hand there pauses her also while she does something else and no line is shown.
+    private var app: AppUseApp?
     private var waiting: (id: UUID, done: CheckedContinuation<AppUseAdmission, Never>)?
     /// Nothing is shown and no step starts outside a running answer. Checks and snapshots replace it.
     var isAnswering: () -> Bool = { PippaMCPService.isTurnLive }
@@ -38,7 +41,8 @@ final class AppUsePresenter: ObservableObject {
 
     func show(_ next: AppUseMoment) {
         guard isAnswering() else { return }
-        if moment == nil { watch() }
+        watch()
+        app = next.app
         withAnimation(Theme.quick) { moment = next }
         if next.answered, next.phase != .done { bringForward(next.app) }
         let now = windows()
@@ -49,7 +53,7 @@ final class AppUsePresenter: ObservableObject {
         if next.phase == .acting || next.phase == .looking { announce(AppUseWords.sentence(next, paused: false)) }
     }
 
-    /// Right before a step. While the person uses the app she waits for Continue, Stop or the end of the answer.
+    /// Right before a look or a step. While the person uses the app she waits for Continue, Stop or the end of the answer.
     func admit(_ app: AppUseApp, answered: Bool) async -> AppUseAdmission {
         guard isAnswering() else { return .stopped }
         // They just said yes to exactly this step: what they did in the app before that is part of the question.
@@ -79,17 +83,28 @@ final class AppUsePresenter: ObservableObject {
         ChatModel.shared.stopActiveWork()
     }
 
+    /// She does something else now: writes, or uses another tool. The line would not be true any more, so it goes until her
+    /// next look or step. A pause stays: only the person ends it.
+    func rest() {
+        guard moment?.phase == .done else { return }
+        clear()
+    }
+
     /// The answer is over, stopped, or the switch was turned off.
     func end() {
         Self.gate.set(.stopped)
         release(.stopped)
+        clear()
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil; app = nil; paused = false
+    }
+
+    private func clear() {
         follow(every: nil)
         anchor = nil; element = nil
-        monitors.forEach(NSEvent.removeMonitor)
-        monitors = []
         frame?.orderOut(nil); pill?.orderOut(nil)
         frame = nil; pill = nil
-        moment = nil; paused = false
+        moment = nil
     }
 
     private func release(_ admission: AppUseAdmission) {
@@ -99,7 +114,7 @@ final class AppUsePresenter: ObservableObject {
 
     /// The person took the app back. Said at once, not only when she gets to her next step.
     func personUsesApp() {
-        guard moment != nil, !paused else { return }
+        guard app != nil, !paused else { return }
         setPaused(true)
         if let moment { announce(AppUseWords.sentence(moment, paused: true)) }
     }
@@ -115,28 +130,20 @@ final class AppUsePresenter: ObservableObject {
     // MARK: The person's own events
 
     private func watch() {
-        guard isLive, monitors.isEmpty else { return }
-        let global = NSEvent.addGlobalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel]) { event in
+        guard isLive, monitor == nil else { return }
+        // Other apps only. In Pippa's own windows Esc belongs to what is open there, and the chat has its own Stop.
+        monitor = NSEvent.addGlobalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel]) { event in
             // Pippa's own named keys carry her mark.
             if event.type == .keyDown, event.cgEvent?.getIntegerValueField(.eventSourceUserData) == SystemAppOperator.keyMark { return }
             let escape = event.type == .keyDown && event.keyCode == 53, key = event.type == .keyDown
             MainActor.assumeIsolated { AppUsePresenter.shared.observed(escape: escape, key: key) }
         }
-        // In Pippa's own windows Esc first belongs to an open question or sheet.
-        let local = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            if event.keyCode == 53 {
-                MainActor.assumeIsolated {
-                    if Approvals.shared.questions.isEmpty, event.window?.sheets.isEmpty != false, event.window?.sheetParent == nil { AppUsePresenter.shared.stop() }
-                }
-            }
-            return event
-        }
-        monitors = [global, local].compactMap { $0 }
     }
 
     private func observed(escape: Bool, key: Bool) {
-        guard let app = moment?.app else { return }
-        if escape { return stop() }
+        guard let app else { return }
+        // Without the line nothing on screen says that Esc stops her.
+        if escape, moment != nil { return stop() }
         let front = NSWorkspace.shared.frontmostApplication?.processIdentifier == app.pid
         if key { if front { personUsesApp() }; return }
         let point = AppUsePlacement.flipped(CGRect(origin: NSEvent.mouseLocation, size: .zero), mainHeight: Self.mainHeight).origin

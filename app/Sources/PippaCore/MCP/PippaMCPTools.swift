@@ -229,9 +229,7 @@ public struct PippaMCPTools: Sendable {
                 return Self.toolResult(id: id, outcome.text, isError: outcome.isError)
             }
             if name == PippaMCPAppUseTool.name {
-                var (outcome, note) = await PippaMCPAppUseTool(host: host, context: context).call(arguments)
-                note.turnID = context.turn?.id
-                host.onRead?(note)
+                let outcome = await PippaMCPAppUseTool(host: host, context: context).call(arguments)
                 return Self.toolResult(id: id, outcome.text, isError: outcome.isError)
             }
             if PippaMCPWriteTools.names.contains(name) {

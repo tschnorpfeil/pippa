@@ -202,6 +202,8 @@ public struct AppMenuItem: Sendable, Equatable {
 public enum AppUseError: Error, Sendable, Equatable {
     /// The app is no longer running, or another one took its place.
     case notOpen
+    /// macOS no longer lets Pippa use other apps.
+    case noAccess
     case noWindow
     /// The Mac is locked or shows another person's session: nobody could see or stop a step.
     case locked

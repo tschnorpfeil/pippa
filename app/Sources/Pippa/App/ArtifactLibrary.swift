@@ -209,7 +209,9 @@ extension View {
             Button(T("Cancel", table: "App"), role: .cancel) {}
         } message: { question in
             let language = Locale(identifier: Bundle.module.preferredLocalizations.first ?? "en")
-            Text(T("The new answer takes the place of this one. You lose %@.", table: "Artifacts", question.loses.formatted(.list(type: .and).locale(language))))
+            let what = question.loses.isEmpty ? T("The new answer takes the place of this one.", table: "Artifacts")
+                : T("The new answer takes the place of this one. You lose %@.", table: "Artifacts", question.loses.formatted(.list(type: .and).locale(language)))
+            Text(question.keepsSteps ? what + " " + AppUseWords.stays : what)
         }
         .onChange(of: chat.currentID, initial: true) { ArtifactLibrary.shared.refresh(chat.current, in: chat) }
             .onChange(of: chat.answeringID) { ArtifactLibrary.shared.refresh(chat.current, in: chat) }

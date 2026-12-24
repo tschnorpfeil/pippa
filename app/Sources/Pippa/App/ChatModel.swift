@@ -814,6 +814,8 @@ final class ChatModel: ObservableObject {
                 if currentID != id { unseenIDs.insert(id) }
             }
             save(id)
+            // Stop does not wait for a step that is under way in another app: the receipt counts it again once it is done.
+            if stopped, run?.appUnclear != nil { await AppUseSession.shared.settled(); refreshRuns() }
             guard let usage = await PiSession.shared.contextUsage(), generation == turn else { return }
             update(last, in: id) { $0.context = usage }
             save(id)
@@ -1084,6 +1086,12 @@ final class ChatModel: ObservableObject {
         // The model is at work again: Pi's next try has started (it reports the try's end only after its whole answer).
         switch event {
         case .textDelta, .thinkingDelta, .toolStarted: if retryWait != nil { waitForRetry(nil) }
+        default: break
+        }
+        // The line over another app says what she does there: it goes with the next other tool, and "Pippa waits" once she writes.
+        switch event {
+        case .toolStarted(_, let name, _, _) where !name.hasSuffix(PippaMCPAppUseTool.name): AppUsePresenter.shared.rest()
+        case .textDelta where AppUsePresenter.shared.paused: AppUsePresenter.shared.rest()
         default: break
         }
         let writing = Self.writing(isWriting, after: event)

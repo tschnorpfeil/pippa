@@ -89,6 +89,8 @@ extension ChatModel {
     struct RetryQuestion: Equatable {
         var conversation: String
         var loses: [String]
+        /// Pippa did something in other apps for it (`AppUseWords.stays`).
+        var keepsSteps = false
     }
 
     /// The person ticked or corrected something in this answer, or it changed something on the Mac: nothing happens before they
@@ -99,8 +101,9 @@ extension ChatModel {
         if let changes, !(changes.ticked + changes.cleared).isEmpty { loses.append(T("your ticks", table: "Artifacts")) }
         if answer.drafts?.isEmpty == false { loses.append(T("your changes to the draft", table: "Artifacts")) }
         if Self.keepsChanges(answer) { loses.append(T("Undo for what Pippa changed on your Mac (it stays)", table: "Artifacts")) }
-        guard !loses.isEmpty else { return false }
-        retryQuestion = RetryQuestion(conversation: id, loses: loses)
+        let keepsSteps = answer.run?.appSteps != nil
+        guard !loses.isEmpty || keepsSteps else { return false }
+        retryQuestion = RetryQuestion(conversation: id, loses: loses, keepsSteps: keepsSteps)
         // Asked from Pippa Island, the question needs its window.
         if startForCheck == nil { ChatWindow.shared.show() }
         return true

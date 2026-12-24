@@ -11,7 +11,8 @@ struct EditNotice: View {
         case 1: T("Sending replaces this question and its answer.", table: "Answers")
         default: T("Sending replaces this question and the %lld answers below it.", table: "Answers", scope.answers)
         }
-        return scope.keepsChanges ? what + " " + T("What Pippa changed on your Mac stays.", table: "Answers") : what
+        return [what, scope.keepsChanges ? T("What Pippa changed on your Mac stays.", table: "Answers") : nil, scope.keepsSteps ? AppUseWords.stays : nil]
+            .compactMap { $0 }.joined(separator: " ")
     }
 
     var body: some View {
