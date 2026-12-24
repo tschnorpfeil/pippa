@@ -1,0 +1,204 @@
+import Foundation
+
+/// One line of the day on the start page: what it is, when, and at most one thing to do with it.
+public struct DayLine: Sendable, Equatable, Identifiable {
+    public enum Kind: String, Sendable { case event, allDay, reminders, documents, forYou, problem }
+    public enum Action: Sendable, Equatable {
+        case join(MeetingLink)
+        case openReminders
+        /// Opens this prepared document in the chat, ready to be asked about.
+        case openDocument(UUID)
+        case openForYou
+        case retry
+    }
+
+    public let id: String
+    public var kind: Kind
+    public var title: String
+    public var detail: String
+    public var action: Action?
+    /// Starts now or is due now: the one line that may carry the accent.
+    public var isPressing: Bool
+    /// Lower comes first.
+    var rank: Int
+}
+
+/// The person's day in at most five lines, the most urgent first, and what to ask about it. Built from facts by code: no
+/// model, no network, no permission. Titles come from other people, so they are cleaned to one line and only shown.
+public struct Day: Sendable, Equatable {
+    public static let limit = 5
+    /// An event counts as "now" this long before and after its start.
+    static let around: TimeInterval = 15 * 60
+
+    public var lines: [DayLine]
+    /// Nothing waits: a calm sentence that claims only what Pippa could really read.
+    public var quiet: Quiet?
+    public var suggestions: [DaySuggestion]
+    /// The next moment these lines change by themselves (an event starts or ends, a reminder comes due, midnight).
+    public var nextChange: Date
+
+    public struct Quiet: Sendable, Equatable {
+        public var title: String
+        public var detail: String
+    }
+
+    /// `matters`: what is open in For You. `suggests`: Pippa may read this Mac for an answer, so questions about the day work.
+    public static func make(_ facts: DayFacts, matters: [ProactiveMatter], suggests: Bool = true, now: Date,
+                            calendar: Calendar, language: String? = nil) -> Day {
+        let words = DayWords(calendar: calendar, language: language)
+        let today = calendar.startOfDay(for: now)
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: today) ?? today.addingTimeInterval(86_400)
+        let agenda = Agenda(facts.events.items, now: now, today: today, tomorrow: tomorrow)
+        let due = DueReminders(facts.reminders.items, now: now, today: today, tomorrow: tomorrow)
+
+        var lines = agenda.lines(words)
+        if let line = due.line(words) { lines.append(line) }
+        lines += matterLines(matters, words)
+        for (read, integration) in [(facts.events == .failed, Integration.calendar), (facts.reminders == .failed, .reminders)] where read {
+            lines.append(DayLine(id: "problem:\(integration.rawValue)", kind: .problem,
+                                 title: L("Couldn’t read %@ just now", table: "Today", language: language, integration.appName),
+                                 detail: "", action: .retry, isPressing: false, rank: 9))
+        }
+        let ordered = lines.enumerated().sorted { ($0.element.rank, $0.offset) < ($1.element.rank, $1.offset) }.map(\.element)
+        return Day(lines: Array(ordered.prefix(limit)), quiet: ordered.isEmpty ? quiet(facts, words) : nil,
+                   suggestions: suggests ? DaySuggestion.make(agenda: agenda, due: due, words: words) : [],
+                   nextChange: ([tomorrow] + agenda.changes + due.changes).filter { $0 > now }.min() ?? tomorrow)
+    }
+
+    /// New documents are one line, everything else that waits in For You another. The morning brief and the note before a
+    /// meeting repeat what the day already says, so they never lead.
+    private static func matterLines(_ matters: [ProactiveMatter], _ words: DayWords) -> [DayLine] {
+        let documents = matters.filter { $0.kind == .watchedFile }
+        let rest = matters.filter { $0.kind != .watchedFile }
+        let others = rest.filter { !$0.repeatsTheDay } + rest.filter(\.repeatsTheDay)
+        var lines: [DayLine] = []
+        if let first = documents.first {
+            lines.append(DayLine(id: "documents", kind: .documents, title: words.title(first.title, more: documents.count - 1),
+                                 detail: documents.count == 1 ? words.text(.newDocument) : words.text(.newDocuments),
+                                 action: documents.count == 1 ? .openDocument(first.id) : .openForYou, isPressing: false, rank: 5))
+        }
+        if let first = others.first {
+            lines.append(DayLine(id: "for-you", kind: .forYou, title: words.title(first.title, more: others.count - 1),
+                                 detail: words.text(.inForYou), action: .openForYou, isPressing: false, rank: 6))
+        }
+        return lines
+    }
+
+    private static func quiet(_ facts: DayFacts, _ words: DayWords) -> Quiet {
+        let detail = switch (facts.events, facts.reminders) {
+        case (.items, .items): L("No more events and no reminders due.", table: "Today", language: words.language)
+        case (.items, _): L("No more events in your calendar.", table: "Today", language: words.language)
+        case (_, .items): L("No reminders due.", table: "Today", language: words.language)
+        default: L("Nothing new in For You.", table: "Today", language: words.language)
+        }
+        return Quiet(title: L("All clear for today", table: "Today", language: words.language), detail: detail)
+    }
+}
+
+extension ProactiveMatter {
+    /// The brief and the note before a meeting say what the start page already shows.
+    var repeatsTheDay: Bool { kind == .morningBrief || matterKey.hasPrefix("meeting-prep:") }
+}
+
+/// Today's and tomorrow's events that still matter, sorted into what is on, what comes and what fills the day.
+struct Agenda {
+    /// Starts within a quarter of an hour, or did.
+    private(set) var now: [CalendarEvent] = []
+    /// Longer under way.
+    private(set) var running: [CalendarEvent] = []
+    /// Later today.
+    private(set) var later: [CalendarEvent] = []
+    private(set) var allDay: [CalendarEvent] = []
+    private(set) var tomorrow: [CalendarEvent] = []
+    /// The moments one of these changes its place.
+    private(set) var changes: [Date] = []
+
+    /// The next event with a time that has not started: today's, else the first one tomorrow.
+    let upcoming: CalendarEvent?
+    let upcomingTomorrow: CalendarEvent?
+
+    init(_ events: [CalendarEvent], now moment: Date, today: Date, tomorrow end: Date) {
+        var seen = Set<String>()
+        // The same event in two calendars is one event.
+        let active = events.filter { $0.status != .cancelled && !$0.declined }
+            .sorted { ($0.start, $0.end, $0.title) < ($1.start, $1.end, $1.title) }
+            .filter { seen.insert("\($0.title)|\($0.start.timeIntervalSince1970)|\($0.end.timeIntervalSince1970)|\($0.allDay)").inserted }
+        for event in active {
+            if event.allDay {
+                if event.start < end, event.end > today, event.end > moment { allDay.append(event) }
+                continue
+            }
+            if event.start >= end { tomorrow.append(event); continue }
+            // Without a length, or shorter than that, it still counts for a quarter of an hour.
+            let over = max(event.end, event.start.addingTimeInterval(Day.around))
+            guard over > moment else { continue }
+            let soon = event.start.addingTimeInterval(-Day.around), begun = event.start.addingTimeInterval(Day.around)
+            changes += [soon, event.start, begun, over]
+            if moment < soon { later.append(event) }
+            else if moment < begun { now.append(event) }
+            // Something that began on an earlier day (a trip, a fair) is no appointment to be on time for.
+            else if event.start >= today { running.append(event) }
+        }
+        let timed = active.filter { !$0.allDay && $0.start > moment }
+        upcoming = timed.first { $0.start < end }
+        upcomingTomorrow = timed.first { $0.start >= end }
+    }
+
+    /// At most two: what is on or next, and what follows. Tomorrow shows only when nothing more comes today.
+    func lines(_ words: DayWords) -> [DayLine] {
+        let joinable = running.filter { MeetingLink.find(in: $0) != nil }.reversed()
+        let others = running.filter { MeetingLink.find(in: $0) == nil }.reversed()
+        var ranked = now.map { ($0, 0) } + joinable.map { ($0, 1) } + later.map { ($0, 3) } + others.map { ($0, 7) }
+        if ranked.count < 2 { ranked += allDay.map { ($0, 7) } }
+        if upcoming == nil, ranked.count < 2 { ranked += tomorrow.prefix(1).map { ($0, 8) } }
+        return ranked.prefix(2).map { event, rank in
+            let link = event.allDay ? nil : MeetingLink.find(in: event)
+            let when = event.allDay ? words.text(.allDay) : rank == 8 ? words.tomorrow(event.start) : words.span(event)
+            return DayLine(id: "event:\(event.id)|\(event.start.timeIntervalSince1970)", kind: event.allDay ? .allDay : .event,
+                           title: words.title(event.title), detail: ([when] + [link?.host ?? words.place(event)]).compactMap(\.self).joined(separator: " · "),
+                           action: rank == 8 ? nil : link.map(DayLine.Action.join), isPressing: rank == 0, rank: rank)
+        }
+    }
+}
+
+/// Reminders due today or before, the most pressing first.
+struct DueReminders {
+    let today: [ReminderItem]
+    let overdue: [ReminderItem]
+    /// One of them has a time that has come, or comes within the hour.
+    let isPressing: Bool
+    let changes: [Date]
+    private let start: Date
+    var count: Int { today.count + overdue.count }
+
+    init(_ items: [ReminderItem], now: Date, today start: Date, tomorrow: Date) {
+        self.start = start
+        func weight(_ item: ReminderItem) -> Int { ["high": 0, "medium": 1, "low": 3][item.priority ?? ""] ?? 2 }
+        let due = items.compactMap { item in item.due.map { (item, $0) } }.filter { $0.1 < tomorrow }
+        // Today: those with a time by the clock, then the rest by priority. Before today: the latest first, because what
+        // has been overdue for months can wait another line.
+        let timed = due.filter { $0.1 >= start && $0.0.dueHasTime }.sorted { ($0.1, $0.0.title) < ($1.1, $1.0.title) }
+        let untimed = due.filter { $0.1 >= start && !$0.0.dueHasTime }.sorted { (weight($0.0), $0.0.title) < (weight($1.0), $1.0.title) }
+        today = (timed + untimed).map(\.0)
+        overdue = due.filter { $0.1 < start }.sorted { ($1.1, $0.0.title) < ($0.1, $1.0.title) }.map(\.0)
+        let hour: TimeInterval = 3600
+        isPressing = timed.contains { $0.1.addingTimeInterval(-hour) <= now }
+        changes = timed.flatMap { [$0.1.addingTimeInterval(-hour), $0.1] }
+    }
+
+    func line(_ words: DayWords) -> DayLine? {
+        guard let first = today.first ?? overdue.first, let due = first.due else { return nil }
+        let detail = if count > 1 {
+            [today.isEmpty ? nil : words.dueToday(today.count),
+             overdue.isEmpty ? nil : words.overdue(overdue.count)].compactMap(\.self).joined(separator: " · ")
+        } else if due < start {
+            words.overdue(since: due, today: start)
+        } else if first.dueHasTime {
+            words.dueAt(due)
+        } else {
+            words.text(.dueToday)
+        }
+        return DayLine(id: "reminders", kind: .reminders, title: words.title(first.title, more: count - 1), detail: detail,
+                       action: .openReminders, isPressing: false, rank: isPressing ? 2 : 4)
+    }
+}

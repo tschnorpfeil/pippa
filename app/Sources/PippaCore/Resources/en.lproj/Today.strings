@@ -3,3 +3,45 @@
   Module PippaCore, looked up with L("…", table: "Today"): the day on the start page and learned routines.
   Key = the English text itself. Format: "English key" = "Translation";
 */
+
+/* The lines of the day */
+"All day" = "All day";
+"Due today" = "Due today";
+"Due at %@" = "Due at %@";
+"1 due today" = "1 due today";
+"%lld due today" = "%lld due today";
+"1 overdue" = "1 overdue";
+"%lld overdue" = "%lld overdue";
+"Overdue since yesterday" = "Overdue since yesterday";
+"Overdue since %@" = "Overdue since %@";
+"New document" = "New document";
+"New documents" = "New documents";
+"In For You" = "In For You";
+"(No title)" = "(No title)";
+"%@ and %lld more" = "%@ and %lld more";
+"Tomorrow %@" = "Tomorrow %@";
+"Couldn’t read %@ just now" = "Couldn’t read %@ just now";
+"All clear for today" = "All clear for today";
+"No more events and no reminders due." = "No more events and no reminders due.";
+"No more events in your calendar." = "No more events in your calendar.";
+"No reminders due." = "No reminders due.";
+"Nothing new in For You." = "Nothing new in For You.";
+
+/* Suggestions from the day */
+"Prepare for %@ at %@" = "Prepare for %@ at %@";
+"Prepare for %@ tomorrow" = "Prepare for %@ tomorrow";
+"What do I need for %@ at %@?" = "What do I need for %@ at %@?";
+"What do I need for %@ tomorrow?" = "What do I need for %@ tomorrow?";
+"Go through %lld due reminders" = "Go through %lld due reminders";
+"Go through my due and overdue reminders with me and help me decide what to do first." = "Go through my due and overdue reminders with me and help me decide what to do first.";
+"Help me prepare for my appointment today, %@, %@. Look it up in my calendar and see what my mail and reminders say about it." = "Help me prepare for my appointment today, %@, %@. Look it up in my calendar and see what my mail and reminders say about it.";
+"Help me prepare for my appointment tomorrow, %@, %@. Look it up in my calendar and see what my mail and reminders say about it." = "Help me prepare for my appointment tomorrow, %@, %@. Look it up in my calendar and see what my mail and reminders say about it.";
+"What do I need for my appointment today, %@, %@? Look it up in my calendar and see what my mail and reminders say about it." = "What do I need for my appointment today, %@, %@? Look it up in my calendar and see what my mail and reminders say about it.";
+"What do I need for my appointment tomorrow, %@, %@? Look it up in my calendar and see what my mail and reminders say about it." = "What do I need for my appointment tomorrow, %@, %@? Look it up in my calendar and see what my mail and reminders say about it.";
+
+/* Later */
+"This morning" = "This morning";
+"This evening" = "This evening";
+"Tomorrow morning" = "Tomorrow morning";
+"Monday" = "Monday";
+"Next Monday" = "Next Monday";
