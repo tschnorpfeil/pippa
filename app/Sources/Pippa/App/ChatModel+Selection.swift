@@ -24,6 +24,11 @@ struct SelectedQuote: Codable, Equatable {
     }
 }
 
+extension Collection where Element == ChatMessage {
+    /// The selected text a passage is, when the question about it was picked up again (`ChatModel.edit`).
+    func selection(quoted quote: String) -> SelectedQuote? { lazy.compactMap(\.selection).first { $0.text == quote } }
+}
+
 /// Questions about text the person selected in another app (`IslandSelection`).
 extension ChatModel {
     /// Sends `words` and the selected text, in a new conversation unless one is named. The AI on this Mac, or one with Mac

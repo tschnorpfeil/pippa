@@ -282,10 +282,12 @@ extension MCPCheckContext {
             let spaces = await tools.call("calendar_add", ["title": "G", "date": "2026-10-10", "calendar": "   \n "])
             let unclipped = await tools.call("calendar_add", ["title": "H", "date": "2026-10-10", "calendar": fullLongName])
             let a = await added(demo, "A"), b = await added(demo, "B")
-            let tell = json(missing)["tell"] as? String ?? ""
+            // Whoever shares a calendar chooses its name: names are data beside the sentence the AI repeats.
+            let tells = [missing, twice, locked].map { json($0)["tell"] as? String ?? "" }, offered = json(missing)["calendars"] as? [String] ?? []
             return !work.isError && a?.calendar == "Arbeit" && (json(work)["added"] as? [String: Any])?["calendar"] as? String == "Arbeit"
                 && !plain.isError && b?.calendar == clippedDecoy
-                && missing.isError && json(missing)["status"] as? String == "not_found" && tell.contains("Verein") && tell.contains("Privat") && !tell.contains("Feiertage")
+                && missing.isError && json(missing)["status"] as? String == "not_found" && offered.contains("Privat") && !offered.contains("Feiertage")
+                && tells.allSatisfy { tell in !tell.isEmpty && !["Verein", "Privat", "Arbeit", "Team", "TEAM", "Feiertage"].contains { tell.contains($0) } }
                 && twice.isError && json(twice)["status"] as? String == "ambiguous"
                 && locked.isError && json(locked)["status"] as? String == "invalid_arguments"
                 && empty.isError && json(empty)["status"] as? String == "invalid_arguments"

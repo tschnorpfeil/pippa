@@ -2,54 +2,6 @@ import Foundation
 import PiRPC
 import PippaCore
 
-/// The conversation files, read and written on one background queue: encoding and writing never hold up the window,
-/// and saves land on disk in the order they were made (a later save of a conversation never loses to an earlier one).
-final class ConversationStore: Sendable {
-    private let folder: URL
-    private let queue = DispatchQueue(label: "Pippa.conversations", qos: .utility)
-
-    init(folder: URL) { self.folder = folder }
-
-    /// Called off the main actor (at launch). Every file that can be read counts; a missing folder is a first run. The
-    /// folder or files that cannot be read are counted and logged, so they never pass for an empty history.
-    func load() -> (conversations: [Conversation], unreadable: Int) {
-        queue.sync {
-            let files: [URL]
-            do { files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) }
-            catch {
-                if (error as NSError).code == NSFileReadNoSuchFileError { return ([], 0) }
-                UserMessage.record(error, context: "gespraeche-ordner")
-                return ([], 1)
-            }
-            let decoder = JSONDecoder()
-            var conversations: [Conversation] = [], unreadable = 0
-            for file in files where file.pathExtension == "json" {
-                do { conversations.append(try decoder.decode(Conversation.self, from: Data(contentsOf: file))) }
-                catch { unreadable += 1; UserMessage.record(error, context: "gespraech-lesen") }
-            }
-            return (conversations.sorted { $0.updated > $1.updated }, unreadable)
-        }
-    }
-
-    func save(_ conversation: Conversation) {
-        let folder = self.folder
-        queue.async {
-            guard let data = try? JSONEncoder().encode(conversation) else { return }
-            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try? data.write(to: folder.appendingPathComponent("\(conversation.id).json"), options: .atomic)
-        }
-    }
-
-    /// After any save still waiting, so a late write never brings a deleted conversation back.
-    func trash(_ id: String) {
-        let file = folder.appendingPathComponent("\(id).json")
-        queue.async { try? FileManager.default.trashItem(at: file, resultingItemURL: nil) }
-    }
-
-    /// Waits until every save so far is on disk (when Pippa quits).
-    func flush() { queue.sync {} }
-}
-
 /// A short everyday line for a tool call ("Reading Lease.pdf"). Display only; Pi never sees it.
 enum StepLabel {
     /// A running step's label with where it is in a long document: "Reading Thesis.docx · Part 3 of 10".
@@ -134,7 +86,7 @@ enum StepLabel {
             let query = detail("query")
             return query.isEmpty ? T("Searching Photos", table: "App") : T("Searching Photos for “%@”", table: "App", query)
         case "front_read":
-            if args["tabs"] as? Bool == true || args["tab_index"] != nil || args["window_index"] != nil {
+            if args["tabs"] as? Bool == true || args["id"] != nil {
                 return T("Reading Safari tabs", table: "App")
             }
             return T("Reading the app in front", table: "App")

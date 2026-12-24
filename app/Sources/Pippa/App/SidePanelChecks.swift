@@ -88,15 +88,17 @@ enum SidePanelChecks {
               "the conversation keeps its room in every window")
     }
 
-    /// The real chat window, off screen.
+    /// The real chat window, off screen. `keyboard`: it takes keys without Pippa coming to the front.
     @MainActor
-    private final class Stage {
+    final class Stage {
+        final class KeyWindow: NSWindow { override var isKeyWindow: Bool { true } }
         let window: NSWindow
 
-        init(width: CGFloat = 1300, height: CGFloat = 700) {
-            window = NSWindow(contentRect: NSRect(x: -4000, y: -4000, width: width, height: height),
+        init(width: CGFloat = 1300, height: CGFloat = 700, keyboard: Bool = false) {
+            window = (keyboard ? KeyWindow.self : NSWindow.self).init(contentRect: NSRect(x: -4000, y: -4000, width: width, height: height),
                               styleMask: [.titled, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
+            ChatWindow.shared.staysClosed = true
             // Without animations: with the display off macOS never finishes one, and the columns would stay where they were.
             window.contentView = NSHostingView(rootView: ChatView(chat: .shared, setup: .shared).transaction {
                 $0.animation = nil
@@ -104,6 +106,7 @@ enum SidePanelChecks {
             })
             resize(width, height)
             window.orderFrontRegardless()
+            if keyboard { NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window) }
         }
 
         func resize(_ width: CGFloat, _ height: CGFloat = 700) { window.setContentSize(NSSize(width: width, height: height)) }

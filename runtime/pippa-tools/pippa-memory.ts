@@ -15,7 +15,12 @@
  *
  * The file stays plain text (`- fact` per line), so Pippa's settings can show it and the person can delete it. Without
  * PIPPA_MEMORY_FILE (trial runs, spikes) the facts live only as long as the process, so no run touches the real file.
+ *
+ * What went along is said by the code, not by the model: every question leaves a `pippa-memory` entry with a short digest
+ * per fact, never its text. The person can leave a fact out of one conversation (PIPPA_MEMORY_WITHOUT, digests from the
+ * app); it stays saved and `remember` still finds it.
  */
+import { createHash } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 
@@ -41,6 +46,16 @@ export function renderMemory(facts: string[]): string {
 export function memorySection(facts: string[]): string | undefined {
 	if (!facts.length) return undefined;
 	return "What you know about the person from earlier conversations. Use it when it helps; don't recite it.\n" + renderMemory(facts).trimEnd();
+}
+
+/** Names a fact without repeating it (Swift: `PersonalMemoryStore.digest`). */
+export function factDigest(fact: string): string {
+	return createHash("sha256").update(fact).digest("hex").slice(0, 16);
+}
+
+/** The facts the person left out of this conversation, by digest. */
+export function leftOut(env: Record<string, string | undefined> = process.env): Set<string> {
+	return new Set((env.PIPPA_MEMORY_WITHOUT ?? "").split(",").map((digest) => digest.trim()).filter(Boolean));
 }
 
 /** Why a fact must not be stored, or `undefined`. Nine or more digits in a row (spaces, dots, dashes and slashes between
@@ -109,12 +124,20 @@ export default function (pi: ExtensionAPI) {
 	const save = async (facts: string[]) => { if (file) await writeFacts(file, facts); else kept = facts; };
 	// Read once per session: the section stays byte-identical for the whole session (prompt cache).
 	let section: string | undefined;
+	let used: string[] = [];
 	let loaded = false;
+	const without = leftOut();
 	pi.on("session_start", async () => { loaded = false; });
 	pi.on("before_agent_start", async (event: any) => {
-		if (!loaded) { section = memorySection(await load()); loaded = true; }
+		if (!loaded) {
+			const facts = (await load()).filter((fact) => !without.has(factDigest(fact)));
+			section = memorySection(facts);
+			used = facts.map(factDigest);
+			loaded = true;
+		}
 		const sections = event?.systemPromptOptions?.sections;
 		if (sections && section) sections.memory = section;
+		pi.appendEntry?.("pippa-memory", { v: 1, facts: sections ? used : [] });
 	});
 
 	pi.registerTool({

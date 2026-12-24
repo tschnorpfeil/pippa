@@ -13,3 +13,12 @@ func T(_ key: String, table: String, _ args: CVarArg...) -> String {
     if args.isEmpty { return format }
     return String(format: format, locale: Locale.current, arguments: args)
 }
+
+/// `key` in every language Pippa speaks, one after the other: who works in German still types "settings". For search
+/// words only, never shown.
+func T(_ key: String, table: String, everyLanguage: Bool) -> String {
+    guard everyLanguage else { return T(key, table: table) }
+    return languages.map { $0.localizedString(forKey: key, value: key, table: table) }.joined(separator: " ")
+}
+
+private let languages = Bundle.module.localizations.compactMap { Bundle.module.path(forResource: $0, ofType: "lproj") }.compactMap(Bundle.init(path:))

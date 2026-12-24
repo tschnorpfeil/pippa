@@ -76,19 +76,21 @@ if let index = CommandLine.arguments.firstIndex(of: "--snapshot-press"), Command
     Task { @MainActor in exit(await PressSnapshots.run(into: folder)) }
     app.run()
 }
-// `Pippa --check-approvals`: the in-app question flow (Approvals), the conversation store, the side panel, the start
-// page and For You, without a window on screen. `PIPPA_TODAY_CHECKS=1`: only the last two, while working on them.
+// `Pippa --check-approvals`: the in-app question flow (Approvals), the conversation store, the side panel, the keyboard,
+// the start page and For You, without a window on screen. While working on them: `PIPPA_KEYBOARD_CHECKS=1` runs only the
+// keyboard, `PIPPA_TODAY_CHECKS=1` only the last two.
 if CommandLine.arguments.dropFirst().contains("--check-approvals") {
     Task { @MainActor in
+        if ProcessInfo.processInfo.environment["PIPPA_KEYBOARD_CHECKS"] == "1" { exit(await KeyboardChecks.run()) }
         if ProcessInfo.processInfo.environment["PIPPA_TODAY_CHECKS"] != nil { exit(await TodayPageChecks.run()) }
         let approvals = await ApprovalsChecks.run()
         let admission = await SharingRouteChecks.admission()
         let artifacts = await ArtifactChecks.run()
         let store = ConversationStoreChecks.run(), routes = SharingRouteChecks.run(), retry = AnswerRetryChecks.run()
-        let panel = await SidePanelChecks.run(), island = await IslandFlowChecks.run()
+        let panel = await SidePanelChecks.run(), keyboard = await KeyboardChecks.run(), island = await IslandFlowChecks.run()
         // Last: it leaves calm notices in their picture mode.
         let today = await TodayPageChecks.run()
-        exit(max(approvals, store, routes, admission, retry, artifacts, panel, island, today))
+        exit(max(approvals, store, routes, admission, retry, artifacts, panel, keyboard, island, today))
     }
     app.run()
 }

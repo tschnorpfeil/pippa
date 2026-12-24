@@ -108,10 +108,9 @@
 "no access" = "kein Zugriff";
 "couldn’t be read" = "nicht lesbar";
 "stopped" = "abgebrochen";
-"There’s no calendar called “%@” that Pippa can add to. Nothing was added." = "Es gibt keinen Kalender namens „%@“, in den Pippa eintragen kann. Es wurde nichts eingetragen.";
-"There’s no calendar called “%@”. Pippa can add to: %@. Nothing was added." = "Es gibt keinen Kalender namens „%@“. Pippa kann eintragen in: %@. Es wurde nichts eingetragen.";
-"More than one calendar is called “%@”. Rename one in Calendar, then ask again. Nothing was added." = "Mehrere Kalender heißen „%@“. Benenne einen davon in Kalender um und frag dann noch einmal. Es wurde nichts eingetragen.";
-"The calendar “%@” is read-only. Choose another calendar. Nothing was added." = "Der Kalender „%@“ ist schreibgeschützt. Wähle einen anderen Kalender. Es wurde nichts eingetragen.";
+"There’s no calendar with that name that Pippa can add to. Nothing was added." = "Es gibt keinen Kalender mit diesem Namen, in den Pippa eintragen kann. Es wurde nichts eingetragen.";
+"More than one calendar has that name. Rename one in Calendar, then ask again. Nothing was added." = "Mehrere Kalender haben diesen Namen. Benenne einen davon in Kalender um und frag dann noch einmal. Es wurde nichts eingetragen.";
+"That calendar is read-only. Choose another calendar. Nothing was added." = "Dieser Kalender ist schreibgeschützt. Wähle einen anderen Kalender. Es wurde nichts eingetragen.";
 "Pippa can only do this when you can confirm it." = "Das kann Pippa nur tun, wenn du es bestätigen kannst.";
 "Pippa couldn’t confirm the change in %@ when she checked it. Please look there. She won’t repeat it." = "Pippa konnte die Änderung in %@ beim Nachsehen nicht bestätigen. Schau bitte dort nach. Pippa wiederholt sie nicht.";
 
@@ -150,7 +149,6 @@
 "This note is locked in Notes, so Pippa can’t read it." = "Diese Notiz ist in Notizen gesperrt, deshalb kann Pippa sie nicht lesen.";
 "No tabs are open in Safari." = "In Safari sind keine Tabs offen.";
 "Safari tabs" = "Safari-Tabs";
-"That tab isn’t open in Safari. List the open tabs first and try again." = "Dieser Tab ist in Safari nicht offen. Lass dir zuerst die offenen Tabs anzeigen und versuch es nochmal.";
 "To answer this, I need to search your contacts on this Mac – only when you ask, and I don’t change anything." = "Dafür muss ich deine Kontakte auf diesem Mac durchsuchen – nur wenn du fragst, und ich ändere nichts.";
 "Pippa may not read your contacts. To change that, open System Settings → Privacy & Security → Contacts and turn on Pippa." = "Pippa darf deine Kontakte nicht lesen. Das änderst du in den Systemeinstellungen unter Datenschutz & Sicherheit → Kontakte: dort Pippa einschalten.";
 "Read Notes: “%@”" = "Notiz gelesen: „%@“";
@@ -159,3 +157,11 @@
 "Searched Contacts for “%@”: %lld found" = "In Kontakten nach „%@“ gesucht: %lld gefunden";
 "No reply since yesterday" = "Seit gestern ohne Antwort";
 "No reply for %lld days" = "Seit %lld Tagen ohne Antwort";
+
+/* Something picked with @ that is gone */
+"This appointment is no longer there: it was deleted or moved to another day." = "Diesen Termin gibt es nicht mehr: Er wurde gelöscht oder auf einen anderen Tag verschoben.";
+"This appointment is still in your calendar, but it doesn’t begin in the period Pippa looked at." = "Dieser Termin steht noch in deinem Kalender, beginnt aber nicht in dem Zeitraum, in dem Pippa nachgesehen hat.";
+"This reminder is no longer there." = "Diese Erinnerung gibt es nicht mehr.";
+"This contact is no longer there." = "Diesen Kontakt gibt es nicht mehr.";
+"This page is no longer open. Safari shows something else at %@ now." = "Diese Seite ist nicht mehr offen. Safari zeigt unter %@ jetzt etwas anderes.";
+"This page is no longer open in Safari." = "Diese Seite ist in Safari nicht mehr offen.";

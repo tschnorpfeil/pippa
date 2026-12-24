@@ -14,6 +14,8 @@ import Foundation
 /// - `pippa-label-de`, `pippa-prompt-de`: the same in German, used when the UI is German (`prefersGerman`).
 /// - `pippa-suggest`: where the button appears, list of `brief` (letter), `text`, `tabelle` (table), `dokument` (document).
 /// - `pippa-draft: true`: the result is a draft to copy.
+/// - `pippa-needs`, `pippa-needs-de`: one line for the list behind "/": what the person gives it.
+/// - `pippa-uses`: what it cannot work without, list of `mac` (Pippa's readers) and `web` (the web search).
 public struct PippaSkill: Identifiable, Sendable, Hashable {
     public var name: String
     public var description: String
@@ -24,6 +26,11 @@ public struct PippaSkill: Identifiable, Sendable, Hashable {
     /// Result is a draft to copy ("Copy" button on the answer).
     public var writesDraft: Bool
     public var places: Set<Place>
+    /// What the person gives it ("Needs a letter or a mail"), in the UI language.
+    public var needs: String?
+    public var uses: Set<Use> = []
+
+    public enum Use: String, Sendable, Hashable { case mac, web }
 
     public var id: String { name }
 
@@ -53,8 +60,10 @@ public struct PippaSkill: Identifiable, Sendable, Hashable {
         let label = field("pippa-label", in: fields, german: german)
         let prompt = field("pippa-prompt", in: fields, german: german) ?? label ?? description
         let places = Set((fields["pippa-suggest"] ?? "").split(separator: ",").compactMap { Place(rawValue: $0.trimmingCharacters(in: .whitespaces)) })
+        let uses = Set((fields["pippa-uses"] ?? "").split(separator: ",").compactMap { Use(rawValue: $0.trimmingCharacters(in: .whitespaces)) })
         return PippaSkill(name: name, description: description, title: label, prompt: prompt,
-                          writesDraft: fields["pippa-draft"] == "true", places: label == nil ? [] : places)
+                          writesDraft: fields["pippa-draft"] == "true", places: label == nil ? [] : places,
+                          needs: field("pippa-needs", in: fields, german: german), uses: uses)
     }
 
     /// A header field in the UI language: `<key>-de` for German, otherwise (or if missing) `<key>`. Empty counts as missing.

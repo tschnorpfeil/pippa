@@ -94,6 +94,12 @@ final class EventKitBridge: @unchecked Sendable {
         return CalendarFetch(events: Array(events), total: found.count, calendars: calendars.map(\.title).sorted())
     }
 
+    /// Whether the calendars still have the event `read` gave this id.
+    func hasEvent(id: String) throws -> Bool {
+        guard access(.calendar) == .granted else { throw PippaError.accessDenied(Integration.calendar.appName) }
+        return store.event(withIdentifier: id) != nil || store.calendarItem(withIdentifier: id) is EKEvent
+    }
+
     /// Reminders not done, soonest first; with `dueBefore` only those due by then. Never asks for permissions.
     func openReminders(dueBefore: Date?, limit: Int) async throws -> HostFetch<ReminderItem> {
         guard access(.reminders) == .granted else { throw PippaError.accessDenied(Integration.reminders.appName) }
@@ -101,15 +107,22 @@ final class EventKitBridge: @unchecked Sendable {
         let predicate = s.predicateForIncompleteReminders(withDueDateStarting: nil, ending: dueBefore, calendars: nil)
         let all: [ReminderItem] = await withCheckedContinuation { done in
             s.fetchReminders(matching: predicate) { found in
-                done.resume(returning: (found ?? []).map { r in
-                    let parts = r.dueDateComponents
-                    let due = parts.flatMap { Calendar.autoupdatingCurrent.date(from: $0) }
-                    return ReminderItem(id: r.calendarItemIdentifier, title: r.title ?? "", list: r.calendar?.title ?? "", due: due, dueHasTime: parts?.hour != nil,
-                                        notes: r.notes.map { String($0.prefix(400)) }, priority: ReminderItem.priority(r.priority))
-                })
+                done.resume(returning: (found ?? []).map(Self.item))
             }
         }
         return HostFetch(items: Array(HostOrder.reminders(all).prefix(limit)), total: all.count)
+    }
+
+    /// Exactly this reminder, done or not; `nil`: it is no longer there.
+    func reminder(id: String) throws -> ReminderItem? {
+        guard access(.reminders) == .granted else { throw PippaError.accessDenied(Integration.reminders.appName) }
+        return (store.calendarItem(withIdentifier: id) as? EKReminder).map(Self.item)
+    }
+
+    private static func item(_ r: EKReminder) -> ReminderItem {
+        let parts = r.dueDateComponents
+        return ReminderItem(id: r.calendarItemIdentifier, title: r.title ?? "", list: r.calendar?.title ?? "", due: parts.flatMap { Calendar.autoupdatingCurrent.date(from: $0) },
+                            dueHasTime: parts?.hour != nil, notes: r.notes.map { String($0.prefix(400)) }, priority: ReminderItem.priority(r.priority), completed: r.isCompleted)
     }
 
     static func status(_ s: EKParticipantStatus) -> CalendarEvent.ParticipantStatus? {

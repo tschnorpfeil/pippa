@@ -108,10 +108,9 @@
 "no access" = "no access";
 "couldn’t be read" = "couldn’t be read";
 "stopped" = "stopped";
-"There’s no calendar called “%@” that Pippa can add to. Nothing was added." = "There’s no calendar called “%@” that Pippa can add to. Nothing was added.";
-"There’s no calendar called “%@”. Pippa can add to: %@. Nothing was added." = "There’s no calendar called “%@”. Pippa can add to: %@. Nothing was added.";
-"More than one calendar is called “%@”. Rename one in Calendar, then ask again. Nothing was added." = "More than one calendar is called “%@”. Rename one in Calendar, then ask again. Nothing was added.";
-"The calendar “%@” is read-only. Choose another calendar. Nothing was added." = "The calendar “%@” is read-only. Choose another calendar. Nothing was added.";
+"There’s no calendar with that name that Pippa can add to. Nothing was added." = "There’s no calendar with that name that Pippa can add to. Nothing was added.";
+"More than one calendar has that name. Rename one in Calendar, then ask again. Nothing was added." = "More than one calendar has that name. Rename one in Calendar, then ask again. Nothing was added.";
+"That calendar is read-only. Choose another calendar. Nothing was added." = "That calendar is read-only. Choose another calendar. Nothing was added.";
 "Pippa can only do this when you can confirm it." = "Pippa can only do this when you can confirm it.";
 "Pippa couldn’t confirm the change in %@ when she checked it. Please look there. She won’t repeat it." = "Pippa couldn’t confirm the change in %@ when she checked it. Please look there. She won’t repeat it.";
 
@@ -150,7 +149,6 @@
 "This note is locked in Notes, so Pippa can’t read it." = "This note is locked in Notes, so Pippa can’t read it.";
 "No tabs are open in Safari." = "No tabs are open in Safari.";
 "Safari tabs" = "Safari tabs";
-"That tab isn’t open in Safari. List the open tabs first and try again." = "That tab isn’t open in Safari. List the open tabs first and try again.";
 "To answer this, I need to search your contacts on this Mac – only when you ask, and I don’t change anything." = "To answer this, I need to search your contacts on this Mac – only when you ask, and I don’t change anything.";
 "Pippa may not read your contacts. To change that, open System Settings → Privacy & Security → Contacts and turn on Pippa." = "Pippa may not read your contacts. To change that, open System Settings → Privacy & Security → Contacts and turn on Pippa.";
 "Read Notes: “%@”" = "Read Notes: “%@”";
@@ -159,3 +157,11 @@
 "Searched Contacts for “%@”: %lld found" = "Searched Contacts for “%@”: %lld found";
 "No reply since yesterday" = "No reply since yesterday";
 "No reply for %lld days" = "No reply for %lld days";
+
+/* Something picked with @ that is gone */
+"This appointment is no longer there: it was deleted or moved to another day." = "This appointment is no longer there: it was deleted or moved to another day.";
+"This appointment is still in your calendar, but it doesn’t begin in the period Pippa looked at." = "This appointment is still in your calendar, but it doesn’t begin in the period Pippa looked at.";
+"This reminder is no longer there." = "This reminder is no longer there.";
+"This contact is no longer there." = "This contact is no longer there.";
+"This page is no longer open. Safari shows something else at %@ now." = "This page is no longer open. Safari shows something else at %@ now.";
+"This page is no longer open in Safari." = "This page is no longer open in Safari.";

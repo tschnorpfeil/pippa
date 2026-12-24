@@ -60,8 +60,12 @@ public struct ReminderItem: Sendable, Equatable {
     public var notes: String?
     /// "high", "medium" or "low" (EventKit 1–4, 5, 6–9); `nil` without priority.
     public var priority: String?
-    public init(id: String? = nil, title: String, list: String, due: Date? = nil, dueHasTime: Bool = false, notes: String? = nil, priority: String? = nil) {
+    /// Done since; only when one reminder was asked for by its id.
+    public var completed: Bool
+    public init(id: String? = nil, title: String, list: String, due: Date? = nil, dueHasTime: Bool = false, notes: String? = nil, priority: String? = nil,
+                completed: Bool = false) {
         self.id = id; self.title = title; self.list = list; self.due = due; self.dueHasTime = dueHasTime; self.notes = notes; self.priority = priority
+        self.completed = completed
     }
 
     /// EventKit's 0–9 scale as a word.
@@ -91,6 +95,8 @@ public protocol HostDataReading: Sendable {
     func searchMail(_ query: String, readStatus: MailReadStatus, limit: Int) async throws -> HostFetch<MailHeader>
     /// Reminders not done; with `dueBefore` only those due by then (those without a date are dropped).
     func openReminders(dueBefore: Date?, limit: Int) async throws -> HostFetch<ReminderItem>
+    /// Exactly the reminder with this id, done or not; `nil`: it is no longer there.
+    func reminder(id: String) async throws -> ReminderItem?
     /// May Pippa search Photos (automation)? `ask: true` shows the system prompt. Starts Photos invisibly if needed.
     func photosAccess(ask: Bool) async -> IntegrationAccess
     /// Photos' own search (objects, places, people, text) for `query`; newest first.
@@ -104,6 +110,10 @@ public protocol HostDataReading: Sendable {
 }
 
 extension HostDataReading {
+    public func reminder(id: String) async throws -> ReminderItem? {
+        try await openReminders(dueBefore: nil, limit: .max).items.first { $0.id == id }
+    }
+
     /// For readers that only know `unread`: read mails are every match minus the unread ones, so nothing is guessed.
     public func searchMail(_ query: String, readStatus: MailReadStatus, limit: Int) async throws -> HostFetch<MailHeader> {
         switch readStatus {
@@ -134,6 +144,10 @@ extension SystemIntegrations: HostDataReading {
     /// Own `EKEventStore` per read: after a fresh permission an old store sees nothing.
     public func openReminders(dueBefore: Date?, limit: Int) async throws -> HostFetch<ReminderItem> {
         try await EventKitBridge().openReminders(dueBefore: dueBefore, limit: limit)
+    }
+
+    public func reminder(id: String) async throws -> ReminderItem? {
+        try EventKitBridge().reminder(id: id)
     }
 }
 
