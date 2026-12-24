@@ -17,7 +17,8 @@ public enum CellValue: Equatable, Sendable {
 
     private static let currencies = ["€": "€", "EUR": "€", "$": "$", "USD": "$", "£": "£", "GBP": "£", "CHF": "CHF"]
 
-    /// `decimalComma`: how the column is written elsewhere (`decimalComma(of:)`), to read "1.234" or "1,234".
+    /// `decimalComma`: how the column's numbers of the same unit are written (`decimalComma(of:)`), to read "1.234" or
+    /// "1,234". When in doubt the cell stays text: a wrong number is worse than a text cell.
     public static func parse(_ raw: String, decimalComma: Bool? = nil) -> CellValue {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return .text(raw) }
@@ -49,6 +50,12 @@ public enum CellValue: Equatable, Sendable {
         // Leading zeros (postcodes, account parts) and long digit runs (IBAN, order numbers) are names, not amounts.
         if reading.whole.count > 1, reading.whole.hasPrefix("0") { return .text(raw) }
         if reading.whole.count + reading.fraction.count > 15 { return .text(raw) }
+        // "12.2026" is a month and a year, not an amount.
+        if reading.fraction.count >= 4, reading.whole != "0" { return .text(raw) }
+        // Spaces group digits in tax, phone and account numbers as much as in amounts: only a unit or decimals say
+        // which. The same for more groups than any everyday amount has.
+        if reading.grouped, currency == nil, !percent, reading.fraction.isEmpty,
+           body.contains(" ") || body.contains("'") || reading.whole.count > 9 { return .text(raw) }
         let joined = reading.whole + (reading.fraction.isEmpty ? "" : "." + reading.fraction)
         guard var value = Decimal(string: joined, locale: Locale(identifier: "en_US_POSIX")) else { return .text(raw) }
         if negative { value = -value }
@@ -58,17 +65,27 @@ public enum CellValue: Equatable, Sendable {
         return .number(value, .plain(decimals: decimals, grouped: reading.grouped))
     }
 
-    /// Whether the column's unambiguous values use a decimal comma (true) or point (false); `nil` when none says.
+    /// Whether these cells are written with a decimal comma (true) or point (false), judged only by cells that are a
+    /// number as a whole and read one way on their own; `nil` when none says, or they disagree.
     public static func decimalComma(of values: [String]) -> Bool? {
         var comma = false, point = false
         for value in values {
-            let body = value.filter { $0.isNumber || $0 == "." || $0 == "," }
-            let lastComma = body.lastIndex(of: ","), lastPoint = body.lastIndex(of: ".")
-            if let lastComma, let lastPoint { if lastComma > lastPoint { comma = true } else { point = true } }
-            else if let lastComma, body.filter({ $0 == "," }).count == 1, body.distance(from: lastComma, to: body.endIndex) != 4 { comma = true }
-            else if let lastPoint, body.filter({ $0 == "." }).count == 1, body.distance(from: lastPoint, to: body.endIndex) != 4 { point = true }
+            guard case .number(_, let style) = parse(value) else { continue }
+            let decimals: Int = switch style {
+            case .plain(let d, _), .percent(let d), .currency(_, let d, _): d
+            }
+            let marks = value.filter { $0 == "." || $0 == "," }
+            guard let last = marks.last else { continue }
+            // With decimals the last mark is the decimal one; without, the marks group thousands.
+            if (last == ",") == (decimals > 0) { comma = true } else { point = true }
         }
         return comma == point ? nil : comma
+    }
+
+    /// "%", a currency sign or "": how one column's cells are written only speaks for cells of the same unit.
+    static func unit(_ raw: String) -> String {
+        if raw.contains("%") { return "%" }
+        return currencies.first { raw.contains($0.key) }?.value ?? ""
     }
 
     private static func digits(_ body: String, decimalComma: Bool?) -> (whole: String, fraction: String, grouped: Bool)? {

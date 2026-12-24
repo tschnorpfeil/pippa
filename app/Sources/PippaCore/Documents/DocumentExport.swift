@@ -34,7 +34,7 @@ public enum DocumentExport {
         case .xlsx: return XLSXWriter.data(tables)
         case .pdf, .docx, .rtf:
             let markdown = tables.map { table in
-                func line(_ cells: [String]) -> String { "| " + cells.map { $0.replacingOccurrences(of: "|", with: "∣").replacingOccurrences(of: "\n", with: "<br>") }.joined(separator: " | ") + " |" }
+                func line(_ cells: [String]) -> String { "| " + cells.map { $0.replacingOccurrences(of: "|", with: "\\|").replacingOccurrences(of: "\n", with: "<br>") }.joined(separator: " | ") + " |" }
                 let head = table.header.isEmpty ? Array(repeating: "", count: table.columnCount) : table.header
                 return (table.title.map { "## \($0)\n\n" } ?? "") + ([line(head), line(Array(repeating: "---", count: head.count))] + table.rows.map(line)).joined(separator: "\n")
             }.joined(separator: "\n\n")
@@ -62,7 +62,9 @@ public enum DocumentExport {
             copy.mutableString.replaceOccurrences(of: "\n", with: "\u{2028}", options: [], range: NSRange(location: 0, length: copy.length))
             return copy
         }
+        var numbers = ListNumbers()
         for block in MarkdownBlock.parse(markdown) {
+            if case .list = block {} else { numbers.reset() }
             switch block {
             case .paragraph(let value): add(soft(PDFWriter.attributed(value, size: 11)), style())
             case .heading(let level, let value):
@@ -70,13 +72,15 @@ public enum DocumentExport {
                 add(PDFWriter.attributed(value, size: level <= 1 ? 17 : level == 2 ? 13 : 11.5, bold: true), heading)
             case .list(let items, let ordered):
                 let marker = NSTextList(markerFormat: ordered ? .decimal : .disc, options: 0)
-                for (index, item) in items.enumerated() {
+                for item in items {
+                    let number = ordered ? numbers.next(item) : 0
+                    if ordered, item == items.first { marker.startingItemNumber = number }
                     let indent = 24.0 * Double(min(item.indent, 3) + 1)
                     let paragraph = style(after: 3, indent: indent)
                     paragraph.firstLineHeadIndent = 0
                     paragraph.textLists = [marker]
                     paragraph.tabStops = [NSTextTab(textAlignment: .left, location: indent - 14), NSTextTab(textAlignment: .left, location: indent)]
-                    let text = NSMutableAttributedString(string: "\t" + (ordered ? "\(index + 1)." : "•") + "\t",
+                    let text = NSMutableAttributedString(string: "\t" + (ordered ? "\(number)." : "•") + "\t",
                                                          attributes: [.font: PDFWriter.font(11)])
                     text.append(PDFWriter.attributed(item.text, size: 11))
                     add(text, paragraph)
@@ -90,6 +94,8 @@ public enum DocumentExport {
                 let table = NSTextTable()
                 table.numberOfColumns = columns
                 table.collapsesBorders = true
+                // Once per column: asking again for every cell reads the whole table each time.
+                let numeric = (0..<columns).map { ColumnWidths.isNumberColumn(rows, $0) }
                 for (r, row) in ((header.isEmpty ? [] : [header]) + rows).enumerated() {
                     let head = r == 0 && !header.isEmpty
                     for c in 0..<columns {
@@ -99,7 +105,7 @@ public enum DocumentExport {
                         cell.setWidth(4, type: .absoluteValueType, for: .padding)
                         let paragraph = style(after: 0)
                         paragraph.textBlocks = [cell]
-                        paragraph.alignment = ColumnWidths.isNumberColumn(rows, c) ? .right : .left
+                        paragraph.alignment = numeric[c] ? .right : .left
                         add(soft(PDFWriter.attributed(c < row.count ? row[c] : "", size: 10, bold: head)), paragraph)
                     }
                 }
@@ -139,7 +145,7 @@ public enum DocumentExport {
     /// Reads the saved file back and checks that it holds what was asked for. Returns a short fact: pages or rows.
     public static func verify(_ url: URL, data: Data, format: DocumentFormat, markdown: String) throws -> (pages: Int?, rows: Int?) {
         guard (try? Data(contentsOf: url)) == data else { throw Failure.notVerified }
-        func letters(_ text: String) -> String { String(text.precomposedStringWithCanonicalMapping.lowercased().filter { $0.isLetter || $0.isNumber }) }
+        func letters(_ text: String) -> String { String(text.precomposedStringWithCompatibilityMapping.lowercased().filter { $0.isLetter || $0.isNumber }) }
         // Words to look for: the first plain words of the content.
         let expected: [String] = MarkdownBlock.parse(markdown).flatMap { block -> [String] in
             switch block {

@@ -25,6 +25,8 @@ public struct FileSearchCard: Codable, Sendable, Equatable {
     }
 
     public static let maxItems = 20
+    /// Found but not in the card: the tool lists only so many (and only as many as fit its result).
+    public var unlisted: Int { max(0, total - items.count) }
     /// Passages are read for the first of these only.
     static let maxPassages = 12
 

@@ -28,13 +28,32 @@ enum PDFWriter {
         return NSFont(name: name, size: size) ?? (bold ? .boldSystemFont(ofSize: size) : .systemFont(ofSize: size))
     }
 
-    static func attributed(_ markdown: String, size: Double, bold: Bool = false, color: NSColor? = nil) -> NSAttributedString {
+    private static let linkKey = NSAttributedString.Key("PippaLink")
+
+    /// `printed`: for the page, where a link whose words do not show its address gets it written behind them.
+    static func attributed(_ markdown: String, size: Double, bold: Bool = false, color: NSColor? = nil, printed: Bool = false) -> NSAttributedString {
         let out = NSMutableAttributedString()
-        for piece in InlineText.runs(markdown) {
+        let runs = InlineText.runs(markdown)
+        for (index, piece) in runs.enumerated() {
+            // No ligatures: "ffi" is found and copied as three letters.
             var attributes: [NSAttributedString.Key: Any] = [
-                .font: font(size, bold: bold || piece.bold, italic: piece.italic, mono: piece.code), .foregroundColor: color ?? ink]
-            if piece.link != nil { attributes[.foregroundColor] = NSColor(srgbRed: 0.04, green: 0.34, blue: 0.82, alpha: 1) }
+                .font: font(size, bold: bold || piece.bold, italic: piece.italic, mono: piece.code), .foregroundColor: color ?? ink, .ligature: 0]
+            guard let link = piece.link else { out.append(NSAttributedString(string: piece.text, attributes: attributes)); continue }
+            var plain = attributes
+            attributes[.foregroundColor] = NSColor(srgbRed: 0.04, green: 0.34, blue: 0.82, alpha: 1)
+            attributes[linkKey] = link
             out.append(NSAttributedString(string: piece.text, attributes: attributes))
+            // Once per link, after its last piece.
+            if printed, index + 1 == runs.count || runs[index + 1].link != link {
+                let words = runs[...index].reversed().prefix { $0.link == link }.reversed().map(\.text).joined().lowercased()
+                let address = link.scheme == "mailto" ? String(link.absoluteString.dropFirst(7)) : link.absoluteString
+                let host = link.host?.lowercased().replacingOccurrences(of: "www.", with: "")
+                let shown = words.contains(address.lowercased()) || (link.path.count <= 1 && host.map(words.contains) == true)
+                if !shown {
+                    plain[linkKey] = link
+                    out.append(NSAttributedString(string: " (\(address))", attributes: plain))
+                }
+            }
         }
         return out
     }
@@ -65,6 +84,13 @@ enum PDFWriter {
     private static func draw(_ line: Line, x: Double, top: Double, in context: CGContext) {
         context.textPosition = CGPoint(x: x, y: top - line.baseline)
         CTLineDraw(line.line, context)
+        // What can be clicked in a PDF is an annotation over the words, not their colour.
+        for run in CTLineGetGlyphRuns(line.line) as? [CTRun] ?? [] {
+            guard let link = (CTRunGetAttributes(run) as NSDictionary)[linkKey.rawValue] as? URL else { continue }
+            let width = CTRunGetTypographicBounds(run, CFRange(), nil, nil, nil)
+            let offset = CTLineGetOffsetForStringIndex(line.line, CTRunGetStringRange(run).location, nil)
+            context.setURL(link as CFURL, for: CGRect(x: x + Double(offset), y: top - line.height, width: width, height: line.height))
+        }
     }
 
     static func data(markdown: String, paper: PaperSize, title: String?) throws -> Data {
@@ -83,26 +109,24 @@ enum PDFWriter {
             }
         }
 
-        let blocks = MarkdownBlock.parse(markdown)
-        for block in blocks {
+        var numbers = ListNumbers()
+        for block in MarkdownBlock.parse(markdown) {
+            if case .list = block {} else { numbers.reset() }
             switch block {
-            case .paragraph(let value): text(attributed(value, size: body), before: 8)
+            case .paragraph(let value): text(attributed(value, size: body, printed: true), before: 8)
             case .heading(let level, let value):
                 let size = level <= 1 ? 17.0 : level == 2 ? 13.0 : 11.0
                 text(attributed(value, size: size, bold: true), before: level <= 1 ? 18 : 14, keeps: true, spacing: 1.18)
             case .list(let items, let ordered):
-                var counters: [Int: Int] = [:]
                 for (index, item) in items.enumerated() {
                     let level = min(item.indent, 3)
-                    counters = counters.filter { $0.key <= level }
-                    counters[level, default: 0] += 1
-                    let marker = ordered ? "\(counters[level]!)." : level == 0 ? "•" : "–"
+                    let marker = ordered ? "\(numbers.next(item))." : level == 0 ? "•" : "–"
                     let step = 18.0
-                    text(attributed(item.text, size: body), indent: step * Double(level + 1), before: index == 0 ? 8 : 3,
+                    text(attributed(item.text, size: body, printed: true), indent: step * Double(level + 1), before: index == 0 ? 8 : 3,
                          marker: NSAttributedString(string: marker, attributes: [.font: font(body), .foregroundColor: ink]),
                          markerIndent: step * Double(level) + 4)
                 }
-            case .quote(let value): text(attributed(value, size: body, color: quiet), indent: 14, before: 8, bar: true)
+            case .quote(let value): text(attributed(value, size: body, color: quiet, printed: true), indent: 14, before: 8, bar: true)
             case .code(let value):
                 text(NSAttributedString(string: value, attributes: [.font: font(body, mono: true), .foregroundColor: ink]), indent: 8, before: 8, spacing: 1.2)
             case .artifact(let artifact):
@@ -178,7 +202,7 @@ enum PDFWriter {
         let numeric = (0..<columns).map { ColumnWidths.isNumberColumn(rows, $0) }
         func row(_ cells: [String], head: Bool) -> [Piece] {
             let content = (0..<columns).map { c in
-                lines(attributed(c < cells.count ? cells[c] : "", size: size, bold: head), width: widths[c] - 2 * pad, spacing: 1.2)
+                lines(attributed(c < cells.count ? cells[c] : "", size: size, bold: head, printed: true), width: widths[c] - 2 * pad, spacing: 1.2)
             }
             // A row taller than a third of a page is cut into slices so it can cross pages; a normal row stays whole.
             let lineCount = max(1, content.map(\.count).max() ?? 1)

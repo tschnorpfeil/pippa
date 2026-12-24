@@ -7,7 +7,9 @@ public enum MarkdownBlock: Equatable, Sendable {
     public struct Item: Equatable, Sendable {
         public var text: String
         public var indent: Int
-        public init(text: String, indent: Int) { self.text = text; self.indent = indent }
+        /// An ordered item's number as written; `nil` for a bullet.
+        public var number: Int?
+        public init(text: String, indent: Int, number: Int? = nil) { self.text = text; self.indent = indent; self.number = number }
     }
 
     case paragraph(String)
@@ -64,6 +66,8 @@ struct MarkdownLineState: Sendable {
             return false
         case .table(let header, var rows):
             if line.hasPrefix("|") {
+                // Let go of the state's copy first, or every row copies the table.
+                mode = .text
                 rows.append(Self.cells(line))
                 mode = .table(header, rows)
                 return false
@@ -110,7 +114,7 @@ struct MarkdownLineState: Sendable {
         if let item = Self.numbered(line) {
             if !paragraph.isEmpty || (!items.isEmpty && !ordered) { flush(into: &blocks) }
             ordered = true
-            items.append(.init(text: String(item), indent: indent))
+            items.append(.init(text: String(item), indent: indent, number: Int(line.prefix { $0.isNumber })))
             return false
         }
         // A line right after a list item continues it.
@@ -177,9 +181,12 @@ struct MarkdownLineState: Sendable {
     }
 
     private static func cells(_ line: Substring) -> [String] {
-        var parts = line.split(separator: "|", omittingEmptySubsequences: false)
+        // "\|" is a pipe inside a cell, not the end of it.
+        let escaped = "\u{1A}"
+        let text = line.contains("\\|") ? Substring(line.replacingOccurrences(of: "\\|", with: escaped)) : line
+        var parts = text.split(separator: "|", omittingEmptySubsequences: false)
         if let first = parts.first, trimmed(first).isEmpty { parts.removeFirst() }
         if let last = parts.last, trimmed(last).isEmpty { parts.removeLast() }
-        return parts.map { String(trimmed($0)) }
+        return parts.map { trimmed($0).replacingOccurrences(of: escaped, with: "|") }
     }
 }

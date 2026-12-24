@@ -103,7 +103,7 @@ func runFilesChecks() async {
         guard let card = FileSearchCard(result: result)?.withPassages() else { return false }
         let focused = card.focused(on: "I found Zahnarzt Notiz.txt for you.")
         return card.words == ["zahnarzt", "rechnung"] && card.items[0].modified != nil && card.items[1].passage?.contains("Zahnarzt am Montag") == true
-            && focused.named == 1 && focused.items[0].url == notes && FileSearchCard(result: #"{"files":[],"query":"x"}"#) == nil
+            && card.unlisted == 0 && focused.named == 1 && focused.items[0].url == notes && FileSearchCard(result: #"{"files":[],"query":"x"}"#) == nil
     }
 
     // MARK: save_document through the tool, and Undo
@@ -130,7 +130,7 @@ func runFilesChecks() async {
         let gone = try await host.reminderJournal!.undoFile(run: turn.id, path: a.path, recipe: undo)
         let kept = try await host.reminderJournal!.undoFile(run: turn.id, path: b.path, recipe: undo)
         return !first.isError && a.url.lastPathComponent == "Brief.pdf" && b.url.lastPathComponent == "Brief 2.pdf" && (a.pages ?? 0) >= 1
-            && gone == .undone && kept == .changed && !fm.fileExists(atPath: a.path) && fm.fileExists(atPath: b.path)
+            && gone?.outcome == .undone && kept?.outcome == .changed && !fm.fileExists(atPath: a.path) && fm.fileExists(atPath: b.path)
             && [secret, hidden, library, noTable].allSatisfy { $0.isError && $0.card == nil }
             && !fm.fileExists(atPath: home.appendingPathComponent("Secret/x.pdf").path)
     }
@@ -150,6 +150,78 @@ func runFilesChecks() async {
         let outcome = try await journal.undoFile(run: run, path: file.path) { RunFileRecipes.recipe($0) }
         let restored = try String(contentsOf: file, encoding: .utf8)
         return rows.count == 1 && cards.count == 1 && cards[0].diff.added == 2 && cards[0].diff.removed == 1
-            && outcome == .undone && restored == "Milch\nBrot\n"
+            && outcome?.outcome == .undone && restored == "Milch\nBrot\n"
+    }
+
+    // MARK: Review of 3f8670f
+
+    func sheet(_ rows: [[String]]) -> String {
+        let data = XLSXWriter.data([DocumentTable(header: Array(repeating: "H", count: rows[0].count), rows: rows)])
+        return ZipReader(data)?.read("xl/worksheets/sheet1.xml").map { String(decoding: $0, as: UTF8.self) } ?? ""
+    }
+    check("review 2: digits in other cells never decide a decimal mark; an ambiguous column stays text") {
+        let section = sheet([["Miete (§ 4.2)", "1.234 €"]])
+        let time = sheet([["14.30 Uhr", "1.500 €"]])
+        let mixedKinds = sheet([["14.30"], ["1.500 €"]])
+        let otherColumn = sheet([["3,50 €", "1.234 €"]])
+        let sameColumn = sheet([["3,50 €"], ["1.234 €"]])
+        return [section, time, mixedKinds, otherColumn].allSatisfy { $0.contains("1.") && $0.contains("€</t>") }
+            && sameColumn.contains("<v>1234</v>")
+    }
+    check("review 3: month.year, spaced ID numbers and long decimals stay text; amounts stay numbers") {
+        ["12.2026", "12,2026", "12 345 678 901", "1 234 567", "12.345.678.901", "4 111"].allSatisfy { if case .text = CellValue.parse($0, decimalComma: true) { true } else { false } }
+            && ["1 234,50", "1 234 €", "1.234.567", "0,12345", "12,5"].allSatisfy { CellValue.parse($0, decimalComma: true).isNumber }
+    }
+    await checkAsync("review 4: an edit after the person's own save is not merged; Undo keeps their sentence") {
+        let journal = try Executor(baseDirectory: dir("files-journal-person"))
+        let file = folder.appendingPathComponent("Tagebuch.txt"), copy1 = folder.appendingPathComponent("p1"), copy2 = folder.appendingPathComponent("p2")
+        let run = UUID()
+        func change(_ copy: URL) throws -> String {
+            String(decoding: try JSONSerialization.data(withJSONObject: ["tool": "edit", "changes": [["kind": "restore", "file": file.path, "copy": copy.path]]]), as: UTF8.self)
+        }
+        write("eins\n", copy1); write("EINS\n", file)
+        try await journal.recordFileChanges(run: run, entry: change(copy1))
+        write("EINS\nmein Satz\n", file); write("EINS\nmein Satz\n", copy2); write("ZWEI\nmein Satz\n", file)
+        try await journal.recordFileChanges(run: run, entry: change(copy2))
+        _ = try await journal.undoFile(run: run, path: file.path) { RunFileRecipes.recipe($0) }
+        let now = try String(contentsOf: file, encoding: .utf8)
+        return now.contains("mein Satz")
+    }
+    let numbered = "1. eins\n\n2. zwei\n   - dabei\n3. drei\n\n7. sieben"
+    check("review 6: numbered lists keep their numbers across blank lines and sub-bullets") {
+        let pdf = PDFDocument(data: try DocumentExport.data(markdown: numbered, format: .pdf, paper: .a4))?.string ?? ""
+        let docx = ZipReader(try DocumentExport.data(markdown: numbered, format: .docx, paper: .a4))?.read("word/numbering.xml").map { String(decoding: $0, as: UTF8.self) } ?? ""
+        let lazy = PDFDocument(data: try DocumentExport.data(markdown: "1. a\n\n1. b\n1. c", format: .pdf, paper: .a4))?.string ?? ""
+        return ["1. eins", "2. zwei", "3. drei", "7. sieben"].allSatisfy(pdf.contains) && ["1. a", "2. b", "3. c"].allSatisfy(lazy.contains)
+            && docx.contains("<w:startOverride w:val=\"7\"/>") && !docx.contains("<w:num w:numId=\"4\">")
+    }
+    check("review 7: 1,000 table rows write quickly in every format") {
+        let big = "| Datum | Zweck | Betrag |\n|---|---|---|\n" + (1...1000).map { "| 2026-03-01 | Abschlag \($0) | \($0),50 € |" }.joined(separator: "\n")
+        var slow = false
+        for format in DocumentFormat.allCases {
+            let start = Date()
+            _ = try DocumentExport.data(markdown: big, format: format, paper: .a4)
+            let seconds = Date().timeIntervalSince(start)
+            if ProcessInfo.processInfo.environment["PIPPA_TIMES"] != nil { print(String(format: "  %@: %.3f s", format.rawValue, seconds)) }
+            // Debug builds are several times slower than the release target of 1 s.
+            if seconds > 4 { slow = true }
+        }
+        return !slow
+    }
+    check("review 10: what a search found but the card cannot list is counted") {
+        FileSearchCard(result: #"{"query":"x","total":9,"files":[{"path":"/tmp/a.txt"},{"path":"/tmp/b.txt"}]}"#)?.unlisted == 7
+    }
+    check("review 9: PDF links are live and their address prints; an escaped pipe stays in its cell; ligatures read back") {
+        let links = try DocumentExport.data(markdown: "Zum [Antrag](https://example.org/antrag) oder [example.org](https://example.org).", format: .pdf, paper: .a4)
+        let page = PDFDocument(data: links)?.page(at: 0)
+        let targets = (page?.annotations ?? []).compactMap { ($0.action as? PDFActionURL)?.url?.absoluteString ?? $0.url?.absoluteString }
+        let text = page?.string ?? ""
+        let table = DocumentTable.tables(in: "| A | B |\n|---|---|\n| x \\| y | z |")
+        let ligatures = "Offline-Kontaktprofil Grafik affin"
+        let data = try DocumentExport.data(markdown: ligatures, format: .pdf, paper: .a4)
+        let url = try DocumentExport.save(data, name: "Ligaturen.pdf", in: folder)
+        _ = try DocumentExport.verify(url, data: data, format: .pdf, markdown: ligatures)
+        return targets.contains("https://example.org/antrag") && text.contains("Antrag (https://example.org/antrag)") && !text.contains("example.org (https")
+            && table.first?.rows == [["x | y", "z"]]
     }
 }

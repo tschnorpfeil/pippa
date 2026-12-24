@@ -5,19 +5,29 @@ import Foundation
 enum DOCXWriter {
     static func data(markdown: String, paper: PaperSize) -> Data {
         var body = ""
-        var orderedLists = 0
+        // One numbering instance per unbroken count; a new one where the numbers jump.
+        var starts: [(level: Int, number: Int)] = []
+        var numbers = ListNumbers()
+        var counting: [Int: (id: Int, shown: Int)] = [:]
         var links: [URL] = []
         for block in MarkdownBlock.parse(markdown) {
+            if case .list = block {} else { numbers.reset(); counting = [:] }
             switch block {
             case .paragraph(let text): body += paragraph(text, links: &links)
             case .heading(let level, let text): body += paragraph(text, style: "Heading\(min(level, 3))", links: &links)
             case .list(let items, let ordered):
-                // Every ordered list starts at 1 again: its own numbering instance.
-                if ordered { orderedLists += 1 }
-                let id = ordered ? 1 + orderedLists : 1
                 for item in items {
+                    let level = min(item.indent, 2)
+                    var id = 1
+                    if ordered {
+                        let shown = numbers.next(item)
+                        if let current = counting[level], current.shown + 1 == shown { id = current.id }
+                        else { starts.append((level, shown)); id = 1 + starts.count }
+                        counting = counting.filter { $0.key < level }
+                        counting[level] = (id, shown)
+                    }
                     body += paragraph(item.text, style: "ListParagraph",
-                                      extra: "<w:numPr><w:ilvl w:val=\"\(min(item.indent, 2))\"/><w:numId w:val=\"\(id)\"/></w:numPr>", links: &links)
+                                      extra: "<w:numPr><w:ilvl w:val=\"\(level)\"/><w:numId w:val=\"\(id)\"/></w:numPr>", links: &links)
                 }
             case .quote(let text): body += paragraph(text, style: "Quote", links: &links)
             case .code(let code): body += "<w:p><w:pPr><w:pStyle w:val=\"Code\"/></w:pPr>\(run(code, font: "Menlo"))</w:p>"
@@ -46,7 +56,7 @@ enum DOCXWriter {
         return ZipWriter.archive([
             ("[Content_Types].xml", Data(types.utf8)), ("_rels/.rels", Data(rootRelations.utf8)),
             ("word/document.xml", Data(document.utf8)), ("word/styles.xml", Data(styles.utf8)),
-            ("word/numbering.xml", Data(numbering(orderedLists).utf8)), ("word/_rels/document.xml.rels", Data(relations.utf8)),
+            ("word/numbering.xml", Data(numbering(starts).utf8)), ("word/_rels/document.xml.rels", Data(relations.utf8)),
         ])
     }
 
@@ -125,7 +135,7 @@ enum DOCXWriter {
             + "</w:styles>"
     }
 
-    private static func numbering(_ ordered: Int) -> String {
+    private static func numbering(_ starts: [(level: Int, number: Int)]) -> String {
         func abstract(_ id: Int, _ format: (Int) -> (String, String)) -> String {
             "<w:abstractNum w:abstractNumId=\"\(id)\">" + (0..<3).map { level in
                 let (kind, text) = format(level)
@@ -137,8 +147,8 @@ enum DOCXWriter {
         xml += abstract(0) { ("bullet", ["•", "–", "•"][$0]) }
         xml += abstract(1) { (["decimal", "lowerLetter", "lowerRoman"][$0], "%\($0 + 1).") }
         xml += "<w:num w:numId=\"1\"><w:abstractNumId w:val=\"0\"/></w:num>"
-        for index in 0..<ordered {
-            xml += "<w:num w:numId=\"\(index + 2)\"><w:abstractNumId w:val=\"1\"/><w:lvlOverride w:ilvl=\"0\"><w:startOverride w:val=\"1\"/></w:lvlOverride></w:num>"
+        for (index, start) in starts.enumerated() {
+            xml += "<w:num w:numId=\"\(index + 2)\"><w:abstractNumId w:val=\"1\"/><w:lvlOverride w:ilvl=\"\(start.level)\"><w:startOverride w:val=\"\(start.number)\"/></w:lvlOverride></w:num>"
         }
         return xml + "</w:numbering>"
     }

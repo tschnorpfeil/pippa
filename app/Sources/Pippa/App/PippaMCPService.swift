@@ -262,7 +262,9 @@ enum PippaMCPService {
         await fileChanges?.value
         let host = currentHost
         do {
-            return switch try await journal.undoFile(run: run, path: path, recipe: { host.runUndoRecipe($0) }) {
+            let found = try await journal.undoFile(run: run, path: path, recipe: { host.runUndoRecipe($0) })
+            if found?.partly == true { return "partly" }
+            return switch found?.outcome {
             case .undone?, .gone?: "removed"
             case .changed?: "changed"
             case nil: nil

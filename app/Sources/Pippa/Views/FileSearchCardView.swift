@@ -32,6 +32,13 @@ struct FileSearchCardView: View {
         .focusable()
         .focused($focused)
         .focusEffectDisabled()
+        // The card's own focus ring: the system's would not follow its corners.
+        .overlay {
+            if focused {
+                RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Theme.accent, lineWidth: 2)
+                    .allowsHitTesting(false)
+            }
+        }
         .onKeyPress(.upArrow) { move(-1) }
         .onKeyPress(.downArrow) { move(1) }
         .onKeyPress(.space) { preview(selectedState.wrappedValue); return .handled }
@@ -51,6 +58,7 @@ struct FileSearchCardView: View {
                     NativeFileThumbnail(url: item.url, size: CGSize(width: 34, height: 42))
                 }
                 .buttonStyle(.plain).help(T("Quick Look", table: "Files"))
+                .accessibilityLabel(T("Quick Look: %@", table: "Files", item.url.lastPathComponent))
                 VStack(alignment: .leading, spacing: Space.xxs) {
                     Text(verbatim: item.url.lastPathComponent)
                         .font(Typo.callout.weight(.medium)).foregroundStyle(Theme.ink).lineLimit(1).truncationMode(.middle)
@@ -93,7 +101,10 @@ struct FileSearchCardView: View {
 
     @ViewBuilder private var footer: some View {
         HStack {
-            Text(T("Found on this Mac", table: "Files")).font(Typo.caption).foregroundStyle(Theme.ink3)
+            Text(card.unlisted == 0 ? T("Found on this Mac", table: "Files")
+                 : card.unlisted == 1 ? T("Found on this Mac · 1 more not listed", table: "Files")
+                 : T("Found on this Mac · %lld more not listed", table: "Files", card.unlisted))
+                .font(Typo.caption).foregroundStyle(Theme.ink3)
             Spacer(minLength: Space.m)
             if card.items.count > shown.count {
                 ActionPill(title: T("Show %lld more", table: "Files", card.items.count - shown.count)) {

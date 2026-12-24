@@ -21,8 +21,11 @@ public enum XLSXWriter {
         var sheets: [String] = []
         for table in tables {
             let columns = table.columnCount
-            let comma = (0..<columns).map { column in CellValue.decimalComma(of: table.rows.compactMap { column < $0.count ? $0[column] : nil }) }
-                .map { $0 ?? CellValue.decimalComma(of: table.rows.flatMap { $0 }) }
+            // How each column writes its numbers, per unit: nothing outside the column or the unit decides.
+            let comma: [[String: Bool]] = (0..<columns).map { column in
+                Dictionary(grouping: table.rows.compactMap { column < $0.count ? $0[column] : nil }, by: CellValue.unit)
+                    .compactMapValues(CellValue.decimalComma(of:))
+            }
             var widths = [Int](repeating: 8, count: columns)
             var xml: [String] = []
             let header = table.header.isEmpty ? [] : [table.header]
@@ -32,7 +35,7 @@ public enum XLSXWriter {
                     widths[c] = max(widths[c], min(60, (raw.split(separator: "\n").map(\.count).max() ?? 0) + 3))
                     let at = reference(column: c, row: r)
                     let isHeader = r < header.count
-                    switch isHeader ? .text(raw) : CellValue.parse(raw, decimalComma: comma[c]) {
+                    switch isHeader ? .text(raw) : CellValue.parse(raw, decimalComma: comma[c][CellValue.unit(raw)]) {
                     case .text(let text):
                         if text.isEmpty { continue }
                         cells += "<c r=\"\(at)\" t=\"inlineStr\"\(isHeader ? " s=\"1\"" : "")><is><t xml:space=\"preserve\">\(ZipWriter.escape(String(text.prefix(32_767))))</t></is></c>"

@@ -30,3 +30,7 @@
 "Change undone" = "Change undone";
 "Not undone: it was changed since, so it stays." = "Not undone: it was changed since, so it stays.";
 "Not undone: that didn’t work." = "Not undone: that didn’t work.";
+"Last change undone. An earlier one stays, because you saved the file in between." = "Last change undone. An earlier one stays, because you saved the file in between.";
+"Found on this Mac · 1 more not listed" = "Found on this Mac · 1 more not listed";
+"Found on this Mac · %lld more not listed" = "Found on this Mac · %lld more not listed";
+"Quick Look: %@" = "Quick Look: %@";

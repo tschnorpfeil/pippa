@@ -22,14 +22,15 @@ public struct FileChangeCard: Codable, Sendable, Equatable {
     /// Cards for the changed text files of one answer's journal rows, one per file.
     public static func cards(run: UUID, rows: [RunAction]) -> [FileChangeCard] {
         var seen = Set<String>()
-        return rows.compactMap { row -> FileChangeCard? in
+        // The newest row of a file: what Undo takes back first.
+        return rows.reversed().compactMap { row -> FileChangeCard? in
             guard row.object.kind == "file.restore", row.state == .done, let path = row.object.fields["path"], let copy = row.object.fields["copy"],
                   seen.insert(path).inserted,
                   let before = text(copy), let after = text(path) else { return nil }
             let diff = LineDiff(before: before, after: after)
             guard diff.added + diff.removed > 0 else { return nil }
             return FileChangeCard(run: run, path: path, folder: FolderWords.folder(of: URL(fileURLWithPath: path)), diff: diff)
-        }
+        }.reversed()
     }
 
     private static func text(_ path: String) -> String? {

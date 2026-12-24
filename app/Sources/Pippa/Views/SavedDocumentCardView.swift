@@ -82,6 +82,7 @@ struct FileCardActions: View {
         switch undo {
         case "removed": preview ? T("Moved to the Trash", table: "Files") : T("Change undone", table: "Files")
         case "changed": T("Not undone: it was changed since, so it stays.", table: "Files")
+        case "partly": T("Last change undone. An earlier one stays, because you saved the file in between.", table: "Files")
         case "failed": T("Not undone: that didn’t work.", table: "Files")
         default: nil
         }

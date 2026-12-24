@@ -45,7 +45,7 @@ extension ChatModel {
             // Each object's outcome as its own receipt row says it.
             var outcomes: [String: String] = [:]
             for row in report?.undone ?? [] { if let key = row.object.key { outcomes[key] = row.note == "gone" ? "gone" : "removed" } }
-            for row in report?.left ?? [] { if let key = row.object.key { outcomes[key] = "changed" } }
+            for row in report?.left ?? [] { if let key = row.object.key { outcomes[key] = outcomes[key] == "removed" ? "partly" : "changed" } }
             for row in report?.failed ?? [] { if let key = row.object.key { outcomes[key] = "failed" } }
             update(messageID, in: id) { message in
                 // No rows any more (pruned after 30 days): nothing left to undo.
