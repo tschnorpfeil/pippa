@@ -558,23 +558,12 @@ struct Composer: View {
     }
 }
 
-/// The ring around Stop: an accent arc that turns once every 1.4 s, with Reduce Motion a still one. It reads the time
-/// from a timeline instead of starting a repeating animation, which would carry over into the layout of the
-/// conversation that appears with it.
+/// The ring around Stop: an accent arc that turns once every 1.4 s, with Reduce Motion a still one.
 private struct StopRing: View {
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: Theme.reduceMotion)) { context in
-            let turn = Theme.reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.4) / 1.4
-            ZStack {
-                Circle().stroke(Theme.accent.opacity(0.22), lineWidth: 1.5)
-                Circle().trim(from: 0, to: 0.3)
-                    .stroke(Theme.accent, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
-                    .rotationEffect(.degrees(turn * 360 - 90))
-            }
-        }
-        .frame(width: 37, height: 37)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+        SpinRing(size: 37, lineWidth: 1.5, arc: 0.3, turn: 1.4)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 

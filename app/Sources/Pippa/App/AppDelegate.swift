@@ -189,7 +189,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             edit(T("Copy", table: "App"), #selector(NSText.copy(_:)), "c"),
             PasteAction.menuItem(),
             edit(T("Select All", table: "App"), #selector(NSText.selectAll(_:)), "a"),
-        ] + AppCommands.menu(.edit))
+        ] + AnswerTextView.menuItems() + AppCommands.menu(.edit))
         submenu(T("View", table: "Composer"), AppCommands.menu(.view))
         submenu(T("Window", table: "App"), [
             MenuAction.item(T("Show Pippa", table: "App")) { ChatWindow.shared.show() },

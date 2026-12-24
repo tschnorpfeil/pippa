@@ -192,7 +192,7 @@ extension BrowserChecks {
         // The key that takes the page is no yes; the next one is their own.
         group {
             let w = world("hand")
-            await w.open(site + "/trap/late?hand")
+            await w.open(site + "/trap/soon?hand")
             w.allowClicks()
             let step = Task { @MainActor in await w.click("Preise") }
             _ = await until { await (w.script("document.getElementById('out').textContent") as? String)?.isEmpty == false }

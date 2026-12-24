@@ -161,7 +161,8 @@ enum BrowserLabPages {
         let act = [
             "post": "document.getElementById('f').submit()",
             "submit": "document.getElementById('g').requestSubmit()",
-            "late": "document.getElementById('out').textContent = 'Preise ab 3 Euro'; setTimeout(() => fetch('/spaeter' + location.search, { method: 'POST' }), 700)",
+            "soon": "document.getElementById('out').textContent = 'Preise ab 3 Euro'; setTimeout(() => fetch('/spaeter' + location.search, { method: 'POST' }), 700)",
+            "late": "setTimeout(() => fetch('/spaeter' + location.search, { method: 'POST' }), 700)",
             "formlate": "document.getElementById('out').textContent = 'Preise ab 3 Euro'; setTimeout(() => document.getElementById('f').submit(), 900)",
             "awaylate": "document.getElementById('out').textContent = 'Preise ab 3 Euro'; setTimeout(() => { location.href = 'http://other.example.net/spaeter' }, 1500)",
             "opener": "opener.postMessage('go', '*'); setTimeout(() => { location.href = '/early' }, 50)",

@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// What Pippa did on the way to the answer, as one row. While she works: her mark, what she is doing right now (with a
-/// light sweeping across it) and the seconds. Afterwards: "Worked for 18 s · 3 steps". A click opens the steps and her thinking.
+/// What Pippa did on the way to the answer, as one row that keeps its height from the first moment to the last. While
+/// she works: her mark, what she is doing right now (with a light sweeping across it), the seconds, and what she has
+/// read so far. Afterwards: "Read 3 files and 1 mail · 24 s". A click opens the steps and her thinking.
 struct WorkView: View {
     var message: ChatMessage
     var live: Bool
@@ -43,7 +44,7 @@ struct WorkView: View {
             VStack(alignment: .leading, spacing: 0) {
                 if open {
                     VStack(alignment: .leading, spacing: 0) {
-                        ForEach(message.steps) { step in stepRow(step) }
+                        ForEach(WorkSummary.groups(message.steps)) { group in stepRow(group) }
                         if let thinking {
                             VStack(alignment: .leading, spacing: Space.xs) {
                                 Button {
@@ -102,16 +103,16 @@ struct WorkView: View {
             if live {
                 ZStack {
                     if writing && !showsStarting && message.steps.allSatisfy(\.done) {
-                        Scribble(size: 16, color: Theme.accent).transition(.opacity)
+                        Scribble(size: 16, color: Theme.accent, moves: false).transition(.opacity)
                     } else {
                         PippaMark(size: 16, state: .arbeitet).transition(.opacity)
                     }
                 }
                 .frame(width: 16, height: 16)
                 .animation(Theme.quick, value: writing)
-                Text(nowLabel).foregroundStyle(Theme.ink2).lineLimit(1).truncationMode(.middle)
+                Text(nowLabel).foregroundStyle(writing ? Theme.ink2 : Theme.ink).lineLimit(1).truncationMode(.middle)
                     .help(nowLabel)
-                    .shimmers(waiting == nil)
+                    .shimmers(waiting == nil && !writing)
                     .contentTransition(.opacity)
                     .animation(Theme.quick, value: nowLabel)
                 if let started, waiting == nil {
@@ -119,13 +120,13 @@ struct WorkView: View {
                         let seconds = Int(context.date.timeIntervalSince(started))
                         if seconds >= 4 {
                             Text(T("%lld s", table: "App", seconds)).monospacedDigit().foregroundStyle(Theme.ink3)
-                                .contentTransition(.numericText(countsDown: false))
-                                .animation(Theme.quick, value: seconds)
                         }
                     }
+                    .fixedSize()
                 }
+                if let sources = message.sources, !sources.isEmpty { FoundSources(sources: sources) }
             } else {
-                Text(summary).foregroundStyle(hoverState.wrappedValue ? Theme.ink2 : Theme.ink3).lineLimit(1)
+                Text(WorkSummary.text(message)).foregroundStyle(hoverState.wrappedValue ? Theme.ink2 : Theme.ink3).lineLimit(1)
                     .monospacedDigit()
                 if message.steps.contains(where: \.failed) {
                     Image(systemName: "exclamationmark.circle.fill").font(Typo.caption).foregroundStyle(Theme.need)
@@ -163,29 +164,34 @@ struct WorkView: View {
         }
     }
 
-    private func stepRow(_ step: ChatStep) -> some View {
+    private func stepRow(_ group: WorkSummary.Group) -> some View {
         HStack(alignment: .top, spacing: Space.m) {
             Group {
-                if !step.done && live { SpinRing(size: 11, lineWidth: 1.5) }
-                else if step.failed { Image(systemName: "exclamationmark").font(Typo.caption.weight(.bold)).foregroundStyle(Theme.need) }
+                if !group.done && live { SpinRing(size: 11, lineWidth: 1.5) }
+                else if group.failed { Image(systemName: "exclamationmark").font(Typo.caption.weight(.bold)).foregroundStyle(Theme.need) }
                 else { Image(systemName: "checkmark").font(Typo.caption.weight(.semibold)).foregroundStyle(Theme.ink3) }
             }
             .frame(width: 14, height: 14)
             .padding(.top, 2)
             .contentTransition(.symbolEffect(.replace))
-            Text(step.label)
-                .foregroundStyle(step.done || !live ? Theme.ink3 : Theme.ink2)
+            .accessibilityLabel(!group.done && live ? T("Running", table: "Answers") : group.failed ? T("Did not work", table: "Answers") : T("Done", table: "Answers"))
+            Text(group.label)
+                .foregroundStyle(group.done || !live ? Theme.ink3 : Theme.ink)
                 .fixedSize(horizontal: false, vertical: true)
+            if group.steps.count > 1 {
+                Text(verbatim: "\(group.steps.count)×").monospacedDigit().foregroundStyle(Theme.ink3).fixedSize()
+            }
             // Where the time goes: the running step counts up, a finished one of a second or more says how long it took.
-            if !step.done && live, let started = step.started {
+            if !group.done && live, let started = group.steps.last?.started {
                 ElapsedSeconds(since: started).foregroundStyle(Theme.ink3)
-            } else if let duration = step.duration, duration >= 1 {
-                Text(Self.time(duration)).monospacedDigit().foregroundStyle(Theme.ink3.opacity(0.75)).fixedSize()
+            } else if let duration = group.duration, duration >= 1 {
+                Text(Self.time(duration)).monospacedDigit().foregroundStyle(Theme.ink3).fixedSize()
             }
         }
         .font(Typo.footnote)
         .padding(.vertical, 3)
         .frame(minHeight: 24, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 
     /// What she is doing right now: the running step, the AI starting, words coming in, else thinking. With the steps
@@ -197,31 +203,44 @@ struct WorkView: View {
         return writing ? T("Writing…", table: "App") : T("Thinking…", table: "App")
     }
 
-    private var summary: String {
-        if message.stopped == true { return T("Stopped", table: "App") }
-        let count = message.steps.count
-        guard let duration = message.duration else {
-            if count == 0 { return T("Thought it through", table: "App") }
-            return count == 1 ? T("1 step", table: "App") : T("%lld steps", table: "App", count)
-        }
-        let time = Self.time(duration)
-        switch count {
-        case 0: return T("Thought for %@", table: "App", time)
-        case 1: return T("Worked for %@ · 1 step", table: "App", time)
-        default: return T("Worked for %@ · %lld steps", table: "App", time, count)
-        }
-    }
-
     /// "18 s", "2 min 5 s".
-    static func time(_ duration: TimeInterval) -> String {
+    nonisolated static func time(_ duration: TimeInterval) -> String {
         let seconds = max(1, Int(duration.rounded()))
         if seconds < 60 { return T("%lld s", table: "App", seconds) }
         return T("%lld min %lld s", table: "App", seconds / 60, seconds % 60)
     }
 }
 
+/// What she has read so far, one small sign after the other as she finds it; under the finished answer the same sources
+/// have their names (`SourceChips`).
+private struct FoundSources: View {
+    var sources: [ChatSource]
+    private static let shown = 5
+
+    var body: some View {
+        HStack(spacing: -4) {
+            ForEach(sources.suffix(Self.shown), id: \.self) { source in
+                Image(systemName: SourceChips.symbol(source.kind))
+                    .font(.system(size: 9, weight: .medium)).foregroundStyle(Theme.ink2)
+                    .frame(width: 18, height: 18)
+                    .background(Theme.chatCard, in: Circle())
+                    .overlay { Circle().strokeBorder(Theme.hairlineLifted, lineWidth: 1) }
+                    .transition(Theme.reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.6)))
+            }
+            if sources.count > Self.shown {
+                Text(verbatim: "+\(sources.count - Self.shown)").font(Typo.caption).monospacedDigit().foregroundStyle(Theme.ink3).padding(.leading, Space.m)
+            }
+        }
+        .fixedSize()
+        .animation(Theme.arrive, value: sources.count)
+        .help(sources.map(\.name).joined(separator: "\n"))
+        .accessibilityElement()
+        .accessibilityLabel(T("Read %@", table: "Answers", sources.map(\.name).joined(separator: ", ")))
+    }
+}
+
 /// Seconds since `since` ("8 s", "1 min 5 s"), ticking once a second; nothing in the first second, so quick steps stay
-/// quiet. The caller sets font and colour.
+/// quiet. The digits change without rolling: that drew the window sixty times a second. The caller sets font and colour.
 struct ElapsedSeconds: View {
     var since: Date
 
@@ -231,8 +250,6 @@ struct ElapsedSeconds: View {
             if seconds >= 1 {
                 Text(WorkView.time(seconds))
                     .monospacedDigit()
-                    .contentTransition(.numericText(countsDown: false))
-                    .animation(Theme.stream, value: Int(seconds))
             }
         }
         .fixedSize()

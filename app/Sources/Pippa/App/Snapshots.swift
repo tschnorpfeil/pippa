@@ -122,6 +122,8 @@ enum Snapshots {
     static func reset() {
         let chat = ChatModel.shared
         Approvals.shared.cancelAll()
+        ReadAloud.shared.stop()
+        AnswerSelectionBar.shared.hide()
         chat.showSample([], current: nil, answering: false)
         chat.composer = ShareComposer()
         chat.frontApp = nil

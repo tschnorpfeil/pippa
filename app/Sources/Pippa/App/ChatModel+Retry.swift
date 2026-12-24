@@ -4,46 +4,24 @@ import PippaCore
 
 /// Retry, rate-limit continuation and plain-language model errors for `ChatModel`.
 extension ChatModel {
-    /// The last answer failed: ask the same question again.
-    /// An approved question is never sent again as it was: it goes back through the review (no replay).
+    /// Asks the last question again: an edit of it with the same words (`ChatModel+Edit`), so the old turn comes back when
+    /// nothing comes of the new one. One that was checked for an online AI goes through the review again (no replay).
     /// What the person made of the answer goes with it: that is asked first, unless `confirmed`.
     func retry(in conversationID: String? = nil, confirmed: Bool = false) {
-        let targetID = conversationID ?? currentID
-        guard !isAnswering, review == nil, let id = targetID else { return }
-        if currentID != id {
-            guard conversations.contains(where: { $0.id == id }) else { return }
-            select(id)
-        }
-        // Selection can park an unsent draft at the top, shifting every index.
-        guard let index = conversations.firstIndex(where: { $0.id == id }) else { return }
-        let messages = conversations[index].messages
-        guard messages.count >= 2, messages[messages.count - 1].role == .assistant, messages[messages.count - 2].role == .user else { return }
-        if !confirmed, asksBeforeRetry(messages[messages.count - 1], in: id) { return }
-        let question = messages[messages.count - 2]
-        let files = question.files.map { URL(fileURLWithPath: $0) }
-        let original = ShareComposer(text: question.text, files: files, context: question.along ?? QuestionContext())
-        if question.shared != nil, let route = reviewRoute {
-            // Back through the review, with the edits of the one that failed when it is parked here. The composer keeps
-            // whatever was typed since.
-            conversations[index].removeTurnForRetry()
-            save(id)
-            let parked = desk.parked(in: id, handoff: route.handoff) != nil
-            startReview(route.destination, handoff: route.handoff, composer: original, explicit: parked)
-            return
-        }
-        guard question.shared == nil else {
+        guard !isAnswering, review == nil, let id = conversationID ?? currentID, conversations.contains(where: { $0.id == id }) else { return }
+        if currentID != id { select(id) }
+        guard let turn = current?.messages.suffix(2), let question = turn.first, question.role == .user, let answer = turn.last, answer.role == .assistant else { return }
+        if !confirmed, asksBeforeRetry(answer, in: id) { return }
+        let again = Self.composer(of: question), settings = SettingsModel.shared.inferenceSettings
+        if question.shared != nil {
+            if let route = reviewRoute { startReview(route.destination, handoff: route.handoff, composer: again) }
             // No online AI to check it for any more: the words go back into an empty composer, nothing is sent.
-            if composer.isEmpty { composer = original }
-            return
+            else if composer.isEmpty { edit(question) }
+        } else if let quote = question.selection, !settings.isRestrictedOnline(ShareDestination.active(settings)) {
+            ask(question.text, about: quote, files: again.files, in: id, replacing: question.id)
+        } else {
+            submit(again)
         }
-        if let quote = question.selection {
-            conversations[index].removeTurnForRetry()
-            ask(question.text, about: quote, files: files, in: id)
-            return
-        }
-        guard !original.isEmpty else { return }
-        conversations[index].removeTurnForRetry()
-        submit(original)
     }
 
     /// Pi waits before it tries again: how long, and whether the online AI said "too many requests".

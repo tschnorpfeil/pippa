@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import PiRPC
 import PippaCore
 import SwiftUI
@@ -588,7 +589,7 @@ struct IslandPanelView: View {
     @ViewBuilder private func nextSteps(_ message: ChatMessage, in conversation: String) -> some View {
         let steps = IslandNextSteps.steps(for: message, in: conversation)
         if !steps.isEmpty {
-            IslandFlow { ForEach(steps, id: \.self) { step in IslandQuickPill(title: step) { island.sendQuickPrompt(step) } } }
+            IslandFlow { ForEach(steps) { step in IslandQuickPill(symbol: step.symbol, title: step.title) { island.take(step) } } }
         }
     }
 
@@ -845,7 +846,7 @@ struct IslandPanelView: View {
                             // Since the last step ended (or the question went out): thinking and writing count up too.
                             if chat.retryWait == nil, let since = all.last?.ended ?? chat.answerStarted { ElapsedSeconds(since: since).foregroundStyle(IslandStyle.white(IslandStyle.secondary)) }
                         }
-                        if let tail = now.tail { IslandAnswerTail(text: tail) }
+                        if now.writing, let message, let words = chat.liveWords(of: message.id) { IslandLiveTail(words: words).id(message.id) }
                     }
                 }
                 .transition(arrival)
@@ -1343,6 +1344,24 @@ enum IslandChain {
         text = text.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespaces)
         return text.isEmpty ? nil : IslandTail.window(text)
+    }
+}
+
+/// The words she writes right now. New words redraw neither the chat nor the island (`LiveWords`): only this follows them.
+struct IslandLiveTail: View {
+    private let words: LiveWords
+    private let grew: State<AnyPublisher<Void, Never>>
+    private let tailState: State<String?>
+
+    init(words: LiveWords) {
+        self.words = words
+        grew = State(initialValue: words.grew.throttle(for: .milliseconds(120), scheduler: DispatchQueue.main, latest: true).eraseToAnyPublisher())
+        tailState = State(initialValue: IslandChain.tail(words.read()))
+    }
+
+    var body: some View {
+        VStack(spacing: 0) { if let tail = tailState.wrappedValue { IslandAnswerTail(text: tail) } }
+            .onReceive(grew.wrappedValue) { tailState.wrappedValue = IslandChain.tail(words.read()) }
     }
 }
 

@@ -17,6 +17,28 @@ extension SnapshotArea {
             .chat("steps-script", expandsWork: true) { chat.showSample(Snapshots.sampleScript() + Snapshots.sampleConversations(), current: "script", answering: false) },
             // Words of the answer coming in: her handwriting instead of the mark.
             .chat("writing") { chat.showSample(Snapshots.sampleConversations(answering: true, writing: true), current: "c1", answering: true, writing: true) },
+            // Every kind of text an answer has, as one selectable text around its table and code.
+            .chat("answer-text", height: 1180) { chat.showSample(Snapshots.sampleLongAnswer() + Snapshots.sampleConversations(), current: "long", answering: false) },
+            .chat("answer-text-narrow", width: 640, height: 1180) { chat.showSample(Snapshots.sampleLongAnswer() + Snapshots.sampleConversations(), current: "long", answering: false) },
+            // In the middle of a word in bold, with room for the next lines.
+            .chat("answer-arriving") { chat.showSample(Snapshots.sampleLongAnswer(upTo: "zahlbar innerhalb von **vier Wo") + Snapshots.sampleConversations(), current: "long", answering: true, writing: true) },
+            // A passage is selected: what can be done with it stands beside it.
+            .chat("selection") { chat.showSample(Snapshots.sampleLongAnswer() + Snapshots.sampleConversations(), current: "long", answering: false); Snapshots.select("Den Betrag bis zum 15. November überweisen") },
+            .chat("selection-narrow", width: 640) { chat.showSample(Snapshots.sampleLongAnswer() + Snapshots.sampleConversations(), current: "long", answering: false); Snapshots.select("Einwände gegen die Abrechnung müssen innerhalb von zwölf Monaten") },
+            // An earlier question is edited: what sending replaces steps back, and the notice says so.
+            .chat("edit") { Snapshots.edit() },
+            .chat("edit-narrow", width: 640) { Snapshots.edit() },
+            // An answer is read aloud: Stop stays in sight.
+            .chat("read-aloud") { Snapshots.readAloud() },
+            .chat("read-aloud-narrow", width: 640) { Snapshots.readAloud() },
+            // What could come next: from the facts of the answer, on one line; in the smallest window fewer.
+            .chat("next-steps") { chat.showSample(Snapshots.sampleNextSteps() + Snapshots.sampleConversations(), current: "next", answering: false) },
+            .chat("next-steps-narrow", width: 640) { chat.showSample(Snapshots.sampleNextSteps() + Snapshots.sampleConversations(), current: "next", answering: false) },
+            .chat("next-steps-wide", width: 1800, height: 900) { chat.showSample(Snapshots.sampleNextSteps() + Snapshots.sampleConversations(), current: "next", answering: false) },
+            // She reads one thing after the other: the row says which, and what she has found so far.
+            .chat("work-sources") { chat.showSample(Snapshots.sampleWork(done: false) + Snapshots.sampleConversations(), current: "work", answering: true) },
+            .chat("work-steps", expandsWork: true) { chat.showSample(Snapshots.sampleWork(done: false) + Snapshots.sampleConversations(), current: "work", answering: true) },
+            .chat("work-done", expandsWork: true) { chat.showSample(Snapshots.sampleWork(done: true) + Snapshots.sampleConversations(), current: "work", answering: false) },
             .chat("approval") {
                 chat.showSample(Snapshots.sampleConversations(answering: true), current: "c1", answering: true)
                 Snapshots.askSampleQuestion()
@@ -66,7 +88,144 @@ extension SnapshotArea {
 }
 
 @MainActor
+extension Snapshots {
+    /// A deadline from the letter, two mails that wait and a table: three steps.
+    static func sampleNextSteps() -> [Conversation] {
+        let soon = Calendar.current.date(byAdding: .day, value: 18, to: Date()) ?? Date()
+        let day = DateFormatter()
+        day.locale = Locale(identifier: "de_DE"); day.dateFormat = "d. MMMM yyyy"
+        var answer = ChatMessage(role: .assistant, text: """
+        Du musst die Nachzahlung von **184,37 €** bis zum \(day.string(from: soon)) überweisen. So haben sich die Kosten entwickelt:
+
+        | Jahr | Heizung | Wasser |
+        |---|---:|---:|
+        | 2023 | 744,10 € | 298,40 € |
+        | 2024 | 780,25 € | 300,90 € |
+        | 2025 | 812,40 € | 301,15 € |
+
+        Zwei Mails dazu warten noch auf deine Antwort, die ältere von der Hausverwaltung.
+        """)
+        answer.checkedDates = [day.string(from: soon)]
+        answer.cards = [.mail(MailCard(query: "", unanswered: true, mails: [
+            MailHeader(subject: "Rückfrage zur Abrechnung", sender: "Hausverwaltung Berger", date: Date().addingTimeInterval(-4 * 86_400), mailbox: "INBOX", preview: "Bitte bestätigen Sie den Zählerstand.", messageID: "<1@example.org>"),
+            MailHeader(subject: "Zählerstand Wasser", sender: "Stadtwerke Kundenservice", date: Date().addingTimeInterval(-86_400), mailbox: "INBOX", preview: "Wir haben Ihre Meldung erhalten.", messageID: "<2@example.org>"),
+        ], total: 2, calendar: .current))]
+        answer.sources = [ChatSource(kind: .file, name: "Nebenkostenabrechnung 2025.pdf", location: "/Nebenkostenabrechnung 2025.pdf")]
+        answer.steps = [step("n1", "read_document", ["path": "/Nebenkostenabrechnung 2025.pdf"]), step("n2", "mail_search")]
+        answer.duration = 14
+        return [Conversation(id: "next", title: "Nebenkosten 2025", updated: Date(), messages: [
+            ChatMessage(role: .user, text: "Was muss ich wegen der Nebenkosten noch tun?"), answer,
+        ])]
+    }
+}
+
+@MainActor
 private extension Snapshots {
+    static func sampleWork(done: Bool) -> [Conversation] {
+        var answer = ChatMessage(role: .assistant, text: done ? "Alle drei Angebote enthalten den Transport; nur Umzug Meier nennt einen festen Preis." : "")
+        answer.steps = [step("w1", "search_files", ["query": "Angebot Umzug"], seconds: 1), step("w2", "mail_search", ["query": "Umzug"], seconds: 3),
+                        step("w3", "mail_read", seconds: 1), step("w4", "mail_read", seconds: 2), step("w5", "mail_read", seconds: 1),
+                        step("w6", "read_document", ["path": "/Angebot Umzugsunternehmen Meier und Söhne, Köln-Ehrenfeld.pdf"], seconds: 4)]
+        if !done { answer.steps[5].done = false; answer.steps[5].ended = nil }
+        answer.sources = [ChatSource(kind: .mail, name: "Angebot Umzug Meier", location: ""), ChatSource(kind: .mail, name: "Ihr Umzug am 1. Dezember", location: ""),
+                          ChatSource(kind: .mail, name: "Re: Angebot", location: ""), ChatSource(kind: .file, name: "Angebot Schmidt.pdf", location: "/Angebot Schmidt.pdf"),
+                          ChatSource(kind: .web, name: "umzug.example", location: "https://umzug.example"), ChatSource(kind: .file, name: "Mietvertrag.pdf", location: "/Mietvertrag.pdf")]
+        if done { answer.duration = 24 }
+        return [Conversation(id: "work", title: "Umzug vergleichen", updated: Date(), messages: [
+            ChatMessage(role: .user, text: "Vergleich die Angebote für den Umzug."), answer,
+        ])]
+    }
+
+    static func sampleLongAnswer(upTo end: String? = nil) -> [Conversation] {
+        let text = """
+        ## Was in der Abrechnung steht
+
+        Die Hausverwaltung Berger nennt eine Nachzahlung von **184,37 €**, zahlbar innerhalb von **vier Wochen**. Mehr dazu steht auf der \
+        [Seite der Verbraucherzentrale](https://www.verbraucherzentrale.example/nebenkosten) und in `Mietvertrag.pdf`.
+
+        - **Heizung:** 812,40 €, etwas mehr als im Vorjahr, weil der Winter länger war und die Heizung im März noch voll lief
+          - davon Grundkosten: 243,72 €
+        - **Wasser:** 301,15 €, praktisch unverändert
+
+        ### Was du tun kannst
+
+        1. Die Belege bei der Hausverwaltung *einsehen*
+        2. Den Betrag bis zum 15. November überweisen
+
+        > Einwände gegen die Abrechnung müssen innerhalb von zwölf Monaten nach ihrem Zugang schriftlich bei der Hausverwaltung eingehen.
+
+        | Jahr | Vorauszahlung | Ergebnis |
+        |---|---:|---:|
+        | 2024 | 1.920,00 € | 90,55 € |
+        | 2025 | 2.040,00 € | 184,37 € |
+
+        ```
+        2224,37 - 2040,00 = 184,37
+        ```
+
+        ---
+        Zum Schluss: Die Vorauszahlung könnte ab Januar um 15 € im Monat steigen.
+        """
+        var answer = ChatMessage(role: .assistant, text: end.flatMap { text.range(of: $0) }.map { String(text[..<$0.upperBound]) } ?? text)
+        answer.steps = [step("a1", "read_document", ["path": "/Nebenkostenabrechnung 2025.pdf"], seconds: 3)]
+        answer.sources = [ChatSource(kind: .file, name: "Nebenkostenabrechnung 2025.pdf", location: "/Nebenkostenabrechnung 2025.pdf", detail: "4 Seiten")]
+        if end == nil { answer.duration = 12 }
+        return [Conversation(id: "long", title: "Nebenkosten 2025", updated: Date(), messages: [
+            ChatMessage(role: .user, text: "Was steht in der Nebenkostenabrechnung, und was muss ich tun?"), answer,
+        ])]
+    }
+
+    /// A voice without a sound.
+    final class NoVoice: ReadingVoice {
+        func read(_ parts: [String], language: String?, ended: @escaping @MainActor () -> Void) -> Bool { true }
+        func stop() {}
+    }
+
+    static func readAloud() {
+        let chat = ChatModel.shared
+        chat.showSample(sampleLongAnswer() + sampleConversations(), current: "long", answering: false)
+        ReadAloud.shared.voice = NoVoice()
+        // The scene before leaves the screen first, and that ends its reading.
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(300))
+            if let answer = chat.current?.messages.last { chat.readAloud(answer) }
+        }
+    }
+
+    /// The second of three questions is being edited; its answer had made a reminder.
+    static func edit() {
+        var reminder = ChatMessage(role: .assistant, text: "Erledigt: Ich erinnere dich am 10. November an die Überweisung.")
+        reminder.receipts = [PippaMCPWriteReceipt(action: "reminderAdd", outcome: "done", name: "Nachzahlung überweisen (fällig Di, 10. Nov.)")]
+        let question = ChatMessage(role: .user, text: "Erinnere mich daran, das zu überweisen.")
+        ChatModel.shared.showSample([Conversation(id: "edit", title: "Nebenkosten 2025", updated: Date(), messages: [
+            ChatMessage(role: .user, text: "Wie hoch ist die Nachzahlung?"),
+            ChatMessage(role: .assistant, text: "Die Nachzahlung beträgt **184,37 €**, zahlbar bis zum 15. November."),
+            question, reminder,
+            ChatMessage(role: .user, text: "Danke! Und wie war es im Vorjahr?"),
+            ChatMessage(role: .assistant, text: "Im Vorjahr waren es 90,55 €, also etwa die Hälfte."),
+        ])] + sampleConversations(), current: "edit", answering: false)
+        ChatModel.shared.edit(question)
+    }
+
+    /// Selects `words` in the answer as soon as it is on screen.
+    static func select(_ words: String) {
+        func find(in view: NSView) -> [AnswerTextView] {
+            if let text = view as? AnswerTextView { return text.string.contains(words) ? [text] : [] }
+            return view.subviews.flatMap(find)
+        }
+        Task { @MainActor in
+            for _ in 0..<20 {
+                try? await Task.sleep(for: .milliseconds(30))
+                // The window of the scene before may still be there.
+                guard let text = NSApp.windows.filter(\.isVisible).compactMap(\.contentView).flatMap(find).last else { continue }
+                // The message field takes the keyboard when the window appears, and a selection goes with it.
+                guard text.selectedRange().length == 0 else { continue }
+                text.window?.makeFirstResponder(text)
+                text.setSelectedRange((text.string as NSString).range(of: words))
+            }
+        }
+    }
+
     /// Pi asks to search the web while the answer runs. The question goes to Pippa's own list (never the alert): a
     /// presenter is registered first, and no view's `reveal` may bring the real chat window up meanwhile.
     static func askSampleQuestion() {
