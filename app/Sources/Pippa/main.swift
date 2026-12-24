@@ -1,8 +1,11 @@
 import AppKit
+import PippaCore
 
 // Pi, the oMLX server and Node are children on pipes: if one dies just before a write, the write fails instead of
 // SIGPIPE ending Pippa.
 signal(SIGPIPE, SIG_IGN)
+// Checks and pictures never touch the person's own Pippa folder.
+if CheckHome.isNeeded(CommandLine.arguments) { CheckHome.enter() }
 // `Pippa --memory-probe --from … --to …`: first of all, so that nothing of the app starts for this developer diagnostic.
 if CommandLine.arguments.dropFirst().contains("--memory-probe") {
     let arguments = Array(CommandLine.arguments.dropFirst())
