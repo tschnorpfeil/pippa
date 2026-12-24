@@ -68,7 +68,7 @@
 "Down Arrow" = "Down Arrow";
 "Left Arrow" = "Left Arrow";
 "Right Arrow" = "Right Arrow";
-"Allow clicks on this site for this answer" = "Allow clicks on this site for this answer";
+"Allow Clicks on This Site for This Answer" = "Allow Clicks on This Site for This Answer";
 "Allow on %@ for This Answer" = "Allow on %@ for This Answer";
 "If you allow it for this answer, Pippa clicks and types here without asking, and the page may load and send. Forms, buying, booking, deleting and signing out still ask." = "If you allow it for this answer, Pippa clicks and types here without asking, and the page may load and send. Forms, buying, booking, deleting and signing out still ask.";
 "Allowing clicks on this site covers links, tabs, menus, further pages and refusing cookies. Everything else still asks." = "Allowing clicks on this site covers links, tabs, menus, further pages and refusing cookies. Everything else still asks.";

@@ -11,6 +11,8 @@ extension AnswerChecks {
         await toldAgain(check)
         await afterStop(check)
         await elsewhere(check)
+        await openedFromTheIsland(check)
+        await undoing(check)
         await stillInReminders(check)
         await newestSession(check)
         await onlyThroughReview(check)
@@ -157,6 +159,52 @@ extension AnswerChecks {
             check(queued && asks == ["b", "a"] && here == nil && chat.draft == "Mein langer Entwurf" && (!fails || field == "Neue Frage" && scope == 0 && problem == "Kaputt" && chat.current?.messages == old),
                   "a waiting edit that \(fails ? "fails" : "goes out") while the person is elsewhere keeps what stood in the field before (“\(field)”, “\(chat.draft)”, \(problem ?? "-"))")
         }
+    }
+
+    /// The island opens another conversation while an edit waits in this one.
+    private static func openedFromTheIsland(_ check: (Bool, String) -> Void) async {
+        let chat = await home("island").chat(), old = [asked("Alt", 60), answered("Alte Antwort")]
+        chat.conversations = [Conversation(id: "a", title: "A", updated: Date(), messages: old), Conversation(id: "b", title: "B", updated: Date(), messages: [asked("x", 9), answered("y")])]
+        chat.currentID = "a"
+        chat.draft = "Mein langer Entwurf"
+        chat.edit(old[0]); chat.draft = "Neue Frage"
+        chat.select("b", carryingIslandDraft: true)
+        let there = (chat.draft, chat.editing)
+        chat.select("a", carryingIslandDraft: true)
+        let edit = (chat.draft, chat.editScope?.index)
+        chat.cancelEdit()
+        check(there == ("", nil) && edit == ("Neue Frage", 0) && chat.draft == "Mein langer Entwurf", "opening another conversation from the island leaves an edit and what stood there before it in its own (“\(there.0)”, “\(edit.0)”, “\(chat.draft)”)")
+    }
+
+    /// Asked again while Undo still runs: what it undid stays undone, also when the old answer comes back.
+    private static func undoing(_ check: (Bool, String) -> Void) async {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("pippa-undo-again-\(UUID().uuidString)", isDirectory: true), base = PippaMCPService.baseHost
+        defer { try? FileManager.default.removeItem(at: folder); PippaMCPService.baseHost = base }
+        guard let journal = try? Executor(baseDirectory: folder) else { return check(false, "a run journal opens in a temporary folder") }
+        PippaMCPService.baseHost = {
+            var host = PippaMCPHost.demo()
+            host.reminderJournal = journal
+            host.runRecipes["check.kind"] = { _ in try? await Task.sleep(for: .milliseconds(200)); return .undone }
+            return host
+        }
+        let run = UUID()
+        let rows = (try? await journal.planRunActions(run: run, [RunActionDraft(tool: "move_files", object: RunObject(kind: "check.kind", fields: [:]), label: "Brief.pdf")], dispatched: true)) ?? []
+        _ = try? await journal.completeRunActions(rows.map { RunActionResult(id: $0.id, verified: true) })
+        let chat = await home("undoing").chat()
+        var answer = answered("Verschoben.")
+        answer.run = RunSummary(run: run, changes: 1, checked: 1, undoable: 1)
+        show([asked("Verschieb den Brief", 60), answer], in: chat)
+        chat.piSender = { _, _, _ in
+            while !chat.undoing.isEmpty { try? await Task.sleep(for: .milliseconds(10)) }
+            throw PiSession.Failure.model("Kaputt")
+        }
+        chat.undoRun(in: answer.id)
+        let runs = !chat.undoing.isEmpty
+        chat.retry(confirmed: true)
+        await ended(chat)
+        chat.store.flush()
+        let now = chat.current?.messages.last
+        check(runs && now?.id == answer.id && now?.run?.undone == 1 && now?.run?.undoable == 0, "Ask Again during Undo: the old answer that comes back says that its change was undone (\(String(describing: now?.run)))")
     }
 
     private static func stillInReminders(_ check: (Bool, String) -> Void) async {

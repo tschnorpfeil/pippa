@@ -11,6 +11,16 @@ public enum CheckHome {
             || (arguments.first ?? "").split(separator: "/").last?.hasPrefix("PippaChecks") == true
     }
 
+    /// The home folder of such a run.
+    static var folder: URL? { ProcessInfo.processInfo.environment[marker].map { URL(fileURLWithPath: $0, isDirectory: true) } }
+
+    /// In such a run: the person's own folders. An AI in it may work out where they are, and no tool may follow it there.
+    static func personsFolders(_ environment: [String: String]) -> [URL] {
+        guard environment[marker] != nil, let entry = getpwuid(getuid()), let path = entry.pointee.pw_dir else { return [] }
+        let home = URL(fileURLWithPath: String(cString: path), isDirectory: true)
+        return ["Desktop", "Documents", "Downloads", "Library", "Movies", "Music", "Pictures", "Public", ".pi", ".ssh"].map { home.appendingPathComponent($0, isDirectory: true) }
+    }
+
     /// This process is such a run, whether or not `enter` was reached.
     public static let isActive = ProcessInfo.processInfo.environment[marker] != nil || isNeeded(CommandLine.arguments)
 

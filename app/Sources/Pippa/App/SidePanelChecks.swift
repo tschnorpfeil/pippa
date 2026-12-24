@@ -1,4 +1,5 @@
 import AppKit
+import PiRPC
 import PippaCore
 import SwiftUI
 
@@ -12,6 +13,7 @@ enum SidePanelChecks {
             print("\(ok ? "PASS" : "FAIL") side panel: \(name)")
             if !ok { failures += 1 }
         }
+        if part == "questions" { await questions(check); return failures == 0 ? 0 : 1 }
         if let part { if part == "list" { await wideList(check) }; return failures == 0 ? 0 : 1 }
         choices(check)
         await window(check)
@@ -20,6 +22,7 @@ enum SidePanelChecks {
         await artifacts(check)
         await button(check)
         await shortWindows(check)
+        await questions(check)
         await widths(check)
         receipts(check)
         return failures == 0 ? 0 : 1
@@ -159,14 +162,25 @@ enum SidePanelChecks {
 
         /// What VoiceOver finds under this label, in the window's content and in its bar. SwiftUI's elements only answer
         /// to the names of the accessibility methods, not to the protocol.
-        func element(_ label: String) -> (value: String, frame: NSRect)? {
+        func element(_ label: String) -> (value: String, frame: NSRect)? { found(label).map { ($0.value, $0.frame) } }
+
+        /// These words stand in the window, as a text of their own.
+        func reads(_ words: String) -> Bool { found(words, by: "accessibilityValue") != nil }
+
+        /// Presses the button with this label as VoiceOver does.
+        @discardableResult
+        func press(_ label: String) -> Bool { found(label)?.object.perform(NSSelectorFromString("accessibilityPerformPress")) != nil }
+
+        func isEnabled(_ label: String) -> Bool { found(label)?.object.value(forKey: "accessibilityEnabled") as? Bool == true }
+
+        private func found(_ label: String, by name: String = "accessibilityLabel") -> (object: NSObject, value: String, frame: NSRect)? {
             NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true as NSNumber, with: "AXEnhancedUserInterface")
             func get(_ object: NSObject, _ name: String) -> Any? { object.responds(to: NSSelectorFromString(name)) ? object.value(forKey: name) : nil }
             var seen: Set<ObjectIdentifier> = [], open: [NSObject] = [window.contentView?.superview].compactMap { $0 }
             while let object = open.popLast() {
                 guard seen.insert(ObjectIdentifier(object)).inserted else { continue }
-                if get(object, "accessibilityLabel") as? String == label, let frame = get(object, "accessibilityFrame") as? NSRect, !frame.isEmpty {
-                    return (get(object, "accessibilityValue") as? String ?? "", frame)
+                if get(object, name) as? String == label, let frame = get(object, "accessibilityFrame") as? NSRect, !frame.isEmpty {
+                    return (object, get(object, "accessibilityValue") as? String ?? "", frame)
                 }
                 open += (object as? NSView)?.subviews ?? []
                 open += ((get(object, "accessibilityChildren") as? [Any]) ?? []).compactMap { $0 as? NSObject }
@@ -384,6 +398,62 @@ enum SidePanelChecks {
         _ = await stage.holds { stage.columns.panel == 640 }
         panel.close()
         check(await stage.holds { stage.columns.panel == 0 && stage.columns.list > 0 && room() == expected }, "and is there again, whole beside the list, when a panel that covered it closes")
+    }
+
+    /// A question comes while the panel covers the conversation, or while the conversation is scrolled away from it.
+    private static func questions(_ check: (Bool, String) -> Void) async {
+        let chat = sample(), panel = SidePanelModel.shared, approvals = Approvals.shared, stage = Stage(width: 640, keyboard: true)
+        defer { approvals.cancelAll(); stage.close(); chat.showSample([], current: nil, answering: false); Snapshots.reset() }
+        let yes = "Search Now", no = "Not Now"
+        func ask(_ id: String) { Task { await approvals.ask(PiUIRequest(id: id, method: "confirm", title: "Search the web?", message: "For: rent", options: [no, yes])) } }
+        func escape() {
+            guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: stage.window.windowNumber,
+                                               context: nil, characters: "\u{1B}", charactersIgnoringModifiers: "\u{1B}", isARepeat: false, keyCode: 53) else { return }
+            if !stage.window.performKeyEquivalent(with: event) { stage.window.sendEvent(event) }
+        }
+        /// The card's buttons are inside the window, above the composer.
+        func sees() -> Bool {
+            guard let frame = stage.element(yes)?.frame, let send = stage.element(T("Stop", table: "App"))?.frame ?? stage.element(T("Send", table: "App"))?.frame else { return false }
+            return stage.window.frame.contains(frame) && frame.minY > send.maxY
+        }
+        func open() -> [String] { approvals.questions.map(\.id) }
+
+        var conversations = chat.conversations
+        conversations[0].messages[1].text = (1...60).map { "Line \($0)" }.joined(separator: "\n\n")
+        for content in [SidePanelContent.browser, .details] {
+            chat.showSample(conversations, current: "panel", answering: true)
+            panel.show(content)
+            _ = await stage.holds { stage.columns.panel == 640 }
+            escape()
+            ask("covered")
+            // The card is there, and the window has only begun to change.
+            for _ in 0..<40 where open().isEmpty { try? await Task.sleep(for: .milliseconds(5)) }
+            try? await Task.sleep(for: .milliseconds(200))
+            escape()
+            check(open() == ["covered"], "Escape meant for the panel (\(content)) is no answer to the question that came a moment ago")
+            check(await stage.holds { stage.columns.panel == 0 && stage.columns.list == 0 && sees() }, "a question uncovers the conversation in a small window (\(content)): \(stage.columns)")
+            let button = T("Show or hide the panel", table: "App"), isOff = !stage.isEnabled(button)
+            try? await Task.sleep(for: .seconds(1.2))
+            escape()
+            check(await stage.holds { open().isEmpty }, "then Escape says no to it")
+            check(await stage.holds { stage.columns.panel == 640 && panel.isOpen && stage.isEnabled(button) } && isOff, "and the panel is back, and with it its button: \(stage.columns) \(isOff)")
+            approvals.cancelAll()
+        }
+        panel.close()
+        stage.resize(1300)
+        chat.showSample(conversations, current: "panel", answering: true)
+        _ = await stage.holds { stage.columns.list > 0 }
+        ask("scrolled")
+        _ = await stage.holds { sees() }
+        try? await Task.sleep(for: .seconds(1.2))
+        // A little further up than the window is high.
+        for scroll in stage.views(NSScrollView.self) where scroll.contentView.bounds.width > 420 && (scroll.documentView?.frame.height ?? 0) > 1500 {
+            let top = scroll.contentView.bounds.minY - stage.window.frame.height * 0.7
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: top)); scroll.reflectScrolledClipView(scroll.contentView)
+        }
+        let isAway = await stage.holds { !sees() }
+        escape()
+        check(await stage.holds { isAway && open() == ["scrolled"] }, "Escape is no answer to a question scrolled out of sight (\(isAway), \(open()))")
     }
 
     /// The width the person drags the panel to.

@@ -26,7 +26,7 @@ extension ChatModel {
             let known = message.known ?? before
             message.known = known == message.text ? nil : known
         }
-        save(id)
+        saveSoon(id)
     }
 
     /// Ticks or clears one box. The tick goes into the answer's own text, so Copy, a restart and an export have it.
@@ -91,13 +91,14 @@ extension ChatModel {
         var loses: [String]
     }
 
-    /// The person ticked, corrected or handed on something in this answer: nothing happens before they agree to lose it.
+    /// The person ticked or corrected something in this answer, or it changed something on the Mac: nothing happens before they
+    /// agree to lose that.
     func asksBeforeRetry(_ answer: ChatMessage, in id: String) -> Bool {
         let changes = answer.known.map { AnswerChanges(from: $0, to: answer.text) }
         var loses: [String] = []
         if let changes, !(changes.ticked + changes.cleared).isEmpty { loses.append(T("your ticks", table: "Artifacts")) }
         if answer.drafts?.isEmpty == false { loses.append(T("your changes to the draft", table: "Artifacts")) }
-        if Checklist.handedOver(answer.receipts, in: answer.text) > 0 { loses.append(T("Undo for its reminders (they stay in Reminders)", table: "Artifacts")) }
+        if Self.keepsChanges(answer) { loses.append(T("Undo for what Pippa changed on your Mac (it stays)", table: "Artifacts")) }
         guard !loses.isEmpty else { return false }
         retryQuestion = RetryQuestion(conversation: id, loses: loses)
         // Asked from Pippa Island, the question needs its window.

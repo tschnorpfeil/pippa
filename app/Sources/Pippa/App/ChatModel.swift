@@ -157,7 +157,7 @@ final class ChatModel: ObservableObject {
     let wordsGrew = PassthroughSubject<Void, Never>()
     /// New thinking is not on screen yet (`thought`).
     private var thinkingRedraw: Task<Void, Never>?
-    @Published var currentID: String? { didSet { ReadAloud.shared.recheck() } }
+    @Published var currentID: String? { didSet { saveTyped(); ReadAloud.shared.recheck() } }
     struct SavedDraft {
         var input: ShareComposer
         var problem: String?
@@ -309,6 +309,8 @@ final class ChatModel: ObservableObject {
     var filing: Task<Void, Never>?
     /// Ends the Pi that holds a conversation, before its session moves. Checks use a stand-in.
     var releasePi: @MainActor (String) async -> Void = { await PiSession.shared.release($0) }
+    /// The browser with a page for each conversation. Checks bring one of their own.
+    var browser = WKBrowserSession.shared
     /// Where ⌘Z of the window comes from. Checks use one of their own.
     var undoManager: @MainActor () -> UndoManager? = { ChatWindow.shared.undoManager }
     /// The saved conversations have been read (the sidebar says "nothing here" only after that).
@@ -342,7 +344,10 @@ final class ChatModel: ObservableObject {
         // Quitting waits for the last writes, so an answer that just ended is on disk.
         let store = self.store
         terminateWatch = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification,
-                                                                object: nil, queue: nil) { _ in store.flush() }
+                                                                object: nil, queue: nil) { [weak self] _ in
+            MainActor.assumeIsolated { self?.saveTyped() }
+            store.flush()
+        }
     }
 
     // MARK: Conversations
@@ -365,6 +370,7 @@ final class ChatModel: ObservableObject {
         if let id = currentID, draftRows.contains(id), (carrying || composer.isEmpty), !hasReviewHere {
             draftRows.remove(id)
             conversations.removeAll { $0.id == id }
+            browser.renameConversation(id, to: nil)
             return
         }
         guard !carrying, !composer.isEmpty || (currentID != nil && problem != nil) else { return }
@@ -374,6 +380,7 @@ final class ChatModel: ObservableObject {
             let title = text.isEmpty ? attachments.first?.lastPathComponent ?? T("New Conversation", table: "App") : text
             if draftRows.insert(id).inserted {
                 conversations.insert(Conversation(id: id, title: String(title.prefix(60)), updated: Date(), messages: []), at: 0)
+                if currentID == nil { browser.renameConversation(nil, to: id) }
             } else if let index = conversations.firstIndex(where: { $0.id == id }) {
                 conversations[index].title = String(title.prefix(60))
             }
@@ -386,8 +393,8 @@ final class ChatModel: ObservableObject {
         if currentID != id {
             if VoiceInputModel.shared.isActive { VoiceInputModel.shared.stopForImmediateAction() }
             let saved = drafts.removeValue(forKey: id)
-            // With chips it is the window's draft, not the Island's: it stays in its conversation.
-            let carry = carryingIslandDraft && saved == nil && !hasReviewHere && problem == nil && along.isEmpty
+            // With chips, or as an edit, it is the window's draft, not the Island's: it stays in its conversation.
+            let carry = carryingIslandDraft && saved == nil && !hasReviewHere && problem == nil && along.isEmpty && editing == nil
             saveComposer(carrying: carry)
             if !carry {
                 composer = saved?.input ?? ShareComposer()
@@ -892,7 +899,7 @@ final class ChatModel: ObservableObject {
         if let current, !(isAnswering && answeringID == current.id) { id = current.id } else {
             if currentID != nil {
                 saveComposer()
-                draft = ""; frontApp = nil; problem = nil
+                composer = ShareComposer(); frontApp = nil; problem = nil
             }
             id = UUID().uuidString.lowercased()
             desk.select(id)
@@ -1256,6 +1263,8 @@ final class ChatModel: ObservableObject {
     /// A new, empty conversation at the top of the list, shown.
     func startConversation(_ id: String, title: String) {
         conversations.insert(Conversation(id: id, title: title, updated: Date(), messages: []), at: 0)
+        // The page opened beside the empty conversation belongs to it.
+        if currentID == nil { browser.renameConversation(nil, to: id) }
         currentID = id
     }
 
@@ -1265,8 +1274,10 @@ final class ChatModel: ObservableObject {
         conversations[index].updated = Date()
     }
 
-    /// Changes one message by its id (not "the last one": a new question may have come since).
+    /// Changes one message by its id (not "the last one": a new question may have come since). One that is being replaced
+    /// may still come back, with what happened to it meanwhile (Undo).
     func update(_ messageID: UUID, in id: String, _ change: (inout ChatMessage) -> Void) {
+        if replaced?.old.id == id, let message = replaced?.turn.firstIndex(where: { $0.id == messageID }) { change(&replaced!.old.messages[message]) }
         guard let index = conversations.firstIndex(where: { $0.id == id }),
               let message = conversations[index].messages.firstIndex(where: { $0.id == messageID }) else { return }
         change(&conversations[index].messages[message])
@@ -1326,6 +1337,25 @@ final class ChatModel: ObservableObject {
         conversations[index].messages[target].answeredQuestions = list
         keepEdit(in: id)
         save(id)
+    }
+
+    /// What is typed into an answer goes to disk once the typing pauses (`saveSoon`), or before anything ends or leaves it.
+    private var typed: (id: String, saves: Task<Void, Never>)?
+
+    func saveSoon(_ id: String) {
+        if typed?.id != id { saveTyped() }
+        typed?.saves.cancel()
+        typed = (id, Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(500))
+            if !Task.isCancelled { self?.saveTyped() }
+        })
+    }
+
+    func saveTyped() {
+        guard let typed else { return }
+        self.typed = nil
+        typed.saves.cancel()
+        save(typed.id)
     }
 
     /// Hands a copy to the background writer; files are written in the order they were saved.

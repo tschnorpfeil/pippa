@@ -60,6 +60,35 @@ export async function moveTarget(from: string, rawTo: unknown, cwd: string): Pro
 	return to;
 }
 
+/** A list as models write it: also as text (`"[\"a.pdf\"]"`), which Pi turns into a list with that one text. */
+function listOf(raw: unknown): unknown[] {
+	const list = Array.isArray(raw) ? raw : raw == null ? [] : [raw];
+	if (list.length !== 1 || typeof list[0] !== "string" || !list[0].trim().startsWith("[")) return list;
+	try {
+		const read = JSON.parse(list[0]);
+		return Array.isArray(read) ? read : list;
+	} catch {
+		return list;
+	}
+}
+
+/**
+ * The arguments of `move_files` before Pi checks them. Models also name some files of a folder as `from`, `files`, `to`.
+ * That is a group; read as `from` and `to` alone it would move the whole folder.
+ */
+export function moveArguments(raw: any): any {
+	if (!raw || typeof raw !== "object") return raw;
+	let { files, ...args } = raw;
+	if (files !== undefined) {
+		if (args.groups !== undefined || typeof args.to !== "string" || isTrash(args.to)) return raw;
+		const { from, to, ...rest } = args;
+		args = { ...rest, folder: from ?? args.folder, groups: [{ into: to, files }] };
+	}
+	if (typeof args.groups === "string") args.groups = listOf(args.groups);
+	if (Array.isArray(args.groups)) args.groups = args.groups.map((group: any) => group && typeof group === "object" ? { ...group, files: listOf(group.files) } : group);
+	return args;
+}
+
 /** One planned item of `move_files`: `from` → `to` (target folder `into`), or why it cannot move. */
 export interface PlannedMove {
 	name: string;

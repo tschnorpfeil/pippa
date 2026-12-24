@@ -228,6 +228,8 @@ struct PermissionSettings: View {
 
             SelectionAppsSettings()
             AppUseSettings(access: effectiveAccess(for: .accessibility), isRequesting: status.requesting.contains(.accessibility)) { status.request(.accessibility) }
+
+            BrowserDataSettings()
         }
         .onAppear {
             status.refresh()

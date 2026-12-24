@@ -22,6 +22,7 @@ struct BrowserPanelView: View {
         nonmutating set { addressState.wrappedValue = newValue }
     }
     private let findState = State(initialValue: false)
+    private let dataQuestionState = State<BrowserDataQuestion?>(initialValue: nil)
     @FocusState private var editingAddress: Bool
 
     var body: some View {
@@ -47,6 +48,7 @@ struct BrowserPanelView: View {
             BrowserLine(browser: browser, ask: ask)
         }
         .animation(Theme.press, value: browser.file)
+        .asksToDelete(dataQuestionState.projectedValue, in: browser)
         .onAppear { enteredAddress = Self.short(browser.currentURL) }
         .onChange(of: browser.currentURL) { _, url in
             if !editingAddress { enteredAddress = Self.short(url) }
@@ -124,6 +126,9 @@ struct BrowserPanelView: View {
             }
             Section {
                 Button(T("Open in Your Usual Browser", table: "Browser"), systemImage: "arrow.up.forward.app") { browser.openOutside() }
+            }
+            Section {
+                Button(T("Delete Cookies and Sign-Ins…", table: "Browser"), systemImage: "trash") { Task { dataQuestionState.wrappedValue = await browser.dataQuestion() } }
             }
         } label: {
             Image(systemName: "ellipsis").font(Typo.footnote.weight(.semibold)).foregroundStyle(browser.hasPage ? Theme.ink2 : Theme.ink3)

@@ -68,9 +68,7 @@ struct ArtifactView: View {
         .onHover { hovering in withAnimation(Theme.quick) { hoverState.wrappedValue = hovering } }
     }
 
-    private var enlarge: (() -> Void)? {
-        answer.map { answer in { ArtifactLibrary.shared.open(answer.version(block), in: answer.chat) } }
-    }
+    private var enlarge: (() -> Void)? { answer?.enlarge(block) }
 
     private var buttons: some View {
         let shown = hoverState.wrappedValue || copiedState.wrappedValue || sourceState.wrappedValue

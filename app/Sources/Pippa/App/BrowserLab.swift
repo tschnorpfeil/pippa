@@ -163,10 +163,10 @@ final class BrowserLabWorld {
     var asked: [String] { cards.map(\.kind) }
     var tab: WKBrowserSession.Tab { pool.tab(for: "lab") }
 
-    /// Another answer in the same conversation.
-    func nextAnswer() {
+    /// Another answer, in the same conversation or another one.
+    func nextAnswer(in conversation: String? = "lab") {
         turns.end(turn); pool.endWork()
-        turn = PippaMCPTurn(conversation: "lab")
+        turn = PippaMCPTurn(conversation: conversation)
         turns.begin(turn)
     }
 

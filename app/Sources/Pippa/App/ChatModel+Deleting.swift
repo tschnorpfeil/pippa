@@ -38,6 +38,7 @@ extension ChatModel {
         var ids = ids.filter { id in canDelete(id) && conversations.contains { $0.id == id } }
         guard !ids.isEmpty else { return }
         deletionProblem = nil
+        saveTyped()
         // A deleted conversation never sends what waited in it (the words go back into its draft), and no PDF writes into it.
         for id in ids where queuedSends[id] != nil { cancelQueued(in: id) }
         if let making = pdfConversationID, ids.contains(making) { stopPDF() }
@@ -68,7 +69,7 @@ extension ChatModel {
                                        undone: undoneNotes.removeValue(forKey: id), reviews: desk.take(id),
                                        artifacts: ArtifactRegistry.shared.items.filter { $0.conversation == id }, unseen: unseenIDs.contains(id)))
             markSeen(id)
-            WKBrowserSession.shared.forgetConversation(id)
+            browser.forgetConversation(id)
             ArtifactRegistry.shared.forgetConversation(id)
             IslandSelection.shared.forget(id)
         }

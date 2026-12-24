@@ -58,12 +58,13 @@ public struct ProtectedPaths: Sendable, Equatable {
     }
 
     /// The app's places: Pippa's support folder, the real `~/.pi`, Pi's agent folder from the environment (development
-    /// and test runs: `PI_CODING_AGENT_DIR`, `PIPPA_PI_HOME`) and `extra` (the agent folder in use, a pinned copy).
+    /// and test runs: `PI_CODING_AGENT_DIR`, `PIPPA_PI_HOME`) and `extra` (the agent folder in use, a pinned copy),
+    /// and in a check run the person's own folders.
     public static func app(support: URL = Pippa.supportDirectory, home: URL = ExistingModels.realHome, extra: [URL] = [],
                            environment: [String: String] = ProcessInfo.processInfo.environment) -> Self {
         let configured = [environment["PI_CODING_AGENT_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) },
                           environment["PIPPA_PI_HOME"].map { URL(fileURLWithPath: $0, isDirectory: true).appendingPathComponent(".pi", isDirectory: true) }]
-        return Self(roots: [support, home.appendingPathComponent(".pi", isDirectory: true)] + configured.compactMap { $0 } + extra,
+        return Self(roots: [support, home.appendingPathComponent(".pi", isDirectory: true)] + configured.compactMap { $0 } + extra + CheckHome.personsFolders(environment),
                     work: [WorkEntry(PiConversationDefault.workingDirectory(support: support))])
     }
 

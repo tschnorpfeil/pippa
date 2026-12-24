@@ -40,7 +40,7 @@ import { Type } from "@earendil-works/pi-ai";
 import { createBashToolDefinition, createEditToolDefinition, createReadToolDefinition, createWriteToolDefinition, detectSupportedImageMimeTypeFromFile } from "@earendil-works/pi-coding-agent";
 import { backupDirectory, backUp } from "./pippa-assist.ts";
 import { capResult, FACT_RESULT_CHARS, resultLimit, shortenParameters } from "./budget.ts";
-import { exists, folderLabel, isTrash, moveOne, planMoves, resolvePath, trashOne } from "./files.ts";
+import { exists, folderLabel, isTrash, moveArguments, moveOne, planMoves, resolvePath, trashOne } from "./files.ts";
 import { search } from "./search.mjs";
 import { shellTool } from "./shell.ts";
 import { listFolder } from "./list-folder.ts";
@@ -251,9 +251,13 @@ export default function (pi: ExtensionAPI) {
 		}),
 		annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
 		executionMode: "sequential",
+		prepareArguments: moveArguments,
 		async execute(_id: string, params: any, _signal: AbortSignal | undefined, _onUpdate: unknown, ctx: any) {
 			const cwd = ctx?.cwd ?? process.cwd();
 			const check = (path: string) => assertMovableEntry(path, where);
+			// What is not understood must not change what is: `from` and `to` beside it could be a whole folder.
+			const unknown = Object.keys(params ?? {}).filter((key) => !["from", "to", "folder", "groups"].includes(key));
+			if (unknown.length) throw new Error(`Unknown arguments: ${unknown.join(", ")}. Use from and to for one item, or folder and groups for many. Nothing was changed.`);
 			if (params?.from && isTrash(params?.to) && !params?.groups) return trashOne(params.from, cwd, check);
 			if (params?.from && params?.to && !params?.groups) return moveOne(params.from, params.to, cwd, check);
 			const plan = await planMoves(params?.folder, params?.groups, cwd);

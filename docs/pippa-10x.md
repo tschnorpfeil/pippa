@@ -103,7 +103,8 @@ How it works:
 - What the app itself writes about a fill (journal, logs, diagnostics) holds the label, never the value.
 - No recipients to keep track of, no questions on arrival, no piecewise masking, no list of public suffixes. A field that
   is not on the page's own host is refused.
-- No new tool: labels reach the model with the results of `browse` when a page has fields.
+- No new tool: labels reach the model with the results of `browse` when a page has fields. `app_use` never fills in from the
+  Vault.
 - `remember` refuses numbers today. It then offers a card that opens the Vault with the kind preselected.
 - Saved PDF passwords move into the Vault page as their own section; the Keychain items stay where they are.
 

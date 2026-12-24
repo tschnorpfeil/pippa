@@ -174,7 +174,8 @@ func runSetupChecks() async {
         let launcher = try String(contentsOf: r.launcher, encoding: .utf8)
         let version = shell(r.entrypoint.path, ["--version"], environment: ["HOME": home.path, "PATH": "/usr/bin:/bin"])
         // Against this machine's real launcher, if present (read only): same content.
-        let realLauncher = try? String(contentsOf: ExistingModels.realHome.appendingPathComponent(".pi/agent/bin/pi"), encoding: .utf8)
+        let person = getpwuid(getuid()).flatMap { $0.pointee.pw_dir }.map { String(cString: $0) } ?? ""
+        let realLauncher = try? String(contentsOfFile: person + "/.pi/agent/bin/pi", encoding: .utf8)
         let ok = results.map(\.step) == PiInstallStep.allCases && results.allSatisfy(\.isDone)
             && marker?["kind"] as? String == "pi-managed-install" && marker?["layout"] as? String == "releases-v1"
             && entry?["path"] as? String == r.entrypoint.path

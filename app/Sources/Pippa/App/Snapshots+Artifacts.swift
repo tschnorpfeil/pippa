@@ -72,10 +72,9 @@ extension SnapshotArea {
                 chat.showSample(Snapshots.sampleDrafts(), current: "drafts", answering: false)
                 Snapshots.open("drafts", answer: 1, block: 1)
             },
-            .chat("artifacts-panel-writing") {
-                chat.showSample(Snapshots.sampleDrawing(), current: "drawing", answering: true, writing: true)
-                Snapshots.open("drawing", answer: 1, block: 1)
-            },
+            // A long table still being written: its rows go on in the answer, not in the panel.
+            .chat("artifacts-table-writing-long", height: 1100) { chat.showSample(Snapshots.sampleLongTable(), current: "tables", answering: true, writing: true) },
+            .chat("artifacts-table-writing-narrow", width: 640) { chat.showSample(Snapshots.sampleLongTable(), current: "tables", answering: true, writing: true) },
         ]
     }
 }
@@ -95,6 +94,14 @@ private extension Snapshots {
         guard let state = version(conversation, 1, 1).map(ArtifactLibrary.shared.table) else { return }
         state.sort = .init(column: column, ascending: ascending)
         state.column = column
+    }
+
+    static func sampleLongTable() -> [Conversation] {
+        let rows = (1...40).map { "| Posten \($0) | \(12 + ($0 * 7) % 30) Stück | \(41 + ($0 * 13) % 30),\(10 + ($0 * 7) % 89) € |" }
+        return [Conversation(id: "tables", title: "Inventar", updated: Date(), messages: [
+            ChatMessage(role: .user, text: "Mach mir eine Liste vom Lager."),
+            ChatMessage(role: .assistant, text: "Das liegt im Lager:\n\n| Posten | Menge | Wert |\n|---|---:|---:|\n" + rows.joined(separator: "\n")),
+        ])]
     }
 
     static func sampleTables() -> [Conversation] {

@@ -15,8 +15,8 @@ enum BrowserChecks {
         // pages is late for each of them, and what is measured then is this Mac.
         let waves: [[(String, (BrowserLab, URL) async -> [(Bool, String)])]] = [
             [("held", held), ("sending", sending), ("guards", guards), ("later", later)], [("lasting", lasting), ("covered", covered)],
-            [("hanging", hanging), ("everyday", everyday), ("hands", hands), ("person", person), ("files", files), ("panel", panel)],
-            [("vault", vault)],
+            [("hanging", hanging), ("everyday", everyday), ("hands", hands), ("person", person), ("stored", stored), ("files", files), ("panel", panel)],
+            [("vault", vault)], [("conversations", conversations)],
         ]
         for wave in waves {
             let running = wave.map { name, group in

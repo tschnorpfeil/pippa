@@ -639,17 +639,20 @@ extension ApprovalsChecks {
         chat.draft = "Entwurf in A"
         chat.frontApp = "Mail"
         chat.attachments = [URL(fileURLWithPath: "/synthetic/Scan.pdf")]
-        let count = chat.conversations.count
+        chat.along.quotes = ["Ein Satz aus A"]
+        chat.editing = chat.current?.messages.first?.id
+        let count = chat.conversations.count, along = chat.along, editing = chat.editing
         chat.makePDF()
         let pdfID = chat.pdfConversationID
-        let newComposerClean = chat.draft.isEmpty && chat.frontApp == nil && chat.attachments.isEmpty
+        let newComposerClean = chat.composer == ShareComposer() && chat.frontApp == nil
         chat.stopPDF()
         let stopped = chat.conversations.first { $0.id == chat.currentID }?.messages.last
         chat.select(a)
         check(pdfID != a && chat.conversations.count == count + 1
               && chat.conversations.first { $0.id == a }?.messages.count == 2
-              && newComposerClean && chat.draft == "Entwurf in A" && chat.attachments.isEmpty,
-              "One PDF from the answering conversation goes into a new one and keeps the answering conversation's unsent draft")
+              && newComposerClean && chat.composer == ShareComposer(text: "Entwurf in A", context: along, replaces: editing),
+              "One PDF from the answering conversation goes into a new, empty one and keeps the answering conversation's unsent draft and chips")
+        chat.composer = ShareComposer()
         check(!chat.isMakingPDF && stopped?.stopped == true && chat.isAnswering, "Stop ends the PDF at once and leaves the answer running")
         // S7: One PDF from a fresh empty composer (currentID == nil) keeps whatever text the person typed alongside the files.
         chat.currentID = nil

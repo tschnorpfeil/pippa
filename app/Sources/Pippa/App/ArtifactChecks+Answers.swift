@@ -108,6 +108,20 @@ extension ArtifactChecks {
         chat.retry()
         check(sent.isEmpty && chat.retryQuestion?.loses.count == 2, "it also says that corrections and the Undo of reminders go \(chat.retryQuestion?.loses ?? [])")
         chat.retryQuestion = nil
+        // What the answer changed on the Mac: the same as for an edit of its question.
+        for undone in [false, true] {
+            var changed = ChatMessage(role: .assistant, text: "Verschoben.")
+            changed.run = RunSummary(run: UUID(), changes: 2, checked: 2, undoable: undone ? 0 : 2, undone: undone ? 2 : 0)
+            sent = []
+            show(changed)
+            if let question = chat.current?.messages.first { chat.edit(question) }
+            let edit = chat.editScope?.keepsChanges
+            chat.cancelEdit()
+            chat.retry()
+            check(edit == !undone && sent.isEmpty == !undone && (chat.retryQuestion?.loses ?? []).count == (undone ? 0 : 1),
+                  undone ? "nor when all of it is undone" : "Ask Again asks before Undo for changed files goes, like an edit (\(chat.retryQuestion?.loses ?? []))")
+            chat.retryQuestion = nil
+        }
         sent = []
         show(answer)
         chat.retry()
@@ -226,6 +240,15 @@ extension ArtifactChecks {
     }
 
     static func speed(_ check: Check) {
+        // Opening a conversation with many large tables: which are versions of one another is worked out once, and each cell read once.
+        let chat = ChatModel.shared, library = ArtifactLibrary.shared
+        let list = { (index: Int) in "| Monat | Verbrauch | Kosten |\n|---|---:|---:|\n" + (0..<200).map { "| Monat \($0) in \(index) | \(180 + $0) kWh | \($0 + index),10 € |\n" }.joined() }
+        chat.showSample([Conversation(id: "large", title: "Large", updated: Date(), messages: (0..<10).map { ChatMessage(role: .assistant, text: list($0)) })], current: "large", answering: false)
+        defer { chat.showSample([], current: nil, answering: false) }
+        func took(_ act: () -> Void) -> Double { let start = AnswerStreamBench.threadTime(); act(); return (AnswerStreamBench.threadTime() - start) * 1000 }
+        let first = took { library.refresh(chat.current, in: chat) }, again = took { library.refresh(chat.current, in: chat) }
+        check(library.entries["large"]?.count == 10 && first < 400 && again < first / 5, "ten tables of 200 rows are told apart once (\(Int(first)) ms, then \(Int(again)) ms; debug build)")
+
         for drawn in [nil, Place.chat, .island] {
             for (rows, columns, last) in [(40, 4, 10), (400, 4, 10), (2_000, 4, 10), (12, 60, 2), (30, 60, 3), (400, 60, 1)] {
                 let cost = cost(rows: rows, columns: columns, last: last, drawn: drawn)

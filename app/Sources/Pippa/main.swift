@@ -111,7 +111,7 @@ if CommandLine.arguments.dropFirst().contains("--bench-answer") {
     Task { @MainActor in exit(await AnswerStreamBench.run()) }
     app.run()
 }
-// `Pippa --check-artifacts [files|guards|dark|work|panel|answers|speed|reading|list|reminders]`: the artifact part of `--check-approvals`
+// `Pippa --check-artifacts [files|guards|dark|work|panel|answers|speed|reading|list|questions|reminders]`: the artifact part of `--check-approvals`
 // alone, or one piece of it.
 if let index = CommandLine.arguments.firstIndex(of: "--check-artifacts") {
     let part = CommandLine.arguments.dropFirst(index + 1).first

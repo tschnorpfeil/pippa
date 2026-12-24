@@ -48,6 +48,15 @@ extension SnapshotArea {
                 chat.showSample(Snapshots.sampleConversations(answering: true), current: "c1", answering: true)
                 Snapshots.askSampleCommand()
             },
+            // A question where the panel would cover the conversation: it steps aside.
+            .chat("question-panel", width: 640, panel: .browser) {
+                chat.showSample(Snapshots.sampleConversations(answering: true), current: "c1", answering: true)
+                Snapshots.askSampleQuestion()
+            },
+            .chat("question-panel-wide", panel: .browser) {
+                chat.showSample(Snapshots.sampleConversations(answering: true), current: "c1", answering: true)
+                Snapshots.askSampleQuestion()
+            },
             // One-card select question with direct options + inline free-text, plus a persisted answered question above.
             .chat("ask-select") {
                 chat.showSample(Snapshots.sampleAnsweredQuestion() + Snapshots.sampleConversations(), current: "ask", answering: true)

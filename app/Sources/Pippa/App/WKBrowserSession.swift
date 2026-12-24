@@ -27,7 +27,7 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
     /// approvals, refs and loads never mix with another's.
     @MainActor
     final class Tab {
-        let key: String
+        fileprivate(set) var key: String
         /// `nil` once evicted: `lastURL` and `lastTitle` stay, so the tab can load its page again.
         var webView: WKWebView?
         /// A window the page opened (sign-in), shown over the tab until it closes.
@@ -176,7 +176,7 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
     var resolvesToPrivateAddress: @Sendable (String) async -> Bool = { await PippaMCPBrowserTool.resolvesToPrivateAddress($0) }
 
     /// Where the local tabs keep cookies and sign-ins; checks bring one of their own that remembers nothing.
-    private let localStore: WKWebsiteDataStore
+    let localStore: WKWebsiteDataStore
 
     private init(onlineConfiguration: WKWebViewConfiguration? = nil, localStore: WKWebsiteDataStore = .default()) {
         self.onlineConfiguration = onlineConfiguration
@@ -391,9 +391,24 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
         }
     }
 
-    /// Drops a deleted conversation's tab so its view and strip entry do not linger.
+    /// The conversation has another name now (`nil`: the one not begun yet): its page goes on under it, as it stands.
+    func renameConversation(_ old: String?, to new: String?) {
+        guard !isOnline, let tab = tabs[key(for: old)], !tab.isWorking, tab.modelActions == 0,
+              tabs[key(for: new)]?.hasContent != true, let place = order.firstIndex(of: tab.key) else { return }
+        let wasDisplayed = displayedKey == tab.key
+        tabs[tab.key] = nil
+        tab.key = key(for: new)
+        order[place] = tab.key
+        order = order.enumerated().filter { $0.offset == place || $0.element != tab.key }.map(\.element)
+        tabs[tab.key] = tab
+        if wasDisplayed { displayedKey = tab.key }
+        publish()
+    }
+
+    /// Drops a deleted conversation's tab so its view and strip entry do not linger. A step that Stop left in a slow page
+    /// finds it gone and ends.
     func forgetConversation(_ id: String) {
-        guard !isOnline, let tab = tabs[id], tab.modelActions == 0 else { return }
+        guard !isOnline, let tab = tabs[id] else { return }
         let wasDisplayed = displayedKey == id
         discard(tab)
         if wasDisplayed {

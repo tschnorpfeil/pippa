@@ -23,16 +23,6 @@ public enum Checklist {
     /// An item as the reminder is called.
     static func title(_ item: String) -> String { InlineText.plain(item).split(whereSeparator: \.isWhitespace).joined(separator: " ") }
 
-    /// The reminders among these receipts that stand for an item of the checklists in this answer.
-    public static func handedOver(_ receipts: [PippaMCPWriteReceipt], in answer: String) -> Int {
-        let items = MarkdownBlock.parse(answer).flatMap { block -> [String] in
-            guard case .list(let items, _) = block else { return [] }
-            return items.filter { $0.check != nil }.map { title($0.text) }
-        }
-        let names = Set(items).union(items.map(receiptName))
-        return receipts.count { $0.action == "reminderAdd" && $0.outcome == "done" && $0.undo == nil && names.contains($0.name) }
-    }
-
     /// What the receipt of `reminder_add` calls a reminder with this title and no date.
     public static func receiptName(_ title: String) -> String {
         PippaMCPWriteTools.singleLine(PippaMCPWriteTools.singleLine(title, max: 200), max: 80)
