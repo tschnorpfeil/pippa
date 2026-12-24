@@ -339,12 +339,15 @@ extension ArtifactChecks {
     /// Reminders as the Mac's own store answers, in the memory of the demo.
     private struct ReminderStand: HostWriting {
         let demo: DemoIntegrations
+        /// What happens in the app while this item is being written.
+        var meanwhile: (title: String, act: @MainActor @Sendable () -> Void)?
         func addEvent(_ event: NewCalendarEvent) async throws -> HostWrite { throw PippaError.notAvailable }
         func addReminder(_ reminder: NewReminder) async throws -> HostWrite { try await demo.addReminder(reminder) }
         func reminderTarget(for reminder: NewReminder) async throws -> NativeReminderTarget { NativeReminderTarget(identifier: "list", title: "List") }
         func addReminder(_ reminder: NewReminder, target: NativeReminderTarget, marker: URL) async throws -> HostWrite {
             try PippaMCPWriteLease.current?.beginDispatch()
             let added = try await demo.addReminder(reminder)
+            if let meanwhile, meanwhile.title == reminder.title { await meanwhile.act() }
             return HostWrite(item: added.item, container: target.title, containerMatched: true, containerIdentifier: target.identifier)
         }
         func readBack(_ item: CreatedItem) async -> CreatedItemReadBack {
@@ -361,7 +364,8 @@ extension ArtifactChecks {
         let journal = try? Executor(baseDirectory: folder)
         PippaMCPService.baseHost = {
             var host = PippaMCPHost(integrations: demo, sheets: DemoSheetReader(granted: true), hostData: DemoHostData(integrations: demo, now: Date()))
-            host.writer = ReminderStand(demo: demo)
+            // The conversation is deleted while the fifth of the thirty items below is being written.
+            host.writer = ReminderStand(demo: demo, meanwhile: ("Punkt 5", { ChatModel.shared.delete("list") }))
             host.reminderJournal = journal
             return host
         }
@@ -394,13 +398,11 @@ extension ArtifactChecks {
 
         // The answer goes away while items are on their way.
         let many = (1...30).map { "Punkt \($0)" }
-        chat.addReminders(many, from: answer.id)
-        await wait { !now.receipts.dropFirst(3).isEmpty }
         let run = now.run?.run ?? UUID()
-        chat.delete("list")
+        chat.addReminders(many, from: answer.id)
         await wait { !chat.undoing.contains(ChatModel.remindersKey(answer.id)) }
         let added = (await PippaMCPService.runSummaries([run])[run]?.changes ?? 0) - 3
-        check(chat.conversations.isEmpty && !chat.undoing.contains(ChatModel.remindersKey(answer.id)) && (1..<20).contains(added),
-              "a deleted conversation adds no more (\(added) of 30)")
+        check(chat.conversations.isEmpty && !chat.undoing.contains(ChatModel.remindersKey(answer.id)) && added == 5,
+              "a conversation deleted during the fifth item adds no more (\(added) of 30)")
     }
 }
