@@ -173,6 +173,7 @@ extension ArtifactChecks {
         let render = MarkdownRender(), start = head + (0..<(rows - last)).map(line).joined(), end = (rows - last..<rows).map(line).joined()
         let window = NSWindow(contentRect: NSRect(x: -4000, y: -4000, width: 736, height: 900), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
+        window.animationBehavior = .none
         let answer = drawn == .chat ? AnswerContext(chat: .shared, message: ChatMessage(role: .assistant, text: ""), live: true, undoing: []) : nil
         func view(_ text: String) -> AnyView {
             AnyView(ScrollView { MarkdownText(text: text, style: drawn == .island ? .island : .chat, live: true).environment(\.answer, answer) }

@@ -41,6 +41,7 @@ enum ArtifactChecks {
 
         let window = NSWindow(contentRect: NSRect(x: -4000, y: -4000, width: 600, height: 400), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
+        window.animationBehavior = .none
         func wait(_ seconds: Double = 5, until done: () -> Bool) async {
             let end = Date().addingTimeInterval(seconds)
             while !done(), Date() < end { try? await Task.sleep(for: .milliseconds(50)) }

@@ -38,6 +38,7 @@ extension ArtifactChecks {
         init(showing view: WKWebView) {
             self.view = view
             window.isReleasedWhenClosed = false
+            window.animationBehavior = .none
             window.contentView = view
             window.orderFront(nil)
         }

@@ -97,6 +97,7 @@ enum SidePanelChecks {
             window = NSWindow(contentRect: NSRect(x: -4000, y: -4000, width: width, height: height),
                               styleMask: [.titled, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
+            window.animationBehavior = .none
             // Without animations: with the display off macOS never finishes one, and the columns would stay where they were.
             window.contentView = NSHostingView(rootView: ChatView(chat: .shared, setup: .shared).transaction {
                 $0.animation = nil

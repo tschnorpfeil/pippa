@@ -75,6 +75,8 @@ extension ArtifactChecks {
 
         init(_ artifact: Artifact, dark: Bool, zoom: ArtifactZoom? = nil) async {
             window.isReleasedWhenClosed = false
+            // With the screen locked macOS never finishes a window's animation, and 64 of them stop every later list.
+            window.animationBehavior = .none
             page.navigationDelegate = guardian
             page.uiDelegate = guardian
             page.dark = dark
