@@ -16,6 +16,7 @@ enum AnswerChecks {
         defer { AnswerFlow.showsEverywhere = false; Snapshots.reset() }
         await arriving(check)
         await hidden(check)
+        await ending(check)
         await nextSteps(check)
         await selection(check)
         await editing(check)
@@ -199,6 +200,31 @@ enum AnswerChecks {
         answer.checkedDates = [deadline]
         answer.duration = 4
         return answer
+    }
+
+    /// From the first step to the summary, with the row, the words, the actions and the next steps: nothing moves.
+    private static func ending(_ check: (Bool, String) -> Void) async {
+        for step in [true, false] {
+            let stage = Stage([question, ended()], answering: false)
+            let chat = stage.chat
+            defer { chat.piForCheck = nil; chat.composer = ShareComposer(); chat.offeredSteps = nil; stage.close() }
+            await stage.wait(0.6)
+            func place() -> CGFloat? { stage.texts.last.map { $0.convert($0.bounds, to: nil).maxY.rounded() } }
+            var during: CGFloat?
+            chat.piForCheck = { emit in
+                if step { emit(.toolStarted(id: "t1", name: "calendar_read", arguments: "{}", parent: nil)); await stage.wait(0.3) }
+                emit(.textDelta(sentence + "Zahlbar ist das bis zum \(deadline)."))
+                await stage.wait(1.2)
+                during = place()
+            }
+            chat.draft = "Und jetzt?"
+            chat.send()
+            _ = await stage.holds { !chat.isAnswering && during != nil }
+            await stage.wait(0.1)
+            let first = place()
+            await stage.wait(0.8)
+            check(during != nil && first == during && place() == during, "when an answer \(step ? "with a step" : "without steps") ends, its words stay where they are (\(during ?? -1) → \(place() ?? -1))")
+        }
     }
 
     private static func nextSteps(_ check: (Bool, String) -> Void) async {
@@ -396,6 +422,10 @@ enum AnswerChecks {
         chat.send()
         _ = await stage.holds { !chat.isAnswering }
         check(chat.current?.messages.count == 6, "a question that is no edit goes to the end")
+        chat.edit(first)
+        chat.sendFromIsland(following: "check")
+        _ = await stage.holds { !chat.isAnswering }
+        check(chat.current?.messages.count == 8, "Pippa Island, which shows no notice, replaces nothing")
     }
 
     private final class SilentVoice: ReadingVoice {

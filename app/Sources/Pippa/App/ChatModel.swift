@@ -397,6 +397,8 @@ final class ChatModel: ObservableObject {
     /// Send only the Island field. A different target may already have an unsent draft of its own.
     func sendFromIsland(following id: String?) {
         guard !isAnswering, !composer.isEmpty else { return }
+        // The island does not show what an edit replaces, so a question from there replaces nothing.
+        editing = nil
         guard id != currentID else { send(); return }
         guard !hasReviewHere else { return }
         let input = composer, front = frontApp
@@ -666,7 +668,7 @@ final class ChatModel: ObservableObject {
             let receipts = PippaMCPService.writeNotes.take()
             let run = await PippaMCPService.runSummary(mcpTurnID)
             let stopped = stopRequested
-            if refused { end(); save(id); return }
+            if refused { end(); save(id); offerNextSteps(in: id); return }
             update(last, in: id) { message in
                 message.cards = FileSearchCard.focused(MailCard.focused(cards, on: message.text), on: message.text)
                 // The person may have made a reminder from the text while it came in.

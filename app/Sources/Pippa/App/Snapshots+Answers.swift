@@ -29,11 +29,8 @@ extension SnapshotArea {
             .chat("edit") { Snapshots.edit() },
             .chat("edit-narrow", width: 640) { Snapshots.edit() },
             // An answer is read aloud: Stop stays in sight.
-            .chat("read-aloud") {
-                chat.showSample(Snapshots.sampleLongAnswer() + Snapshots.sampleConversations(), current: "long", answering: false)
-                ReadAloud.shared.voice = Snapshots.NoVoice()
-                if let answer = chat.current?.messages.last { chat.readAloud(answer) }
-            },
+            .chat("read-aloud") { Snapshots.readAloud() },
+            .chat("read-aloud-narrow", width: 640) { Snapshots.readAloud() },
             // What could come next: from the facts of the answer, on one line; in the smallest window fewer.
             .chat("next-steps") { chat.showSample(Snapshots.sampleNextSteps() + Snapshots.sampleConversations(), current: "next", answering: false) },
             .chat("next-steps-narrow", width: 640) { chat.showSample(Snapshots.sampleNextSteps() + Snapshots.sampleConversations(), current: "next", answering: false) },
@@ -181,6 +178,17 @@ private extension Snapshots {
         func stop() {}
     }
 
+    static func readAloud() {
+        let chat = ChatModel.shared
+        chat.showSample(sampleLongAnswer() + sampleConversations(), current: "long", answering: false)
+        ReadAloud.shared.voice = NoVoice()
+        // The scene before leaves the screen first, and that ends its reading.
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(300))
+            if let answer = chat.current?.messages.last { chat.readAloud(answer) }
+        }
+    }
+
     /// The second of three questions is being edited; its answer had made a reminder.
     static func edit() {
         var reminder = ChatMessage(role: .assistant, text: "Erledigt: Ich erinnere dich am 10. November an die Überweisung.")
@@ -198,15 +206,15 @@ private extension Snapshots {
 
     /// Selects `words` in the answer as soon as it is on screen.
     static func select(_ words: String) {
-        func find(in view: NSView) -> AnswerTextView? {
-            if let text = view as? AnswerTextView, text.string.contains(words) { return text }
-            for child in view.subviews { if let found = find(in: child) { return found } }
-            return nil
+        func find(in view: NSView) -> [AnswerTextView] {
+            if let text = view as? AnswerTextView { return text.string.contains(words) ? [text] : [] }
+            return view.subviews.flatMap(find)
         }
         Task { @MainActor in
             for _ in 0..<20 {
                 try? await Task.sleep(for: .milliseconds(30))
-                guard let text = NSApp.windows.lazy.compactMap({ $0.contentView.flatMap(find) }).first else { continue }
+                // The window of the scene before may still be there.
+                guard let text = NSApp.windows.filter(\.isVisible).compactMap(\.contentView).flatMap(find).last else { continue }
                 // The message field takes the keyboard when the window appears, and a selection goes with it.
                 guard text.selectedRange().length == 0 else { continue }
                 text.window?.makeFirstResponder(text)

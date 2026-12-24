@@ -46,15 +46,17 @@ enum AnswerCopy {
 /// Copies an answer as it looks; the small arrow beside it has the other ways.
 struct CopyAnswerButton: View {
     var markdown: String
+    /// Only the symbol, in a narrow window.
+    var compact = false
     private let copiedState = State(initialValue: false)
     private let hoverState = State(initialValue: false)
 
-    init(markdown: String) { self.markdown = markdown }
+    init(markdown: String, compact: Bool = false) { self.markdown = markdown; self.compact = compact }
 
     var body: some View {
         let copied = copiedState.wrappedValue
         HStack(spacing: 0) {
-            GhostButton(title: copied ? T("Copied", table: "App") : T("Copy", table: "App"), symbol: copied ? "checkmark" : "doc.on.doc") {
+            GhostButton(title: copied ? T("Copied", table: "App") : T("Copy", table: "App"), symbol: copied ? "checkmark" : "doc.on.doc", compact: compact) {
                 copy { AnswerCopy.put(markdown, formatted: true) }
             }
             Menu {

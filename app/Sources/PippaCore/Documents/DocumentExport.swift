@@ -19,7 +19,7 @@ public enum DocumentExport {
         switch format {
         case .pdf: return try PDFWriter.data(markdown: markdown, paper: paper, title: title)
         case .docx: return DOCXWriter.data(markdown: markdown, paper: paper)
-        case .rtf: return try rtf(MarkdownBlock.parse(markdown), paper: paper)
+        case .rtf: return try rtf(text(MarkdownBlock.parse(markdown)), paper: paper)
         case .csv, .xlsx:
             let tables = DocumentTable.tables(in: markdown)
             guard !tables.isEmpty else { throw Failure.noTable }
@@ -42,7 +42,7 @@ public enum DocumentExport {
         }
     }
 
-    static func rtf(_ blocks: [MarkdownBlock], paper: PaperSize) throws -> Data {
+    static func text(_ blocks: [MarkdownBlock]) -> NSAttributedString {
         let out = NSMutableAttributedString()
         func add(_ text: NSAttributedString, _ style: NSMutableParagraphStyle) {
             let part = NSMutableAttributedString(attributedString: text)
@@ -111,6 +111,14 @@ public enum DocumentExport {
                 }
             }
         }
+        // The PDF's own key for links means nothing to RTF.
+        out.enumerateAttribute(PDFWriter.linkKey, in: NSRange(location: 0, length: out.length)) { link, range, _ in
+            if let link { out.addAttribute(.link, value: link, range: range) }
+        }
+        return out
+    }
+
+    static func rtf(_ out: NSAttributedString, paper: PaperSize) throws -> Data {
         let m = paper.margins
         return try out.data(from: NSRange(location: 0, length: out.length), documentAttributes: [
             .documentType: NSAttributedString.DocumentType.rtf, .paperSize: NSSize(width: paper.width, height: paper.height),

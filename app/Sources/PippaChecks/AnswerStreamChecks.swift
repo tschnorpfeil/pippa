@@ -254,6 +254,7 @@ func runAnswerStreamChecks() {
         let words = text.string as NSString
         let link = text.attribute(.link, at: words.range(of: "Seite der Stadt").location, effectiveRange: nil)
         let cell = text.attribute(.paragraphStyle, at: words.range(of: "184,37").location, effectiveRange: nil) as? NSParagraphStyle
+        if !"\(link ?? "")".contains("example.org") || !(cell?.textBlocks.first is NSTextTableBlock) { print("  link \(link ?? "-"), cell \(cell?.textBlocks.description ?? "-"), \(text.string.debugDescription)") }
         return "\(link ?? "")".contains("example.org") && cell?.textBlocks.first is NSTextTableBlock && !text.string.contains("**") && !text.string.contains("\"type\"") && AnswerExport.rtf("\n") == nil
     }
 

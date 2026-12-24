@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 /// An answer outside the chat: on the pasteboard, or read aloud. Charts become their numbers and drafts their text,
@@ -6,7 +7,11 @@ public enum AnswerExport {
     /// The answer as formatted text (RTF), with real tables and lists.
     public static func rtf(_ markdown: String) -> Data? {
         let blocks = blocks(markdown)
-        return blocks.isEmpty ? nil : try? DocumentExport.rtf(blocks, paper: .of())
+        guard !blocks.isEmpty else { return nil }
+        // Without a colour of its own the text takes that of where it lands, dark windows included.
+        let text = NSMutableAttributedString(attributedString: DocumentExport.text(blocks))
+        text.removeAttribute(.foregroundColor, range: NSRange(location: 0, length: text.length))
+        return try? DocumentExport.rtf(text, paper: .of())
     }
 
     /// The answer as plain words: no Markdown signs, one line per list item, tables with tabs between their columns.

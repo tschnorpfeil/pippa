@@ -164,28 +164,35 @@ struct MessageView: View, Equatable {
         let sources = message.sources ?? []
         let showsActions = hover || isLast || reading
         if !sources.isEmpty || !message.text.isEmpty {
-            HStack(spacing: Space.m) {
-                if let destination = message.destination {
-                    Label(T("Answer from %@", table: "App", destination), systemImage: "cloud")
-                        .font(Typo.caption).foregroundStyle(Theme.ink3).lineLimit(1)
-                }
-                if !sources.isEmpty { SourceChips(sources: sources) }
-                Spacer(minLength: Space.m)
-                HStack(spacing: Space.xxs) {
-                    if !message.text.isEmpty {
-                        GhostButton(title: reading ? T("Stop reading aloud", table: "Answers") : T("Read aloud", table: "Answers"),
-                                    symbol: reading ? "stop.fill" : "speaker.wave.2", compact: true) { chat.readAloud(message) }
-                        CopyAnswerButton(markdown: message.text)
-                    }
-                    if isLast && message.error == nil {
-                        GhostButton(title: T("Ask Again", table: "App"), symbol: "arrow.clockwise") { chat.retry() }
-                            .disabled(answering)
-                    }
-                }
-                .opacity(showsActions ? 1 : 0)
-                .allowsHitTesting(showsActions)
+            // Beside a wide panel the actions are symbols, so the sources keep their names.
+            ViewThatFits(in: .horizontal) {
+                footerRow(sources, showsActions: showsActions, compact: false)
+                footerRow(sources, showsActions: showsActions, compact: true)
             }
             .padding(.top, -Space.xs)
+        }
+    }
+
+    private func footerRow(_ sources: [ChatSource], showsActions: Bool, compact: Bool) -> some View {
+        HStack(spacing: Space.m) {
+            if let destination = message.destination {
+                Label(T("Answer from %@", table: "App", destination), systemImage: "cloud")
+                    .font(Typo.caption).foregroundStyle(Theme.ink3).lineLimit(1)
+            }
+            if !sources.isEmpty { SourceChips(sources: sources).frame(minWidth: 0, idealWidth: 180, maxWidth: .infinity, alignment: .leading) } else { Spacer(minLength: Space.m) }
+            HStack(spacing: Space.xxs) {
+                if !message.text.isEmpty {
+                    GhostButton(title: reading ? T("Stop reading aloud", table: "Answers") : T("Read aloud", table: "Answers"),
+                                symbol: reading ? "stop.fill" : "speaker.wave.2", compact: true) { chat.readAloud(message) }
+                    CopyAnswerButton(markdown: message.text, compact: compact)
+                }
+                if isLast && message.error == nil {
+                    GhostButton(title: T("Ask Again", table: "App"), symbol: "arrow.clockwise", compact: compact) { chat.retry() }
+                        .disabled(answering)
+                }
+            }
+            .opacity(showsActions ? 1 : 0)
+            .allowsHitTesting(showsActions)
         }
     }
 }
