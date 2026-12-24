@@ -40,14 +40,14 @@ public enum AnswerExport {
     /// answer's, and in one Pippa does not speak they are passed over.
     public static func spoken(_ markdown: String, language: String?) -> [String] {
         let speaks = language == "de" || language == "en"
-        func say(_ key: String) -> String? { speaks ? L(key, table: "Core", language: language) : nil }
+        func say(_ words: String) -> String? { speaks ? words : nil }
         var numbers = ListNumbers()
         return MarkdownBlock.parse(markdown).flatMap { block -> [String?] in
             if case .list = block {} else { numbers.reset() }
             switch block {
             case .paragraph(let text), .heading(_, let text), .quote(let text): return [words(text)]
             case .list(let items, let ordered): return items.map { (ordered ? "\(numbers.next($0)). " : "") + words($0.text) }
-            case .code: return [say("A piece of code.")]
+            case .code: return [say(L("A piece of code.", table: "Core", language: language))]
             case .table(let header, let rows):
                 let lines = rows.prefix(spokenRows).map { row in
                     let cells = row.enumerated().map { column, cell in
@@ -60,8 +60,8 @@ public enum AnswerExport {
                 return lines + [more > 0 && speaks ? L("… and %lld more", table: "Core", language: language, more) : nil]
             case .artifact(let artifact):
                 switch artifact.kind {
-                case .chart: return [ChartSpec(json: artifact.source).map(\.title).flatMap { $0.isEmpty ? nil : $0 }, say("A chart.")]
-                case .svg, .html: return [say("A picture.")]
+                case .chart: return [ChartSpec(json: artifact.source).map(\.title).flatMap { $0.isEmpty ? nil : $0 }, say(L("A chart.", table: "Core", language: language))]
+                case .svg, .html: return [say(L("A picture.", table: "Core", language: language))]
                 case .draft: return DraftText(artifact.source).body.components(separatedBy: "\n").map(words)
                 }
             case .rule: return []

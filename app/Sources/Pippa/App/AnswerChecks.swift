@@ -387,6 +387,8 @@ enum AnswerChecks {
         await stage.wait(0.6)
 
         chat.draft = "Etwas Angefangenes"
+        // The keyboard is elsewhere: a field that gets it selects all of its text by itself.
+        stage.window.makeFirstResponder(stage.texts.first)
         chat.edit(first)
         await stage.wait(0.3)
         let scope = chat.editScope
