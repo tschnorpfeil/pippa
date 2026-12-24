@@ -44,7 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         SetupModel.shared.begin()
         Island.shared.start()
         Updates.shared.start()
-        // Does nothing unless calm notices are switched on in Settings.
+        // Watches nothing unless For You is switched on in Settings.
         ProactivityCoordinator.shared.start()
         // Before the window, so the start page has its layout from the first frame.
         TodayModel.shared.start()
@@ -108,18 +108,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(MenuAction.item(T("Quit Pippa", table: "App")) { NSApp.terminate(nil) })
         menu.delegate = MenuAction.stateUpdater {
             island.state = Island.shared.isShown ? .on : .off
-            if let nudge = ProactivityCoordinator.shared.activeNudge {
-                noticeItem.title = nudge.title
-                noticeItem.isHidden = false
-                noticeSeparator.isHidden = false
-            } else if let topReady = ProactivityCoordinator.shared.openMatters.first {
-                noticeItem.title = topReady.title
-                noticeItem.isHidden = false
-                noticeSeparator.isHidden = false
-            } else {
-                noticeItem.isHidden = true
-                noticeSeparator.isHidden = true
-            }
+            let notice = ProactivityCoordinator.shared.menuNotice
+            noticeItem.title = notice?.title ?? ""
+            noticeItem.isHidden = notice == nil
+            noticeSeparator.isHidden = notice == nil
         }
         statusMenu = menu
         return item

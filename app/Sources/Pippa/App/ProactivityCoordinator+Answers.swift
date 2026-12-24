@@ -41,6 +41,13 @@ extension ProactivityCoordinator {
         }
     }
 
+    /// The prepared document itself, in its own app. The item stays in For You.
+    func openFile(of id: UUID) {
+        guard let path = openMatters.first(where: { $0.id == id })?.preparedFiles.first else { return }
+        let url = URL(fileURLWithPath: path)
+        if !openURL(url) { ChatModel.shared.problem = T("“%@” is no longer where Pippa found it.", table: "Today", url.lastPathComponent) }
+    }
+
     /// Returns the owning routine for `matter`, if one exists in the loaded routine list.
     func ownerRoutine(for matter: ProactiveMatter) -> ProactiveRoutine? {
         resolveOwner(for: matter, in: routines)

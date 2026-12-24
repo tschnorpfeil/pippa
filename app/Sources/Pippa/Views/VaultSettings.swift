@@ -36,7 +36,7 @@ struct VaultSettings: View {
             VStack(spacing: Space.s) {
                 Text(T("Fill in forms without typing", table: "Vault")).font(Typo.headline).foregroundStyle(Theme.ink)
                     .accessibilityAddTraits(.isHeader)
-                Text(T("Keep your address, your IBAN or a customer number here. Then say “Fill in my IBAN on this page”. The AI needs only its name, and the website gets it as if you had typed it. Once a website shows your address, the AI may read that. It also reads numbers in letters, mails and files you give Pippa.", table: "Vault"))
+                Text(T("Keep your address, your IBAN or a customer number here. Then say “Fill in my IBAN on this page”. The AI needs only its label, and the website gets it as if you had typed it. Once a website shows your address, the AI may read that. It also reads numbers in letters, mails and files you give Pippa.", table: "Vault"))
                     .font(Typo.callout).foregroundStyle(Theme.ink2).multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true).frame(maxWidth: 400)
             }
@@ -52,7 +52,8 @@ struct VaultSettings: View {
 
     @ViewBuilder private func list(_ entries: [VaultEntry]) -> some View {
         SettingsSection(title: T("Your private details", table: "Vault"),
-                        footer: T("In your macOS Keychain. Before Pippa fills something in, she asks you, and your Mac asks for Touch ID or your password. The website then gets it as if you had typed it. In her browser, Pippa hides the complete long numbers saved here from the AI. It can read names, home and email addresses, birthdays, short numbers and last digits there. The AI reads numbers in letters, mails and files you give Pippa.", table: "Vault")) {
+                        footer: T("Kept in your Mac’s Keychain. Pippa asks before filling anything in. In her browser she hides long numbers from the AI, but not names and addresses.", table: "Vault"),
+                        info: T("Your Mac also asks for Touch ID or your password. The website then gets the entry as if you had typed it. In her browser, Pippa hides only the complete long numbers saved here. The AI can read birthdays, short numbers and last digits there, as well as names, home and email addresses. It also reads numbers in letters, mails and files you give Pippa.", table: "Vault")) {
             ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
                 if index > 0 { SettingsDivider() }
                 VaultRow(entry: entry, value: page.shown[entry.id], page: page)
@@ -70,11 +71,18 @@ struct VaultSettings: View {
                     VaultIcon(symbol: "lock.doc")
                     Text(entry.fileName).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: Space.m)
-                    Button(T("Remove", table: "Settings")) { passwords.remove(entry.id) }
+                    Button(T("Remove…", table: "Vault")) { passwords.removing = entry }.pippa(.quiet).fixedSize()
                         .accessibilityLabel(T("Remove the password for %@", table: "Settings", entry.fileName))
                 }
-                .padding(.vertical, Space.ml)
+                .settingsBlock()
             }
+        }
+        .confirmationDialog(passwords.removing.map { T("Remove the password for “%@”?", table: "Vault", $0.fileName) } ?? "",
+                            isPresented: Binding(get: { passwords.removing != nil }, set: { if !$0 { passwords.removing = nil } }), presenting: passwords.removing) { entry in
+            Button(T("Remove", table: "Vault"), role: .destructive) { passwords.remove(entry.id) }
+            Button(T("Cancel", table: "Vault"), role: .cancel) {}
+        } message: { _ in
+            Text(T("The next time Pippa needs this PDF, she asks you for its password.", table: "Vault"))
         }
     }
 }
@@ -169,8 +177,8 @@ struct VaultEntrySheet: View {
                 .labelsHidden().fixedSize()
             }
             field(T("Your entry", table: "Vault"), text: valueState, prompt: prompt, field: .value, long: kind == .address || kind == .other, note: nil)
-            field(T("Name", table: "Vault"), text: labelState, prompt: "", field: .label, long: false,
-                  note: T("The AI sees this name, so leave private details out of it.", table: "Vault"))
+            field(T("Label", table: "Vault"), text: labelState, prompt: "", field: .label, long: false,
+                  note: T("The AI sees this label. Keep private details out.", table: "Vault"))
             HStack(spacing: Space.m) {
                 Spacer(minLength: 0)
                 Button(T("Cancel", table: "Vault")) { page.sheet = nil }.keyboardShortcut(.cancelAction).pippa(.secondary)
@@ -182,7 +190,7 @@ struct VaultEntrySheet: View {
         .frame(width: 440)
         .background(Color(nsColor: Theme.chatTint))
         .onAppear { focus = .value }
-        // A name the person didn't change follows the kind.
+        // A label the person didn't change follows the kind.
         .onChange(of: kind) { old, new in
             problemState.wrappedValue = nil
             if isNew, labelState.wrappedValue == page.suggestedLabel(old) { labelState.wrappedValue = page.suggestedLabel(new) }

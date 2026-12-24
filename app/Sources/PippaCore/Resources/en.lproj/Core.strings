@@ -56,10 +56,10 @@
 "Your online AI limit is reached for now. Try again later, or check your account." = "Your online AI limit is reached for now. Try again later, or check your account.";
 "Pippa needs a Mac with Apple silicon (M1 or later)." = "Pippa needs a Mac with Apple silicon (M1 or later).";
 "%.1f GB" = "%.1f GB";
-"a few minutes" = "a few minutes";
-"about %lld minutes" = "about %lld minutes";
-"about an hour" = "about an hour";
-"about %lld hours" = "about %lld hours";
+"a few minutes with fast internet" = "a few minutes with fast internet";
+"about %lld minutes with fast internet" = "about %lld minutes with fast internet";
+"about an hour with fast internet" = "about an hour with fast internet";
+"about %lld hours with fast internet" = "about %lld hours with fast internet";
 "Reminders" = "Reminders";
 "Calendar" = "Calendar";
 "Mail" = "Mail";

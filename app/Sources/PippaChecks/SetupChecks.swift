@@ -895,6 +895,16 @@ func runSetupFlowChecks() async {
         return ok
     }
 
+    check("Setup: the download never takes longer with fast internet than the question says, for both models") {
+        // The big model has 31 GB: 41 minutes at 100 Mbit/s.
+        let models = ModelCatalog.bundled().models.compactMap { $0.pinned?.files.reduce(0) { $0 + $1.size } }.map { ModelDownloadSize.durationText($0) }
+        let minutes = { (minutes: Double) in ModelDownloadSize.durationText(Int64(minutes * 60 * 100e6 / 8)) }
+        return minutes(7.2) == L("about %lld minutes with fast internet", table: "Core", 10) && minutes(10) == minutes(7.2)
+            && minutes(41.7) == L("about %lld minutes with fast internet", table: "Core", 45) && minutes(46) == L("about an hour with fast internet", table: "Core")
+            && minutes(61) == L("about %lld hours with fast internet", table: "Core", 2) && minutes(3) == L("a few minutes with fast internet", table: "Core")
+            && models.contains(minutes(10)) && models.contains(minutes(45))
+    }
+
     check("Setup: \"Picked to fit your Mac\" names chip and memory in plain words") {
         let named = MacHardware.summary(chip: "Apple M2 Pro", physicalMemory: 17_179_869_184)
         let unnamed = MacHardware.summary(chip: nil, physicalMemory: 8_589_934_592)

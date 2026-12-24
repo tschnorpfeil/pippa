@@ -17,6 +17,8 @@
 "Opens %@" = "Opens %@";
 "Open Reminders" = "Open Reminders";
 "Show" = "Show";
+"Ask About It" = "Ask About It";
+"Opens the file" = "Opens the file";
 
 /* For You in the morning */
 "Today (%lld)" = "Today (%lld)";
@@ -30,6 +32,9 @@
 "Show details" = "Show details";
 "Nothing needs you right now" = "Nothing needs you right now";
 "What Pippa prepares next will appear here quietly." = "What Pippa prepares next will appear here quietly.";
+"Paused" = "Paused";
+"Paused. Your routines wait until you resume." = "Paused. Your routines wait until you resume.";
+"Pippa prepares something again once you resume." = "Pippa prepares something again once you resume.";
 "Pippa isn’t preparing anything yet" = "Pippa isn’t preparing anything yet";
 "Pippa couldn’t open what she prepared" = "Pippa couldn’t open what she prepared";
 "Try again in a moment. If it stays like this, restart Pippa." = "Try again in a moment. If it stays like this, restart Pippa.";

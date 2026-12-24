@@ -59,7 +59,7 @@
 
 /* Settings → AI: optional abilities per route */
 "Web search" = "Websuche";
-"Online" = "Online";
+"With %@" = "Mit %@";
 /* First-run choice: the AI on this Mac or an online AI (SetupCard, OnlineSetupSheet). */
 "Use an Online AI" = "Online-KI verwenden";
 "Recommended" = "Empfohlen";
@@ -77,7 +77,6 @@
 
 /* Mac access for a trusted online AI (issue #196) */
 "The online AI changed. Check it and try again." = "Die Online-KI hat sich geändert. Prüfe sie und versuch es noch einmal.";
-"Calm notices" = "Ruhige Hinweise";
 "From" = "Ab";
 "Preview now" = "Jetzt ansehen";
 "Nothing on your calendar or reminders today. On a day like this Pippa stays quiet." = "Heute steht nichts in Kalender oder Erinnerungen. An so einem Tag bleibt Pippa still.";
@@ -91,7 +90,6 @@
 "1 per day" = "1 pro Tag";
 "2 per day" = "2 pro Tag";
 "Daily Island limit" = "Tageslimit in Pippa Island";
-"For You & routines" = "Für dich & Routinen";
 "How many notices may appear in Pippa Island each day. Everything else waits quietly in For You." = "Wie viele Hinweise am Tag in Pippa Island erscheinen dürfen. Alles andere wartet still in „Für dich“.";
 "No notices from %@ to %@." = "Keine Hinweise von %@ bis %@.";
 "Open For You…" = "„Für dich“ öffnen …";
@@ -100,13 +98,12 @@
 "%@ can read your Mac apps and files when you ask. Confirmations still apply." = "%@ kann deine Mac-Apps und Dateien lesen, wenn du fragst. Bestätigungen gelten weiterhin.";
 "%lld active routines" = "%lld aktive Routinen";
 "%lld items ready" = "%lld Einträge bereit";
-"%lld need attention" = "%lld prüfen";
+"%lld not allowed" = "%lld nicht erlaubt";
 "%lld of %lld Mac apps connected" = "%lld von %lld Mac-Apps verbunden";
 "%lld saved facts" = "Gemerktes: %lld";
 "%lld types of notices are muted." = "%lld Arten von Hinweisen sind stummgeschaltet.";
 "1 active routine" = "1 aktive Routine";
 "1 item ready" = "1 Eintrag bereit";
-"1 needs attention" = "1 prüfen";
 "1 saved fact" = "Gemerktes: 1";
 "1 type of notice is muted." = "1 Art von Hinweis ist stummgeschaltet.";
 "Account & options" = "Konto & Optionen";
@@ -162,7 +159,7 @@
 "No options are available for this account yet. Refresh or reconnect to try again." = "Für dieses Konto sind noch keine Optionen verfügbar. Aktualisiere die Liste oder verbinde das Konto erneut.";
 "None. Pippa summarizes new files placed in a folder you choose." = "Keiner. Pippa fasst neue Dateien zusammen, die in einem Ordner deiner Wahl landen.";
 "Not allowed · Turn on in System Settings to pause notices during Focus." = "Nicht erlaubt · In den Systemeinstellungen einschalten, damit Hinweise im Fokus pausieren.";
-"Not connected yet" = "Noch nicht verbunden";
+"Not allowed yet" = "Noch nicht erlaubt";
 "Not set up yet" = "Noch nicht eingerichtet";
 "Notices pause during quiet hours, Focus, and while your Mac is locked." = "Hinweise pausieren nachts, bei Fokus und solange dein Mac gesperrt ist.";
 "Off by default. Everything stays on this Mac." = "Standardmäßig aus. Alles bleibt auf diesem Mac.";
@@ -173,15 +170,14 @@
 "Open %@ to connect" = "Öffne %@ zum Verbinden";
 "Open & Allow" = "Öffnen & erlauben";
 "Open Login Items…" = "Anmeldeobjekte öffnen …";
-"Open Settings…" = "Einstellungen öffnen …";
-"Pauses calm notices while a macOS Focus is active." = "Pausiert ruhige Hinweise, solange ein macOS-Fokus aktiv ist.";
+"Pippa’s notices wait while a macOS Focus is active." = "Pippas Hinweise warten, solange ein macOS-Fokus aktiv ist.";
 "Pippa %@ is ready to install" = "Pippa %@ ist bereit zur Installation";
 "Pippa can’t confirm which account %@ uses, so Mac access isn’t available." = "Pippa kann nicht bestätigen, welches Konto %@ nutzt. Darum ist kein Mac-Zugriff möglich.";
 "Pippa checks for updates automatically and installs them quietly when you quit." = "Pippa sucht automatisch nach Updates und installiert sie in Ruhe beim Beenden.";
 "Pippa couldn’t find an available option for this account yet. Try again or reconnect." = "Pippa hat für dieses Konto noch keine verfügbare Option gefunden. Versuche es erneut oder verbinde dich neu.";
 "Pippa hasn’t saved any facts about you yet. You can tell her things in chat, like “Remember I prefer short answers”." = "Pippa hat sich noch nichts über dich gemerkt. Du kannst ihr im Chat Dinge sagen wie „Merk dir, dass ich kurze Antworten mag“.";
 "Pippa never asks for Full Disk Access. You decide per app." = "Pippa fragt nie nach Festplattenvollzugriff. Du entscheidest pro App.";
-"Pippa only uses your apps when you ask. Changes can be undone, and sending always asks first." = "Pippa nutzt deine Apps nur, wenn du fragst. Änderungen lassen sich rückgängig machen, und vor dem Senden fragt sie immer.";
+"Pippa only uses your apps when you ask or have switched it on. Changes can be undone, and sending always asks first." = "Pippa nutzt deine Apps nur, wenn du fragst oder es eingeschaltet hast. Änderungen lassen sich rückgängig machen, und vor dem Senden fragt sie immer.";
 "Pippa prepares helpful updates quietly in the background." = "Pippa bereitet hilfreiche Hinweise ruhig im Hintergrund vor.";
 "Pippa will forget all %lld saved facts. You can always tell her again in chat." = "Pippa vergisst alles Gemerkte (%lld). Du kannst es ihr im Chat jederzeit wieder sagen.";
 "Pippa will forget this saved fact. You can always tell her again in chat." = "Pippa vergisst das. Du kannst es ihr im Chat jederzeit wieder sagen.";
@@ -202,9 +198,8 @@
 "See what Pippa prepared and choose what she checks regularly." = "Sieh, was Pippa vorbereitet hat, und wähle, was sie regelmäßig prüft.";
 "Show all again" = "Alle wieder zeigen";
 "Sign in with %@" = "Mit %@ anmelden";
-"Sign in with your ChatGPT account" = "Mit deinem ChatGPT-Konto anmelden";
-"Sign in with your Claude account" = "Mit deinem Claude-Konto anmelden";
-"Sign in with your Google account" = "Mit deinem Google-Konto anmelden";
+"Sign in with your ChatGPT subscription" = "Mit deinem ChatGPT-Abo anmelden";
+"Sign in with your Claude subscription" = "Mit deinem Claude-Abo anmelden";
 "Sits at the top of your screen for quick questions and live status." = "Sitzt oben am Bildschirm für schnelle Fragen und den aktuellen Status.";
 "This online AI needs to be set up outside Pippa first. Once it’s ready, come back and try again." = "Diese Online-KI muss zuerst außerhalb von Pippa eingerichtet werden. Komm danach zurück und versuche es noch einmal.";
 "This service needs extra setup outside Pippa. Once it’s set up, refresh the list here." = "Dieser Dienst muss außerhalb von Pippa eingerichtet werden. Aktualisiere danach hier die Liste.";
@@ -246,7 +241,7 @@
 "Off, because your permission was for another AI or account." = "Aus, weil deine Freigabe für eine andere KI oder ein anderes Konto galt.";
 "Review the exact text before sharing it." = "Du prüfst vor dem Teilen den genauen Text.";
 "Review the rules for each app below." = "Unten siehst du die Regeln für jede App.";
-"These rules apply to reviewed excerpts. They don’t limit direct Mac access." = "Diese Regeln gelten für geprüfte Auszüge. Sie schränken den direkten Mac-Zugriff nicht ein.";
+"Applies only to what you share with +." = "Gilt nur für das, was du mit + teilst.";
 "This replaces any previous grant and applies only to %@ on this account." = "Die Freigabe ersetzt eine frühere und gilt nur für %@ mit diesem Konto.";
 "Your questions go to %@. To share something from your Mac, review it first with +." = "Deine Fragen gehen an %@. Mit + prüfst du vorab, was du von deinem Mac teilst.";
 "macOS permissions still apply. Sending a mail always requires your confirmation." = "Die macOS-Berechtigungen gelten weiterhin. Jede Mail schickst du erst mit deiner Bestätigung ab.";
@@ -267,4 +262,6 @@
 "Pippa keeps your access key on this Mac and uses it only for %@." = "Pippa speichert deinen Zugangsschlüssel auf diesem Mac und nutzt ihn nur für %@.";
 "More about this" = "Mehr dazu";
 "Others may see your screen, and macOS doesn’t tell Pippa when it is shared or recorded." = "Andere sehen vielleicht deinen Bildschirm, und macOS sagt Pippa nicht, wann er geteilt oder aufgenommen wird.";
-"Show calm notices" = "Ruhige Hinweise zeigen";
+"Turn on For You" = "„Für dich“ einschalten";
+"With the AI on this Mac" = "Mit der KI auf diesem Mac";
+"Nothing saved yet" = "Noch nichts gemerkt";

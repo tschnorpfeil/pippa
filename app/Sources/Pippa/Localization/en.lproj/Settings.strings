@@ -59,7 +59,7 @@
 
 /* Settings → AI: optional abilities per route */
 "Web search" = "Web search";
-"Online" = "Online";
+"With %@" = "With %@";
 /* First-run choice: the AI on this Mac or an online AI (SetupCard, OnlineSetupSheet). */
 "Use an Online AI" = "Use an Online AI";
 "Recommended" = "Recommended";
@@ -77,7 +77,6 @@
 
 /* Mac access for a trusted online AI (issue #196) */
 "The online AI changed. Check it and try again." = "The online AI changed. Check it and try again.";
-"Calm notices" = "Calm notices";
 "From" = "From";
 "Preview now" = "Preview now";
 "Nothing on your calendar or reminders today. On a day like this Pippa stays quiet." = "Nothing on your calendar or reminders today. On a day like this Pippa stays quiet.";
@@ -91,7 +90,6 @@
 "1 per day" = "1 per day";
 "2 per day" = "2 per day";
 "Daily Island limit" = "Daily Island limit";
-"For You & routines" = "For You & routines";
 "How many notices may appear in Pippa Island each day. Everything else waits quietly in For You." = "How many notices may appear in Pippa Island each day. Everything else waits quietly in For You.";
 "No notices from %@ to %@." = "No notices from %@ to %@.";
 "Open For You…" = "Open For You…";
@@ -100,13 +98,12 @@
 "%@ can read your Mac apps and files when you ask. Confirmations still apply." = "%@ can read your Mac apps and files when you ask. Confirmations still apply.";
 "%lld active routines" = "%lld active routines";
 "%lld items ready" = "%lld items ready";
-"%lld need attention" = "%lld need attention";
+"%lld not allowed" = "%lld not allowed";
 "%lld of %lld Mac apps connected" = "%lld of %lld Mac apps connected";
 "%lld saved facts" = "%lld saved facts";
 "%lld types of notices are muted." = "%lld types of notices are muted.";
 "1 active routine" = "1 active routine";
 "1 item ready" = "1 item ready";
-"1 needs attention" = "1 needs attention";
 "1 saved fact" = "1 saved fact";
 "1 type of notice is muted." = "1 type of notice is muted.";
 "Account & options" = "Account & options";
@@ -162,7 +159,7 @@
 "No options are available for this account yet. Refresh or reconnect to try again." = "No options are available for this account yet. Refresh or reconnect to try again.";
 "None. Pippa summarizes new files placed in a folder you choose." = "None. Pippa summarizes new files placed in a folder you choose.";
 "Not allowed · Turn on in System Settings to pause notices during Focus." = "Not allowed · Turn on in System Settings to pause notices during Focus.";
-"Not connected yet" = "Not connected yet";
+"Not allowed yet" = "Not allowed yet";
 "Not set up yet" = "Not set up yet";
 "Notices pause during quiet hours, Focus, and while your Mac is locked." = "Notices pause during quiet hours, Focus, and while your Mac is locked.";
 "Off by default. Everything stays on this Mac." = "Off by default. Everything stays on this Mac.";
@@ -173,15 +170,14 @@
 "Open %@ to connect" = "Open %@ to connect";
 "Open & Allow" = "Open & Allow";
 "Open Login Items…" = "Open Login Items…";
-"Open Settings…" = "Open Settings…";
-"Pauses calm notices while a macOS Focus is active." = "Pauses calm notices while a macOS Focus is active.";
+"Pippa’s notices wait while a macOS Focus is active." = "Pippa’s notices wait while a macOS Focus is active.";
 "Pippa %@ is ready to install" = "Pippa %@ is ready to install";
 "Pippa can’t confirm which account %@ uses, so Mac access isn’t available." = "Pippa can’t confirm which account %@ uses, so Mac access isn’t available.";
 "Pippa checks for updates automatically and installs them quietly when you quit." = "Pippa checks for updates automatically and installs them quietly when you quit.";
 "Pippa couldn’t find an available option for this account yet. Try again or reconnect." = "Pippa couldn’t find an available option for this account yet. Try again or reconnect.";
 "Pippa hasn’t saved any facts about you yet. You can tell her things in chat, like “Remember I prefer short answers”." = "Pippa hasn’t saved any facts about you yet. You can tell her things in chat, like “Remember I prefer short answers”.";
 "Pippa never asks for Full Disk Access. You decide per app." = "Pippa never asks for Full Disk Access. You decide per app.";
-"Pippa only uses your apps when you ask. Changes can be undone, and sending always asks first." = "Pippa only uses your apps when you ask. Changes can be undone, and sending always asks first.";
+"Pippa only uses your apps when you ask or have switched it on. Changes can be undone, and sending always asks first." = "Pippa only uses your apps when you ask or have switched it on. Changes can be undone, and sending always asks first.";
 "Pippa prepares helpful updates quietly in the background." = "Pippa prepares helpful updates quietly in the background.";
 "Pippa will forget all %lld saved facts. You can always tell her again in chat." = "Pippa will forget all %lld saved facts. You can always tell her again in chat.";
 "Pippa will forget this saved fact. You can always tell her again in chat." = "Pippa will forget this saved fact. You can always tell her again in chat.";
@@ -202,9 +198,8 @@
 "See what Pippa prepared and choose what she checks regularly." = "See what Pippa prepared and choose what she checks regularly.";
 "Show all again" = "Show all again";
 "Sign in with %@" = "Sign in with %@";
-"Sign in with your ChatGPT account" = "Sign in with your ChatGPT account";
-"Sign in with your Claude account" = "Sign in with your Claude account";
-"Sign in with your Google account" = "Sign in with your Google account";
+"Sign in with your ChatGPT subscription" = "Sign in with your ChatGPT subscription";
+"Sign in with your Claude subscription" = "Sign in with your Claude subscription";
 "Sits at the top of your screen for quick questions and live status." = "Sits at the top of your screen for quick questions and live status.";
 "This online AI needs to be set up outside Pippa first. Once it’s ready, come back and try again." = "This online AI needs to be set up outside Pippa first. Once it’s ready, come back and try again.";
 "This service needs extra setup outside Pippa. Once it’s set up, refresh the list here." = "This service needs extra setup outside Pippa. Once it’s set up, refresh the list here.";
@@ -246,7 +241,7 @@
 "Off, because your permission was for another AI or account." = "Off, because your permission was for another AI or account.";
 "Review the exact text before sharing it." = "Review the exact text before sharing it.";
 "Review the rules for each app below." = "Review the rules for each app below.";
-"These rules apply to reviewed excerpts. They don’t limit direct Mac access." = "These rules apply to reviewed excerpts. They don’t limit direct Mac access.";
+"Applies only to what you share with +." = "Applies only to what you share with +.";
 "This replaces any previous grant and applies only to %@ on this account." = "This replaces any previous grant and applies only to %@ on this account.";
 "Your questions go to %@. To share something from your Mac, review it first with +." = "Your questions go to %@. To share something from your Mac, review it first with +.";
 "macOS permissions still apply. Sending a mail always requires your confirmation." = "macOS permissions still apply. Sending a mail always requires your confirmation.";
@@ -267,4 +262,6 @@
 "Pippa keeps your access key on this Mac and uses it only for %@." = "Pippa keeps your access key on this Mac and uses it only for %@.";
 "More about this" = "More about this";
 "Others may see your screen, and macOS doesn’t tell Pippa when it is shared or recorded." = "Others may see your screen, and macOS doesn’t tell Pippa when it is shared or recorded.";
-"Show calm notices" = "Show calm notices";
+"Turn on For You" = "Turn on For You";
+"With the AI on this Mac" = "With the AI on this Mac";
+"Nothing saved yet" = "Nothing saved yet";

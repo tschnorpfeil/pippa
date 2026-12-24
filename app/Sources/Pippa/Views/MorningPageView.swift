@@ -51,7 +51,7 @@ struct MorningPageView<Header: View>: View {
 
     @ViewBuilder private func content(isNarrow: Bool) -> some View {
         let page = desk.page
-        if !coordinator.settings.enabled {
+        if !coordinator.settings.enabled, !coordinator.isPaused {
             notice(symbol: "sparkles", title: T("Pippa isn’t preparing anything yet", table: "Today"),
                    text: T("Turn on a routine to let Pippa prepare helpful items here quietly.", table: "Views"),
                    button: T("Browse Routines", table: "Views"), action: showRoutines)
@@ -62,7 +62,8 @@ struct MorningPageView<Header: View>: View {
                        button: T("Try Again", table: "App"), action: coordinator.readAgain)
             } else if page.all.isEmpty {
                 notice(symbol: "checkmark.circle", title: T("Nothing needs you right now", table: "Today"),
-                       text: T("What Pippa prepares next will appear here quietly.", table: "Today"))
+                       text: coordinator.isPaused ? T("Pippa prepares something again once you resume.", table: "Today")
+                           : T("What Pippa prepares next will appear here quietly.", table: "Today"))
             }
             part("needs", T("Needs you", table: "Today"), page.needsYou, isNarrow)
             part("prepared", T("Prepared for you", table: "Today"), page.prepared, isNarrow)
@@ -127,9 +128,9 @@ struct MorningPageView<Header: View>: View {
 
     // MARK: What she watches
 
-    /// One line that leads to the routines, and says when one of them didn't work.
+    /// One line that leads to the routines, and says when one of them didn't work. Paused, she watches nothing.
     @ViewBuilder private var watching: some View {
-        let routines = coordinator.routines.filter(\.enabled)
+        let routines = coordinator.settings.enabled ? coordinator.routines.filter(\.enabled) : []
         let failed = routines.filter { $0.lastOutcome == .failed && !coordinator.runningRoutineIDs.contains($0.id) }.count
         if !routines.isEmpty {
             Button(action: showRoutines) {
@@ -331,24 +332,32 @@ private struct MatterCard: View {
         HStack(spacing: Space.ml) {
             Image(systemName: RoutineUI.kindIcon(matter.kind)).font(Typo.callout.weight(.medium)).foregroundStyle(Theme.ink2).frame(width: 18)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 1) {
-                // The end of a file's name tells more than its middle.
-                Text(matter.kind == .watchedFile ? WatchedFolderScanner.shortTitle(matter.title) : matter.title).font(Typo.callout.weight(.medium)).foregroundStyle(Theme.ink)
-                    .truncationMode(matter.kind == .watchedFile ? .middle : .tail)
-                if let first = matter.summary.split(whereSeparator: \.isNewline).first {
-                    Text(String(first)).font(Typo.footnote).foregroundStyle(Theme.ink2)
+            // In a narrow window the words need the whole width: the buttons stand below them.
+            VStack(alignment: .leading, spacing: Space.s) {
+                HStack(spacing: Space.m) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        // The end of a file's name tells more than its middle.
+                        Text(matter.kind == .watchedFile ? WatchedFolderScanner.shortTitle(matter.title) : matter.title).font(Typo.callout.weight(.medium)).foregroundStyle(Theme.ink)
+                            .lineLimit(1).truncationMode(matter.kind == .watchedFile ? .middle : .tail)
+                        // An amount and its due date often stand at the end.
+                        if let first = matter.summary.split(whereSeparator: \.isNewline).first {
+                            Text(String(first)).font(Typo.footnote).foregroundStyle(Theme.ink2).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    if !isNarrow { buttons(actions) }
                 }
-            }
-            .lineLimit(1)
-            Spacer(minLength: Space.m)
-            pill(actions.main)
-            // In a narrow window the title needs the room.
-            if isNarrow {
-                GhostButton(title: T("Done", table: "Island"), symbol: "checkmark", compact: true) { desk.done(matter) }
-            } else {
-                ActionPill(title: T("Done", table: "Island")) { desk.done(matter) }
+                if isNarrow { buttons(actions) }
             }
         }
+    }
+
+    private func buttons(_ actions: MatterActions) -> some View {
+        HStack(spacing: Space.s) {
+            pill(actions.main)
+            ActionPill(title: T("Done", table: "Island")) { desk.done(matter) }
+        }
+        .fixedSize()
     }
 
     @ViewBuilder private func open(_ actions: MatterActions) -> some View {

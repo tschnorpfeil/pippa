@@ -9,6 +9,7 @@ import PippaCore
 /// Rules this type keeps:
 /// - Off (the default): zero timers, zero folder watchers, zero EventKit observers, zero SQLite opens.
 ///   Only `settings.json` and non-prompting authorization statuses are read.
+/// - Paused (off, with saved routines): the same, but what is prepared and the routines stay in view and can be changed.
 /// - Never opens the island by itself and never takes focus: a delivered island nudge only lights the menu bar dot.
 /// - Desk-only routines never spend daily Island budget and never set `activeNudge`, while appearing in `openMatters`.
 /// - Never asks for Calendar or Reminders access: reads and observes only what the person already allowed.
@@ -65,8 +66,14 @@ final class ProactivityCoordinator: ObservableObject {
     @Published private(set) var openDeskToken: UInt64 = 0
     /// Incremented whenever any flow explicitly opens the chat (⌘N, Open in Chat, Island, file drop) so `ChatView` leaves "For You".
     @Published private(set) var openChatToken: UInt64 = 0
-    /// True when saved routines exist on disk (checked via file presence without opening SQLite while OFF) so Pause can Resume.
+    /// True when saved routines exist on disk (checked via file presence, without opening SQLite).
     @Published private(set) var hasSavedRoutines: Bool = false
+    /// Switched off after it was on: what is there stays, nothing new comes, no notice shows.
+    var isPaused: Bool { !settings.enabled && hasSavedRoutines }
+    /// What the menu bar's menu names: the notice, or the newest item that waits. Nothing while paused.
+    var menuNotice: ProactiveMatter? { activeNudge ?? (settings.enabled ? openMatters.first : nil) }
+    /// Someone who never switched it on has nothing to read: no store is opened then.
+    private var hasStores: Bool { (settings.enabled || isPaused) && !isSnapshotMode }
 
     // MARK: Private State
 
@@ -130,6 +137,9 @@ final class ProactivityCoordinator: ObservableObject {
     private var nextUpcomingMeetingLead: (date: Date, title: String)?
     private let focusReader = SystemFocusStatusReader()
 
+    /// Checks look at what would open instead.
+    var openURL: (URL) -> Bool = { NSWorkspace.shared.open($0) }
+
     /// Settings and stores live here; checks bring a folder of their own.
     private let directory: URL
 
@@ -142,9 +152,9 @@ final class ProactivityCoordinator: ObservableObject {
 
     // MARK: Lifecycle
 
-    /// At launch: starts watching only when the person switched calm notices on.
+    /// At launch: starts watching only when the person switched For You on. While it is paused, only what is there is read.
     func start() {
-        guard settings.enabled, !isSnapshotMode else { return }
+        guard settings.enabled, !isSnapshotMode else { return readAgain() }
         refreshFocusAuthorization()
         startWatching()
     }
@@ -369,7 +379,8 @@ final class ProactivityCoordinator: ObservableObject {
             || (next.dailyCap > previous.dailyCap)
         settings = next
         if !isSnapshotMode { save() }
-        if !next.enabled {
+        guard next.enabled else {
+            guard previous.enabled else { return }
             stopWatching()
             let tasks = Array(backgroundTasks.values)
             backgroundTasks.removeAll()
@@ -381,12 +392,7 @@ final class ProactivityCoordinator: ObservableObject {
             hasSeededRoutines = false
             activeNudge = nil
             previewText = nil
-            openMatters = []
-            snoozedMatters = []
-            routines = []
-            recentRuns = []
             runningRoutineIDs = []
-            deliveredTodayCount = 0
             isFocusActiveNow = false
             nextScheduledSummary = nil
             nextUpcomingMeetingLead = nil
@@ -1086,7 +1092,7 @@ final class ProactivityCoordinator: ObservableObject {
         let lang = Self.language
         state.scanTask = Task { [weak self] in
             guard let self else { return }
-            guard let matterStore = await self.ensureMatterStore() else {
+            guard let matterStore = await self.ensureMatterStore(), !Task.isCancelled else {
                 if self.folderWatchers[routineID]?.generation == gen { self.folderWatchers[routineID]?.scanTask = nil }
                 return
             }
@@ -1968,7 +1974,7 @@ final class ProactivityCoordinator: ObservableObject {
     }
 
     func refreshPublishedState() async {
-        guard settings.enabled, !isSnapshotMode else { return }
+        guard hasStores else { return }
         let now = Date()
         let dayKey = ProactiveMatterStore.dayKey(for: now)
 
@@ -1985,9 +1991,10 @@ final class ProactivityCoordinator: ObservableObject {
             hasSavedRoutines = !routines.isEmpty || Self.routinesDatabaseExists(in: directory)
         }
 
+        suggestedTemplates = computeSuggestedTemplates()
+        guard settings.enabled else { return }
         isFocusActiveNow = focusReader.currentStatus().isFocusActive
         nextScheduledSummary = computeNextScheduledSummary(now: now)
-        suggestedTemplates = computeSuggestedTemplates()
     }
 
     /// Hermes permission-aware starter pack suggestions (never requests access).
@@ -2156,15 +2163,15 @@ final class ProactivityCoordinator: ObservableObject {
         await task.value
     }
 
-    /// Opened off MainActor on first use while enabled, so a switched-off Pippa never touches SQLite and launch never stalls.
+    /// Opened off MainActor on first use, so a Pippa who was never switched on never touches SQLite and launch never stalls.
     func ensureMatterStore() async -> ProactiveMatterStore? {
-        guard settings.enabled, !isSnapshotMode else { return nil }
+        guard hasStores else { return nil }
         if let matterStore { return matterStore }
         let base = directory
         let opened: ProactiveMatterStore? = await Task.detached(priority: .utility) {
             try? ProactiveMatterStore(baseDirectory: base)
         }.value
-        guard settings.enabled, !isSnapshotMode else { return nil }
+        guard hasStores else { return nil }
         if let opened {
             if matterStore == nil { matterStore = opened }
             return matterStore
@@ -2175,13 +2182,13 @@ final class ProactivityCoordinator: ObservableObject {
     }
 
     private func ensureRoutineStore() async -> ProactiveRoutineStore? {
-        guard settings.enabled, !isSnapshotMode else { return nil }
+        guard hasStores else { return nil }
         if let routineStore { return routineStore }
         let base = directory
         let opened: ProactiveRoutineStore? = await Task.detached(priority: .utility) {
             try? ProactiveRoutineStore(baseDirectory: base)
         }.value
-        guard settings.enabled, !isSnapshotMode else { return nil }
+        guard hasStores else { return nil }
         if let opened {
             if routineStore == nil { routineStore = opened }
             return routineStore

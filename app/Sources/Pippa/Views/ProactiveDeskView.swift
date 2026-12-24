@@ -17,10 +17,12 @@ struct ProactiveDeskView: View {
     private let tabState: State<DeskTab>
     private let activityOpen = State(initialValue: false)
 
-    init(chat: ChatModel, setup: SetupModel) {
+    /// `tab`: for snapshots and checks; otherwise the day, once there is one.
+    init(chat: ChatModel, setup: SetupModel, tab: DeskTab? = nil) {
         self.chat = chat
         self.setup = setup
-        tabState = State(initialValue: ProactivityCoordinator.shared.settings.enabled ? .today : .routines)
+        let coordinator = ProactivityCoordinator.shared
+        tabState = State(initialValue: tab ?? (coordinator.settings.enabled || coordinator.isPaused ? .today : .routines))
     }
 
     private var settings: ProactivitySettings { coordinator.settings }
@@ -64,12 +66,11 @@ struct ProactiveDeskView: View {
         .transition(.opacity)
         .animation(Theme.quick, value: selectedTab)
         .background(Color(nsColor: Theme.chatTint))
-        .onChange(of: settings.enabled) { _, enabled in
-            if !enabled { tabState.wrappedValue = .routines }
-        }
         .onChange(of: coordinator.openDeskToken) { _, _ in
-            if settings.enabled { tabState.wrappedValue = .today }
+            if settings.enabled || coordinator.isPaused { tabState.wrappedValue = .today }
         }
+        // While paused no timer brings back what was put off until now.
+        .onAppear { if coordinator.isPaused { coordinator.readAgain() } }
     }
 
     private var top: some View {
@@ -99,6 +100,7 @@ struct ProactiveDeskView: View {
     private var pulse: some View {
         let next = coordinator.nextScheduledSummary.map { T("Next: %@", table: "Today", $0) }
         let (color, text): (Color, String) = {
+            if coordinator.isPaused { return (Theme.ink3, T("Paused. Your routines wait until you resume.", table: "Today")) }
             if !settings.enabled { return (Theme.ink3, T("Off — turn on a routine below to start", table: "Views")) }
             if coordinator.isFocusActiveNow {
                 let base = T("Waiting during Focus", table: "Views")
@@ -121,7 +123,7 @@ struct ProactiveDeskView: View {
             }
             if settings.enabled {
                 GhostButton(title: T("Pause", table: "Views"), symbol: "pause") { coordinator.setEnabled(false) }
-            } else if coordinator.hasSavedRoutines || !coordinator.routines.isEmpty {
+            } else if coordinator.isPaused {
                 GhostButton(title: T("Resume", table: "Views"), symbol: "play") { coordinator.setEnabled(true) }
             }
             Button { openEditor(.blank) } label: {
@@ -135,7 +137,7 @@ struct ProactiveDeskView: View {
     }
 
     private var tabBar: some View {
-        let openCount = settings.enabled ? coordinator.openMatters.count : 0
+        let openCount = coordinator.openMatters.count
         let today = openCount > 0 ? T("Today (%lld)", table: "Today", openCount) : T("Today", table: "Today")
         return Picker(T("For You", table: "Views"), selection: tabState.projectedValue) {
             Text(today).tag(DeskTab.today)
@@ -334,7 +336,7 @@ private struct RoutineRow: View {
 
     private var status: some View {
         HStack(spacing: Space.s) {
-            Text(RoutineUI.status(routine, running: running)).font(Typo.caption).foregroundStyle(Theme.ink3).monospacedDigit().lineLimit(1)
+            Text(coordinator.isPaused && routine.enabled ? T("Paused", table: "Today") : RoutineUI.status(routine, running: running)).font(Typo.caption).foregroundStyle(Theme.ink3).monospacedDigit().lineLimit(1)
             if routine.executionMode == .localAIReadOnly {
                 Text(T("Checks quietly on this Mac", table: "Views"))
                     .font(Typo.caption.weight(.medium)).foregroundStyle(Theme.ink2)

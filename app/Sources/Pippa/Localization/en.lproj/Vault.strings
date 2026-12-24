@@ -23,8 +23,8 @@
 "Edit entry" = "Edit entry";
 "What is it?" = "What is it?";
 "Your entry" = "Your entry";
-"Name" = "Name";
-"The AI sees this name, so leave private details out of it." = "The AI sees this name, so leave private details out of it.";
+"Label" = "Label";
+"The AI sees this label. Keep private details out." = "The AI sees this label. Keep private details out.";
 "Save" = "Save";
 "Street and number, postcode, town" = "Street and number, postcode, town";
 "Numbers like this belong in the Vault" = "Numbers like this belong in the Vault";
@@ -34,5 +34,10 @@
 "show “%@” from your Vault" = "show “%@” from your Vault";
 "change “%@” in your Vault" = "change “%@” in your Vault";
 "The Vault needs a password for your Mac. Set one in System Settings, then try again." = "The Vault needs a password for your Mac. Set one in System Settings, then try again.";
-"Keep your address, your IBAN or a customer number here. Then say “Fill in my IBAN on this page”. The AI needs only its name, and the website gets it as if you had typed it. Once a website shows your address, the AI may read that. It also reads numbers in letters, mails and files you give Pippa." = "Keep your address, your IBAN or a customer number here. Then say “Fill in my IBAN on this page”. The AI needs only its name, and the website gets it as if you had typed it. Once a website shows your address, the AI may read that. It also reads numbers in letters, mails and files you give Pippa.";
-"In your macOS Keychain. Before Pippa fills something in, she asks you, and your Mac asks for Touch ID or your password. The website then gets it as if you had typed it. In her browser, Pippa hides the complete long numbers saved here from the AI. It can read names, home and email addresses, birthdays, short numbers and last digits there. The AI reads numbers in letters, mails and files you give Pippa." = "In your macOS Keychain. Before Pippa fills something in, she asks you, and your Mac asks for Touch ID or your password. The website then gets it as if you had typed it. In her browser, Pippa hides the complete long numbers saved here from the AI. It can read names, home and email addresses, birthdays, short numbers and last digits there. The AI reads numbers in letters, mails and files you give Pippa.";
+"Keep your address, your IBAN or a customer number here. Then say “Fill in my IBAN on this page”. The AI needs only its label, and the website gets it as if you had typed it. Once a website shows your address, the AI may read that. It also reads numbers in letters, mails and files you give Pippa." = "Keep your address, your IBAN or a customer number here. Then say “Fill in my IBAN on this page”. The AI needs only its label, and the website gets it as if you had typed it. Once a website shows your address, the AI may read that. It also reads numbers in letters, mails and files you give Pippa.";
+"Kept in your Mac’s Keychain. Pippa asks before filling anything in. In her browser she hides long numbers from the AI, but not names and addresses." = "Kept in your Mac’s Keychain. Pippa asks before filling anything in. In her browser she hides long numbers from the AI, but not names and addresses.";
+"Your Mac also asks for Touch ID or your password. The website then gets the entry as if you had typed it. In her browser, Pippa hides only the complete long numbers saved here. The AI can read birthdays, short numbers and last digits there, as well as names, home and email addresses. It also reads numbers in letters, mails and files you give Pippa." = "Your Mac also asks for Touch ID or your password. The website then gets the entry as if you had typed it. In her browser, Pippa hides only the complete long numbers saved here. The AI can read birthdays, short numbers and last digits there, as well as names, home and email addresses. It also reads numbers in letters, mails and files you give Pippa.";
+"Remove…" = "Remove…";
+"Remove the password for “%@”?" = "Remove the password for “%@”?";
+"Remove" = "Remove";
+"The next time Pippa needs this PDF, she asks you for its password." = "The next time Pippa needs this PDF, she asks you for its password.";

@@ -174,11 +174,11 @@ public enum VaultProblem: LocalizedError, Sendable, Equatable {
 
     public var errorDescription: String? {
         switch self {
-        case .emptyLabel: L("Give the entry a name. The AI sees this name.", table: "Vault")
-        case .labelTooLong: L("Please choose a shorter name, up to 40 characters.", table: "Vault")
-        case .labelCharacters: L("Please use a name without brackets, quotes or backslashes.", table: "Vault")
-        case .labelTaken: L("There’s already an entry with this name.", table: "Vault")
-        case .labelHoldsNumber: L("Leave numbers and your entry out of the name: the AI sees the name.", table: "Vault")
+        case .emptyLabel: L("Give the entry a label. The AI sees it.", table: "Vault")
+        case .labelTooLong: L("Please choose a shorter label, up to 40 characters.", table: "Vault")
+        case .labelCharacters: L("Please use a label without brackets, quotes or backslashes.", table: "Vault")
+        case .labelTaken: L("There’s already an entry with this label.", table: "Vault")
+        case .labelHoldsNumber: L("Leave numbers and your entry out of the label: the AI sees it.", table: "Vault")
         case .emptyValue: L("Enter what Pippa should keep.", table: "Vault")
         case .moreThanTheNumber: L("Put only the number here, without words. For an expiry date or a second number, add an entry of its own.", table: "Vault")
         case .valueTooShort: L("Too short for this kind of number. Choose “Something else” to keep it anyway; the AI may read it once a website shows it.", table: "Vault")

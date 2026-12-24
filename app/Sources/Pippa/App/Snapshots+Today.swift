@@ -16,6 +16,9 @@ extension SnapshotArea {
                 recentRuns: Snapshots.sampleRoutineRuns(), deliveredTodayCount: 1, nextScheduledSummary: RoutineUI.language == "de" ? "Abendvorschau um 18:00" : "Evening Preview at 18:00",
                 suggestedTemplates: [.reminderRadar], couldNotRead: couldNotRead)
         }
+        @MainActor func paused(_ matters: [ProactiveMatter]) {
+            ProactivityCoordinator.shared.configureForSnapshot(enabled: false, openMatters: matters, routines: Snapshots.sampleRoutines(), suggestedTemplates: [.reminderRadar])
+        }
         @MainActor func desk(_ name: String, width: CGFloat = 1240, height: CGFloat = 860, prepare: @escaping @MainActor () -> Void) -> SnapshotScene {
             SnapshotScene(name, size: NSSize(width: width, height: height), prepare: prepare) { ChatView(chat: chat, setup: setup, showingForYou: true) }
         }
@@ -52,10 +55,13 @@ extension SnapshotArea {
                 RoutineEditorSheet(seed: .edit(Snapshots.sampleRoutines().first { $0.executionMode == .localAIReadOnly } ?? Snapshots.sampleRoutines()[0]), onDismiss: {})
             },
             SnapshotScene("today-settings", size: NSSize(width: 560, height: 400), chrome: false, fits: true) { StartPageSettings().padding(Space.x3).frame(width: 560) },
-            // For You: first visit (calm notices off, starter routines), then every state of a morning.
+            // For You: first visit (off, starter routines), then every state of a morning.
             SnapshotScene("for-you-off", size: NSSize(width: 1240, height: 1180), prepare: {
                 ProactivityCoordinator.shared.configureForSnapshot(enabled: false, suggestedTemplates: [.morningBrief, .meetingPrep, .calendarRadar, .reminderRadar, .folderWatch])
             }) { ChatView(chat: chat, setup: setup, showingForYou: true) },
+            desk("for-you-paused") { paused(Snapshots.sampleMatters()) },
+            desk("for-you-paused-empty") { paused([]) },
+            SnapshotScene("for-you-paused-routines", size: NSSize(width: 900, height: 860), prepare: { paused([]) }) { ProactiveDeskView(chat: chat, setup: setup, tab: .routines) },
             desk("for-you-morning") { forYou(Snapshots.sampleMatters(), snoozed: Snapshots.sampleSnoozed()) },
             desk("for-you-one") { forYou(Array(Snapshots.sampleMatters().suffix(1))) },
             desk("for-you-empty") { forYou([]) },

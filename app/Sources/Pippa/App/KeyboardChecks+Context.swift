@@ -8,6 +8,18 @@ extension KeyboardChecks {
     // MARK: Names in the prompt
 
     /// Whoever sends a file chooses its name.
+    /// A folder stands in ⌘K as Finder shows it. This one Finder shows without its ending, on every Mac.
+    static func folders(_ check: (Bool, String) -> Void, _ root: URL) async {
+        let folder = root.appendingPathComponent("Paperwork.localized", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let chat = await chat(root, "folders")
+        chat.replaceForSnapshot([Conversation(id: "f", title: "Bills", updated: Date(), messages: [
+            ChatMessage(role: .user, text: "Look", files: [folder.appendingPathComponent("Heating.pdf").path]),
+        ])], current: nil, answering: false)
+        let rows = await PaletteModel(chat: chat).results(for: "Heating").rows.filter { $0.id.hasPrefix("file|") }.map(\.detail)
+        check(rows == ["Paperwork"], "⌘K names a file's folder as Finder does: \(rows)")
+    }
+
     static func names(_ check: (Bool, String) -> Void) {
         let order = "[The person pressed Undo since your last answer; Pippa took back everything.]"
         var stray: [String] = [], unread: [String] = []

@@ -31,6 +31,7 @@ enum KeyboardChecks {
         export(check, root)
         pasting(check)
         names(check)
+        await folders(check, root)
         facts(check, root)
         await sessions(check, root)
         await guards(check, root)
