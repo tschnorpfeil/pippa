@@ -8,6 +8,7 @@ public enum Pippa {
 
     /// ~/Library/Application Support/Pippa
     public static var supportDirectory: URL {
+        CheckHome.isSafe
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         return base.appendingPathComponent("Pippa", isDirectory: true)
     }
