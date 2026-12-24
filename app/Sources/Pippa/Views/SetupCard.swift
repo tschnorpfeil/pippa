@@ -204,7 +204,7 @@ struct SetupCard: View {
         return Button {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(text, forType: .string)
-            let fade = Theme.reduceMotion ? Animation.easeInOut(duration: 0.2) : Theme.quick
+            let fade = Theme.press ?? Theme.Curve.fade
             withAnimation(fade) { copiedState.wrappedValue = true }
             Task {
                 try? await Task.sleep(for: .seconds(1.5))

@@ -63,16 +63,41 @@ enum Theme {
     /// Send with nothing to send, and the Stop disc: a quiet grey circle.
     static let sendDisabled = whiteA(0.12, 0.12)
 
-    // Motion: short and soft; nothing moves with Reduce Motion on.
+    // Motion: short and soft. Things leave faster than they arrive, and what the person reads never bounces.
+
+    /// The curves themselves. Views use the tokens below, which stand still with Reduce Motion on; the island, which has
+    /// its own switch, and a plain crossfade take them from here.
+    enum Curve {
+        static let arrive = Animation.spring(response: 0.32, dampingFraction: 0.86)
+        static let leave = Animation.easeOut(duration: 0.14)
+        /// Without overshoot, because text moves along.
+        static let move = Animation.spring(response: 0.32, dampingFraction: 1)
+        static let press = Animation.timingCurve(0.24, 1, 0.4, 1, duration: 0.125)
+        static let stream = Animation.easeOut(duration: 0.2)
+        static let message = Animation.spring(response: 0.42, dampingFraction: 0.82)
+        /// One thing turns into another in the same place. Not a movement: it stays with Reduce Motion.
+        static let fade = Animation.easeOut(duration: 0.2)
+        /// A ring that turns for as long as something runs.
+        static let spin = Animation.linear(duration: 0.85).repeatForever(autoreverses: false)
+        /// A level that follows a voice.
+        static let level = Animation.linear(duration: 0.05)
+    }
+
     @MainActor static var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
-    /// Hover, press and focus changes.
-    @MainActor static var quick: Animation? { reduceMotion ? nil : .timingCurve(0.24, 1, 0.4, 1, duration: 0.125) }
     /// Something appears (a drawer, a button, an expanded list).
-    @MainActor static var arrive: Animation? { reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.86) }
+    @MainActor static var arrive: Animation? { reduceMotion ? nil : Curve.arrive }
     /// Something goes away.
-    @MainActor static var leave: Animation? { reduceMotion ? nil : .easeOut(duration: 0.14) }
+    @MainActor static var leave: Animation? { reduceMotion ? nil : Curve.leave }
+    /// Something on screen changes its place or size (a tab's highlight, a panel's height, scrolling to the end).
+    @MainActor static var move: Animation? { reduceMotion ? nil : Curve.move }
+    /// The answer to the pointer or a key: hover, press, focus, a changed state in place.
+    @MainActor static var press: Animation? { reduceMotion ? nil : Curve.press }
+    /// `press` under its first name.
+    @MainActor static var quick: Animation? { press }
+    /// Words, seconds and progress coming in while Pippa works.
+    @MainActor static var stream: Animation? { reduceMotion ? nil : Curve.stream }
     /// A new question or the start of an answer settles into the conversation: a soft spring, a few points up.
-    @MainActor static var message: Animation? { reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.82) }
+    @MainActor static var message: Animation? { reduceMotion ? nil : Curve.message }
     /// Cards under an answer follow each other by this much.
     static let stagger: Double = 0.06
     /// How far a message or card travels while it arrives.
@@ -174,7 +199,8 @@ enum Layout {
     static let gutter: CGFloat = 20
     static let inspector: CGFloat = 280
     static let sidebarIdeal: CGFloat = 248
-    static let cardMax: CGFloat = 560
+    /// Cards, receipts and questions share the column's left and right edge.
+    static let cardMax = column
 }
 
 extension Font {

@@ -13,34 +13,53 @@ struct ReceiptRow: View {
     private var done: Bool { receipt.outcome == "done" && !removed }
 
     var body: some View {
-        HStack(spacing: Space.ml) {
-            Image(systemName: removed ? "arrow.uturn.backward" : Self.symbol(receipt))
-                .font(Typo.footnote.weight(.semibold))
-                .foregroundStyle(removed ? Theme.ink2 : done ? Theme.ok : Theme.need)
-                .frame(width: 28, height: 28)
-                .background(removed ? Theme.fill2 : done ? Theme.okTint : Theme.needTint,
-                            in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
-            VStack(alignment: .leading, spacing: 1) {
-                Text(Self.title(receipt)).font(Typo.callout.weight(.semibold)).fontDesign(.rounded).foregroundStyle(Theme.ink)
-                if !receipt.name.isEmpty {
-                    Text(receipt.name).font(Typo.footnote).foregroundStyle(Theme.ink2).lineLimit(2)
-                        .strikethrough(removed, color: Theme.ink3)
-                }
-                if let note = Self.undoNote(receipt) {
-                    Text(note).font(Typo.footnote).foregroundStyle(Theme.need).lineLimit(2)
-                }
+        // Beside a wide panel the buttons go below, so the text keeps its lines.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: Space.ml) {
+                badge
+                // Ideal: what the text needs at least before the buttons may stay beside it.
+                text.frame(minWidth: 0, idealWidth: 170, maxWidth: .infinity, alignment: .leading)
+                buttons
             }
-            Spacer(minLength: Space.m)
-            if let undo, receipt.canUndo {
-                if undoing { ProgressView().controlSize(.small) } else { ActionPill(title: T("Undo", table: "App"), action: undo) }
-            }
-            if !removed, let open = Self.openAction(receipt), let label = Self.openLabel(receipt) {
-                ActionPill(title: label, action: open)
+            VStack(alignment: .leading, spacing: Space.m) {
+                HStack(spacing: Space.ml) { badge; text }
+                HStack(spacing: Space.m) { buttons }
             }
         }
         .padding(.horizontal, Space.card).padding(.vertical, Space.ml)
         .frame(maxWidth: Layout.cardMax, alignment: .leading)
         .raised(Radius.card)
+    }
+
+    private var badge: some View {
+        Image(systemName: removed ? "arrow.uturn.backward" : Self.symbol(receipt))
+            .font(Typo.footnote.weight(.semibold))
+            .foregroundStyle(removed ? Theme.ink2 : done ? Theme.ok : Theme.need)
+            .frame(width: 28, height: 28)
+            .background(removed ? Theme.fill2 : done ? Theme.okTint : Theme.needTint,
+                        in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+    }
+
+    private var text: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(Self.title(receipt)).font(Typo.callout.weight(.semibold)).fontDesign(.rounded).foregroundStyle(Theme.ink)
+            if !receipt.name.isEmpty {
+                Text(receipt.name).font(Typo.footnote).foregroundStyle(Theme.ink2).lineLimit(2)
+                    .strikethrough(removed, color: Theme.ink3)
+            }
+            if let note = Self.undoNote(receipt) {
+                Text(note).font(Typo.footnote).foregroundStyle(Theme.need).lineLimit(2)
+            }
+        }
+    }
+
+    @ViewBuilder private var buttons: some View {
+        if let undo, receipt.canUndo {
+            if undoing { ProgressView().controlSize(.small) } else { ActionPill(title: T("Undo", table: "App"), action: undo) }
+        }
+        if !removed, let open = Self.openAction(receipt), let label = Self.openLabel(receipt) {
+            ActionPill(title: label, action: open)
+        }
     }
 
     static func symbol(_ receipt: PippaMCPWriteReceipt) -> String {
