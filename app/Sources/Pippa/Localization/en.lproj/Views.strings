@@ -57,7 +57,6 @@
 "1 hour" = "1 hour";
 "30 min before appointments" = "30 min before appointments";
 "Add Routine" = "Add Routine";
-"All caught up. New items will appear here quietly." = "All caught up. New items will appear here quietly.";
 "Appointments change" = "Appointments change";
 "At" = "At";
 "Back %@" = "Back %@";
@@ -109,8 +108,6 @@
 "Prepared · %@" = "Prepared · %@";
 "Quiet — nothing new" = "Quiet — nothing new";
 "Reads only the Reminders you already allowed." = "Reads only the Reminders you already allowed.";
-"Ready" = "Ready";
-"Ready for you" = "Ready for you";
 "Recent activity" = "Recent activity";
 "Reminders come due" = "Reminders come due";
 "Repeats" = "Repeats";
@@ -119,7 +116,6 @@
 "Run now" = "Run now";
 "Running…" = "Running…";
 "Save" = "Save";
-"See all in For You" = "See all in For You";
 "Show less" = "Show less";
 "Show more" = "Show more";
 "Skipped" = "Skipped";
@@ -180,9 +176,6 @@
 "For You only" = "For You only";
 "For example: Check my unread emails for invoices" = "For example: Check my unread emails for invoices";
 "Invoice & Letter Catcher" = "Invoice & Letter Catcher";
-"Join Call" = "Join Call";
-"Later (3 hours)" = "Later (3 hours)";
-"Later (Tomorrow morning)" = "Later (Tomorrow morning)";
 "More options" = "More options";
 "Morning Overview" = "Morning Overview";
 "Morning overview" = "Morning overview";
@@ -193,7 +186,6 @@
 "Pick one below" = "Pick one below";
 "Pippa checks your mail, calendar, reminders, or files in the background without sending or changing anything." = "Pippa checks your mail, calendar, reminders, or files in the background without sending or changing anything.";
 "Pippa prepares" = "Pippa prepares";
-"Ready (%lld)" = "Ready (%lld)";
 "Routines" = "Routines";
 "Set up Pippa’s AI on this Mac in Settings to use this." = "Set up Pippa’s AI on this Mac in Settings to use this.";
 "Show all %lld sources" = "Show all %lld sources";
