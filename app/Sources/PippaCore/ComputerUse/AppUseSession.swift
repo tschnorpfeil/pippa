@@ -11,8 +11,7 @@ public final class AppUseSession: @unchecked Sendable {
     private var grants: [String: Grant] = [:]
     /// Steps of hers per app that Undo has not taken back yet.
     private var own: [String: Int] = [:]
-    /// The window as it was read, for comparing, and as anyone else may see it (`AppUseTextResolving.clean`).
-    private var view: (read: AppWindowView, shown: AppWindowView)?
+    private var view: AppWindowView?
     private var refs: [(ref: String, handle: AppHandle)] = []
     /// Counts on for as long as Pippa runs, so a ref never comes to mean another element.
     private var counter = 0
@@ -52,17 +51,17 @@ public final class AppUseSession: @unchecked Sendable {
     }
 
     /// A look: every ref is new, so a ref belongs to one look and what came after its steps.
-    func see(_ view: AppWindowView, shown: AppWindowView) {
-        lock.withLock { refs = []; adopt(view, shown) }
+    func see(_ view: AppWindowView) {
+        lock.withLock { refs = []; adopt(view) }
     }
 
     /// After a step: an element that is still there keeps its ref, a new one gets a new ref, a gone one loses it.
-    func update(_ view: AppWindowView, shown: AppWindowView) {
-        lock.withLock { adopt(view, shown) }
+    func update(_ view: AppWindowView) {
+        lock.withLock { adopt(view) }
     }
 
-    private func adopt(_ view: AppWindowView, _ shown: AppWindowView) {
-        self.view = (view, shown); app = view.app
+    private func adopt(_ view: AppWindowView) {
+        self.view = view; app = view.app
         let known = Dictionary(refs.map { ($0.handle, $0.ref) }, uniquingKeysWith: { first, _ in first })
         var seen: Set<AppHandle> = []
         refs = (view.elements.filter { !$0.can.isEmpty }.map(\.handle) + (view.menus.isEmpty ? [] : [AppUseSession.menuBar])).compactMap { handle in
@@ -78,15 +77,14 @@ public final class AppUseSession: @unchecked Sendable {
 
     func ref(_ handle: AppHandle) -> String? { lock.withLock { refs.first { $0.handle == handle }?.ref } }
 
-    /// What a ref stands for: the element and its window as read, and the same two for everyone else's eyes.
-    struct Seen { var element: AppElement; var view: AppWindowView; var shown: AppElement; var shownView: AppWindowView }
+    /// What a ref stands for: the element and its window as they were read.
+    struct Seen { var element: AppElement; var view: AppWindowView }
 
     func seen(_ ref: String) -> Seen? {
         lock.withLock {
-            guard let view, let handle = refs.first(where: { $0.ref == ref })?.handle else { return nil }
-            func find(_ view: AppWindowView) -> AppElement? { handle == Self.menuBar ? Self.menuBarElement : view.elements.first { $0.handle == handle } }
-            guard let element = find(view.read), let shown = find(view.shown) else { return nil }
-            return Seen(element: element, view: view.read, shown: shown, shownView: view.shown)
+            guard let view, let handle = refs.first(where: { $0.ref == ref })?.handle,
+                  let element = handle == Self.menuBar ? Self.menuBarElement : view.elements.first(where: { $0.handle == handle }) else { return nil }
+            return Seen(element: element, view: view)
         }
     }
 

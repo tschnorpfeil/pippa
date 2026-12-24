@@ -185,6 +185,7 @@ private extension SettingsTab {
         case .general: T("settings island shortcut hotkey dock login start notices remember facts memory", table: "Composer", everyLanguage: true)
         case .ai: T("settings model online provider key sign in chatgpt claude gemini download web search sharing", table: "Composer", everyLanguage: true)
         case .permissions: T("settings allow access privacy mail calendar reminders photos contacts microphone files", table: "Composer", everyLanguage: true)
+        case .vault: T("settings vault private details iban card number pdf password", table: "Composer", everyLanguage: true)
         case .updates: T("settings version new release", table: "Composer", everyLanguage: true)
         }
     }

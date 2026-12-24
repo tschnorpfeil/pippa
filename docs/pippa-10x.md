@@ -103,7 +103,7 @@ How it works:
 - What the app itself writes about a fill (journal, logs, diagnostics) holds the label, never the value.
 - No recipients to keep track of, no questions on arrival, no piecewise masking, no list of public suffixes. A field that
   is not on the page's own host is refused.
-- No new tool: labels reach the model with the results of `browse` and `app_use` when a page or window has fields.
+- No new tool: labels reach the model with the results of `browse` when a page has fields.
 - `remember` refuses numbers today. It then offers a card that opens the Vault with the kind preselected.
 - Saved PDF passwords move into the Vault page as their own section; the Keychain items stay where they are.
 
@@ -117,8 +117,10 @@ declared while off. Needs Accessibility. Only the AI on this Mac or an online AI
 - **Consent.** The first step in an app asks, and the card offers "Allow in Numbers for This Answer". That yes is an allow
   list: setting text in a plain field, selecting a row or cell, scrolling, a tab or disclosure triangle without a warning
   word, and a few menu commands macOS knows by identity (Copy, Find, Select All, Zoom; Undo only for her own steps).
-  Every button, other menu item, pop-up choice, checkbox, link, key and formula asks each time. No yes for the answer
-  covers a value from the Vault: the Vault asks for every field. The title of the card says what happens; a reason stands there only when it is a special one.
+  Every button, other menu item, pop-up choice, checkbox, link, key and formula asks each time. The title of the card says
+  what happens; a reason stands there only when it is a special one.
+- **No Vault.** She fills in nothing from the Vault here, and what a window shows doesn't pass its filter: the Vault protects
+  what she fills in on websites, and nothing else.
 - **Never:** Pippa herself, terminals, System Settings, password managers, Keychain Access, Script Editor, Automator,
   Shortcuts, stores, screen sharing and virtual machines, Finder (file tools do that with Undo) and web browsers
   (`browse` does that with its guards). Never a secure field. Never coordinates or synthetic clicks outside the element's

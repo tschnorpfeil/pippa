@@ -369,82 +369,18 @@ func runAppUseChecks() async {
             && AppUsePlacement.flipped(CGRect(x: 10, y: 20, width: 30, height: 40), mainHeight: 900) == CGRect(x: 10, y: 840, width: 30, height: 40)
     }
 
-    // MARK: The seam for the Vault
-
-    await checkAsync("App use: a Vault placeholder is refused for now, in any spelling, before anyone is asked") {
-        let w = AppUseWorld()
-        let r = await w.see()
-        for text in ["{{vault:IBAN}}", "Konto {{ Vault : IBAN }}", "{{VAULT:Karte", "vault:IBAN}}"] {
-            let refused = await w.act("set", r.ref("Strom"), text)
-            guard refused.status == "blocked", refused.json["tell"] is String else { print("  \(text): \(refused.text)"); return false }
+    await checkAsync("App use: the Vault fills in nothing here: a placeholder anywhere is refused without a card, also after the longer yes") {
+        let w = AppUseWorld(), r = await w.see()
+        await w.act("set", r.ref("Miete"), "990")
+        let before = (w.cards.value, w.stage.moments.value, w.app.steps)
+        for text in ["{{vault:IBAN}}", "Konto {{ Vault : IBAN }}", "{{VAULT:Karte", "{\u{AD}{vault:x}}"] {
+            for call in [["action": "act", "do": "set", "ref": r.ref("Strom"), "text": text], ["action": "act", "do": "pick", "ref": r.menuRef, "text": "Ablage > " + text],
+                         ["action": "see", "app": text], ["action": "see", "app": "Numbers", "text": text]] {
+                let refused = await w.use(call)
+                guard refused.isError, refused.json["done"] as? Bool != true, refused.json["dispatched"] as? Bool != true else { print("  \(call): \(refused.text)"); return false }
+            }
         }
-        let hidden = await w.act("set", r.ref("Strom"), "{\u{AD}{vault:x}}")
-        return hidden.isError && w.app.steps.isEmpty && w.cards.value.count == 1
-    }
-
-    await checkAsync("App use: no yes for the answer covers the Vault: it asks for every field, and its own yes opens nothing else") {
-        let vault = AppUseTestVault(value: "DE89370400440532013000")
-        // The longer yes covers a typed text. Two fields from the Vault are still two questions of the Vault.
-        let w = AppUseWorld(text: vault), first = await w.see()
-        await w.act("set", first.ref("Strom"), "990")
-        for _ in 0..<2 { await w.act("set", (await w.see()).ref("Strom"), "{{vault:IBAN}}") }
-        guard w.stepCards.isEmpty, w.app.steps.count == 3, vault.asked.value.count == 2 else { return false }
-        // Only a look allowed: the Vault's yes is none for the next typed text.
-        let look = AppUseWorld(answer: { _ in .once }, text: vault)
-        await look.act("set", (await look.see()).ref("Strom"), "{{vault:IBAN}}")
-        let before = look.stepCards.count
-        await look.act("set", (await look.see()).ref("Strom"), "18")
-        return vault.asked.value.count == 3 && before == 0 && look.stepCards.count == 1
-    }
-    await checkAsync("App use: a saved detail is asked for by the Vault's own card, typed as its value, and never comes back anywhere") {
-        let secret = "DE89370400440532013000", vault = AppUseTestVault(value: secret), session = AppUseSession()
-        let directory = root.appendingPathComponent("app-use-vault", isDirectory: true)
-        try? fm.createDirectory(at: directory, withIntermediateDirectories: true)
-        let journal = try Executor(baseDirectory: directory)
-        let w = AppUseWorld(DemoAppOperator(menus: ["Konto \(secret)": ["Öffnen \(secret)"]]), journal: journal, text: vault, session: session)
-        // The app repeats the value wherever it can: a text, a button, a link's host, the row beside a button, the title.
-        w.app.onStep { app, step, _ in
-            guard case .set = step else { return }
-            app.change(2) { $0.fact.value = "Überweisung an \(secret)" }
-            app.change(9) { $0.fact.name = "Prüfe \(secret)" }
-            app.change(1) { $0.children += [DemoAppOperator.Node(60, AppNode(role: "AXLink", name: "Mehr", actions: ["AXPress"], url: URL(string: "https://\(secret.lowercased()).example.org"))),
-                                            DemoAppOperator.Node(61, AppNode(role: "AXGroup"), [AppUseWorld.text(62, secret), AppUseWorld.button(63, "Teilen")])] }
-            app.change(1) { $0.fact.name = "Konto \(secret)" }
-        }
-        let r = await w.see()
-        let set = await w.act("set", r.ref("Strom"), "{{vault:IBAN}}")
-        // One card, the Vault's, although the person said yes for the whole answer.
-        guard !set.isError, w.app.steps == ["set 4=\(secret)"], w.cards.value.count == 1, vault.asked.value == [AppUseDestination(app: DemoAppOperator.numbers, window: "Haushalt 2026", field: "Strom")] else { return false }
-        let again = await w.see(), found = await w.use(["action": "see", "text": "3704"])
-        // The masked window can still be used, and the cards for it show the mask.
-        let press = await w.act("press", (await w.see()).ref("Prüfe")), beside = await w.act("press", (await w.see()).ref("Teilen")), link = await w.act("press", (await w.see()).ref("Mehr"))
-        let bar = (await w.see()).menuRef, options = await w.act("pick", bar, "Konto \(secret) > Nichts"), menu = await w.act("pick", bar, "Konto \(secret) > Öffnen \(secret)")
-        guard ![press, beside, link, menu].contains(where: \.isError), w.app.steps.count == 5, options.status == "not_found" else { return false }
-        let rows = try await journal.runActions(run: w.turn.writes.turnID ?? UUID())
-        w.turns.end(w.turn); w.turns.begin(PippaMCPTurn())
-        let later = await w.see()
-        let everything = [set, again, found, press, beside, link, options, menu, later].map(\.text).joined() + "\(w.cards.value) \(w.notes.value) \(w.stage.moments.value) \(rows)"
-        return !everything.lowercased().contains(secret.dropFirst(2).prefix(9)) && again.text.contains("[IBAN]") && w.cards.value.contains { $0.title.contains("[IBAN]") } && w.cards.value.contains { $0.message.contains("[IBAN]") }
-    }
-
-    await checkAsync("App use: a saved detail that is not released is not typed, and the refusal is the Vault's") {
-        let vault = AppUseTestVault(value: nil)
-        let w = AppUseWorld(text: vault)
-        let r = await w.see()
-        let set = await w.act("set", r.ref("Strom"), "{{vault:IBAN}}")
-        return w.app.steps.isEmpty && set.status == "cancelled" && set.tell == "Gesperrt." && vault.asked.value.count == 1
-    }
-
-    await checkAsync("App use: a window that cannot be cleaned is not passed on, neither by a look nor after a step") {
-        let vault = AppUseTestVault(value: "DE89370400440532013000")
-        let w = AppUseWorld(text: vault)
-        let r = await w.see()
-        w.app.onStep { app, _, _ in app.change(2) { $0.fact.value = "verstreut" } }
-        let set = await w.act("set", r.ref("Strom"), "{{vault:IBAN}}")
-        let look = await w.see()
-        let old = await w.act("press", r.ref("Aktualisieren"))
-        return set.json["withheld"] as? Bool == true && set.json["done"] as? Bool == true && set.data.isEmpty && look.status == "unavailable" && !look.tell.isEmpty
-            && ![set.text, look.text].contains { $0.contains("verstreut") || $0.contains("Miete") } && old.status == "stale_ref"
+        return w.cards.value == before.0 && w.stage.moments.value == before.1 && w.app.steps == before.2 && before.2.count == 1
     }
 
     await checkAsync("App use: steps asked for at once run one after the other") {

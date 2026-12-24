@@ -6,7 +6,7 @@ import Foundation
 // The parts:
 // - AppUseWalk: the bounded list of a window's elements, from raw accessibility facts. Pure.
 // - AppUseRules: which apps she never touches, which steps ask every time. Pure.
-// - AppUseText: names from other apps made harmless, and the place where the text of a step is resolved (Vault).
+// - AppUseText: names from other apps made harmless.
 // - AppUseSession: what was seen and allowed in one answer.
 // - AppOperating: the thin layer to macOS (SystemAppOperator). Checks use an invented app (DemoAppOperator).
 //
@@ -180,33 +180,6 @@ public struct AppWindowView: Sendable, Equatable {
         items.compactMap { if case .text(let text) = $0 { text } else { nil } }
     }
     public var isDialog: Bool { elements.contains(where: \.inDialog) }
-
-    /// Every text the app gave, in reading order: what `AppUseTextResolving.clean` looks through.
-    var strings: [String] {
-        [title] + menus + items.flatMap { item in
-            switch item {
-            case .text(let text): [text]
-            case .element(let element): [element.near, element.name, element.value ?? "", element.opens ?? ""]
-            }
-        }
-    }
-
-    /// The same window with `strings` in the places of its own. `nil`: they do not fit.
-    func replacing(_ strings: [String]) -> AppWindowView? {
-        guard strings.count == self.strings.count else { return nil }
-        var view = self, rest = strings[...]
-        view.title = rest.removeFirst()
-        view.menus = menus.map { _ in rest.removeFirst() }
-        view.items = items.map { item in
-            guard case .element(var element) = item else { return .text(rest.removeFirst()) }
-            element.near = rest.removeFirst(); element.name = rest.removeFirst()
-            let value = rest.removeFirst(), opens = rest.removeFirst()
-            if element.value != nil { element.value = value }
-            if element.opens != nil { element.opens = opens }
-            return .element(element)
-        }
-        return view
-    }
 }
 
 /// One item of the menu bar, found without opening the menu.

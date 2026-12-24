@@ -169,16 +169,8 @@ extension PippaMCPAppUseTool {
         ["app": AppUseText.line(view.app.name, 40), "window": AppUseText.cut(view.title, 120)]
     }
 
-    /// After a step the window shows something nobody but the person may read.
-    static func withheld(unclear: Bool) -> PippaMCPToolResult {
-        var value: [String: Any] = ["done": !unclear, "dispatched": true, "withheld": true,
-                                    "next": "The window shows something private now, so you can't read it. Tell the person what you did, and do not repeat the step."]
-        if unclear { value["status"] = "unclear" }
-        return PippaMCPToolResult(text: PippaMCPTools.json(value), isError: false)
-    }
-
     /// What is different after a step.
-    static func changes(from before: AppWindowView, _ known: Set<AppHandle>, to after: AppWindowView?, _ session: AppUseSession, unclear: Bool) -> PippaMCPToolResult {
+    static func changes(from before: AppWindowView, to after: AppWindowView?, _ session: AppUseSession, unclear: Bool) -> PippaMCPToolResult {
         var value: [String: Any] = ["done": !unclear, "dispatched": true]
         if unclear { value["status"] = "unclear" }
         guard let after else {
@@ -199,7 +191,7 @@ extension PippaMCPAppUseTool {
         }.map { line($0, ref: session.ref) }
         var data = head(after)
         if after.isDialog { data["dialog"] = true }
-        let gone = known.subtracting(after.elements.map(\.handle)).count
+        let gone = Set(before.elements.map(\.handle)).subtracting(after.elements.map(\.handle)).count
         if gone > 0 { data["gone"] = gone }
         value["data"] = data
         let next = unclear ? "Not confirmed: the app did not answer or shows something else. Do not repeat the step. Look with see, and tell the person if it is still unclear."

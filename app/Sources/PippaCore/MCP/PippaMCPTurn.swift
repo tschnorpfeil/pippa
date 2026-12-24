@@ -210,6 +210,9 @@ public struct PippaMCPTurnTools: Sendable {
             return Self.failure("invalid_arguments", "read_document reads files on this Mac. For a web address, call fetch_content with url instead.")
         }
         path = (path as NSString).expandingTildeInPath
+        // A file from a website whose name holds a number of the Vault: the AI knows it by another one.
+        let known = path
+        path = BrowserDownloads.realPath(path) ?? path
         guard path.hasPrefix("/") else { return Self.failure("invalid_arguments", "Use the exact absolute path from the message.") }
         // Pippa's own folder and Pi's sign-in folders are never read for the model (ProtectedPaths), also behind a symlink.
         let url: URL
@@ -334,7 +337,7 @@ public struct PippaMCPTurnTools: Sendable {
         let morePages = document.isPaged && ((lastPage ?? 0) < rangeEnd)
         let nextPage: Int? = morePages ? (clipped && lastPage == from ? nil : (lastPage ?? from) + 1) : nil
 
-        var data: [String: Any] = ["name": url.lastPathComponent, "text": text, "recognizedText": document.usedOCR]
+        var data: [String: Any] = ["name": path == known ? url.lastPathComponent : (known as NSString).lastPathComponent, "text": text, "recognizedText": document.usedOCR]
         if let pageCount { data["pageCount"] = pageCount }
         if document.isPaged, let lastPage { data["pages"] = from == lastPage ? "\(from)" : "\(from)-\(lastPage)" }
         if query != nil && document.isPaged { data["matchedPages"] = matched }

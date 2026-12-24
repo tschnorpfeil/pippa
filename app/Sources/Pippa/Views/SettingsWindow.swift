@@ -107,7 +107,7 @@ final class SettingsModel: ObservableObject {
 
 /// The pages of the settings window, in toolbar order.
 enum SettingsTab: String, CaseIterable {
-    case general, ai, permissions, updates
+    case general, ai, permissions, vault, updates
 
     /// The tab chosen last, so the window opens where the person left it.
     static let defaultsKey = "settingsTab"
@@ -117,6 +117,7 @@ enum SettingsTab: String, CaseIterable {
         case .general: T("General", table: "Settings")
         case .ai: T("AI", table: "Settings")
         case .permissions: T("Permissions", table: "Settings")
+        case .vault: T("Vault", table: "Vault")
         case .updates: T("Updates", table: "Settings")
         }
     }
@@ -126,6 +127,7 @@ enum SettingsTab: String, CaseIterable {
         case .general: "gearshape"
         case .ai: "sparkles"
         case .permissions: "hand.raised"
+        case .vault: "lock.rectangle"
         case .updates: "arrow.down.circle"
         }
     }
@@ -164,7 +166,8 @@ final class SettingsWindow {
         // A closed window keeps its pages, and SwiftUI does not show them again (no onAppear): the page may have grown or
         // shrunk meanwhile, and the permissions may have changed in System Settings.
         tabs?.fitWindow(animated: false)
-        if tabs?.selectedTab == .permissions { PermissionStatus.shared.refresh(); SavedPasswords.shared.refresh() }
+        if tabs?.selectedTab == .permissions { PermissionStatus.shared.refresh() }
+        if tabs?.selectedTab == .vault { VaultPage.shared.load(); SavedPasswords.shared.refresh() }
     }
 }
 
@@ -257,6 +260,7 @@ struct SettingsView: View {
     @ObservedObject var setup: SetupModel
     /// The permissions page reads the real state; snapshots pass a fixed one.
     var permissions = PermissionStatus.shared
+    var vault = VaultPage.shared
 
     var body: some View {
         Group {
@@ -264,6 +268,7 @@ struct SettingsView: View {
             case .general: GeneralSettings()
             case .ai: AISettings(settings: settings, setup: setup)
             case .permissions: PermissionSettings(status: permissions)
+            case .vault: VaultSettings(page: vault)
             case .updates: UpdateSettings()
             }
         }

@@ -58,11 +58,24 @@ export function leftOut(env: Record<string, string | undefined> = process.env): 
 	return new Set((env.PIPPA_MEMORY_WITHOUT ?? "").split(",").map((digest) => digest.trim()).filter(Boolean));
 }
 
+/** What a refused number is, as the app's Vault names it (`VaultKind` in PippaCore), guessed from the words around it. */
+export function numberKind(fact: string): string {
+	if (/\b[A-Z]{2}\d{2}(?:\s?[A-Z0-9]){11,30}\b/i.test(fact) || /\biban\b/i.test(fact)) return "iban";
+	if (/ausweis|reisepass|passport|identity card|\bid card|steuer|\btax\b/i.test(fact)) return "idNumber";
+	if (/versicher|insurance|krankenkasse/i.test(fact)) return "insuranceNumber";
+	if (/kreditkarte|karte|credit card|debit card|\bcard\b/i.test(fact)) return "card";
+	if (/kunden|customer/i.test(fact)) return "customerNumber";
+	if (/telefon|phone|handy|mobil|\bcell\b/i.test(fact)) return "phone";
+	return "other";
+}
+
 /** Why a fact must not be stored, or `undefined`. Nine or more digits in a row (spaces, dots, dashes and slashes between
- * them count as one run) cover IBAN, account, card, ID, tax and phone numbers; dates like 09.10.2026 have eight. */
+ * them count as one run) cover IBAN, account, card, ID, tax and phone numbers; dates like 09.10.2026 have eight. A refused
+ * number ends in `[vault:<kind>]`: the app then offers the Vault with that kind. The number itself is not in it. */
 export function refusal(fact: string): string | undefined {
 	if (/\b[A-Z]{2}\d{2}(?:\s?[A-Z0-9]){11,30}\b/i.test(fact) || /\d(?:[\s./-]?\d){8,}/.test(fact) || /(?:^|[^a-z0-9])(ausweisnummer|steuer[-_\s]?id)(?:$|[^a-z0-9])/i.test(fact)) {
-		return "Not saved: Pippa never keeps account, card, ID, tax or phone numbers. Tell the person in one short sentence that you don't keep such numbers.";
+		return "Not saved: Pippa's notes never hold account, card, ID, tax or phone numbers. Tell the person in one short sentence, "
+			+ `without the number, that it belongs in the Vault; Pippa shows a button for it. [vault:${numberKind(fact)}]`;
 	}
 	if (/(?:^|[^a-z0-9])(passw(or)?d|passwort|kennwort|pin|puk|tan|zugangsdaten|login|api[-_\s]?key|secret|token|seed[-_\s]?phrase|recovery[-_\s]?code)(?:$|[^a-z0-9])/i.test(fact)) {
 		return "Not saved: Pippa never keeps passwords, PINs or sign-in details. Tell the person in one short sentence that you don't keep those.";

@@ -22,25 +22,6 @@ final class AppUseTestStage: AppUseStaging, @unchecked Sendable {
     }
 }
 
-/// The Vault as its stream builds it, with one invented value: it asks itself, and its redaction knows the value before it
-/// is typed. A window with the word "verstreut" in it can't be cleaned.
-struct AppUseTestVault: AppUseTextResolving {
-    var value: String?
-    let asked = LockedBox<[AppUseDestination]>([])
-    let known = LockedBox<String?>(nil)
-    func inspect(_ text: String) -> AppUseTextKind { text.contains("{{vault:") ? .secret : .plain }
-    func resolve(_ text: String, for destination: AppUseDestination, turn: UUID?, isLive: @escaping @Sendable () -> Bool) async -> Result<String, AppUseRefusal> {
-        asked.mutate { $0.append(destination) }
-        guard let value, isLive() else { return .failure(AppUseRefusal(status: "cancelled", tell: "Gesperrt.")) }
-        known.mutate { $0 = value }
-        return .success(value)
-    }
-    func clean(_ texts: [String], from app: AppUseApp) async -> [String]? {
-        guard let value = known.value else { return texts }
-        return texts.contains("verstreut") ? nil : texts.map { $0.replacingOccurrences(of: value, with: "[IBAN]", options: .caseInsensitive) }
-    }
-}
-
 /// Takes no text and stops answering when something is pressed.
 final class AppUseDeafApp: AppOperating, @unchecked Sendable {
     let app = DemoAppOperator()
@@ -91,7 +72,7 @@ struct AppUseWorld {
 
     /// `answer`: what the person presses on each card. `forThisAnswer` where a card does not offer it counts for that step.
     init(_ app: DemoAppOperator = DemoAppOperator(), answer: (@Sendable (AppUseCard) -> AppUseAnswer)? = { _ in .forThisAnswer }, journal: Executor? = nil,
-         text: (any AppUseTextResolving)? = nil, staged: Bool = true, session: AppUseSession = AppUseSession(), change: (inout PippaMCPHost) -> Void = { _ in }) {
+         staged: Bool = true, session: AppUseSession = AppUseSession(), change: (inout PippaMCPHost) -> Void = { _ in }) {
         let demo = DemoIntegrations(granted: true)
         var host = PippaMCPHost(integrations: demo, sheets: DemoSheetReader(granted: true), hostData: DemoHostData(integrations: demo, now: Date()))
         let turns = PippaMCPTurns(), turn = PippaMCPTurn()
@@ -101,7 +82,6 @@ struct AppUseWorld {
         host.appUse = app; host.appUseSession = session; host.appUseWaits = [.zero]
         host.appUseAllowed = { allowed.value }
         if staged { host.appUseStage = stage }
-        if let text { host.appUseText = text }
         if let answer { host.confirmAppUse = { card in cards.mutate { $0.append(card) }; return answer(card) } }
         host.reminderJournal = journal
         host.onRead = { note in notes.mutate { $0.append(note) } }

@@ -71,8 +71,6 @@ public struct PippaMCPHost: Sendable {
     public var appUseAllowed: @Sendable () -> Bool = { true }
     /// What was seen and allowed in the running answer (shared by every copy of this host).
     public var appUseSession = AppUseSession()
-    /// Resolves the text of a set-text step: the seam for the Vault (AppUseTextResolving).
-    public var appUseText: any AppUseTextResolving = PlainAppUseText()
     /// The frame, the line and Stop. `nil`: Pippa may look but does nothing.
     public var appUseStage: (any AppUseStaging)?
     /// The person's answer on the card of `app_use`. `nil`: nothing is read or done.
@@ -88,6 +86,8 @@ public struct PippaMCPHost: Sendable {
     public var askDocumentPassword: DocumentPasswords.Ask?
     /// Checks only: extra tools that pass the same class gate. The app never sets any.
     public var extraTools: [PippaMCPHostTool] = []
+    /// What `browse` may fill in, and what it takes out of a page.
+    public var vault = Vault.shared
     /// A login, 2FA or CAPTCHA page is the person's to finish: the app reveals its browser panel.
     public var onBrowserHandoff: (@Sendable (_ reason: String, _ url: String?) -> Void)?
     /// Hosts the person already allowed in this answer (shared by every copy of this host).

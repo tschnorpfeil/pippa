@@ -12,7 +12,6 @@
 "Pippa doesn’t use the Finder. She works with files directly, so she can undo it." = "Pippa benutzt den Finder nicht. Sie arbeitet direkt mit den Dateien, damit sie es rückgängig machen kann.";
 "Pippa doesn’t use %@. She opens web pages in her own browser." = "Pippa benutzt %@ nicht. Webseiten öffnet sie in ihrem eigenen Browser.";
 "Pippa can’t tell which app %@ is, so she doesn’t use it." = "Pippa kann nicht erkennen, welche App %@ ist. Darum benutzt sie sie nicht.";
-"Pippa can’t fill in anything from your Vault in other apps yet. Please fill in this field yourself." = "Pippa kann noch nichts aus deinem Tresor in andere Apps einsetzen. Bitte fülle dieses Feld selbst aus.";
 "Button" = "Knopf";
 "Checkbox" = "Kästchen";
 "Option" = "Option";
@@ -74,7 +73,6 @@
 "Tab key" = "Tabulatortaste";
 "Pippa never uses %@, because it shows another computer or phone, and she can’t tell what she would click there." = "Pippa benutzt %@ nie, weil dort ein anderer Computer oder ein Handy zu sehen ist. Sie kann nicht erkennen, worauf sie dort klicken würde.";
 "Pippa never uses %@, because things are bought and installed there." = "Pippa benutzt %@ nie, weil dort gekauft und installiert wird.";
-"%@ shows something private, so Pippa doesn’t read it." = "%@ zeigt etwas Privates. Darum liest Pippa es nicht.";
 "Beside" = "Daneben";
 "In the row" = "In der Zeile";
 "Now" = "Jetzt";

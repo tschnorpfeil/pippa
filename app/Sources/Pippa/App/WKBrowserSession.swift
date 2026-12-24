@@ -68,6 +68,8 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
         var comingExempt: [ObjectIdentifier: Set<String>] = [:]
         /// The person's or Pippa's own way out of the page, until the next one is there.
         var leaves: WKNavigationType? { didSet { if leaves != nil { ending = [] } } }
+        /// The entries of the Vault filled in on the page in each view, by name.
+        var filledIn: [ObjectIdentifier: [String]] = [:]
         /// Counts where the person wanted to go: what they wanted last counts.
         var wishes = 0
         /// Scripts of hers the page has not answered yet.
@@ -304,6 +306,7 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
         tab.webView = nil
         tab.progress = nil
         tab.sites.removeAll()
+        tab.filledIn.removeAll()
         tab.exempt.removeAll()
         tab.comingExempt.removeAll()
         free(tab)
@@ -422,6 +425,7 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
         popup.uiDelegate = nil
         popup.removeFromSuperview()
         tab.sites[popupID] = nil
+        tab.filledIn[popupID] = nil
         tab.exempt[popupID] = nil
         tab.arriving.remove(popupID)
         tab.hold?.views.remove(popupID)
@@ -803,12 +807,17 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
         guard let snapshotId = snapshotId ?? tab.latestSnapshot?.snapshotId else { throw BrowserError.staleRef }
         tab.awaitingViews.remove(ObjectIdentifier(view))
         tab.blockedNavigation = false; tab.declinedNavigation = false; tab.navigationFailed = false
-        let steps: [[String: String]] = fields.map { ["ref": $0.ref, "kind": $0.choose ? "select" : "fill", "text": $0.text] }
+        let steps: [[String: Any]] = fields.map { ["ref": $0.ref, "kind": $0.choose ? "select" : "fill", "text": $0.text, "isPrivate": $0.isPrivate] }
         let start = await pulse(view)
         await frame(tab, fields.first?.ref ?? ref, snapshotId: snapshotId)
         if tab.isHalted { throw BrowserError.takenOver }
         let arguments: [String: Any] = ["kind": kind, "ref": ref, "snapshotId": snapshotId, "text": text, "fields": steps, "shown": isSeen(tab), "halts": Self.begun ?? tab.halts]
+        // Before the step: it may bring another page, and that one has none of it.
+        let viewID = ObjectIdentifier(view), before = tab.filledIn[viewID], entries = fields.flatMap(\.entries)
+        if !entries.isEmpty { tab.filledIn[viewID] = Array(Set((before ?? []) + entries)).sorted() }
         let reply = await ask(view, Self.actionScript, arguments)
+        // Refused before the first letter.
+        if ["stale", "password", "option"].contains(reply?["error"] as? String), tab.filledIn[viewID] != nil { tab.filledIn[viewID] = before }
         if reply == nil, tab.isHalted { throw BrowserError.takenOver }
         switch reply?["error"] as? String {
         case nil where reply?["ok"] as? Bool == true: break
@@ -852,6 +861,7 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
                                        captchaDetected: raw["captchaDetected"] as? Bool ?? false)
         let facts = raw["facts"] as? [[String: Any]] ?? []
         if facts.count == snapshot.refs.count { for (index, item) in facts.enumerated() { snapshot.refs[index].facts = Self.facts(item) } }
+        snapshot.filledIn = Array(Set(tab.filledIn.values.joined())).sorted()
         tab.latestSnapshot = snapshot
         sync(tab)
         return snapshot
@@ -1129,6 +1139,7 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
         let viewID = ObjectIdentifier(webView)
         tab.arriving.remove(viewID)
         tab.exempt[viewID] = tab.comingExempt.removeValue(forKey: viewID)
+        tab.filledIn[viewID] = nil
         tab.leaves = nil
         tab.isStuck = false
         tab.hold?.views.remove(viewID)
@@ -1377,9 +1388,18 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
       return el;
     };
     const optionFor = (el, wanted) => Array.from(el.options).find((o) => o.value === wanted || o.text.trim() === wanted.trim());
+    // Something from the Vault goes into a field that is in sight. Against mistakes, not against a hostile site: it gets the value anyway.
+    const isInSight = (el) => {
+      el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+      const box = el.getBoundingClientRect();
+      if (box.width < 20 || box.height < 8 || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
+      const hit = el.getRootNode().elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      return hit === el || el.contains(hit);
+    };
     const problem = (el, step) => {
       if (step.kind === 'fill') {
         if (isSensitive(el)) return 'password';
+        if (step.isPrivate && !isInSight(el)) return 'stale';
         if (el.isContentEditable) return null;
         const setter = Object.getOwnPropertyDescriptor(el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype, 'value')?.set;
         return setter && (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) ? null : 'failed';
@@ -1446,7 +1466,7 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
       pressKey(el, text);
       return { ok: true };
     }
-    const steps = kind === 'form' ? fields.map((field) => ({ ref: field.ref, kind: field.kind, text: field.text })) : [{ ref, kind, text }];
+    const steps = kind === 'form' ? fields.map((field) => ({ ...field })) : [{ ref, kind, text }];
     const submit = kind === 'form' && ref ? { ref, kind: 'click', text: '' } : null;
     const targets = [];
     for (const step of submit ? steps.concat([submit]) : steps) {

@@ -288,7 +288,7 @@ func runAppUseGuardChecks() async {
         let lines = cards.flatMap { [$0.title] + $0.message.components(separatedBy: "\n") }
         if let loose = lines.first(where: { outside($0).lowercased().contains("zebra") || outside($0).contains("geprüft") }) { print("  not marked: \(loose)"); return false }
         if let told = tells.first(where: { $0.lowercased().contains("zebra") || $0.contains("geprüft") }) { print("  told: \(told)"); return false }
-        return statuses.isSuperset(of: ["", "stale_ref", "declined", "paused", "cancelled", "not_found", "blocked", "unclear", "unavailable"]) && lines.contains { $0.contains("Zebra") } && lines.count > 100
+        return statuses.isSuperset(of: ["", "stale_ref", "declined", "paused", "cancelled", "not_found", "invalid_arguments", "unclear", "unavailable"]) && lines.contains { $0.contains("Zebra") } && lines.count > 100
     }
 
     // MARK: 2. Menus

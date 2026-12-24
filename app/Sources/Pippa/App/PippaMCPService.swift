@@ -218,7 +218,10 @@ enum PippaMCPService {
                 }
             }
         }
-        fresh.confirmBrowser = { _, title, message in await confirmBrowser(title: title, message: message, asksForAccess: asksForAccess) }
+        fresh.confirmBrowser = { action, title, message in
+            await confirmBrowser(title: title, message: message, asksForAccess: asksForAccess,
+                                 options: action == "vault" ? [T("Don’t Fill In", table: "Vault"), T("Fill In", table: "Vault")] : [])
+        }
         fresh.confirmBrowserClicks = { _, title, message, standing in await confirmClicks(title: title, message: message, standing: standing, asksForAccess: asksForAccess) }
         AppUseWiring.configure(&fresh, asksForAccess: asksForAccess)
         fresh.documentPasswords = .shared
@@ -384,6 +387,7 @@ enum PippaMCPService {
     private static func onlineHost(_ host: PippaMCPHost, egress: PippaMCPEgress) -> PippaMCPHost {
         var host = host
         var egress = egress
+        // `browse` and the server give an online AI without Mac access no names and fill nothing in (`PippaMCPHost.egress`).
         host.browser = nil
         host.onBrowserHandoff = nil
         if egress.web {

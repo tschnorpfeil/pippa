@@ -12,7 +12,6 @@
 "Pippa doesn’t use the Finder. She works with files directly, so she can undo it." = "Pippa doesn’t use the Finder. She works with files directly, so she can undo it.";
 "Pippa doesn’t use %@. She opens web pages in her own browser." = "Pippa doesn’t use %@. She opens web pages in her own browser.";
 "Pippa can’t tell which app %@ is, so she doesn’t use it." = "Pippa can’t tell which app %@ is, so she doesn’t use it.";
-"Pippa can’t fill in anything from your Vault in other apps yet. Please fill in this field yourself." = "Pippa can’t fill in anything from your Vault in other apps yet. Please fill in this field yourself.";
 "Button" = "Button";
 "Checkbox" = "Checkbox";
 "Option" = "Option";
@@ -74,7 +73,6 @@
 "Tab key" = "Tab key";
 "Pippa never uses %@, because it shows another computer or phone, and she can’t tell what she would click there." = "Pippa never uses %@, because it shows another computer or phone, and she can’t tell what she would click there.";
 "Pippa never uses %@, because things are bought and installed there." = "Pippa never uses %@, because things are bought and installed there.";
-"%@ shows something private, so Pippa doesn’t read it." = "%@ shows something private, so Pippa doesn’t read it.";
 "Beside" = "Beside";
 "In the row" = "In the row";
 "Now" = "Now";
