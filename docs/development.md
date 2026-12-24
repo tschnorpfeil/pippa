@@ -72,14 +72,21 @@ open directly in Pippa's browser panel.
 **Other apps (`app_use`).** Off by default (`InferenceSettings.appUse`). The app sets `PippaMCPHost.appUse` only for a Pi
 whose route may use Mac tools; without it the tool is neither listed nor known. `PippaPiLaunch.Capabilities.apps`,
 `PIPPA_APP_USE` and `requiredTools` in `pippa-mcp.ts` follow the same switch, so readiness fails if they disagree. The
-rules are pure code in `app/Sources/PippaCore/ComputerUse/`: `AppUseWalk` (the bounded element list), `AppUseRules` (apps
-she never uses, steps that ask every time), `AppUseSession` (refs and what was allowed in this answer). Only
-`SystemAppOperator` talks to macOS, behind `AppOperating`; checks use `DemoAppOperator`. The tool
-(`PippaMCPAppUse.swift`) checks app, window and element before the card and again right before the step. Names from an app
-are data: the reasons `dialog`, `defaultButton`, `unnamed` and `link` do not depend on them, and the word list only adds
-questions. `AppUseTextResolving` is the one place where the text of a set-text step is resolved. A value it releases goes
-into `AppUseSecrets` first, which removes it from every later look. `AppUsePresenter` draws the frame and the line and
-watches for the person's own events. The declaration costs 648 bytes and only while the switch is on.
+rules are pure code in `app/Sources/PippaCore/ComputerUse/`: `AppUseWalk` (the bounded element list), `AppUseRules` (what
+a yes for the answer covers, everything else asks), `AppUseRules+Apps` (apps she never uses, by bundle ID and by what the
+bundle declares), `AppUseSession` (refs and what was allowed in this answer). The yes for the answer is an allow list
+(`AppUseRules.covers`); the word list only makes the warning on a card stronger. Only `SystemAppOperator` talks to macOS,
+behind `AppOperating`, and inside it only `Hand` acts: it asks right before every action whether Stop or a pause came in
+between. Checks use `DemoAppOperator`. The tool (`PippaMCPAppUse.swift`) compares app, window, element, row, value and menu
+item before the card and again after it. `AppUseTextResolving` is the one place that releases a value for a field and
+removes released values from everything read later. `AppUsePresenter` draws the frame, keeps it on the window and watches
+for the person's own events. An answer may use the tool 60 times (`APP_CALLS` in `pippa-assist.ts`), counted apart from the
+other tools; then the chat says so and offers **Continue**. The declaration costs 648 bytes and only while the switch is on.
+
+`scripts/check-app-use.sh` proves the guards in a real window. It builds an invented app (`scripts/app-use-test/`), drives
+only that one through `SystemAppOperator` and prints PASS or FAIL per guard. It needs an unlocked screen and Accessibility
+for the app it is started from. `PippaChecks` runs the same script against an invented twin; `PIPPA_APP_USE_CHECKS=1` runs
+the `app_use` checks alone.
 
 **Run journal.** `app/Sources/PippaCore/RunJournal.swift` writes one row per action into `journal.sqlite` before the
 action starts, as `dispatched`, and after it reads the object back from its source (a mail by Message-ID in the target

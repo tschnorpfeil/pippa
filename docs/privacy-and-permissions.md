@@ -158,14 +158,22 @@ Instead of the App Sandbox, Pippa has her own controls:
 - **Other apps only if you turn it on.** With **Let Pippa use other apps** in Settings → Permissions she can work in
   ordinary Mac apps. It is off by default, and while it is off the AI doesn't even know the tool. When it is on:
   - She asks before she first looks at an app in an answer. You can allow only looking, one step, or the app for this
-    answer. Buttons in dialogs, a window's main button, Return and Esc, links, controls without a name, replacing
-    longer text, and anything whose name says it sends, deletes, buys or publishes ask every time.
-  - A name is only what the app says. With the app allowed for the answer, a badly named button in an ordinary window
-    can do more than it says. Allow single steps where that matters.
+    answer. That last yes covers only this: filling in plain fields, choosing in lists, tables, tabs and pop-up menus,
+    scrolling, unfolding, and a few harmless commands such as Copy, Find or Next page.
+  - Every other button, menu command, checkbox, link and key asks each time, also in an app you allowed. So does
+    replacing longer text, anything in a dialog and anything without a name. The card says why, and for a button in a
+    table it says which row.
+  - A name is only what the app says. A button may do more than its name on the card tells you.
+  - She does exactly what the card said or nothing. If the window, the row, the switch or the menu command is another one
+    by the time you answer, she looks again and asks again.
   - She never uses password fields, password managers, browsers, terminals and code editors, System Settings, the
-    Finder, automation tools or her own windows. The app checks this in code, before each step.
-  - You see a frame around what she uses and one line with what she does. Stop or Esc ends it. If you use the mouse or
-    keyboard in that app, she waits until you press Continue. Nothing runs while your Mac is locked.
+    Finder, automation tools, app stores, screen sharing and remote control, virtual machines, tools that erase disks or
+    install software, or her own windows. The app checks this in code, before each step.
+  - You see a frame around what she uses and one line with what she does. Stop or Esc ends it, also in the middle of a
+    step. If you use the mouse or keyboard in that app, she waits until you press Continue. Nothing runs while your Mac
+    is locked.
+  - After 60 looks and steps in one answer she stops, says so, and goes on only when you press Continue. A step whose
+    result she couldn't check is not repeated before she has looked again.
   - She uses the control's own Accessibility action. She never moves the pointer or clicks at a point on the screen.
   - The AI that answers you gets the text of the window, so with an online AI that has Mac access it leaves your Mac.
     It also gets the names of the open apps when the one you mean isn't found.

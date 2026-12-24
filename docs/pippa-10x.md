@@ -100,12 +100,14 @@ declared while off. Needs Accessibility. Only the AI on this Mac or an online AI
 
 - `see` returns a bounded list of elements with refs (`@a1`) for one app window. `act` presses, sets text, picks a menu
   item, scrolls or sends a named key. A ref belongs to one `see`; a stale ref fails before anything happens.
-- **Consent.** The first step in an app asks, and the card offers "Allow in Numbers for this answer". Even then these ask
-  every time: a dialog's or sheet's buttons, the default button, and any control whose label sends, deletes, pays, buys
-  or publishes. The label list only ever adds questions.
+- **Consent.** The first step in an app asks, and the card offers "Allow in Numbers for this answer". That yes is an allow
+  list: setting text in a plain field, choosing in a list, table, tab or pop-up, scrolling, unfolding, and a short closed
+  list of harmless commands. Every other button, menu item, checkbox, link and key asks each time, and the card says why.
+  The word list only makes that warning stronger.
 - **Never:** Pippa herself, terminals, System Settings, password managers, Keychain Access, Script Editor, Automator,
-  Shortcuts, Finder (file tools do that with Undo) and web browsers (`browse` does that with its guards). Never a secure
-  field. Never coordinates or synthetic clicks outside the element's own action.
+  Shortcuts, stores, screen sharing and virtual machines, Finder (file tools do that with Undo) and web browsers
+  (`browse` does that with its guards). Never a secure field. Never coordinates or synthetic clicks outside the element's
+  own action.
 - **Visible.** A frame around the element she uses, one line that says what she does, and Stop. Esc, or the person using
   the mouse or keyboard in that app, pauses her.
 
