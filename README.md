@@ -66,7 +66,7 @@ Pippa needs Apple silicon (M1 or later) and macOS 26.2 or later. Which AI runs o
 
 | Memory | AI | Download |
 |---|---|---|
-| 32 GB or more | Inkling 2 Mini, with image support | about 13.4 GB |
+| 32 GB or more | Qwen 4 35B, with image support | about 31.3 GB |
 | 16 to 24 GB | Ornith 1.5 9B | about 5.4 GB |
 | Less than 16 GB | An online AI you choose | No AI download |
 
@@ -103,6 +103,6 @@ swift run --package-path app PippaChecks    # checks, no AI download needed
 
 ## Credits and license
 
-Built on [Pi](https://github.com/earendil-works/pi), [oMLX](https://github.com/jundot/omlx), [MLX](https://github.com/ml-explore/mlx), [pi-web-access](https://github.com/nicobailon/pi-web-access), [Node.js](https://nodejs.org), [Sparkle](https://sparkle-project.org) and the open models [Ornith](https://huggingface.co/ornith-ai/Ornith-1.5-9B-MLX-4bit) and [Inkling 2 Mini](https://huggingface.co/mlx-community/Inkling-2-Mini-oQ3e-mtp). Full list: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Built on [Pi](https://github.com/earendil-works/pi), [oMLX](https://github.com/jundot/omlx), [MLX](https://github.com/ml-explore/mlx), [pi-web-access](https://github.com/nicobailon/pi-web-access), [Node.js](https://nodejs.org), [Sparkle](https://sparkle-project.org) and the open models [Ornith](https://huggingface.co/ornith-ai/Ornith-1.5-9B-MLX-4bit) and [Qwen 4 35B](https://huggingface.co/Jundot/Qwen4-35B-A3B-oQ3h-mtp). Full list: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 [MIT licensed](LICENSE), © 2026 Tobias Schnorpfeil. Pippa is an independent project and not affiliated with Apple, Microsoft, OpenAI, Anthropic, Ornith AI or Earendil Works. Mac and macOS are trademarks of Apple Inc.
