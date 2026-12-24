@@ -1,4 +1,5 @@
 import AppKit
+import PiRPC
 import PippaCore
 import SwiftUI
 import WebKit
@@ -38,6 +39,56 @@ extension ArtifactChecks {
             check(prompt.contains("zwei") && prompt.contains("11:30") && !prompt.contains("Bis dann") && prompt.count < 700, "the next question tells Pi what was ticked and what was corrected, in short")
         } else { check(false, "the next question goes to Pi") }
 
+        // The failed question is asked again: Pi may never have heard of it.
+        chat.retry()
+        show(answer)
+        chat.tick(1, done: true, in: answer.id)
+        sent = []
+        chat.draft = "Und jetzt?"
+        chat.send()
+        var failed = ChatMessage(role: .assistant, text: "")
+        failed.error = "No answer"
+        chat.showSample([Conversation(id: "work", title: "Work", updated: Date(), messages: (chat.current?.messages ?? []) + [ChatMessage(role: .user, text: "Und jetzt?"), failed])], current: "work", answering: false)
+        chat.retry()
+        let prompts = sent.compactMap { if case .local(let prompt) = $0.outgoing { prompt } else { nil } }
+        check(prompts.count == 2 && prompts.allSatisfy { $0.contains("ticked \"zwei\"") }, "Try Again after a failed question tells Pi of the changes once more (\(prompts.map { $0.contains("ticked") }))")
+
+        // Through a whole answer, with a stand-in for Pi: told until it has answered, and then never again.
+        chat.startForCheck = nil
+        defer { chat.answerForCheck = nil }
+        var heard: [String] = []
+        func answered(_ ask: () -> Void, _ work: @escaping @MainActor (@escaping (PiRPCEvent) -> Void) throws -> Void) async -> String {
+            chat.answerForCheck = { outgoing, event in
+                if case .local(let prompt) = outgoing { heard.append(prompt) }
+                try work(event)
+            }
+            ask()
+            for _ in 0..<200 where chat.isAnswering { try? await Task.sleep(for: .milliseconds(20)) }
+            return heard.last ?? ""
+        }
+        func question() { chat.draft = "Und jetzt?"; chat.send() }
+        show(answer)
+        chat.tick(0, done: true, in: answer.id)
+        let lost = await answered(question) { _ in throw URLError(.networkConnectionLost) }
+        let retried = await answered({ chat.retry() }) { event in
+            event(.textDelta("Gut."))
+            // Changed while Pi writes: that is news for the next question.
+            chat.tick(1, done: true, in: answer.id)
+        }
+        let next = await answered(question) { $0(.textDelta("Gut.")) }, last = await answered(question) { $0(.textDelta("Gut.")) }
+        check([lost, retried].allSatisfy { $0.contains("ticked \"eins\"") } && !next.contains("eins") && next.contains("ticked \"zwei\"") && !last.contains("ticked") && heard.count == 4,
+              "Pi is told of a change until it has answered, and not again after that")
+        chat.startForCheck = { sent.append(($0, $1, $2)) }
+
+        // The result starts at a character of the text: a longer draft before it moves the place.
+        var led = ChatMessage(role: .assistant, text: "\(same)\n\nDas Ergebnis.")
+        led.lead = led.text.distance(from: led.text.startIndex, to: led.text.range(of: "Das Ergebnis")!.lowerBound)
+        for body in ["Passt 10:00 Uhr oder doch lieber später am Abend, wenn alle Kisten und Möbel schon in der neuen Wohnung stehen?", "Ja"] {
+            show(led)
+            chat.edit(DraftEdit(block: 0, source: draft, to: "", subject: "Hallo", body: body), in: led.id)
+            check(now.lead.map { String(now.text.dropFirst($0)) } == "Das Ergebnis.", "after a correction the result still starts where it did (\(body.count) letters)")
+        }
+
         // MARK: Ask Again
 
         sent = []
@@ -74,11 +125,39 @@ extension ArtifactChecks {
         var plan: ArtifactLibrary.Entry? { library.entries["versions"]?.first { $0.title == "Plan" } }
         show([first, stopped])
         check(plan?.versions.map(\.message) == [first.id] && library.entries["versions"]?.count == 1, "half a drawing of a stopped answer is no version")
+        // The same for a table: its last row may be half a row, and more were to come.
+        let table = "**Preise**\n\n| Firma | Preis |\n|---|---|\n| A | 1 € |\n| B | 2"
+        for way in ["stopped", "failed"] {
+            var broken = ChatMessage(role: .assistant, text: table)
+            if way == "stopped" { broken.stopped = true } else { broken.error = "No answer" }
+            show([ChatMessage(role: .assistant, text: table + " € |"), broken])
+            check(library.entries["versions"]?.map(\.versions.count) == [1], "nor is the table a \(way) answer broke off in")
+        }
         show([first, third])
         if let plan { library.choose(plan.versions[0], in: plan) }
         let fourth = ChatMessage(role: .assistant, text: svg("Plan"))
         show([first, third, fourth])
         check(plan.map { library.shown($0).message } == fourth.id && plan?.versions.count == 3, "a newer version shows, also after an older one was chosen")
+
+        // MARK: The table on screen
+
+        // One of the two is not how this Mac writes numbers.
+        for (text, sum) in [("Here are the offers of the companies for the move.\n\n| Company | Price |\n|---|---:|\n| Blitz | 1,200 € |\n| North | 980 € |\n| Miller | 12,000 € |", "14,180 €"),
+                            ("Hier sind die Angebote der Firmen für den Umzug.\n\n| Firma | Preis |\n|---|---:|\n| Blitz | 1.200 € |\n| Nord | 980 € |\n| Müller | 12.000 € |", "14.180 €")] {
+            var shown: RenderedTable?
+            for block in MarkdownRender().blocks(for: text, highlights: [], style: .chat, live: false) { if case .table(let table) = block.content { shown = table } }
+            check(shown?.live.summary(of: 1).sum == sum, "a table on screen is read the way its answer writes numbers (\(shown?.live.summary(of: 1).sum ?? "–"))")
+        }
+        // What stands under a column never makes the answer wider than it is.
+        let state = TableState()
+        state.column = 1
+        for rows in [[["Transport", "1.234.567.890,00 €"], ["Kartons", "80,50 €"]], [["Transport", "1.240,00 €"], ["Kartons", "80,50 €"], ["Zu zahlen", "1.320,50 €"]], [["Transport", "1.240,00 €"], ["Kartons", "80,50 €"], ["Gesamtkosten", "1.320,50 €"]]] {
+            let table = RenderedTable(header: ["Posten", "Betrag"], rows: rows, island: false)
+            for width: CGFloat in [180, 240, 372] {
+                let size = NSHostingController(rootView: TableSummary(table: table, state: state)).sizeThatFits(in: CGSize(width: width, height: 500))
+                check(size.width <= width && size.height > 8, "the line under a table fits \(Int(width)) pt (\(Int(size.width)) × \(Int(size.height)))")
+            }
+        }
     }
 
     // MARK: Speed

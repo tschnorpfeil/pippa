@@ -95,7 +95,10 @@ extension ArtifactChecks {
             check(isDangerous && hits.isEmpty && isOffered == (file != nil),
                   "a saved drawing stays shut: \(drawing.name)\(isDangerous ? "" : " (as it came it calls nothing)")\(file == nil ? ", not offered as SVG" : "") \(hits)")
         }
-        check(kept >= 8, "and most of them can still be saved without what was dangerous (\(kept))")
+        // The others would show less than Pippa does.
+        check(kept == 5, "and those that lose nothing to see can still be saved (\(kept))")
+        let ordinary = drawings.filter { $0.kind == .svg }, refused = ordinary.filter { ArtifactPage.file(svg: Artifact(kind: .svg, source: $0.source, complete: true)) == nil }
+        check(refused.isEmpty, "drawings the way models write them can be saved (\(ordinary.count), not \(refused.map(\.name)))")
         for (number, page) in hostilePages(home).enumerated() {
             let isDangerous = await calls(number, "<!doctype html>" + hostilePages(open)[number].source, as: "text/html")
             let file = (try? await ArtifactPrinter.page(Artifact(kind: .html, source: page.source, complete: true))) ?? ""
@@ -184,5 +187,28 @@ extension ArtifactChecks {
             try? await Task.sleep(for: .milliseconds(300))
         }
         check(trap.hits.isEmpty && bench.page.url?.absoluteString == "about:blank", "pressing a link opens no connection, not even one that is dropped \(trap.hits)")
+        // In a tree of its own Pippa's script would not find it, and the page's `closed` keeps everybody out.
+        for mode in ["open", "closed"] {
+            let page = "<div id='host'><template shadowrootmode='\(mode)'><a id='in' href='\(home)/shadow' style='display:block;height:200px'>a link</a></template></div>"
+                + "<svg width='9' height='9'><foreignObject width='9' height='9'><div><TEMPLATE shadowrootmode=\(mode)><a href='\(home)/deep'>x</a></TEMPLATE></div></foreignObject></svg>"
+            let bench = await Bench(Artifact(kind: .html, source: page, complete: true), dark: false)
+            defer { bench.close() }
+            let before = trap.hits.count
+            _ = try? await bench.page.callAsyncJavaScript("const root = document.getElementById('host').shadowRoot; root?.getElementById('in').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }))",
+                                                          arguments: [:], in: nil, contentWorld: .defaultClient)
+            try? await Task.sleep(for: .milliseconds(300))
+            let left = await bench.read("document.querySelectorAll('template').length + [...document.querySelectorAll('*')].filter((e) => e.shadowRoot || (e.localName === 'a' && e.hasAttribute('href'))).length") as? Int
+            let links = await bench.read("document.querySelectorAll('a').length") as? Int
+            check(trap.hits.count == before && left == 0 && links == 2, "no part of a page has a tree of its own (\(mode)): its links are found and lose their address too \(trap.hits.dropFirst(before))")
+        }
+        // An animation gives the address back after the page was dressed.
+        let animated = await Bench(Artifact(kind: .html, source: "<svg width='90' height='90'><a id='a'><rect width='90' height='90'/><animate attributeName='href' values='\(home)/a;\(home)/a' dur='1s' repeatCount='indefinite'/>"
+            + "<set attributeName='xlink:href' to='\(home)/b'/></a><rect id='r' width='9' height='9'><animate attributeName='x' to='5' dur='1s'/></rect></svg>", complete: true), dark: false)
+        defer { animated.close() }
+        let movers = await animated.read("[...document.querySelectorAll('set, animate')].map((e) => e.getAttribute('attributeName')).join()") as? String
+        check(movers == "x", "no animation can give a link its address back, and the others stay (\(movers ?? "–"))")
+        // Until then nothing can be pressed.
+        let bare = ArtifactWebView.Page.make()
+        check(bare.hitTest(NSPoint(x: 50, y: 50)) == nil && animated.page.hitTest(NSPoint(x: 50, y: 50)) != nil, "a page can be pressed only once its links are gone")
     }
 }
