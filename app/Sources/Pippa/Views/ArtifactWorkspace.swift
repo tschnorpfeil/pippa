@@ -169,7 +169,7 @@ private final class BlockReader {
     private var numbers: (source: String, table: RenderedTable)?
 
     func block(_ index: Int, of text: String, live: Bool) -> RenderedBlock.Content? {
-        let blocks = render.blocks(for: text, highlights: [], style: .chat, live: live)
+        let blocks = render.blocks(for: text, style: .chat, live: live)
         return blocks.indices.contains(index) ? blocks[index].content : nil
     }
 

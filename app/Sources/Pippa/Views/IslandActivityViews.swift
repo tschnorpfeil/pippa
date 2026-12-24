@@ -91,10 +91,10 @@ struct IslandFileRow: View {
     }
 }
 
-/// What the person may want next after an answer. The one place where the island gets them.
+/// What the person may want next after an answer: the steps the conversation shows in the window.
 enum IslandNextSteps {
-    /// Empty until `AnswerNextSteps` (the answers' own next steps, in `PippaCore`) is on this branch: then this one call
-    /// returns the same steps as the conversation shows.
     @MainActor
-    static func steps(for message: ChatMessage, in conversation: String) -> [String] { [] }
+    static func steps(for message: ChatMessage, in conversation: String) -> [NextStep] {
+        ChatModel.shared.currentID == conversation ? ChatModel.shared.nextSteps(under: message.id) : []
+    }
 }

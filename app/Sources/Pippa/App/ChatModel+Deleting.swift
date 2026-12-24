@@ -132,7 +132,7 @@ extension ChatModel {
     }
 
     /// One step after the other, in the order the person did things: Pi may still be ending when the next one comes.
-    private func file(_ step: @escaping @MainActor () async -> Void) {
+    func file(_ step: @escaping @MainActor () async -> Void) {
         filing = Task { [before = filing] in
             await before?.value
             await step()
@@ -148,8 +148,14 @@ extension ChatModel {
         steps.cancel(); clock.cancel()
     }
 
-    /// At launch: what was deleted shortly before Pippa quit or crashed can still come back, for the rest of its time.
+    /// At launch: what was deleted shortly before Pippa quit or crashed can still come back, for the rest of its time, and
+    /// an edited question that had no answer yet has its old turn back. No question goes out before that.
     func offerEarlierDeletions() async {
+        file { [self] in await readEarlierDeletions() }
+        await filing?.value
+    }
+
+    private func readEarlierDeletions() async {
         let store = store, limit = Self.undoDeletionFor
         let earlier = await Task.detached { store.heldEarlier(limit: limit) }.value
         let since = deletions

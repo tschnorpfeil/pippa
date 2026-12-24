@@ -374,7 +374,7 @@ final class PiSession {
         return ContextUsage(tokens: tokens, window: window)
     }
 
-    /// Before a conversation is deleted: ends Pi if it holds that session, so its files can be moved.
+    /// Before the files of a conversation's session are moved: ends Pi if it holds that session.
     func release(_ conversation: String) async {
         if let sessionID, sessionID == conversation || sessionID.hasPrefix(conversation + ":") {
             await client?.shutdown(); client = nil; self.sessionID = nil

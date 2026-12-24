@@ -123,3 +123,15 @@
 "That didn’t work just now. Please try again, or restart Pippa if it keeps happening." = "That didn’t work just now. Please try again, or restart Pippa if it keeps happening.";
 "The online AI didn’t let Pippa sign in. Please check your connection in Settings → AI." = "The online AI didn’t let Pippa sign in. Please check your connection in Settings → AI.";
 "The request was turned down. Please check your online AI in Settings → AI." = "The request was turned down. Please check your online AI in Settings → AI.";
+"Reminder for %@" = "Reminder for %@";
+"Remind me of this on %@." = "Remind me of this on %@.";
+"Reply to %@" = "Reply to %@";
+"Draft a reply to this mail." = "Draft a reply to this mail.";
+"Answer this question for me." = "Answer this question for me.";
+"Ask about %@" = "Ask about %@";
+"Open %@" = "Open %@";
+"Show as a chart" = "Show as a chart";
+"Show me this table as a chart." = "Show me this table as a chart.";
+"A piece of code." = "A piece of code.";
+"A chart." = "A chart.";
+"A picture." = "A picture.";

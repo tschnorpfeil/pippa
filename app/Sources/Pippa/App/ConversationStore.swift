@@ -7,6 +7,8 @@ import PippaCore
 ///
 /// Deleting moves a conversation and its Pi sessions into a folder of their own, one per deletion, and Undo moves them
 /// back, also after Pippa was quit or crashed. From there they go to the Trash once Undo has passed.
+///
+/// An edited question uses the same folder: the Pi sessions that know the old one wait there until the new answer has begun.
 final class ConversationStore: Sendable {
     private let folder: URL
     private let sessions: URL
@@ -43,13 +45,109 @@ final class ConversationStore: Sendable {
     }
 
     func save(_ conversation: Conversation) {
-        let folder = self.folder
-        queue.async {
-            guard let data = try? JSONEncoder().encode(conversation) else { return }
-            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try? data.write(to: folder.appendingPathComponent("\(conversation.id).json"), options: .atomic)
+        queue.async { [self] in write(conversation) }
+    }
+
+    /// On the queue.
+    @discardableResult
+    private func write(_ conversation: Conversation) -> Bool {
+        guard let data = try? JSONEncoder().encode(conversation) else { return false }
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return (try? data.write(to: folder.appendingPathComponent("\(conversation.id).json"), options: .atomic)) != nil
+    }
+
+    // MARK: An edited question
+
+    /// Pi is to forget `question`, asked at `asked`, and all that followed: its sessions that know it wait beside deleted
+    /// ones, under its name, and what stood before it takes their place. No Pi may hold them. `shownBefore`: how many
+    /// questions above it have the same words. `false`: that could not be done, and every file is as it was.
+    func holdSessions(of id: String, before question: UUID, asked: Date, text: String, shownBefore: Int) async -> Bool {
+        await onQueue { [self] in
+            // Left from a time they could not be moved back.
+            let place = edited(question)
+            if FileManager.default.fileExists(atPath: place.path) { settleEdited(question) }
+            guard !FileManager.default.fileExists(atPath: place.path) else { return false }
+            let all = PiSessionFiles.sessions(of: PippaPiLaunch.piSessionID(id), in: sessions)
+            var beginnings: [URL: Data] = [:], known: Set<String> = []
+            for file in all {
+                // One that cannot be read may know the question.
+                guard let data = try? Data(contentsOf: file.url) else { return false }
+                let beginning = PiSessionFiles.beginning(of: data, before: asked, text: text, shownBefore: shownBefore)
+                if beginning != nil { known.insert(file.id) }
+                beginnings[file.url] = beginning ?? data
+            }
+            // Every file of such a session, so that what Pi adds to it can be told from what was there. The folder gets its
+            // name once all are in it: before that, nothing has changed.
+            let files = all.filter { known.contains($0.id) }, part = place.appendingPathExtension("part")
+            guard !files.isEmpty else { return true }
+            do {
+                try FileManager.default.createDirectory(at: part, withIntermediateDirectories: true)
+                for file in files { try FileManager.default.copyItem(at: file.url, to: part.appendingPathComponent(file.url.lastPathComponent)) }
+                try FileManager.default.moveItem(at: part, to: place)
+            } catch {
+                UserMessage.record(error, context: "frage-ersetzen")
+                try? FileManager.default.removeItem(at: place.deletingLastPathComponent())
+                return false
+            }
+            do {
+                for file in files {
+                    if let beginning = beginnings[file.url], !beginning.isEmpty { try beginning.write(to: file.url, options: .atomic) } else { try FileManager.default.removeItem(at: file.url) }
+                }
+            } catch {
+                UserMessage.record(error, context: "frage-ersetzen")
+                returnEdited(question)
+                return false
+            }
+            return true
         }
     }
+
+    /// Nothing came of the new question: the old sessions are back, and what Pi wrote into them since is gone.
+    func bringBackSessions(before question: UUID) async { await onQueue { [self] in returnEdited(question) } }
+
+    /// The new answer has begun: the conversation is saved with it, and only then the sessions with the old question go. In
+    /// that order one or the other is whole whenever Pippa ends.
+    func save(_ conversation: Conversation, lettingGo question: UUID) {
+        queue.async { [self] in
+            if write(conversation) { try? FileManager.default.removeItem(at: edited(question).deletingLastPathComponent()) }
+        }
+    }
+
+    private func edited(_ question: UUID) -> URL {
+        held.appendingPathComponent(question.uuidString, isDirectory: true).appendingPathComponent("edited", isDirectory: true)
+    }
+
+    /// On the queue. `gone`: takes what Pi wrote since; what only repeats the beginning of an old session is not kept.
+    private func returnEdited(_ question: UUID, gone: (URL) throws -> Void = { try FileManager.default.removeItem(at: $0) }) {
+        let place = edited(question), files = Self.files(in: place), old = files.compactMap { try? Data(contentsOf: $0) }
+        PiSessionFiles.trash(ids: files.compactMap(PiSessionFiles.id), in: sessions) { url in
+            let data = try Data(contentsOf: url)
+            if old.contains(where: { $0.starts(with: data) }) { try FileManager.default.removeItem(at: url) } else { try gone(url) }
+        }
+        for file in files { move(file, into: sessions) }
+        if Self.files(in: place).isEmpty { try? FileManager.default.removeItem(at: place.deletingLastPathComponent()) }
+    }
+
+    /// At launch, on the queue. Sessions from before a replaced question are right only while the conversation on disk still
+    /// shows that question and nothing asked since: Pippa ended before the new answer began. Otherwise the conversation has
+    /// moved on without them, whatever kept them here, and they go to the Trash. A folder without its name yet was given up
+    /// before anything changed.
+    private func settleEdited(_ question: UUID) {
+        let place = edited(question), ids = Self.files(in: place).compactMap(PiSessionFiles.id)
+        let conversation = Self.files(in: folder).first { file in
+            let id = PippaPiLaunch.piSessionID(file.deletingPathExtension().lastPathComponent)
+            return file.pathExtension == "json" && ids.contains { $0 == id || $0.hasPrefix(id + "_") }
+        }
+        if let conversation {
+            guard let saved = try? JSONDecoder().decode(Conversation.self, from: Data(contentsOf: conversation)) else { return }
+            let made = (try? place.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? .distantPast
+            if saved.messages.contains(where: { $0.id == question }), !saved.messages.contains(where: { $0.asked.map { $0 > made } ?? false }) { return returnEdited(question, gone: toTrash) }
+        }
+        for file in Self.files(in: place) { try? toTrash(file) }
+        if Self.files(in: place).isEmpty { try? FileManager.default.removeItem(at: place.deletingLastPathComponent()) }
+    }
+
+    // MARK: Deleting
 
     /// Takes the conversations out of the history and says which ones could not be moved: they are still there, so they
     /// are not deleted. It waits for the saves so far, so a late write never brings one back; moving is only a rename.
@@ -88,8 +186,8 @@ final class ConversationStore: Sendable {
         await onQueue { [self] in returnSessions(from: held.appendingPathComponent(batch.uuidString, isDirectory: true)) { _ in true } }
     }
 
-    private func onQueue(_ work: @escaping @Sendable () -> Void) async {
-        await withCheckedContinuation { done in queue.async { work(); done.resume() } }
+    private func onQueue<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
+        await withCheckedContinuation { done in queue.async { done.resume(returning: work()) } }
     }
 
     /// On the queue. An empty folder goes.
@@ -121,6 +219,7 @@ final class ConversationStore: Sendable {
                 // The folder was made for this one deletion.
                 let made = (try? place.resourceValues(forKeys: [.creationDateKey]))?.creationDate
                 guard let batch = UUID(uuidString: place.lastPathComponent) else { continue }
+                if [edited(batch), edited(batch).appendingPathExtension("part")].contains(where: { FileManager.default.fileExists(atPath: $0.path) }) { settleEdited(batch); continue }
                 // Pippa ended while an Undo was still bringing them back.
                 returnSessions(from: place) { PiSessionFiles.belongs($0, to: history) }
                 guard let made, now.timeIntervalSince(made) < limit else { empty(place); continue }

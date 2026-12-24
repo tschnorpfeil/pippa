@@ -5,9 +5,9 @@ import Foundation
 public enum CheckHome {
     private static let marker = "PIPPA_CHECK_HOME"
 
-    /// `--check…` and `--snapshot…` are runs of this kind, and the check program.
+    /// `--check…`, `--snapshot…` and `--bench…` are runs of this kind, and the check program.
     public static func isNeeded(_ arguments: [String]) -> Bool {
-        arguments.dropFirst().contains { $0.hasPrefix("--check") || $0.hasPrefix("--snapshot") }
+        arguments.dropFirst().contains { argument in ["--check", "--snapshot", "--bench"].contains { argument.hasPrefix($0) } }
             || (arguments.first ?? "").split(separator: "/").last?.hasPrefix("PippaChecks") == true
     }
 

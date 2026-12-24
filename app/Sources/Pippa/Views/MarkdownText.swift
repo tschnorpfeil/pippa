@@ -2,8 +2,9 @@ import AppKit
 import PippaCore
 import SwiftUI
 
-/// The answer's Markdown as blocks (`MarkdownBlock`). While the answer streams in, only the block still being written
-/// is parsed and styled again; finished blocks keep their styled text and SwiftUI skips them.
+/// An answer's Markdown. In the chat its words are one selectable text per run of paragraphs (`AnswerTextView`), with
+/// tables, code and pictures between them, and it can come in live (`AnswerFlow`). Pippa Island shows finished answers
+/// only, block by block in her own type.
 struct MarkdownText: View {
     var text: String
     /// Marked in the text: dates the model worked out itself (`DateEvidence`).
@@ -12,17 +13,25 @@ struct MarkdownText: View {
     var style: MarkdownStyle = .chat
     /// More of the answer is still coming: a picture without its end is announced, not shown as code.
     var live = false
+    /// Where the words of a `live` answer come from.
+    var words: LiveWords?
+    /// The answer this is, for what a selected passage can become.
+    var message: UUID?
     private let renderState = State(initialValue: MarkdownRender())
 
     var body: some View {
-        VStack(alignment: .leading, spacing: style.blockSpacing) {
-            ForEach(renderState.wrappedValue.blocks(for: text, highlights: highlights, style: style, live: live)) { block in
-                MarkdownBlockView(block: block, style: style).equatable()
+        if style.island {
+            VStack(alignment: .leading, spacing: style.blockSpacing) {
+                ForEach(renderState.wrappedValue.blocks(for: text, style: style, live: live)) { block in
+                    MarkdownBlockView(block: block, style: style).equatable()
+                }
             }
+            .font(style.body)
+            .foregroundStyle(Theme.ink)
+            .textSelection(.enabled)
+        } else {
+            AnswerBody(text: text, highlights: highlights, style: style, live: live, words: words, message: message)
         }
-        .font(style.body)
-        .foregroundStyle(Theme.ink)
-        .textSelection(.enabled)
     }
 
     static func inline(_ text: String) -> AttributedString {
@@ -86,84 +95,63 @@ struct RenderedBlock: Identifiable, Equatable {
     static func == (a: RenderedBlock, b: RenderedBlock) -> Bool { a.id == b.id && a.stamp == b.stamp }
 }
 
-/// Keeps one message's parser and its styled blocks between redraws.
+/// Keeps one message's styled blocks between redraws. A block is styled again only when it has changed: a tick or a
+/// corrected draft leaves the others alone, and a table that grows keeps the rows it has.
 @MainActor
 final class MarkdownRender {
     private var stream = MarkdownStream()
-    private var restarts = 0
-    private var highlights: [String] = []
-    private var live = false
-    private var closed: [RenderedBlock] = []
-    private var closedSource: [MarkdownBlock] = []
-    private var decimalComma: Bool?
-    private var openSource: [MarkdownBlock] = []
-    private var open: [RenderedBlock] = []
-    private var nextStamp = 0
-
-    private var style: MarkdownStyle?
+    private var rendered: [Int: (source: MarkdownBlock, live: Bool, block: RenderedBlock)] = [:]
     /// What came out for this text the last time: a window is drawn far more often than its answers change.
     private var last: (text: String, live: Bool, blocks: [RenderedBlock])?
+    private var decimalComma: Bool?
+    private var nextStamp = 0
+    var style: MarkdownStyle?
 
-    func blocks(for text: String, highlights: [String], style: MarkdownStyle, live: Bool) -> [RenderedBlock] {
-        if let last, last.live == live, highlights == self.highlights, last.text == text { return last.blocks }
+    /// `live`: more of the text is coming.
+    func blocks(for text: String, style: MarkdownStyle, live: Bool = false) -> [RenderedBlock] {
+        if let last, last.live == live, last.text == text { return last.blocks }
         self.style = style
         stream.update(text)
-        // A tick or a corrected draft changes one block of a finished answer: the others keep what they have.
-        var before: [(source: MarkdownBlock, block: RenderedBlock)] = []
-        if highlights != self.highlights || stream.restarts != restarts {
-            if highlights == self.highlights { before = Array(zip(closedSource + openSource, closed + open)) }
-            self.highlights = highlights
-            restarts = stream.restarts
-            closed = []; closedSource = []
-            openSource = []
-            open = []
-        }
-        func make(_ block: MarkdownBlock, id: Int, growing: Bool = false) -> RenderedBlock {
-            before.indices.contains(id) && before[id].source == block ? before[id].block : render(block, id: id, growing: growing)
-        }
-        for index in closed.count..<stream.closed.count {
-            closed.append(make(stream.closed[index], id: index))
-            closedSource.append(stream.closed[index])
-        }
-        if stream.open != openSource || live != self.live || open.first.map({ $0.id != closed.count }) == true {
-            if live != self.live { before = [] }
-            openSource = stream.open
-            self.live = live
-            open = stream.open.enumerated().map { make($1, id: closed.count + $0, growing: live) }
-        }
-        if !live { readNumbers() }
-        last = (text, live, closed + open)
-        return closed + open
+        let closed = stream.closed.count, all = stream.blocks
+        if !live { readNumbers(in: all) }
+        let blocks = all.enumerated().map { block($1, id: $0, live: live && $0 >= closed) }
+        last = (text, live, blocks)
+        return blocks
+    }
+
+    /// `live`: the block is still being written.
+    func block(_ block: MarkdownBlock, id: Int, live: Bool) -> RenderedBlock {
+        if let known = rendered[id], known.live == live, known.source == block { return known.block }
+        let new = render(block, id: id, live: live)
+        rendered[id] = (block, live, new)
+        return new
     }
 
     /// The finished answer says how it writes its numbers: every table in it is read that way.
-    private func readNumbers() {
-        let tables = (closed + open).compactMap { block -> RenderedTable? in if case .table(let table) = block.content { table } else { nil } }
-        guard !tables.isEmpty else { return }
+    func readNumbers(in blocks: [MarkdownBlock]) {
+        guard blocks.contains(where: { if case .table = $0 { true } else { false } }) else { return }
         RenderedTable.readForCheck?()
-        let comma = NumberConvention.decimalComma(in: stream.blocks)
-        guard comma != decimalComma || tables.contains(where: { $0.decimalComma != comma }) else { return }
+        let comma = NumberConvention.decimalComma(in: blocks)
+        guard comma != decimalComma else { return }
         decimalComma = comma
-        for table in tables { table.decimalComma = comma }
-        func again(_ blocks: [RenderedBlock]) -> [RenderedBlock] {
-            blocks.map { block in
-                guard case .table = block.content else { return block }
-                nextStamp += 1
-                return RenderedBlock(id: block.id, stamp: nextStamp, content: block.content)
-            }
+        for (id, known) in rendered {
+            guard case .table(let table) = known.block.content else { continue }
+            nextStamp += 1
+            table.decimalComma = comma
+            rendered[id]?.block = RenderedBlock(id: id, stamp: nextStamp, content: known.block.content)
         }
-        closed = again(closed); open = again(open)
     }
 
-    private func render(_ block: MarkdownBlock, id: Int, growing: Bool) -> RenderedBlock {
+    private func render(_ block: MarkdownBlock, id: Int, live: Bool) -> RenderedBlock {
         nextStamp += 1
         let content: RenderedBlock.Content
         let body = style?.body.weight(.medium)
+        func styled(_ text: String, code: Font?) -> AttributedString { Self.plainCode(MarkdownText.inline(text), font: code) }
         switch block {
-        case .paragraph(let text): content = .paragraph(marked(text, code: body))
-        case .heading(let level, let text): content = .heading(level, marked(text, code: nil))
-        case .list(let items, let ordered): content = .list(items.map { .init(text: marked($0.text, code: body), source: $0.text, indent: $0.indent, check: $0.check) }, ordered: ordered)
-        case .quote(let text): content = .quote(marked(text, code: body))
+        case .paragraph(let text): content = .paragraph(styled(text, code: body))
+        case .heading(let level, let text): content = .heading(level, styled(text, code: nil))
+        case .list(let items, let ordered): content = .list(items.map { .init(text: styled($0.text, code: body), source: $0.text, indent: $0.indent, check: $0.check) }, ordered: ordered)
+        case .quote(let text): content = .quote(styled(text, code: body))
         case .code(let text): content = .code(text)
         // A draft is text: it is read while it is written.
         case .artifact(let artifact) where artifact.kind == .draft: content = .draft(artifact)
@@ -173,26 +161,14 @@ final class MarkdownRender {
             content = ChartSpec(json: artifact.source).map { .artifact(artifact, $0) } ?? .code(artifact.source)
         case .artifact(let artifact): content = .artifact(artifact, nil)
         case .table(let header, let rows):
-            // A growing table keeps the rows it has.
             var before: RenderedTable?
-            if case .table(let table) = open.first(where: { $0.id == id })?.content { before = table }
-            content = .table(RenderedTable(header: header, rows: rows, island: style?.island == true, reusing: before, isGrowing: growing))
+            if case .table(let table) = rendered[id]?.block.content { before = table }
+            let table = RenderedTable(header: header, rows: rows, island: style?.island == true, reusing: before, isGrowing: live)
+            table.decimalComma = decimalComma
+            content = .table(table)
         case .rule: content = .rule
         }
         return RenderedBlock(id: id, stamp: nextStamp, content: content)
-    }
-
-    private func marked(_ text: String, code: Font?) -> AttributedString {
-        var result = Self.plainCode(MarkdownText.inline(text), font: code)
-        for mark in highlights where !mark.isEmpty {
-            var start = result.startIndex
-            while let range = result[start...].range(of: mark) {
-                result[range].backgroundColor = Theme.needTint
-                result[range].foregroundColor = Theme.need
-                start = range.upperBound
-            }
-        }
-        return result
     }
 
     /// Inline code reads as part of the sentence: the surrounding font at medium weight, never monospaced or boxed.
@@ -208,7 +184,7 @@ final class MarkdownRender {
     }
 }
 
-private struct MarkdownBlockView: View, Equatable {
+struct MarkdownBlockView: View, Equatable {
     var block: RenderedBlock
     var style: MarkdownStyle
 
@@ -228,7 +204,7 @@ private struct MarkdownBlockView: View, Equatable {
                 Text(text).foregroundStyle(Theme.ink2).lineSpacing(style.lineSpacing).fixedSize(horizontal: false, vertical: true)
             }
         case .code(let text):
-            CodeBlock(text: text, font: style.code)
+            CodeBlock(model: CodeBlock.model(text), font: style.island ? style.code : nil).id(text)
         case .artifact(let artifact, let chart):
             // Another picture is another view: the web view loads its page once.
             ArtifactView(artifact: artifact, chart: chart, style: style, block: block.id).id(artifact.source)
@@ -245,9 +221,10 @@ private struct MarkdownBlockView: View, Equatable {
 }
 
 /// Code in a neutral inset with a hairline; Copy floats over its corner on hover.
-private struct CodeBlock: View {
-    var text: String
-    var font: Font = Typo.code
+struct CodeBlock: View {
+    var model: AnswerTextModel
+    /// Pippa Island's own type.
+    var font: Font?
     private let hoverState = State(initialValue: false)
     private let copiedState = State(initialValue: false)
 
@@ -255,14 +232,16 @@ private struct CodeBlock: View {
         let shape = RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
         let copied = copiedState.wrappedValue
         ScrollView(.horizontal, showsIndicators: false) {
-            Text(text).font(font).foregroundStyle(Theme.ink).lineSpacing(3)
-                .padding(.horizontal, Space.l).padding(.vertical, Space.ml)
+            Group {
+                if let font { Text(model.storage.string).font(font).foregroundStyle(Theme.ink).lineSpacing(3) } else { AnswerText(model: model) }
+            }
+            .padding(.horizontal, Space.l).padding(.vertical, Space.ml)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.chatInset, in: shape)
         .overlay { shape.strokeBorder(Theme.hairline, lineWidth: 1) }
         .overlay(alignment: .topTrailing) {
-            Button { CopyButton.copy(text, flag: copiedState) } label: {
+            Button { CopyButton.copy(model.storage.string, flag: copiedState) } label: {
                 Image(systemName: copied ? "checkmark" : "doc.on.doc")
                     .font(Typo.caption.weight(.medium)).foregroundStyle(Theme.ink2)
                     .contentTransition(.symbolEffect(.replace))
@@ -278,5 +257,12 @@ private struct CodeBlock: View {
             .accessibilityLabel(T("Copy", table: "App"))
         }
         .onHover { hovering in withAnimation(Theme.quick) { hoverState.wrappedValue = hovering } }
+    }
+
+    /// Code in its own right: an artifact that could not be drawn shows its source.
+    static func model(_ text: String) -> AnswerTextModel {
+        let model = AnswerTextModel(id: 0, wraps: false)
+        model.set(closed: AnswerTextStyle.code(text), open: NSAttributedString(), born: nil)
+        return model
     }
 }
