@@ -22,16 +22,28 @@ struct Transcript: View {
         let glide = PageGlide()
         /// The person has the wheel, the trackpad or the scroll bar.
         var isScrolled = false
-        /// Until then a conversation just opened settles at its end.
-        var settlesUntil = Date.distantPast
+        /// Runs while a conversation just opened, or a new question, settles at its end.
+        var settling: Task<Void, Never>?
+        /// The page glides while it settles: something was added below what is being read.
+        var settlesGliding = false
         /// The room a running answer has taken. It keeps it when it ends, until the next question: the words do not
         /// slide down because less room is needed, and cards and next steps find their place in it.
         var held: (message: UUID, height: CGFloat)?
 
-        func hold(_ message: UUID, _ height: CGFloat) {
-            if held?.message != message { held = (message, height) } else if height > held?.height ?? 0 { held?.height = height }
+        /// Whether it needs more room than before.
+        func hold(_ message: UUID, _ height: CGFloat) -> Bool {
+            if held?.message == message, height <= held?.height ?? 0 { return false }
+            held = (message, height)
+            return true
         }
+
+        func endSettling() { settling?.cancel(); settling = nil }
     }
+
+    /// The words after a question fill the room it had before more is reserved: what stands above stays where it is.
+    private let fillsState = State(initialValue: false)
+    /// The chat's width, for the button to the end.
+    private let widthState = State<CGFloat>(initialValue: 0)
 
     /// Messages before this one were on screen already; later ones arrive with a little motion.
     private let settledState = State(initialValue: Settled(id: "", count: 0))
@@ -50,7 +62,7 @@ struct Transcript: View {
         chat.passage = nil
         let place = placeState.wrappedValue
         place.reading.leaveEnd()
-        place.settlesUntil = .distantPast
+        place.endSettling()
         shownPassageState.wrappedValue = target.message
         let anchor = UnitPoint(x: 0.5, y: target.position)
         proxy.scrollTo(target.message, anchor: anchor)
@@ -94,35 +106,35 @@ struct Transcript: View {
                 ForEach(Array(conversation.messages.enumerated()), id: \.element.id) { index, message in
                     let last = index == conversation.messages.count - 1
                     let arrives = settled.id == conversation.id && index >= settled.count
-                    MessageView(chat: chat, message: message, live: answeringHere && last, isLast: last,
-                                starting: answeringHere && last && chat.startingAI,
-                                writing: answeringHere && last && chat.isWriting,
-                                answering: chat.isAnswering, started: answeringHere && last ? chat.answerStarted : nil,
-                                waiting: answeringHere && last ? chat.retryWait.map(ChatModel.retryLabel) : nil,
-                                resumes: last && chat.offersResume(message),
-                                fallback: errorFallback(for: message, isLast: last),
-                                undoing: chat.undoing,
-                                nextSteps: last && !answeringHere ? chat.nextSteps(under: message.id) : [],
-                                reading: readAloud.message == message.id)
-                        .equatable()
-                        // What an edited question will replace steps back.
-                        .opacity(edit.map { index >= $0.index } ?? false ? 0.45 : 1)
-                        .arrives(arrives, delay: message.role == .assistant ? Theme.stagger : 0)
-                        .background { if shownPassageState.wrappedValue == message.id { PassageMark() } }
-                        .frame(minHeight: last && placeState.wrappedValue.held?.message == message.id ? placeState.wrappedValue.held?.height : nil, alignment: .top)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { [placeState] height in
-                            if last, answeringHere { placeState.wrappedValue.hold(message.id, height) }
-                        }
-                        .padding(.top, index == 0 ? 0 : message.role == .assistant ? 12 : 28)
-                        .id(message.id)
+                    VStack(alignment: .leading, spacing: 0) {
+                        MessageView(chat: chat, message: message, live: answeringHere && last, isLast: last,
+                                    starting: answeringHere && last && chat.startingAI,
+                                    writing: answeringHere && last && chat.isWriting,
+                                    answering: chat.isAnswering, started: answeringHere && last ? chat.answerStarted : nil,
+                                    waiting: answeringHere && last ? chat.retryWait.map(ChatModel.retryLabel) : nil,
+                                    asks: answeringHere && last && approvals.hasOpenQuestions(in: conversation.id),
+                                    reserves: approvals.questions.isEmpty && !fillsState.wrappedValue,
+                                    resumes: last && chat.offersResume(message),
+                                    fallback: errorFallback(for: message, isLast: last),
+                                    undoing: chat.undoing,
+                                    nextSteps: last && !answeringHere ? chat.nextSteps(under: message.id) : [],
+                                    reading: readAloud.message == message.id)
+                            .equatable()
+                            // What an edited question will replace steps back.
+                            .opacity(edit.map { index >= $0.index } ?? false ? 0.45 : 1)
+                            .arrives(arrives, delay: message.role == .assistant ? Theme.stagger : 0)
+                            .background { if shownPassageState.wrappedValue == message.id { PassageMark() } }
+                        // In the answer's own row: together they keep the room the answer had.
+                        if last { questions }
+                    }
+                    .frame(minHeight: last && placeState.wrappedValue.held?.message == message.id ? placeState.wrappedValue.held?.height : nil, alignment: .top)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { [placeState, fillsState] height in
+                        if last, answeringHere, placeState.wrappedValue.hold(message.id, height), approvals.questions.isEmpty { fillsState.wrappedValue = false }
+                    }
+                    .padding(.top, index == 0 ? 0 : message.role == .assistant ? 12 : 28)
+                    .id(message.id)
                 }
-                // Pi's questions wait right under the answer that asked; from another conversation they show here
-                // too, so a question is never hidden.
-                ForEach(Array(approvals.questions.enumerated()), id: \.element.id) { index, question in
-                    QuestionCard(question: question, handlesKeys: index == 0)
-                        .padding(.top, Space.l)
-                        .arrives(true)
-                }
+                if conversation.messages.isEmpty { questions }
             }
             // The end the chat follows; below it is the room above the composer. Not a row of its own: a lazy stack
             // guesses the height of rows out of sight, and the page went too far down and back with every line.
@@ -149,14 +161,15 @@ struct Transcript: View {
                                   height: geometry.containerSize.height, width: geometry.containerSize.width)
         } action: { old, new in
             let place = placeState.wrappedValue
+            if new.width != widthState.wrappedValue { widthState.wrappedValue = new.width }
             // Only the person moves up without anything having changed its size.
-            if old.content == new.content, new.top < old.top - 0.5 { place.settlesUntil = .distantPast }
-            let settles = Date() < place.settlesUntil
-            if !settles { place.reading.moved(from: old, to: new) }
+            if place.isScrolled || old.content == new.content, new.top < old.top - 0.5 { place.endSettling() }
+            let settles = place.settling != nil
+            if !settles { place.reading.moved(from: old, to: new, byPerson: place.isScrolled) }
             let brings = settles || answeringHere && place.reading.follows
             if brings, new.below > 0.5 {
                 positionState.wrappedValue.scrollTo(edge: .bottom)
-            } else if brings, !settles, new.top > old.top + 1 {
+            } else if brings, !settles || place.settlesGliding, new.top > old.top + 1 {
                 // The place has changed at once; the window server lets the page glide there.
                 place.glide.start(new.top - old.top)
             }
@@ -195,10 +208,16 @@ struct Transcript: View {
         .onChange(of: Newest(conversation: conversation.id, message: conversation.messages.last?.id, questions: approvals.questions.count)) { old, new in
             guard old.conversation == new.conversation, old.message != new.message || new.questions > old.questions else { return }
             readAloud.stop()
-            placeState.wrappedValue.reading.toEnd()
+            if new.questions > old.questions { fillsState.wrappedValue = true }
+            settle(gliding: true)
             withAnimation(Theme.arrive) { positionState.wrappedValue.scrollTo(edge: .bottom) }
         }
-        .overlay(alignment: .bottom) { if !setup.canAnswer { jump(over: 0) } }
+        .overlay(alignment: .bottom) {
+            if jumpsBeside {
+                Color.clear.frame(maxWidth: Layout.column, maxHeight: 0)
+                    .overlay(alignment: .bottomTrailing) { jump.padding(.bottom, Space.m).alignmentGuide(.trailing) { $0[.leading] - Space.xl } }
+            }
+        }
         .overlay(alignment: .top) { if !showsCompactSetupStrip { BarFade() } }
         .safeAreaInset(edge: .top, spacing: 0) {
             if showsCompactSetupStrip {
@@ -208,43 +227,70 @@ struct Transcript: View {
         }
         .softBottomEdge()
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if setup.canAnswer {
-                VStack(spacing: 0) {
+            VStack(spacing: 0) {
+                if !jumpsBeside {
+                    jump.frame(maxWidth: Layout.column, alignment: .trailing).padding(.horizontal, Layout.gutter)
+                        .padding(.vertical, showsJumpState.wrappedValue ? Space.s : 0)
+                }
+                if setup.canAnswer {
                     if let edit { EditNotice(scope: edit) { chat.cancelEdit() }.transition(.opacity) }
                     Composer(chat: chat, setup: setup)
                 }
-                // At the right end of the column and half over the edge: in the middle it lay on words and buttons.
-                .overlay(alignment: .top) { jump(over: 16) }
-                .floatingBar()
-                .animation(edit == nil ? Theme.leave : Theme.arrive, value: edit)
             }
+            .floatingBar()
+            .animation(edit == nil ? Theme.leave : Theme.arrive, value: edit)
         }
         .animation(Theme.arrive, value: showsCompactSetupStrip)
         .animation(Theme.arrive, value: setup.canAnswer)
     }
 
-    /// "To the end", `over` points above the edge it hangs on.
-    private func jump(over: CGFloat) -> some View {
+    /// Pi's questions wait right under the answer that asked; from another conversation they show here too, so a question
+    /// is never hidden.
+    private var questions: some View {
+        ForEach(Array(approvals.questions.enumerated()), id: \.element.id) { index, question in
+            QuestionCard(question: question, handlesKeys: index == 0)
+                .padding(.top, Space.l)
+                .arrives(true)
+        }
+    }
+
+    private var jumpWords: String? {
+        approvals.questions.isEmpty ? answeringHere ? T("New answer", table: "App") : nil : T("Pippa has a question", table: "Island")
+    }
+
+    /// Beside the column where there is room for its words, else in a row of its own above the composer: over the
+    /// conversation it lay on values and buttons.
+    private var jumpsBeside: Bool {
+        (widthState.wrappedValue - Layout.column) / 2 >= JumpToLatest.width(jumpWords) + Space.xl + Space.m
+    }
+
+    /// "To the end".
+    private var jump: some View {
         ZStack {
             if showsJumpState.wrappedValue {
-                JumpToLatest(answering: answeringHere) {
+                JumpToLatest(words: jumpWords) {
                     placeState.wrappedValue.reading.toEnd()
                     withAnimation(Theme.arrive) { positionState.wrappedValue.scrollTo(edge: .bottom) }
                 }
                 .transition(Theme.reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.85)))
             }
         }
-        .frame(maxWidth: Layout.column, alignment: .trailing)
-        .padding(.horizontal, Layout.gutter)
-        .offset(y: -over)
         // Arrives softly when scrolled up, leaves quickly back at the end.
         .animation(showsJumpState.wrappedValue ? Theme.arrive : Theme.leave, value: showsJumpState.wrappedValue)
     }
 
     /// The end comes into view and stays there for a moment, whatever is still being laid out (lazy rows, cards).
-    private func settle() {
-        placeState.wrappedValue.reading.toEnd()
-        placeState.wrappedValue.settlesUntil = Date().addingTimeInterval(1)
+    private func settle(gliding: Bool = false) {
+        let place = placeState.wrappedValue
+        place.reading.toEnd()
+        place.settlesGliding = gliding
+        place.endSettling()
+        // A second in ten turns: on a busy Mac the first layout alone took longer than one by the clock, and the
+        // conversation stayed further up.
+        place.settling = Task { [weak place] in
+            for _ in 0..<10 { try? await Task.sleep(for: .milliseconds(100)) }
+            if !Task.isCancelled { place?.settling = nil }
+        }
     }
 }
 
@@ -414,31 +460,36 @@ private struct BarFade: View {
     }
 }
 
-/// Scrolled up: a small round glass button back to the end; while an answer comes in it says so.
+/// Scrolled up: a small round glass button back to the end; while an answer comes in or a question waits it says so.
 private struct JumpToLatest: View {
-    var answering: Bool
+    var words: String?
     var action: () -> Void
     private let hoverState = State(initialValue: false)
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: Space.s) {
-                if answering {
-                    Text(T("New answer", table: "App")).font(Typo.footnote.weight(.medium))
+                if let words {
+                    Text(words).font(Typo.footnote.weight(.medium))
                         .transition(.opacity.combined(with: .move(edge: .trailing)))
                 }
                 Image(systemName: "arrow.down").font(Typo.footnote.weight(.semibold))
             }
             .foregroundStyle(Theme.ink)
-            .padding(.horizontal, answering ? 14 : 0)
+            .padding(.horizontal, words == nil ? 0 : 14)
             .frame(minWidth: 32, minHeight: 32)
-            .glass(16, interactive: true, lifted: hoverState.wrappedValue || answering)
+            .glass(16, interactive: true, lifted: hoverState.wrappedValue || words != nil)
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .onHover { hovering in withAnimation(Theme.quick) { hoverState.wrappedValue = hovering } }
-        .animation(Theme.arrive, value: answering)
+        .animation(Theme.arrive, value: words)
         .help(T("Jump to the latest", table: "App"))
-        .accessibilityLabel(answering ? T("New answer", table: "App") : T("Jump to the latest", table: "App"))
+        .accessibilityLabel(words ?? T("Jump to the latest", table: "App"))
+    }
+
+    static func width(_ words: String?) -> CGFloat {
+        guard let words else { return 32 }
+        return (words as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12, weight: .medium)]).width.rounded(.up) + 28 + Space.s + 12
     }
 }

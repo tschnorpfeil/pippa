@@ -196,6 +196,11 @@ func runAnswerStreamChecks() {
         place.moved(from: at(2300), to: at(2300, content: 3400)); right = right && place.follows
         place.moved(from: at(2300), to: at(2100, height: 900)); right = right && place.follows
         place.moved(from: at(2310), to: at(2300)); right = right && place.follows
+        // Nor are rows that turn out smaller, or larger, once they are laid out.
+        place.moved(from: at(2300), to: at(1500, content: 2600)); right = right && place.follows
+        // Unless the person is scrolling just then: text that arrives in the same step does not hold them back.
+        var scrolled = place
+        scrolled.moved(from: at(2300), to: at(2250, content: 3020), byPerson: true); right = right && !scrolled.follows
         // Up, by however little; then more text and a little down again leave it where it is.
         place.moved(from: at(2300), to: at(2296)); right = right && !place.follows
         place.moved(from: at(2296), to: at(2296, content: 3400)); right = right && !place.follows

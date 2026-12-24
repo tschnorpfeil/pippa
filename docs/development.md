@@ -116,8 +116,13 @@ Rows exist for MCP writes, Pi-side file changes, card-confirmed tools, acting br
 steps in other apps (`app.press` and so on, without Undo and without the typed text).
 Web searches, pages read and `remember` are not journaled. A row still `dispatched` at the next start was interrupted:
 the receipt shows it as "unclear, please check" and nothing repeats it. The receipt under an answer comes from these
-rows, with one Undo for the whole answer that walks the rows backwards and skips objects changed since. Rows are kept
-30 days.
+rows, with one Undo for the whole answer that walks the rows backwards and skips objects changed since; a click on it
+lists them (`RunChange`), unclear ones first. Rows are kept 30 days.
+
+**How long a yes lasts.** The button says it: "Allow" for this one time, "Allow for This Answer", "Allow for This
+Conversation". Pi's `ctx.ui.confirm` has no field for it, so an extension of Pippa's that keeps a yes puts the line
+`pippa:answer` or `pippa:conversation` in front of the title (`shell.ts`, `pippa-web/index.ts`), right where it decides
+to keep it; `PiUIRequest.read(title:)` takes the line off. A card of the MCP host says it with its `lasts` parameter.
 
 **Rate limits.** An online Pi gets retry settings in its private agent folder
 (`PiRecipientSnapshot.retry` in `app/Sources/PippaCore/PiSetup/PiRecipientSnapshot.swift`: `maxRetries` 4,
@@ -444,7 +449,7 @@ node --test runtime/pippa-auth/*.test.mjs                               # Provid
 node --experimental-strip-types --test runtime/pippa-local-server/test/autostart.test.mjs   # terminal autostart, fake server
 scripts/check-downloads.sh                                              # downloader fixtures; build PippaChecks first
 scripts/while-away.sh app/.build/debug/Pippa --check-approvals        # questions, conversation files, the side panel, the keyboard, answers, the browser, the start page and For You, no window on screen
-scripts/while-away.sh app/.build/debug/Pippa --check-answers [turns|window]    # the part of it about answers: words arriving, selection, next steps, editing; turns: what an edit, a quit, another AI or a correction must not lose
+scripts/while-away.sh app/.build/debug/Pippa --check-answers [turns|asking|window]    # the part of it about answers: words arriving, selection, next steps, editing; asking: a question in the middle of an answer, and what stands at its end; turns: what an edit, a quit, another AI or a correction must not lose
 scripts/while-away.sh app/.build/debug/Pippa --bench-answer           # main-thread time and lag of an arriving answer, three recorded patterns
 PIPPA_KEYBOARD_CHECKS=1 scripts/while-away.sh app/.build/debug/Pippa --check-approvals        # only ⌘K, @, /, what may leave the Mac, deleting with Undo
 scripts/while-away.sh app/.build/debug/Pippa --check-artifacts [files|guards|dark|work|panel|answers|room|speed|reading|list|questions|reminders]    # its artifact part alone (list: beside a wide conversation list; questions: one that comes under the panel); PIPPA_ARTIFACT_PICTURES=<folder> keeps the pictures
@@ -464,9 +469,10 @@ a second, `AnswerReveal` and `AnswerPace` (`PippaCore/Markdown`) decide how many
 `MarkdownTail` closes what is still open, so a half-typed link or bold word never shows its signs. Paragraphs, lists and
 quotes are one `NSTextStorage` per run (`AnswerTextView`): a new word is appended, nothing above it is laid out again.
 Tables, code and artifacts are SwiftUI hosts between those texts (`AnswerBody`). `ReadingPlace` holds the one rule about
-scrolling: the end is followed until the reader moves up. The limits are 4 ms of main thread per update on average at
-10,000 characters and 300 ms behind; `--bench-answer` prints both and fails above them. Run it on a quiet Mac: with other
-builds running, the same build measured two to three times as much.
+scrolling: the end is followed until the reader moves up. While a question is open the running answer reserves no room,
+so the card stands right under the line with the work; the words after it first fill the room it leaves. The limits are
+4 ms of main thread per update on average at 10,000 characters and 300 ms behind; `--bench-answer` prints both and fails
+above them. Run it on a quiet Mac: with other builds running, the same build measured two to three times as much.
 `PIPPA_BENCH_PATTERN=0` to `3` runs one pattern.
 
 `AnswerNextSteps` turns cards, receipts and checked dates into at most three steps; `FollowUpQuestions` checks what

@@ -43,8 +43,19 @@ extension SnapshotArea {
                 chat.showSample(Snapshots.sampleConversations(answering: true), current: "c1", answering: true)
                 Snapshots.askSampleQuestion()
             },
+            .chat("approval-narrow", width: 640) {
+                chat.showSample(Snapshots.sampleConversations(answering: true), current: "c1", answering: true)
+                Snapshots.askSampleQuestion()
+            },
+            // Scrolled up: the way back to the end lies beside the column, in a narrow window in a row above the field.
+            .chat("to-end", width: 1400, modes: [.light]) { Snapshots.scrolledUp() },
+            .chat("to-end-narrow", width: 640, modes: [.dark]) { Snapshots.scrolledUp() },
             // A shell command that changes files: the sentence says what it does, the command waits behind a click.
             .chat("approval-command") {
+                chat.showSample(Snapshots.sampleConversations(answering: true), current: "c1", answering: true)
+                Snapshots.askSampleCommand()
+            },
+            .chat("approval-command-narrow", width: 640) {
                 chat.showSample(Snapshots.sampleConversations(answering: true), current: "c1", answering: true)
                 Snapshots.askSampleCommand()
             },
@@ -55,10 +66,6 @@ extension SnapshotArea {
             },
             .chat("question-panel-wide", panel: .browser) {
                 chat.showSample(Snapshots.sampleConversations(answering: true), current: "c1", answering: true)
-            .chat("approval-command-narrow", width: 640) {
-                chat.showSample(Snapshots.sampleConversations(answering: true), current: "c1", answering: true)
-                Snapshots.askSampleCommand()
-            },
                 Snapshots.askSampleQuestion()
             },
             // One-card select question with direct options + inline free-text, plus a persisted answered question above.
@@ -92,21 +99,21 @@ extension SnapshotArea {
             .chat("cards-photos") { chat.showSample(Snapshots.samplePhotos() + Snapshots.sampleConversations(), current: "photos", answering: false) },
             // An answer from the web: the pill with the sites stacked, closed and open.
             .chat("web-sources") { chat.showSample(Snapshots.sampleWeb() + Snapshots.sampleConversations(), current: "web", answering: false) },
+            .chat("web-sources-open-narrow", width: 640, expandsWork: true) { chat.showSample(Snapshots.sampleWeb() + Snapshots.sampleConversations(), current: "web", answering: false) },
             .chat("web-sources-open", expandsWork: true) { chat.showSample(Snapshots.sampleWeb() + Snapshots.sampleConversations(), current: "web", answering: false) },
             // One receipt per answer from the run journal: all checked with Undo, unclear after a crash, and after Undo.
             .chat("run-receipt", height: 900) { chat.showSample(Snapshots.sampleRuns() + Snapshots.sampleConversations(), current: "runs", answering: false) },
+            // Each change behind them, what needs the person first.
+            .chat("run-receipt-open", height: 1300, expandsWork: true, panel: .details) { chat.showSample(Snapshots.sampleRuns() + Snapshots.sampleConversations(), current: "runs", answering: false) },
+            .chat("run-receipt-open-narrow", width: 640, height: 1300, expandsWork: true) { chat.showSample(Snapshots.sampleRuns() + Snapshots.sampleConversations(), current: "runs", answering: false) },
             // The sites beside "Looked up on 6 sites": stacked at rest, fanned out under the pointer.
             SnapshotScene("site-stack", size: NSSize(width: 220, height: 50), chrome: false, fits: true) {
                 let hosts = ["wetter.com", "dwd.de", "kvb.koeln", "stadt-koeln.de"]
                 HStack(spacing: Space.xl) { SiteStack(hosts: hosts, fanned: false); SiteStack(hosts: hosts, fanned: true) }.padding(Space.l)
-            .chat("web-sources-open-narrow", width: 640, expandsWork: true) { chat.showSample(Snapshots.sampleWeb() + Snapshots.sampleConversations(), current: "web", answering: false) },
             },
             SnapshotScene("starting-info", size: NSSize(width: 312, height: 160), chrome: false, fits: true) { StartingExplanation() },
         ]
     }
-            // Each change behind them, what needs the person first.
-            .chat("run-receipt-open", height: 1300, expandsWork: true, panel: .details) { chat.showSample(Snapshots.sampleRuns() + Snapshots.sampleConversations(), current: "runs", answering: false) },
-            .chat("run-receipt-open-narrow", width: 640, height: 1300, expandsWork: true) { chat.showSample(Snapshots.sampleRuns() + Snapshots.sampleConversations(), current: "runs", answering: false) },
 }
 
 @MainActor
@@ -260,6 +267,21 @@ private extension Snapshots {
             _ = await approvals.ask(request)
             approvals.dismiss("snapshot")
         }
+    }
+
+    /// A question waits below, and the page is further up.
+    static func scrolledUp() {
+        let chat = ChatModel.shared
+        var all = sampleConversations(answering: true)
+        let earlier = (1...6).flatMap { number in
+            [ChatMessage(role: .user, text: "Frage \(number)"),
+             ChatMessage(role: .assistant, text: (1...4).map { "Absatz \($0) der Antwort \(number). Der Bescheid nennt eine Frist und einen Betrag, beide stehen auf der zweiten Seite." }.joined(separator: "\n\n"))]
+        }
+        // An id of its own: a view of an earlier scene that still lives would take the place to go to.
+        all[0] = Conversation(id: UUID().uuidString, title: all[0].title, updated: all[0].updated, messages: earlier + all[0].messages)
+        chat.showSample(all, current: all[0].id, answering: true)
+        askSampleQuestion()
+        chat.passage = .init(conversation: all[0].id, message: earlier[7].id, position: 0.5)
     }
 
     static func askSampleCommand() {
@@ -422,6 +444,15 @@ private extension Snapshots {
         var sorted = ChatMessage(role: .assistant, text: "17 Rechnungen liegen jetzt im Ordner „Rechnungen“. Bei einer hat Mail nicht rechtzeitig geantwortet; sieh bitte in Mail nach.")
         sorted.run = RunSummary(run: UUID(), changes: 18, checked: 17, unclear: 1, undoable: 17, mailMoves: 18)
         sorted.duration = 31
+        func made(_ summary: RunSummary?, _ changes: [RunChange]) { summary.map { PippaMCPService.sampleChanges[$0.run] = changes } }
+        let dentist = "Mo., 24. Nov., 09:00 – Zahnarzt", parents = "Di., 25. Nov., 18:00 – Elternabend"
+        made(tidy.run, [RunChange(name: dentist, standing: .done, place: .calendar), RunChange(name: parents, standing: .done, place: .calendar),
+                        RunChange(name: "Rechnung Stadtwerke 2026.pdf", standing: .done, place: .file(path: "/Archiv/Rechnung Stadtwerke 2026.pdf"))])
+        made(cut.run, [RunChange(name: "Mi., 3. Dez., 17:30 – Zahnarzt", standing: .unclear, place: .calendar), RunChange(name: "Fr., 5. Dez., 16:00 – Nikolausfeier", standing: .done, place: .calendar)])
+        made(undone.run, [RunChange(name: "Steuerbescheid heraussuchen", standing: .left, place: .reminders), RunChange(name: "Belege sortieren", standing: .undone, place: .reminders),
+                          RunChange(name: "Steuerberatung anrufen", standing: .undone, place: .reminders)])
+        made(sorted.run, [RunChange(name: "Posteingang → Rechnungen", standing: .unclear, place: .mail(message: "snapshot@example.org")),
+                          RunChange(name: "Posteingang → Rechnungen", standing: .done, place: .mail(message: nil), mails: 17)])
         return [Conversation(id: "runs", title: "Woche vorbereiten", updated: Date(), messages: [
             ChatMessage(role: .user, text: "Trag die Termine aus dem Brief ein und leg die Rechnung ins Archiv."), tidy,
             ChatMessage(role: .user, text: "Und die Termine für Dezember?"), cut,
@@ -444,14 +475,5 @@ private extension Snapshots {
         return [Conversation(id: "script", title: "Was liegt im Posteingang?", updated: Date(), messages: [
             ChatMessage(role: .user, text: "Was liegt in meinem Posteingang, und was muss ich beantworten?"), answer,
         ])]
-        func made(_ summary: RunSummary?, _ changes: [RunChange]) { summary.map { PippaMCPService.sampleChanges[$0.run] = changes } }
-        let dentist = "Mo., 24. Nov., 09:00 – Zahnarzt", parents = "Di., 25. Nov., 18:00 – Elternabend"
-        made(tidy.run, [RunChange(name: dentist, standing: .done, place: .calendar), RunChange(name: parents, standing: .done, place: .calendar),
-                        RunChange(name: "Rechnung Stadtwerke 2026.pdf", standing: .done, place: .file(path: "/Archiv/Rechnung Stadtwerke 2026.pdf"))])
-        made(cut.run, [RunChange(name: "Mi., 3. Dez., 17:30 – Zahnarzt", standing: .unclear, place: .calendar), RunChange(name: "Fr., 5. Dez., 16:00 – Nikolausfeier", standing: .done, place: .calendar)])
-        made(undone.run, [RunChange(name: "Steuerbescheid heraussuchen", standing: .left, place: .reminders), RunChange(name: "Belege sortieren", standing: .undone, place: .reminders),
-                          RunChange(name: "Steuerberatung anrufen", standing: .undone, place: .reminders)])
-        made(sorted.run, [RunChange(name: "Posteingang → Rechnungen", standing: .unclear, place: .mail(message: "snapshot@example.org")),
-                          RunChange(name: "Posteingang → Rechnungen", standing: .done, place: .mail(message: nil), mails: 17)])
     }
 }

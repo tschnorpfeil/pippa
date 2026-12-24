@@ -101,7 +101,7 @@ if CommandLine.arguments.dropFirst().contains("--check-browser") {
     Task { @MainActor in exit(await BrowserChecks.run()) }
     app.run()
 }
-// `Pippa --check-answers [turns|window]`: only the checks of the running answer, its next steps and its actions, or a part.
+// `Pippa --check-answers [turns|asking|window]`: only the checks of the running answer, its next steps and its actions, or a part.
 if let index = CommandLine.arguments.firstIndex(of: "--check-answers") {
     let part = CommandLine.arguments.dropFirst(index + 1).first
     Task { @MainActor in exit(await AnswerChecks.run(only: part)) }

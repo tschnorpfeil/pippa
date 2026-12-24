@@ -10,6 +10,7 @@ struct AnswerBody: NSViewRepresentable {
     var highlights: [String]
     var style: MarkdownStyle
     var live: Bool
+    var reserves = true
     var words: LiveWords?
     var message: UUID?
 
@@ -21,7 +22,7 @@ struct AnswerBody: NSViewRepresentable {
         context.coordinator.show(text, highlights: highlights, style: style, live: live, words: words)
         view.message = message
         view.answer = context.environment.answer
-        view.show(context.coordinator.parts, live: live)
+        view.show(context.coordinator.parts, reserves: live && reserves)
     }
 
     static func dismantleNSView(_ view: AnswerBodyView, coordinator: AnswerFlow) { view.takeDown() }
@@ -47,7 +48,7 @@ final class AnswerBodyView: NSView {
     private let flow: AnswerFlow
     private let style: MarkdownStyle
     private var rows: [Row] = []
-    private var live = false
+    private var reserves = false
     private var width: CGFloat = Layout.column
     private var height: CGFloat = 0
 
@@ -57,7 +58,7 @@ final class AnswerBodyView: NSView {
         super.init(frame: .zero)
         flow.changed = { [weak self] in
             guard let self else { return }
-            self.show(self.flow.parts, live: self.live)
+            self.show(self.flow.parts, reserves: self.reserves)
         }
     }
 
@@ -75,9 +76,9 @@ final class AnswerBodyView: NSView {
         for row in rows { (row.view as? AnswerTextView)?.detach() }
     }
 
-    func show(_ parts: [AnswerFlow.Part], live: Bool) {
+    func show(_ parts: [AnswerFlow.Part], reserves: Bool) {
         let before = size(for: width)
-        self.live = live
+        self.reserves = reserves
         for (index, part) in parts.enumerated() {
             if index < rows.count {
                 if rows[index].part.looksLike(part) { continue }
@@ -121,7 +122,7 @@ final class AnswerBodyView: NSView {
             let height = (row.view as? AnswerTextView)?.fittingSize(width: width).height ?? (row.view as? AnswerBlockHost)?.fittingHeight(width: width) ?? 0
             y += height
             // The text being written fills the reserved room: a view that grows with every line is drawn anew as a whole.
-            let room = live && index == rows.count - 1 && row.part.isText ? reserved(y) - y : 0
+            let room = reserves && index == rows.count - 1 && row.part.isText ? reserved(y) - y : 0
             let frame = NSRect(x: 0, y: y - height, width: width, height: height + room)
             if row.view.frame != frame { row.view.frame = frame }
         }
@@ -132,7 +133,7 @@ final class AnswerBodyView: NSView {
 
     func size(for proposed: CGFloat?) -> CGSize {
         if let proposed, proposed.isFinite, proposed > 1, proposed != width { width = proposed; arrange() }
-        let shown = live ? reserved(height) : height
+        let shown = reserves ? reserved(height) : height
         return CGSize(width: proposed == 0 ? 0 : width, height: shown)
     }
 

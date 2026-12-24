@@ -21,10 +21,13 @@ public struct ReadingPlace: Equatable, Sendable {
 
     public init() {}
 
-    public mutating func moved(from old: Geometry, to new: Geometry) {
+    /// `byPerson`: wheel or trackpad are moving right now.
+    public mutating func moved(from old: Geometry, to new: Geometry, byPerson: Bool = false) {
         // The scroll view itself moves the text when the window changes.
         guard old.width == new.width, old.height == new.height else { return }
         if new.top < old.top - 0.5 {
+            // Rows that are laid out late, or something that went away, move the page up as well.
+            guard byPerson || old.content == new.content else { return }
             // At the end the text only settles: a bounce, or a line that went away.
             if new.below > 1 { follows = false }
         } else if new.top > old.top + 0.5, new.below <= Self.near {
