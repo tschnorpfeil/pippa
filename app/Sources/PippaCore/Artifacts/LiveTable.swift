@@ -1,13 +1,17 @@
 import Foundation
 
-/// A table from an answer that a person works with: sorted by a column, summed, copied. Numbers are read by
-/// `CellValue.column`, a whole column at a time, so the table and the Excel file made from it always agree.
+/// A table from an answer that a person works with: sorted by a column, summed, copied. Its cells are read by
+/// `ColumnReader`, a whole column at a time, so the table and the Excel file made from it always agree.
 public struct LiveTable: Equatable, Sendable {
     public let table: DocumentTable
     /// Per column: a number in every filled cell. They stand flush right.
     public let isNumeric: [Bool]
     /// The rows at the end that sum up the others ("Summe", "Total"): they stay at the end and count in no sum.
     public let totals: Int
+    /// What a column of numbers leaves open, as the answer around the table says it (`NumberConvention`).
+    public let decimalComma: Bool?
+    /// Per column.
+    private let values: [[CellValue]]
 
     public struct Sort: Equatable, Sendable {
         public var column: Int, ascending: Bool
@@ -25,18 +29,31 @@ public struct LiveTable: Equatable, Sendable {
         public var count: Int
         public var sum: String?
         public var average: String?
+        /// Why there is no sum where one was to be expected.
+        public var missing: Missing?
     }
 
-    public init(_ table: DocumentTable) {
+    public enum Missing: Equatable, Sendable {
+        /// This row holds the sum of others already.
+        case total(String)
+        /// This number could be two different ones.
+        case unclear(String)
+    }
+
+    public init(_ table: DocumentTable, decimalComma: Bool? = CellValue.regionUsesDecimalComma) {
         self.table = table
+        self.decimalComma = decimalComma
         var totals = 0
         while totals < table.rows.count - 1, Self.isTotal(table.rows[table.rows.count - 1 - totals]) { totals += 1 }
         self.totals = totals
-        isNumeric = (0..<table.columnCount).map { column in
-            let cells = Self.cells(table, column), values = CellValue.column(Self.bare(cells))
-            let filled = cells.indices.filter { !Self.isBlank(cells[$0]) }
-            return !filled.isEmpty && filled.allSatisfy { values[$0].isNumber }
-        }
+        let cells = (0..<table.columnCount).map { Self.cells(table, $0) }, values = cells.map { ColumnReader.read($0, decimalComma: decimalComma) }
+        self.values = values
+        isNumeric = cells.indices.map { Self.isNumeric(cells[$0], values[$0]) }
+    }
+
+    private static func isNumeric(_ cells: [String], _ values: [CellValue]) -> Bool {
+        let filled = cells.indices.filter { !isBlank(cells[$0]) }
+        return !filled.isEmpty && filled.allSatisfy { values[$0].isNumber }
     }
 
     // MARK: Sorting
@@ -46,7 +63,7 @@ public struct LiveTable: Equatable, Sendable {
     public func order(_ sort: Sort?) -> [Int] {
         let all = Array(table.rows.indices)
         guard let sort, (0..<table.columnCount).contains(sort.column) else { return all }
-        let keys = keys(Self.cells(table, sort.column), numeric: isNumeric[sort.column])
+        let keys = keys(sort.column)
         let body = all.dropLast(totals).sorted { a, b in
             if let up = Self.precedes(keys[a], keys[b], ascending: sort.ascending) { return up }
             return a < b
@@ -77,9 +94,9 @@ public struct LiveTable: Equatable, Sendable {
         }
     }
 
-    private func keys(_ cells: [String], numeric: Bool) -> [Key] {
-        let values = CellValue.column(Self.bare(cells))
-        let dates = numeric ? cells.map { _ in nil } : TableDates.read(cells)
+    private func keys(_ column: Int) -> [Key] {
+        let cells = Self.cells(table, column), values = values[column]
+        let dates = isNumeric[column] ? cells.map { _ in nil } : TableDates.read(cells)
         var units: [String] = []
         return cells.indices.map { index in
             if Self.isBlank(cells[index]) { return .empty }
@@ -97,14 +114,19 @@ public struct LiveTable: Equatable, Sendable {
 
     // MARK: Sum, average, count
 
-    public func summary(of column: Int, decimalComma region: Bool = CellValue.regionUsesDecimalComma) -> Summary {
-        let all = Self.cells(table, column)
+    public func summary(of column: Int) -> Summary {
+        guard values.indices.contains(column) else { return Summary(count: 0) }
+        let all = Self.cells(table, column), values = values[column]
         let rows = all.indices.dropLast(totals).filter { !Self.isBlank(all[$0]) }
         var summary = Summary(count: rows.count)
-        // A subtotal further up would count twice.
-        guard rows.count > 1, isNumeric.indices.contains(column), isNumeric[column],
-              !table.rows.dropLast(totals).contains(where: Self.isTotal) else { return summary }
-        let bare = Self.bare(all), values = CellValue.column(bare, decimalComma: region)
+        guard rows.count > 1 else { return summary }
+        guard isNumeric[column] else {
+            // Two readings, and nobody who says which one is right.
+            if decimalComma == nil, [true, false].allSatisfy({ Self.isNumeric(all, ColumnReader.read(all, decimalComma: $0)) }) {
+                summary.missing = rows.first { ColumnReader.read([all[$0]], decimalComma: true) != ColumnReader.read([all[$0]], decimalComma: false) }.map { .unclear(all[$0]) }
+            }
+            return summary
+        }
         var amounts: [(value: Decimal, style: CellValue.Style)] = []
         for row in rows {
             guard case .number(let value, let style) = values[row] else { return summary }
@@ -114,14 +136,46 @@ public struct LiveTable: Equatable, Sendable {
         let meaning = Self.meaning(header: column < table.header.count ? table.header[column] : "", amounts.map(\.value),
                                    plain: amounts.allSatisfy { if case .plain(0, false) = $0.style { true } else { false } })
         guard meaning != .name else { return summary }
+        // What such a row holds would count twice.
+        if let total = rows.first(where: { Self.isTotal(table.rows[$0]) }) ?? Self.total(amounts.map { ($0.value, Self.decimals($0.style)) }).map({ rows[$0] }) {
+            if meaning == .amount { summary.missing = .total(name(of: total, besides: column)) }
+            return summary
+        }
         let sum = amounts.reduce(Decimal(0)) { $0 + $1.value }, average = sum / Decimal(amounts.count)
-        let writer = NumberWriter(sample: all[rows[0]], styles: amounts.map(\.style), comma: Self.usesComma(rows.map { bare[$0] }) ?? region)
+        let writer = NumberWriter(sample: all[rows[0]], styles: amounts.map(\.style), comma: Self.usesComma(all) ?? decimalComma ?? CellValue.regionUsesDecimalComma)
         // Shares of one whole add up; growth rates do not.
         let isShare = { if case .percent = amounts[0].style { true } else { false } }()
         let isWhole = sum >= Decimal(string: "0.985")! && sum <= Decimal(string: "1.015")!
         if meaning == .amount, !isShare || isWhole { summary.sum = writer.text(sum, extraDecimals: 0) }
         summary.average = writer.text(average, extraDecimals: 2)
         return summary
+    }
+
+    /// A row that holds the sum of two or more rows right above it, whatever it is called. Parts that were rounded may
+    /// miss it by their last digits.
+    private static func total(_ amounts: [(value: Decimal, decimals: Int)]) -> Int? {
+        let decimals = min(6, amounts.map(\.decimals).max() ?? 0), scale = pow(Decimal(10), decimals)
+        // Whole numbers from here on. Sums from the first row on: two of them differ by the rows between them.
+        let whole = amounts.map { NSDecimalNumber(decimal: $0.value * scale).int64Value }
+        var before: [Int64: Int] = [0: 0], sum: Int64 = 0, sums: [Int64] = [0]
+        for (row, value) in whole.enumerated() {
+            if value != 0, row > 1 {
+                for miss in 0...Int64(decimals == 0 ? 0 : min(5, row / 2)) {
+                    for start in Set([sum - value - miss, sum - value + miss]) {
+                        if let first = before[start], first <= row - 2, miss <= Int64(row - first) / 2 { return row }
+                    }
+                }
+            }
+            // The rows right above are not two yet: they join one row later. Of equal sums the first is the longest run.
+            sum &+= value
+            sums.append(sum)
+            if before[sums[row]] == nil { before[sums[row]] = row }
+        }
+        return nil
+    }
+
+    private func name(of row: Int, besides column: Int) -> String {
+        table.rows[row].enumerated().first { $0.offset != column && !Self.isBlank($0.element) }?.element.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     }
 
     private enum Meaning { case amount, level, name }
@@ -146,10 +200,7 @@ public struct LiveTable: Equatable, Sendable {
     // MARK: Reading cells
 
     /// The cell says that there is nothing: it is not counted and stands last.
-    static func isBlank(_ cell: String) -> Bool {
-        let text = cell.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return text.isEmpty || ["-", "–", "—", "−", "n/a", "n. a.", "n.a.", "k. a.", "k.a.", "?", "…"].contains(text)
-    }
+    static func isBlank(_ cell: String) -> Bool { ColumnReader.isBlank(cell) }
 
     private static let totalWords: Set<String> = ["summe", "summen", "gesamt", "gesamtsumme", "gesamtbetrag", "insgesamt", "total", "totals", "sum",
                                                   "zwischensumme", "subtotal", "durchschnitt", "mittelwert", "average", "mean", "ø"]
@@ -166,35 +217,22 @@ public struct LiveTable: Equatable, Sendable {
         table.rows.map { column < $0.count ? $0[column].trimmingCharacters(in: .whitespacesAndNewlines) : "" }
     }
 
-    /// Amounts that all carry the same word behind them ("12 kg", "3,5 kg") without it, so that they read as numbers.
-    private static func bare(_ cells: [String]) -> [String] {
-        let filled = cells.filter { !isBlank($0) }
-        guard let unit = filled.first.map(suffix), let start = unit.first, start.isLetter || start == "°", !unit.lowercased().hasPrefix("uhr"),
-              filled.allSatisfy({ suffix($0) == unit }) else { return cells }
-        let bare = cells.map { isBlank($0) ? $0 : String($0.dropLast(unit.count)).trimmingCharacters(in: .whitespaces) }
-        return zip(cells, CellValue.column(bare)).allSatisfy { isBlank($0) || $1.isNumber } ? bare : cells
-    }
-
-    private static func suffix(_ cell: String) -> String {
-        guard let digit = cell.lastIndex(where: \.isNumber) else { return "" }
-        return cell[cell.index(after: digit)...].trimmingCharacters(in: .whitespaces)
-    }
-
     private static func unit(_ style: CellValue.Style) -> String {
-        switch style { case .plain: ""; case .percent: "%"; case .currency(let symbol, _, _): symbol }
+        switch style { case .plain: ""; case .percent: "%"; case .currency(let symbol, _, _): symbol; case .measure(let before, let after, _, _): before + after }
+    }
+
+    /// Digits behind the decimal mark of the value, which for a percentage is a hundredth.
+    private static func decimals(_ style: CellValue.Style) -> Int {
+        switch style { case .plain(let d, _), .currency(_, let d, _), .measure(_, _, let d, _): d; case .percent(let d): d + 2 }
     }
 
     /// How these cells write their decimals, where one says so.
     private static func usesComma(_ cells: [String]) -> Bool? {
-        // The reading under both conventions differs exactly where the column does not say it.
-        let comma = CellValue.column(cells, decimalComma: true), point = CellValue.column(cells, decimalComma: false)
-        guard comma == point else { return nil }
-        for (cell, value) in zip(cells, comma) {
-            guard case .number(_, let style) = value, let mark = cell.last(where: { ".,".contains($0) }) else { continue }
-            let decimals = switch style { case .plain(let d, _), .percent(let d), .currency(_, let d, _): d }
-            return (mark == ",") == (decimals > 0)
+        for cell in cells where !isBlank(cell) {
+            let number = ColumnReader.parts(cell).map { $0.number + " €" } ?? cell
+            if let says = CellValue.convention(of: number) { return says.comma }
         }
-        return nil
+        return cells.contains { $0.hasPrefix("$") || $0.hasPrefix("£") } ? false : nil
     }
 
     /// Writes a sum the way the column writes its numbers: the same unit in the same place, the same marks.
@@ -204,10 +242,14 @@ public struct LiveTable: Equatable, Sendable {
         var decimals: Int
 
         init(sample: String, styles: [CellValue.Style], comma: Bool) {
-            let first = sample.firstIndex(where: \.isNumber) ?? sample.startIndex
-            let last = sample.lastIndex(where: \.isNumber) ?? sample.startIndex
-            prefix = sample[..<first].filter { !"+-−(".contains($0) }
-            suffix = sample[sample.index(after: last)...].filter { !"-−)".contains($0) }
+            if case .measure(let before, let after, _, _)? = styles.first {
+                (prefix, suffix) = (before, after)
+            } else {
+                let first = sample.firstIndex(where: \.isNumber) ?? sample.startIndex
+                let last = sample.lastIndex(where: \.isNumber) ?? sample.startIndex
+                prefix = sample[..<first].filter { !"+-−(".contains($0) }
+                suffix = sample[sample.index(after: last)...].filter { !"-−)".contains($0) }
+            }
             self.comma = comma
             decimals = 0; grouped = false; percent = false
             var marked = false
@@ -216,6 +258,7 @@ public struct LiveTable: Equatable, Sendable {
                 case .plain(let d, let g): decimals = max(decimals, d); marked = marked || g
                 case .percent(let d): decimals = max(decimals, d); percent = true
                 case .currency(_, let d, let g): decimals = max(decimals, d); marked = marked || g; grouped = true
+                case .measure(_, _, let d, let g): decimals = max(decimals, d); marked = marked || g
                 }
             }
             grouped = grouped || marked
@@ -263,6 +306,7 @@ enum TableDates {
             return minutes(match.value) + time(String(cell[match.range.upperBound...]))
         }
         if found.contains(where: { $0 != nil }) { return found }
+        if let months = monthsOnly(cells) { return months }
         let short = cells.map(withoutYear)
         if short.contains(where: { $0 != nil }) { return short }
         // Only times: "9:30", "14 Uhr", "2 pm".
@@ -277,6 +321,37 @@ enum TableDates {
     static var regionWritesMonthFirst: Bool {
         let format = DateFormatter.dateFormat(fromTemplate: "yMd", options: 0, locale: .current) ?? ""
         return (format.firstIndex(of: "M") ?? format.endIndex) < (format.firstIndex(of: "d") ?? format.endIndex) && !format.hasPrefix("y")
+    }
+
+    /// "3. Oktober 2026", also with its weekday, as a day of a spreadsheet. With anything else beside it the cell is text.
+    static func day(_ cell: String) -> Int? {
+        guard cell.contains(where: \.isLetter), cell.contains(where: \.isNumber) else { return nil }
+        let dates = DateEvidence.dates(in: cell)
+        guard dates.count == 1, let match = dates.first else { return nil }
+        let rest = cell.replacingCharacters(in: match.range, with: " ")
+        guard isPlain(rest), !rest.contains(where: \.isNumber) else { return nil }
+        return CellValue.day(match.value.year, match.value.month, match.value.day)
+    }
+
+    /// "März", "Mrz. 2026", "03/2026": a column of months, all with their year or all without.
+    private static func monthsOnly(_ cells: [String]) -> [Int?]? {
+        var withYear: Set<Bool> = []
+        let found = cells.map { cell -> Int? in
+            guard !ColumnReader.isBlank(cell) else { return nil }
+            var month: Int?, year: Int?
+            if let parts = numbers(monthYear, in: cell) { (month, year) = (parts[0], parts[1]) }
+            else if let parts = numbers(yearMonth, in: cell) { (year, month) = (parts[0], parts[1]) }
+            else {
+                let words = cell.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
+                guard (1...2).contains(words.count), let named = months[words[0]] else { return nil }
+                if words.count == 2 { guard words[1].count == 4, let number = Int(words[1]) else { return nil }; year = number }
+                month = named
+            }
+            guard let month, (1...12).contains(month) else { return nil }
+            withYear.insert(year != nil)
+            return ((year ?? 0) * 12 + month) * 31 * 1440
+        }
+        return withYear.count == 1 && zip(cells, found).allSatisfy { ColumnReader.isBlank($0) || $1 != nil } ? found : nil
     }
 
     private static func minutes(_ day: DayDate) -> Int { ((day.year * 12 + day.month) * 31 + day.day) * 1440 }
@@ -299,7 +374,7 @@ enum TableDates {
         return minutes(date) + time(rest)
     }
 
-    private static let months = GermanText.months.merging(DateEvidence.englishMonths) { first, _ in first }
+    static let months = GermanText.months.merging(DateEvidence.englishMonths) { first, _ in first }
     private static let small: Set<String> = [
         "mo", "di", "mi", "do", "fr", "sa", "so", "montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag", "sonnabend", "sonntag",
         "mon", "tue", "tues", "wed", "thu", "thur", "thurs", "fri", "sat", "sun", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday",
@@ -326,6 +401,8 @@ enum TableDates {
 
     private static func pattern(_ text: String) -> NSRegularExpression { try! NSRegularExpression(pattern: text, options: .caseInsensitive) }
     private static let slashes = pattern(#"^\D{0,6}(\d{1,2})/(\d{1,2})/(\d{4}|\d{2})\b"#)
+    private static let monthYear = pattern(#"^\s*(\d{1,2})[./](\d{4})\s*$"#)
+    private static let yearMonth = pattern(#"^\s*(\d{4})-(\d{2})\s*$"#)
     private static let dotted = pattern(#"(?<!\d)(\d{1,2})\.\s?(\d{1,2})\.(?!\d)"#)
     private static let oneDay = pattern(#"(?<!\d)(\d{1,2})(?!\d|:)"#)
     private static let hoursMinutes = pattern(#"(?<!\d)(\d{1,2})[:.](\d{2})(?!\d)"#)

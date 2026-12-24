@@ -7,6 +7,8 @@ public enum CellValue: Equatable, Sendable {
         case plain(decimals: Int, grouped: Bool)
         case percent(decimals: Int)
         case currency(String, decimals: Int, grouped: Bool)
+        /// "12 kg": the words around the number, which every cell of its column carries (`ColumnReader`).
+        case measure(before: String, after: String, decimals: Int, grouped: Bool)
     }
     case text(String)
     case number(Decimal, Style)
@@ -27,9 +29,10 @@ public enum CellValue: Equatable, Sendable {
 
     /// A column's cells, read with one convention. Only cells that are a number as a whole (sign, currency or percent)
     /// say which: the one, German or English, that explains every one of them; with neither, the column stays text.
-    /// Where both would do, "$" or "£" before a number means English, otherwise the region (`decimalComma`) decides.
+    /// Where both would do, "$" or "£" before a number means English, otherwise `decimalComma` decides: what the text around
+    /// it says (`NumberConvention`), or the region. `nil`: nobody knows, and the column stays text.
     /// When in doubt a cell stays text: a wrong number is worse than a text cell.
-    public static func column(_ raws: [String], decimalComma region: Bool = regionUsesDecimalComma) -> [CellValue] {
+    public static func column(_ raws: [String], decimalComma region: Bool? = regionUsesDecimalComma) -> [CellValue] {
         var result = raws.map { CellValue.text($0) }
         var numbers: [(index: Int, cell: Written, german: Reading?, english: Reading?)] = []
         for (index, raw) in raws.enumerated() {
@@ -52,7 +55,10 @@ public enum CellValue: Equatable, Sendable {
         case (true, false): comma = true
         case (false, true): comma = false
         case (true, true):
-            comma = numbers.contains { ["$", "£"].contains($0.cell.leadingCurrency) } ? false : region
+            if numbers.contains(where: { ["$", "£"].contains($0.cell.leadingCurrency) }) { comma = false }
+            else if let region { comma = region }
+            else if numbers.allSatisfy({ $0.german == $0.english }) { comma = false }
+            else { return result }
         }
         // A mark only one convention explains: the column itself says how it writes.
         let shown = numbers.contains { ($0.german == nil) != ($0.english == nil) && ($0.german ?? $0.english)!.fraction.count < 4 }
@@ -63,6 +69,15 @@ public enum CellValue: Equatable, Sendable {
             if let value = value(number.cell, reading) { result[number.index] = value }
         }
         return result
+    }
+
+    /// What a cell says about how its text writes numbers, where it reads only one way. `isForeign`: dollars and pounds are
+    /// written the English way in any text and say nothing about the rest of it.
+    static func convention(of raw: String) -> (comma: Bool, isAmount: Bool, isForeign: Bool)? {
+        guard let cell = written(raw.trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
+        let german = read(cell, comma: true), english = read(cell, comma: false)
+        guard (german == nil) != (english == nil), (german ?? english)!.fraction.count < 4 else { return nil }
+        return (german != nil, cell.currency != nil || cell.percent, ["$", "£"].contains(cell.leadingCurrency))
     }
 
     /// A cell that is shaped like a number, before any convention reads its marks.
@@ -169,7 +184,7 @@ public enum CellValue: Equatable, Sendable {
         return day(y, m, d)
     }
 
-    private static func day(_ year: Int, _ month: Int, _ day: Int) -> Int? {
+    static func day(_ year: Int, _ month: Int, _ day: Int) -> Int? {
         guard (1900...9999).contains(year), (1...12).contains(month), (1...31).contains(day) else { return nil }
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC")!

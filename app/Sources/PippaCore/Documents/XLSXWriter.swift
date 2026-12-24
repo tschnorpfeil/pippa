@@ -1,9 +1,9 @@
 import Foundation
 
 /// A workbook with one sheet per table. Numbers are numbers and dates are dates where the text allows one reading
-/// (`CellValue`); every other cell is a string. No cell is ever written as a formula.
+/// (`ColumnReader`, the same as on screen); every other cell is a string. No cell is ever written as a formula.
 public enum XLSXWriter {
-    public static func data(_ tables: [DocumentTable], decimalComma: Bool = CellValue.regionUsesDecimalComma) -> Data {
+    public static func data(_ tables: [DocumentTable], decimalComma: Bool? = CellValue.regionUsesDecimalComma) -> Data {
         var formats: [String] = []   // custom number formats, ids from 164
         var styles: [(format: Int, bold: Bool)] = [(0, false), (0, true)]
         func style(_ code: String) -> Int {
@@ -22,7 +22,7 @@ public enum XLSXWriter {
         for table in tables {
             let columns = table.columnCount
             let values: [[CellValue]] = (0..<columns).map { column in
-                CellValue.column(table.rows.map { column < $0.count ? $0[column] : "" }, decimalComma: decimalComma)
+                ColumnReader.read(table.rows.map { column < $0.count ? $0[column] : "" }, decimalComma: decimalComma)
             }
             var widths = [Int](repeating: 8, count: columns)
             var xml: [String] = []
@@ -88,6 +88,9 @@ public enum XLSXWriter {
         case .plain(let decimals, let grouped): return number(decimals, grouped)
         case .percent(let decimals): return number(decimals, false) + "%"
         case .currency(let symbol, let decimals, let grouped): return number(decimals, grouped) + " \"\(symbol)\""
+        case .measure(let before, let after, let decimals, let grouped):
+            func words(_ text: String) -> String { text.isEmpty ? "" : "\"" + text.filter { $0 != "\"" } + "\"" }
+            return words(before) + number(decimals, grouped) + words(after)
         }
     }
 
