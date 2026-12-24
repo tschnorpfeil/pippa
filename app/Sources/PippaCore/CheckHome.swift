@@ -5,10 +5,21 @@ import Foundation
 public enum CheckHome {
     private static let marker = "PIPPA_CHECK_HOME"
 
-    /// `--check…`, `--snapshot…` and `--bench…` are runs of this kind.
+    /// `--check…`, `--snapshot…` and `--bench…` are runs of this kind, and the check program.
     public static func isNeeded(_ arguments: [String]) -> Bool {
         arguments.dropFirst().contains { argument in ["--check", "--snapshot", "--bench"].contains { argument.hasPrefix($0) } }
+            || (arguments.first ?? "").split(separator: "/").last?.hasPrefix("PippaChecks") == true
     }
+
+    /// Asked before Pippa's folder is used at all: a check or picture run that did not `enter` ends here instead of opening
+    /// the person's folder.
+    static let isSafe: Void = {
+        guard isNeeded(CommandLine.arguments) else { return }
+        func real(_ path: String) -> String { URL(fileURLWithPath: path).resolvingSymlinksInPath().path }
+        guard let home = ProcessInfo.processInfo.environment[marker], real(NSHomeDirectory()) == real(home) else {
+            fail("CheckHome.enter() has to come first")
+        }
+    }()
 
     /// The first statement of a program: starts it once more (same process) with an empty home folder. Foundation reads
     /// the home folder once, so it can't be changed later. The run ends rather than use the person's folder.
