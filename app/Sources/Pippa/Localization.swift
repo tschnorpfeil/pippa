@@ -3,7 +3,7 @@ import Foundation
 // Translation of the UI in the Pippa module (docs/development.md "Localization").
 //
 // Like `L(_:table:_:)` in PippaCore, but with the Bundle.module of this module.
-// Tables: "App", "Views", "Settings", "CalendarUI" in Localization/{en,de}.lproj/<Tabelle>.strings.
+// Tables: "App", "Views", "Settings", … in Localization/{en,de}.lproj/<Table>.strings (list in scripts/check-strings.py).
 // SwiftUI: `Text(T("Open", table: "App"))` – a String, so no second lookup through LocalizedStringKey in Bundle.main.
 // Generic type parameters are not named `T` here, otherwise they shadow this function.
 

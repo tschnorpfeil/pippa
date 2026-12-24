@@ -18,12 +18,13 @@ enum PressSnapshots {
         defer { SettingsModel.shared.showForSnapshot(settings) }
         SettingsModel.shared.showForSnapshot(InferenceSettings())
         ProactivityCoordinator.shared.configureForSnapshot(enabled: false)
+        SidePanelModel.shared.showForSnapshot(nil)
         let chat = ChatModel.shared, setup = SetupModel.shared, island = Island.shared, approvals = Approvals.shared
         setup.showForSnapshot(.ready(adoptedFrom: nil))
 
         chat.showSample([inbox] + earlier, current: "inbox", answering: false)
         for dark in [false, true] {
-            await Snapshots.render(ChatView(chat: chat, setup: setup, inspector: false), size: NSSize(width: 1180, height: 940),
+            await Snapshots.render(ChatView(chat: chat, setup: setup), size: NSSize(width: 1180, height: 940),
                                    dark: dark, to: folder.appendingPathComponent("window-\(dark ? "dark" : "light").png"))
         }
 

@@ -326,6 +326,7 @@ final class ChatModel: ObservableObject {
         undoneNotes[id] = nil
         desk.forget(id)
         WKBrowserSession.shared.forgetConversation(id)
+        ArtifactRegistry.shared.forgetConversation(id)
         store.trash(id)
         Task { await PiSession.shared.forget(id) }
     }

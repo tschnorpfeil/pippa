@@ -232,7 +232,7 @@ struct ElapsedSeconds: View {
                 Text(WorkView.time(seconds))
                     .monospacedDigit()
                     .contentTransition(.numericText(countsDown: false))
-                    .animation(.easeOut(duration: 0.2), value: Int(seconds))
+                    .animation(Theme.stream, value: Int(seconds))
             }
         }
         .fixedSize()

@@ -3,7 +3,7 @@ import PippaCore
 import SwiftUI
 import WebKit
 
-/// Pippa's browser panel beside the chat: back, reload or stop, the page's address, close, the person's step
+/// The Browser tab of the panel beside the chat: back, reload or stop, the page's address, the person's step
 /// (login, 2FA, CAPTCHA) as a banner, a strip of the conversations' tabs when there are several, and a sign-in window
 /// over its page while one is open. The page itself is the shown tab's web view in `WKBrowserSession`.
 struct BrowserPanelView: View {
@@ -32,8 +32,6 @@ struct BrowserPanelView: View {
                 .disabled(browser.currentURL == nil && browser.restorableURL == nil)
                 .help(browser.isLoading ? T("Stop loading", table: "Views") : T("Reload", table: "Views"))
                 address
-                Button { browser.isOpen = false } label: { Image(systemName: "sidebar.trailing") }
-                    .help(T("Hide the browser", table: "Views"))
             }
             .buttonStyle(.borderless)
             .padding(.horizontal, Space.l)

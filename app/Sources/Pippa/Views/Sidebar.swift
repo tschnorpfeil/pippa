@@ -35,7 +35,7 @@ struct Sidebar: View {
                     .listRowBackground(Color.clear)
             } else {
                 ForEach(groups, id: \.title) { group in
-                    Section(group.title) {
+                    Section {
                         ForEach(group.items) { conversation in
                             ConversationRow(conversation: conversation,
                                             selected: !showingForYou.wrappedValue && conversation.id == chat.currentID,
@@ -61,6 +61,9 @@ struct Sidebar: View {
                                             delete: { chat.delete(conversation.id) })
                                 .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: Space.xxs, trailing: 0))
                         }
+                    } header: {
+                        // The system's own grey for these is 2:1 on the list; a day is there to be read.
+                        Text(group.title).font(Typo.caption.weight(.semibold)).foregroundStyle(Theme.ink3)
                     }
                 }
             }

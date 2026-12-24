@@ -29,31 +29,46 @@ struct PreparedFilesCardView: View {
 private struct PreparedFileRow: View {
     var file: URL
 
-    /// One line: thumbnail and name open the preview, the two actions sit beside them.
+    /// Thumbnail and name open the preview. The two actions sit beside them, or below in a narrow conversation.
     var body: some View {
-        HStack(spacing: Space.l) {
-            NativeFilePreviewButton(url: file) {
-                HStack(spacing: Space.l) {
-                    NativeFileThumbnail(url: file, size: CGSize(width: 44, height: 56))
-                        .clipShape(RoundedRectangle(cornerRadius: Radius.row))
-                        .overlay(RoundedRectangle(cornerRadius: Radius.row).strokeBorder(Theme.hairline, lineWidth: 1))
-                    VStack(alignment: .leading, spacing: Space.xxs) {
-                        Text(verbatim: file.lastPathComponent)
-                            .font(Typo.callout.weight(.medium)).foregroundStyle(Theme.ink)
-                            .lineLimit(2).truncationMode(.middle)
-                        Text(T("Preview", table: "App"))
-                            .font(Typo.footnote).foregroundStyle(Theme.accent)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: Space.l) {
+                // Ideal: what the name needs at least before the actions may stay beside it.
+                preview.frame(minWidth: 0, idealWidth: 220, maxWidth: .infinity, alignment: .leading)
+                actions
             }
-            ActionPill(title: T("Open", table: "App")) { NSWorkspace.shared.open(file) }
-            ActionPill(title: T("Show in Finder", table: "App")) {
-                NSWorkspace.shared.activateFileViewerSelecting([file])
+            VStack(alignment: .leading, spacing: Space.m) {
+                preview
+                HStack(spacing: Space.m) { actions }
             }
         }
         .padding(.horizontal, Space.card)
         .padding(.bottom, Space.s)
+    }
+
+    private var preview: some View {
+        NativeFilePreviewButton(url: file) {
+            HStack(spacing: Space.l) {
+                NativeFileThumbnail(url: file, size: CGSize(width: 44, height: 56))
+                    .clipShape(RoundedRectangle(cornerRadius: Radius.row))
+                    .overlay(RoundedRectangle(cornerRadius: Radius.row).strokeBorder(Theme.hairline, lineWidth: 1))
+                VStack(alignment: .leading, spacing: Space.xxs) {
+                    Text(verbatim: file.lastPathComponent)
+                        .font(Typo.callout.weight(.medium)).foregroundStyle(Theme.ink)
+                        .lineLimit(2).truncationMode(.middle)
+                    Text(T("Preview", table: "App"))
+                        .font(Typo.footnote).foregroundStyle(Theme.accent)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+    }
+
+    @ViewBuilder private var actions: some View {
+        ActionPill(title: T("Open", table: "App")) { NSWorkspace.shared.open(file) }
+        ActionPill(title: T("Show in Finder", table: "App")) {
+            NSWorkspace.shared.activateFileViewerSelecting([file])
+        }
     }
 }
