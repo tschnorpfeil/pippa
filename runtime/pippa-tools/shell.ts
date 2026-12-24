@@ -317,7 +317,8 @@ export function plainDeeds(command: string, language = process.env.PIPPA_LANGUAG
 /**
  * The question for the person, in the app's language: what the command does and where, as far as Pippa knows it from the
  * command itself, and what a yes opens. The command follows whole after `Command:`; the app shows it on a click
- * (`ApprovalPresentation.command`). `copies`: Pippa keeps a copy of every file the command names.
+ * (`ApprovalPresentation.command`). `copies`: the command names every file it can change, and
+ * Pippa copies those first. Then nothing is said about copies: one can still fail, so it is no promise.
  */
 export function grantAskText(grants: ReadonlySet<Grant>, command: string, folders: string[], language = process.env.PIPPA_LANGUAGE ?? "", copies = false): { title: string; message: string } {
 	const de = language.startsWith("de");
@@ -333,10 +334,9 @@ export function grantAskText(grants: ReadonlySet<Grant>, command: string, folder
 	if (grants.has("write")) {
 		const deed = plainDeeds(command, language) ?? (de ? "Dateien ändern" : "change files");
 		const where = folders.length ? folders.join(", ") : (de ? "deinen Ordnern" : "your folders");
-		said.push(de ? `Pippa möchte in ${where} ${deed}.` : `Pippa wants to ${deed} in ${where}.`,
-			copies ? (de ? "Vorher legt sie Kopien an." : "She keeps copies first.")
-				: (de ? "Nicht von allen Dateien kann sie vorher eine Kopie anlegen." : "She can’t keep a copy of every file first."),
-			de ? "Dein Ja gilt für diese ganze Antwort: Pippa kann dann in deinen Ordnern Dateien anlegen und ändern, aber nicht löschen."
+		said.push(de ? `Pippa möchte in ${where} ${deed}.` : `Pippa wants to ${deed} in ${where}.`);
+		if (!copies) said.push(de ? "Nicht von allen Dateien kann sie vorher eine Kopie anlegen." : "She can’t keep a copy of every file first.");
+		said.push(de ? "Dein Ja gilt für diese ganze Antwort: Pippa kann dann in deinen Ordnern Dateien anlegen und ändern, aber nicht löschen."
 				: "Your yes covers this whole answer: Pippa can then create and change files in your folders, but not delete them.");
 	}
 	return {
@@ -470,8 +470,8 @@ export function shellTool(create: (cwd: string, options?: any) => any, deps: She
 						const candidates = named.length ? named : [real(cwd)];
 						const outside = candidates.filter((p) => !(p === where.work || p.startsWith(where.work + "/")));
 						const files = named.length ? await filesToKeep(named, where) : [];
-						// Only when every file is named outright: a pattern or a variable may stand for files nobody copies.
-						const copies = deps.keep !== undefined && files.length > 0 && !/[$`*?[]/.test(command)
+						// Only when every file is named outright: a pattern, a variable or a script may stand for files nobody copies.
+						const copies = deps.keep !== undefined && files.length > 0 && !/[$`*?[]/.test(command) && plainDeeds(command) !== undefined
 							&& outside.every((p) => !existsSync(p) || files.includes(p));
 						const { title, message } = grantAskText(need, command, folderNames(outside, where.home, env.PIPPA_LANGUAGE ?? ""), env.PIPPA_LANGUAGE ?? "", copies);
 						return Boolean(await ctx.ui.confirm(title, message));

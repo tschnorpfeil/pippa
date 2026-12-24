@@ -151,7 +151,7 @@ test("the question names everyday folders, not paths; the command whole at the e
 	assert.equal(de.title, "Darf Pippa deine Dateien ändern?");
 	assert.equal(de.message, "Pippa möchte in Schreibtisch Bilder umwandeln oder bearbeiten. Nicht von allen Dateien kann sie vorher eine Kopie anlegen. "
 		+ "Dein Ja gilt für diese ganze Antwort: Pippa kann dann in deinen Ordnern Dateien anlegen und ändern, aber nicht löschen.\n\nBefehl:\nsips …");
-	assert.match(grantAskText(new Set(["write"]), "sed -i '' s/a/b/ x", [], "en", true).message, /^Pippa wants to change files in your folders\. She keeps copies first\. /);
+	assert.match(grantAskText(new Set(["write"]), "sed -i '' s/a/b/ x", [], "en", true).message, /^Pippa wants to change files in your folders\. Your yes covers /, "no promise about copies");
 	assert.equal(grantAskText(new Set(["net"]), "curl", [], "en").title, "May Pippa go online?");
 	// Going online is asked per command, so the question must not promise the rest of the answer.
 	assert.equal(grantAskText(new Set(["net"]), "curl https://user@Example.org/x", ["Documents/Tax"], "en").message,
@@ -361,6 +361,22 @@ function profiles() {
 	} });
 	return { runs, create };
 }
+
+test("tool: the question says that not every file is copied first, unless the command names all it can change", async () => {
+	const { home, work } = scratch("copies");
+	const letter = join(home, "Documents", "Brief.txt"), script = join(home, "Documents", "tidy.py");
+	writeFileSync(letter, "alt"); writeFileSync(script, "");
+	const create = () => ({ name: "bash", execute: async () => { throw new Error("Operation not permitted"); } });
+	const said = async (command) => {
+		const messages = [];
+		const tool = shellTool(create, { available: () => true, home, env: { PIPPA_LANGUAGE: "en" }, keep: async () => "/copy" });
+		await tool.definition(work).execute("c", { command }, undefined, undefined, { cwd: work, hasUI: true, ui: { confirm: async (_, message) => { messages.push(message); return false; } } });
+		assert.equal(messages.length, 1, command);
+		return messages[0].includes("She can’t keep a copy of every file first.");
+	};
+	assert.equal(await said(`cp ${script} ${letter}`), false);
+	for (const command of [`python3 ${script}`, `cp ${join(home, "Documents")}/* ${letter}`, `cp ${letter} ${join(home, "Documents")}`]) assert.equal(await said(command), true, command);
+});
 
 test("tool: going online is asked per command; a later command never inherits it", async () => {
 	const { runs, create } = profiles();
