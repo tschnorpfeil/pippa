@@ -27,6 +27,8 @@ struct MessageView: View, Equatable {
     var undoing: Set<String>
     /// Offered under the latest answer.
     var nextSteps: [NextStep] = []
+    /// This answer is being read aloud.
+    var reading = false
 
     enum ErrorFallback: Equatable { case useLocal, openSettings }
     private let hoverState = State(initialValue: false)
@@ -40,7 +42,7 @@ struct MessageView: View, Equatable {
     nonisolated static func == (a: MessageView, b: MessageView) -> Bool {
         a.message == b.message && a.live == b.live && a.isLast == b.isLast && a.starting == b.starting && a.writing == b.writing && a.answering == b.answering
             && a.started == b.started && a.waiting == b.waiting && a.resumes == b.resumes && a.fallback == b.fallback && a.undoing == b.undoing
-            && a.nextSteps == b.nextSteps
+            && a.nextSteps == b.nextSteps && a.reading == b.reading
     }
 
     var body: some View {
@@ -160,7 +162,7 @@ struct MessageView: View, Equatable {
     /// What the answer read on the left, Copy and Ask Again on the right (always on the last answer, on hover else).
     @ViewBuilder private var footer: some View {
         let sources = message.sources ?? []
-        let showsActions = hover || isLast
+        let showsActions = hover || isLast || reading
         if !sources.isEmpty || !message.text.isEmpty {
             HStack(spacing: Space.m) {
                 if let destination = message.destination {
@@ -170,7 +172,11 @@ struct MessageView: View, Equatable {
                 if !sources.isEmpty { SourceChips(sources: sources) }
                 Spacer(minLength: Space.m)
                 HStack(spacing: Space.xxs) {
-                    if !message.text.isEmpty { CopyButton(text: message.text) }
+                    if !message.text.isEmpty {
+                        GhostButton(title: reading ? T("Stop reading aloud", table: "Answers") : T("Read aloud", table: "Answers"),
+                                    symbol: reading ? "stop.fill" : "speaker.wave.2", compact: true) { chat.readAloud(message) }
+                        CopyAnswerButton(markdown: message.text)
+                    }
                     if isLast && message.error == nil {
                         GhostButton(title: T("Ask Again", table: "App"), symbol: "arrow.clockwise") { chat.retry() }
                             .disabled(answering)

@@ -17,7 +17,7 @@ extension ChatModel {
 
     /// The steps to show under `message`: under the latest answer only, and not while the person writes or adds files.
     func nextSteps(under message: UUID) -> [NextStep] {
-        guard let offeredSteps, offeredSteps.message == message, offeredSteps.conversation == currentID, composer.isEmpty, review == nil, queuedHere == nil else { return [] }
+        guard let offeredSteps, offeredSteps.message == message, offeredSteps.conversation == currentID, composer.isEmpty, editing == nil, review == nil, queuedHere == nil else { return [] }
         return offeredSteps.steps
     }
 
@@ -53,13 +53,14 @@ extension ChatModel {
     /// A click on a step. What reads goes out like a typed question, through the same checks; what changes something waits
     /// in the composer.
     func take(_ step: NextStep) {
+        editing = nil
         switch step.action {
         case .send(let text):
             draft = text
             send()
         case .fill(let text):
             draft = text
-            composerFocus += 1
+            focusComposerAtEnd()
         case .open(let path):
             NSWorkspace.shared.open(URL(fileURLWithPath: path))
         case .attach(let path):

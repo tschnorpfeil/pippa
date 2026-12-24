@@ -360,14 +360,31 @@ final class PiSession {
 
     /// Before a conversation is deleted: end Pi if it holds that session, then move the session file to the Trash.
     func forget(_ conversation: String) async {
-        if let sessionID, sessionID == conversation || sessionID.hasPrefix(conversation + ":") {
-            await client?.shutdown(); client = nil; self.sessionID = nil
-            await retireSnapshot()
-        }
+        await release(conversation)
         // With the sessions each online AI and each single question had for it.
         PiSessionFiles.trash(conversation: PippaPiLaunch.piSessionID(conversation), in: Self.sessionDirectory) { url in
             try FileManager.default.trashItem(at: url, resultingItemURL: nil)
         }
+    }
+
+    /// Pi holds a session in memory: before its file changes, that Pi ends.
+    private func release(_ conversation: String) async {
+        guard let sessionID, sessionID == conversation || sessionID.hasPrefix(conversation + ":") else { return }
+        await client?.shutdown(); client = nil; self.sessionID = nil
+        await retireSnapshot()
+    }
+
+    /// An edited question: Pi forgets the old one and all that followed (`PiSessionFiles.rewind`).
+    func rewind(_ conversation: String, to asked: Date, text: String) async -> [PiSessionFiles.Cut] {
+        await release(conversation)
+        let id = PippaPiLaunch.piSessionID(conversation), folder = Self.sessionDirectory
+        return await Task.detached { PiSessionFiles.rewind(conversation: id, in: folder, to: asked, text: text) }.value
+    }
+
+    func restore(_ cuts: [PiSessionFiles.Cut], in conversation: String) async {
+        guard !cuts.isEmpty else { return }
+        await release(conversation)
+        await Task.detached { PiSessionFiles.restore(cuts) }.value
     }
 
     func shutdown() async {

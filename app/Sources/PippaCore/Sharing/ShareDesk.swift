@@ -9,7 +9,9 @@ import Foundation
 public struct ShareComposer: Sendable, Equatable {
     public var text: String
     public var files: [URL]
-    public init(text: String = "", files: [URL] = []) { self.text = text; self.files = files }
+    /// The question these words are an edit of: sending them replaces it and all below it.
+    public var replaces: UUID?
+    public init(text: String = "", files: [URL] = [], replaces: UUID? = nil) { self.text = text; self.files = files; self.replaces = replaces }
     public var isEmpty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && files.isEmpty }
 }
 
@@ -134,7 +136,7 @@ public struct ShareDesk: Sendable, Equatable {
         var restored: ShareComposer?
         if draft.conversation == conversation, composer == draft.composer,
            draft.plan.question != composer.text.trimmingCharacters(in: .whitespacesAndNewlines) {
-            restored = ShareComposer(text: draft.plan.question, files: composer.files)
+            restored = ShareComposer(text: draft.plan.question, files: composer.files, replaces: composer.replaces)
             draft.composer = restored!
         }
         park(draft)

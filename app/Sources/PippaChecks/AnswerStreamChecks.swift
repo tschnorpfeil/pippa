@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import PippaCore
 
@@ -201,4 +202,109 @@ func runAnswerStreamChecks() {
         place.toEnd()
         return right && place.follows
     }
+
+    let export = """
+    ## Kosten **2025**
+
+    Mehr dazu auf der [Seite der Stadt](https://www.example.org/kosten?x=1) oder https://www.example.org/a/b.
+
+    - **Heizung:** 812,40 €
+      - davon Grundkosten
+    - Wasser 💧
+
+    3. Belege einsehen
+    4. Überweisen
+
+    | Jahr | Betrag |
+    |---|---:|
+    | 2024 | 90,55 € |
+    | 2025 | 184,37 € |
+
+    ```
+    a = 1
+    ```
+
+    ```chart
+    {"type":"bar","title":"Verlauf","unit":"€","labels":["2024","2025"],"series":[{"name":"Nachzahlung","values":[90.55,184.37]}]}
+    ```
+
+    ```draft
+    An: Anna <anna@example.org>
+    Betreff: Belege
+
+    Hallo Anna,
+
+    kann ich die Belege sehen?
+    ```
+
+    ---
+    """
+    check("Answer copied as plain text: no Markdown signs, tables with tabs, a chart as its numbers, a draft as its text") {
+        let plain = AnswerExport.plain(export), lines = plain.components(separatedBy: "\n")
+        let has = ["Kosten 2025", "Mehr dazu auf der Seite der Stadt oder https://www.example.org/a/b.", "• Heizung: 812,40 €", "  • davon Grundkosten", "3. Belege einsehen", "4. Überweisen",
+                   "Jahr\tBetrag", "2025\t184,37 €", "a = 1", "Verlauf", "\tNachzahlung", "Anna (anna@example.org)", "Belege", "kann ich die Belege sehen?"]
+        let missing = has.filter { !lines.contains($0) }
+        if !missing.isEmpty { print("  missing \(missing) in:\n\(plain)") }
+        return missing.isEmpty && !plain.contains("**") && !plain.contains("|") && !plain.contains("```") && !plain.contains("\"type\"") && lines.contains { $0.hasPrefix("2025\t184") && $0.contains("€") }
+            && AnswerExport.plain(" ").isEmpty
+    }
+
+    check("Answer copied with formatting: bold words, links and a real table") {
+        guard let data = AnswerExport.rtf(export), let text = NSAttributedString(rtf: data, documentAttributes: nil) else { return false }
+        let words = text.string as NSString
+        let link = text.attribute(.link, at: words.range(of: "Seite der Stadt").location, effectiveRange: nil)
+        let cell = text.attribute(.paragraphStyle, at: words.range(of: "184,37").location, effectiveRange: nil) as? NSParagraphStyle
+        return "\(link ?? "")".contains("example.org") && cell?.textBlocks.first is NSTextTableBlock && !text.string.contains("**") && !text.string.contains("\"type\"") && AnswerExport.rtf("\n") == nil
+    }
+
+    check("Answer read aloud: words in order, a table row by row, code and pictures named, addresses short, no emoji") {
+        let parts = AnswerExport.spoken(export, language: "de")
+        let expected = ["Kosten 2025", "Mehr dazu auf der Seite der Stadt oder example.org", "Heizung: 812,40 €", "davon Grundkosten", "Wasser", "3. Belege einsehen", "4. Überweisen",
+                        "2024: Betrag 90,55 €.", "2025: Betrag 184,37 €.", "Ein Stück Code.", "Verlauf", "Ein Diagramm.", "Hallo Anna,", "kann ich die Belege sehen?"]
+        if parts != expected { print("  \(parts)") }
+        let long = "| A | B |\n|---|---|\n" + (1...30).map { "| \($0) | x |" }.joined(separator: "\n")
+        let rows = AnswerExport.spoken(long, language: "en"), french = AnswerExport.spoken("Bonjour.\n\n```\na = 1\n```", language: "fr")
+        return parts == expected && rows.count == 13 && rows.last == "… and 18 more" && french == ["Bonjour."] && AnswerExport.spoken("---", language: "en").isEmpty
+    }
+}
+
+/// An edited question: Pi's session goes back to before it, and forward again when nothing came of the new one.
+func runSessionRewindChecks() {
+    let folder = root.appendingPathComponent("rewind-" + UUID().uuidString)
+    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let start = Date(timeIntervalSince1970: 1_790_000_000)
+    let stamp = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+    func entry(_ role: String, _ text: String, _ seconds: Double) -> String {
+        let content = role == "user" ? "\"\(text)\"" : "[{\"type\":\"text\",\"text\":\"\(text)\"}]"
+        return #"{"type":"message","id":"\#(Int(seconds * 10))","parentId":null,"timestamp":"\#(start.addingTimeInterval(seconds).formatted(stamp))","message":{"role":"\#(role)","content":\#(content)}}"#
+    }
+    func file(_ id: String, _ lines: [String]) -> (URL, Data) {
+        let url = folder.appendingPathComponent("2026-09-21T00-00-00-000Z_\(id).jsonl")
+        let data = Data((["{\"type\":\"session\",\"version\":3,\"id\":\"\(id)\",\"cwd\":\"/\"}"] + lines).map { $0 + "\n" }.joined().utf8)
+        try? data.write(to: url)
+        return (url, data)
+    }
+    let turns = [entry("user", "Erste Frage", 0), entry("assistant", "Erste Antwort", 5), #"{"type":"model_change","id":"m","parentId":"50","timestamp":"2026-09-21T00:00:00.000Z"}"#,
+                 entry("user", "Zweite Frage", 60), entry("assistant", "Zweite Antwort", 65), entry("user", "Dritte Frage", 120), entry("assistant", "Dritte Antwort", 125)]
+    let (own, whole) = file("c1", turns), (scoped, other) = file("c1_online", [entry("user", "Dritte Frage", 121), entry("assistant", "Online", 126)])
+    let (early, untouched) = file("c1_early", [entry("user", "Ganz früh", -100), entry("assistant", "Ja", -90)]), (foreign, theirs) = file("c10", turns)
+    func text(_ url: URL) -> String { (try? String(contentsOf: url, encoding: .utf8)) ?? "" }
+    func data(_ url: URL) -> Data? { try? Data(contentsOf: url) }
+
+    let cuts = PiSessionFiles.rewind(conversation: "c1", in: folder, to: start.addingTimeInterval(59.9), text: "Zweite Frage")
+    check("Edited question: Pi's sessions of this conversation end before it, whole lines, and no other session changes") {
+        cuts.count == 2 && text(own).hasSuffix("}\n") && text(own).contains("Erste Antwort") && text(own).contains("model_change") && !text(own).contains("Zweite") && !text(own).contains("Dritte")
+            && data(scoped) == nil && data(early) == untouched && data(foreign) == theirs
+    }
+    if let handle = try? FileHandle(forWritingTo: own) { _ = try? handle.seekToEnd(); try? handle.write(contentsOf: Data("{\"type\":\"message\"}\n".utf8)); try? handle.close() }
+    PiSessionFiles.restore(cuts)
+    check("Edited question: when nothing came of it, each session is byte for byte what it was") { data(own) == whole && data(scoped) == other }
+
+    // A follow-up is dated a moment after Pi wrote it down; the question right before it stays.
+    let (steered, _) = file("c2", [entry("user", "Frage", 0), entry("assistant", "Moment", 0.5), entry("user", "Und kürzer bitte", 1), entry("assistant", "Gern", 3)])
+    _ = PiSessionFiles.rewind(conversation: "c2", in: folder, to: start.addingTimeInterval(1.2), text: "Und kürzer bitte")
+    check("Edited follow-up: found by its words when Pi was a moment earlier") { text(steered).contains("Moment") && !text(steered).contains("kürzer") && !text(steered).contains("Gern") }
+    let (later, kept) = file("c3", [entry("user", "Frage", 0), entry("assistant", "Antwort", 5)])
+    let none = PiSessionFiles.rewind(conversation: "c3", in: folder, to: start.addingTimeInterval(500), text: "Frage")
+    check("Edited question: one Pi never saw leaves its session alone") { none.isEmpty && data(later) == kept }
 }

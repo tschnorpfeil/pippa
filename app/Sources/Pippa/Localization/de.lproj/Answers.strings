@@ -24,3 +24,15 @@
 "Ask About Selection" = "Zur Auswahl fragen";
 "Add Selection to Reminders" = "Auswahl zu Erinnerungen hinzufügen";
 "Pippa couldn’t add this reminder." = "Pippa konnte diese Erinnerung nicht anlegen.";
+"Read aloud" = "Vorlesen";
+"Reading aloud" = "Wird vorgelesen";
+"Stop reading aloud" = "Vorlesen stoppen";
+"Copy with Formatting" = "Mit Formatierung kopieren";
+"Copy as Plain Text" = "Als reinen Text kopieren";
+"Copy as Markdown" = "Als Markdown kopieren";
+"More ways to copy" = "Anders kopieren";
+"Sending replaces this question." = "Beim Senden wird diese Frage ersetzt.";
+"Sending replaces this question and its answer." = "Beim Senden werden diese Frage und ihre Antwort ersetzt.";
+"Sending replaces this question and the %lld answers below it." = "Beim Senden werden diese Frage und die %lld Antworten darunter ersetzt.";
+"What Pippa changed on your Mac stays." = "Was Pippa auf deinem Mac geändert hat, bleibt.";
+"This Mac has no voice for the language of this answer. You can add one in System Settings › Accessibility › Spoken Content." = "Auf diesem Mac gibt es keine Stimme für die Sprache dieser Antwort. Du kannst eine in den Systemeinstellungen unter Bedienungshilfen › Gesprochene Inhalte hinzufügen.";

@@ -8,6 +8,11 @@ extension ChatModel {
         guard let quote = AnswerSelection.quote(passage) else { return }
         let typed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         draft = (typed.isEmpty ? "" : typed + "\n\n") + quote + "\n\n"
+        focusComposerAtEnd()
+    }
+
+    /// The keyboard goes to the message field, after its last word.
+    func focusComposerAtEnd() {
         composerFocus += 1
         // A text field that gets the keyboard selects all it holds: the next letter would replace the quote.
         Task { @MainActor [draft] in
@@ -17,6 +22,13 @@ extension ChatModel {
                 }
                 try? await Task.sleep(for: .milliseconds(10))
             }
+        }
+    }
+
+    /// Reads an answer aloud, or stops.
+    func readAloud(_ message: ChatMessage) {
+        if !ReadAloud.shared.toggle(message.id, text: message.text) {
+            problem = T("This Mac has no voice for the language of this answer. You can add one in System Settings › Accessibility › Spoken Content.", table: "Answers")
         }
     }
 

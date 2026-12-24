@@ -323,11 +323,29 @@ node --test runtime/pippa-auth/*.test.mjs                               # Provid
 node --experimental-strip-types --test runtime/pippa-local-server/test/autostart.test.mjs   # terminal autostart, fake server
 scripts/check-downloads.sh                                              # downloader fixtures; build PippaChecks first
 app/.build/debug/Pippa --check-approvals                                # questions, conversation files and the side panel, no window on screen
+app/.build/debug/Pippa --check-answers                                  # the part of it about answers: words arriving, selection, next steps, editing
+app/.build/debug/Pippa --bench-answer                                   # main-thread time and lag of an arriving answer, three recorded patterns
 app/.build/debug/Pippa --snapshot <folder>                              # sample windows as PNGs, no system glass
 PIPPA_SNAPSHOT_LIVE=1 app/.build/debug/Pippa --snapshot <folder>        # the same, drawn by the window server with Liquid Glass
 PIPPA_SNAPSHOT_ONLY=answers,panel app/.build/debug/Pippa --snapshot <folder>  # only these areas, or scenes whose name starts like this
 node scripts/check-site.cjs                                             # website content and behavior
 ```
+
+### How an answer is shown
+
+Chunks from Pi go to `ChatModel` without a redraw of the window (`quietly`, `wordsGrew`). `AnswerFlow` reads them 30 times
+a second, `AnswerReveal` and `AnswerPace` (`PippaCore/Markdown`) decide how many whole words are shown next, and
+`MarkdownTail` closes what is still open, so a half-typed link or bold word never shows its signs. Paragraphs, lists and
+quotes are one `NSTextStorage` per run (`AnswerTextView`): a new word is appended, nothing above it is laid out again.
+Tables, code and artifacts are SwiftUI hosts between those texts (`AnswerBody`). `ReadingPlace` holds the one rule about
+scrolling: the end is followed until the reader moves up. The limits are 4 ms of main thread per update on average at
+10,000 characters and 300 ms behind; `--bench-answer` prints both and fails above them. Run it on a quiet Mac.
+`PIPPA_BENCH_PATTERN=0` to `3` runs one pattern.
+
+`AnswerNextSteps` turns cards, receipts and checked dates into at most three steps; `FollowUpQuestions` checks what
+Apple's on-device model proposes on top. Neither adds a word to Pi's prompt. A step that changes something goes into the
+message field, never out by itself. Editing a question takes the old one and all below it out of the conversation and, by
+its time, out of Pi's session file (`PiSessionFiles.rewind`); both come back when no new answer begins.
 
 ### Sample windows
 

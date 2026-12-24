@@ -8,6 +8,7 @@ struct Transcript: View {
     @ObservedObject var setup: SetupModel
     var conversation: Conversation
     @ObservedObject private var approvals = Approvals.shared
+    @ObservedObject private var readAloud = ReadAloud.shared
     /// The end is followed while it is in view; scrolled up, the place belongs to the reader (`ReadingPlace`).
     private let placeState = State(initialValue: Place())
     private let positionState = State(initialValue: ScrollPosition(edge: .bottom))
@@ -52,6 +53,7 @@ struct Transcript: View {
     private var showsCompactSetupStrip: Bool { setup.needsAttention && !setup.canAnswer }
 
     var body: some View {
+        let edit = answeringHere ? nil : chat.editScope
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 let settled = settledState.wrappedValue
@@ -66,8 +68,11 @@ struct Transcript: View {
                                 resumes: last && chat.offersResume(message),
                                 fallback: errorFallback(for: message, isLast: last),
                                 undoing: chat.undoing,
-                                nextSteps: last && !answeringHere ? chat.nextSteps(under: message.id) : [])
+                                nextSteps: last && !answeringHere ? chat.nextSteps(under: message.id) : [],
+                                reading: readAloud.message == message.id)
                         .equatable()
+                        // What an edited question will replace steps back.
+                        .opacity(edit.map { index >= $0.index } ?? false ? 0.45 : 1)
                         .arrives(arrives, delay: message.role == .assistant ? Theme.stagger : 0)
                         .frame(minHeight: last && placeState.wrappedValue.held?.message == message.id ? placeState.wrappedValue.held?.height : nil, alignment: .top)
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { [placeState] height in
@@ -133,8 +138,9 @@ struct Transcript: View {
             // Once more after the first layout: lazy rows only know their real height then.
             Task { @MainActor in positionState.wrappedValue.scrollTo(edge: .bottom) }
         }
-        .onDisappear { Approvals.shared.dismiss("chat") }
+        .onDisappear { Approvals.shared.dismiss("chat"); readAloud.stop() }
         .onChange(of: conversation.id) { _, id in
+            readAloud.stop()
             settledState.wrappedValue = Settled(id: id, count: conversation.messages.count)
             chat.offerNextSteps(in: id)
             settle()
@@ -147,6 +153,7 @@ struct Transcript: View {
         // A new question or one from Pi: always to the end, also from further up.
         .onChange(of: conversation.messages.count + approvals.questions.count) { old, new in
             guard new > old else { return }
+            readAloud.stop()
             placeState.wrappedValue.reading.toEnd()
             withAnimation(Theme.arrive) { positionState.wrappedValue.scrollTo(edge: .bottom) }
         }
@@ -163,6 +170,10 @@ struct Transcript: View {
         // Arrives softly when scrolled up, leaves quickly back at the end.
         .animation(showsJumpState.wrappedValue ? Theme.arrive : Theme.leave, value: showsJumpState.wrappedValue)
         .overlay(alignment: .top) { if !showsCompactSetupStrip { BarFade() } }
+        .overlay(alignment: .top) {
+            if readAloud.message != nil { ReadingPill { readAloud.stop() }.padding(.top, Space.m).transition(.opacity) }
+        }
+        .animation(readAloud.message == nil ? Theme.leave : Theme.arrive, value: readAloud.message)
         .safeAreaInset(edge: .top, spacing: 0) {
             if showsCompactSetupStrip {
                 CompactSetupStrip(setup: setup) { chat.newConversation() }
@@ -172,7 +183,12 @@ struct Transcript: View {
         .softBottomEdge()
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if setup.canAnswer {
-                Composer(chat: chat, setup: setup).floatingBar()
+                VStack(spacing: 0) {
+                    if let edit { EditNotice(scope: edit) { chat.cancelEdit() }.transition(.opacity) }
+                    Composer(chat: chat, setup: setup)
+                }
+                .floatingBar()
+                .animation(edit == nil ? Theme.leave : Theme.arrive, value: edit)
             }
         }
         .animation(Theme.arrive, value: showsCompactSetupStrip)

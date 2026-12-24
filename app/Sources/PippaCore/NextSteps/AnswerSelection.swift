@@ -21,6 +21,8 @@ public enum AnswerSelection {
         public var date: String?
         /// The whole passage, when the title is only its beginning.
         public var notes: String?
+
+        public init(title: String, date: String? = nil, notes: String? = nil) { self.title = title; self.date = date; self.notes = notes }
     }
 
     /// The passage as a reminder. It gets a date only when the passage names exactly one day from today on and Pippa read
@@ -37,7 +39,7 @@ public enum AnswerSelection {
         // `reminder_add` takes days of the next three years; one further away stays in the words.
         if named.count == 1, let day = named.first, checked.contains(day),
            (day.year, day.month, day.day) >= (today.year ?? 0, today.month ?? 0, today.day ?? 0), day.year < (today.year ?? 0) + 3 { date = day.iso }
-        return Reminder(title: title, date: date, notes: bare == text || title == text ? nil : text)
+        return Reminder(title: title, date: date, notes: text == line && title == bare ? nil : text)
     }
 
     /// Without white space around lines and more than one empty line between them.

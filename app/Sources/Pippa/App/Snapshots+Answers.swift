@@ -25,6 +25,15 @@ extension SnapshotArea {
             // A passage is selected: what can be done with it stands beside it.
             .chat("selection") { chat.showSample(Snapshots.sampleLongAnswer() + Snapshots.sampleConversations(), current: "long", answering: false); Snapshots.select("Den Betrag bis zum 15. November überweisen") },
             .chat("selection-narrow", width: 640) { chat.showSample(Snapshots.sampleLongAnswer() + Snapshots.sampleConversations(), current: "long", answering: false); Snapshots.select("Einwände gegen die Abrechnung müssen innerhalb von zwölf Monaten") },
+            // An earlier question is edited: what sending replaces steps back, and the notice says so.
+            .chat("edit") { Snapshots.edit() },
+            .chat("edit-narrow", width: 640) { Snapshots.edit() },
+            // An answer is read aloud: Stop stays in sight.
+            .chat("read-aloud") {
+                chat.showSample(Snapshots.sampleLongAnswer() + Snapshots.sampleConversations(), current: "long", answering: false)
+                ReadAloud.shared.voice = Snapshots.NoVoice()
+                if let answer = chat.current?.messages.last { chat.readAloud(answer) }
+            },
             // What could come next: from the facts of the answer, on one line; in the smallest window fewer.
             .chat("next-steps") { chat.showSample(Snapshots.sampleNextSteps() + Snapshots.sampleConversations(), current: "next", answering: false) },
             .chat("next-steps-narrow", width: 640) { chat.showSample(Snapshots.sampleNextSteps() + Snapshots.sampleConversations(), current: "next", answering: false) },
@@ -166,6 +175,27 @@ private extension Snapshots {
         ])]
     }
 
+    /// A voice without a sound.
+    final class NoVoice: ReadingVoice {
+        func read(_ parts: [String], language: String?, ended: @escaping @MainActor () -> Void) -> Bool { true }
+        func stop() {}
+    }
+
+    /// The second of three questions is being edited; its answer had made a reminder.
+    static func edit() {
+        var reminder = ChatMessage(role: .assistant, text: "Erledigt: Ich erinnere dich am 10. November an die Überweisung.")
+        reminder.receipts = [PippaMCPWriteReceipt(action: "reminderAdd", outcome: "done", name: "Nachzahlung überweisen (fällig Di, 10. Nov.)")]
+        let question = ChatMessage(role: .user, text: "Erinnere mich daran, das zu überweisen.")
+        ChatModel.shared.showSample([Conversation(id: "edit", title: "Nebenkosten 2025", updated: Date(), messages: [
+            ChatMessage(role: .user, text: "Wie hoch ist die Nachzahlung?"),
+            ChatMessage(role: .assistant, text: "Die Nachzahlung beträgt **184,37 €**, zahlbar bis zum 15. November."),
+            question, reminder,
+            ChatMessage(role: .user, text: "Danke! Und wie war es im Vorjahr?"),
+            ChatMessage(role: .assistant, text: "Im Vorjahr waren es 90,55 €, also etwa die Hälfte."),
+        ])] + sampleConversations(), current: "edit", answering: false)
+        ChatModel.shared.edit(question)
+    }
+
     /// Selects `words` in the answer as soon as it is on screen.
     static func select(_ words: String) {
         func find(in view: NSView) -> AnswerTextView? {
@@ -174,11 +204,13 @@ private extension Snapshots {
             return nil
         }
         Task { @MainActor in
-            for _ in 0..<40 {
-                try? await Task.sleep(for: .milliseconds(40))
+            for _ in 0..<20 {
+                try? await Task.sleep(for: .milliseconds(30))
                 guard let text = NSApp.windows.lazy.compactMap({ $0.contentView.flatMap(find) }).first else { continue }
+                // The message field takes the keyboard when the window appears, and a selection goes with it.
+                guard text.selectedRange().length == 0 else { continue }
                 text.window?.makeFirstResponder(text)
-                return text.setSelectedRange((text.string as NSString).range(of: words))
+                text.setSelectedRange((text.string as NSString).range(of: words))
             }
         }
     }

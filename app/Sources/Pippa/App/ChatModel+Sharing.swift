@@ -177,9 +177,12 @@ extension ChatModel {
         let now = current.handoff ? ShareDestination.handoff(settings) : ShareDestination.active(settings)
         switch desk.approve(current: currentID, destination: now, composer: composer, rules: settings.sharing) {
         case .send(let approval, let sent, let clearComposer):
+            // Only while the message field still says so.
+            let replaces = editing == sent.composer.replaces ? editing : nil
             if clearComposer { composer = ShareComposer(); frontApp = nil }
             ask(approval.question, files: sent.files.map(\.path), outgoing: .approved(approval), in: sent.conversation, handoff: sent.handoff,
-                destination: approval.destination.label, shared: approval.parts.map(\.title), review: sent)
+                destination: approval.destination.label, shared: approval.parts.map(\.title), review: sent,
+                replacing: replaces)
         case .destinationChanged:
             desk.setProblem(PiSession.Failure.destinationChanged.localizedDescription)
         case .parked, .nothing:

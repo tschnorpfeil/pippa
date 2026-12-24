@@ -18,6 +18,8 @@ enum AnswerChecks {
         await hidden(check)
         await nextSteps(check)
         await selection(check)
+        await editing(check)
+        await reading(check)
         return failures == 0 ? 0 : 1
     }
 
@@ -331,5 +333,112 @@ enum AnswerChecks {
         chat.showSample([Conversation(id: "other", title: "Other", updated: Date(), messages: [question])], current: "other", answering: false)
         let gone = await stage.holds { !SelectionBar.shared.isShown }
         check(gone, "in another conversation the bar is gone")
+    }
+
+    private static func editing(_ check: (Bool, String) -> Void) async {
+        var first = ChatMessage(role: .user, text: "Was steht in der Abrechnung?"), second = ChatMessage(role: .user, text: "Und was heißt das?")
+        first.asked = Date().addingTimeInterval(-120); second.asked = Date().addingTimeInterval(-60)
+        var answer = ended(); answer.receipts = [PippaMCPWriteReceipt(action: "reminderAdd", outcome: "done", name: "Überweisen")]
+        let old = [first, answer, second, ended()]
+        let stage = Stage(old, answering: false)
+        let chat = stage.chat
+        defer { chat.piForCheck = nil; chat.composer = ShareComposer(); chat.problem = nil; stage.close() }
+        // The session Pi would have for it, in the checks' own home.
+        let folder = PiSession.sessionDirectory, stamp = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent("2026_check.jsonl")
+        let lines = ["{\"type\":\"session\",\"id\":\"check\"}"] + old.map { message in
+            let date = (message.asked ?? Date().addingTimeInterval(-100)).addingTimeInterval(0.1).formatted(stamp)
+            return "{\"type\":\"message\",\"timestamp\":\"\(date)\",\"message\":{\"role\":\"\(message.role.rawValue)\",\"content\":\"\(message.role == .user ? message.text : "Antwort")\"}}"
+        }
+        let whole = lines.joined(separator: "\n") + "\n"
+        try? whole.write(to: file, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: file) }
+        func session() -> String { (try? String(contentsOf: file, encoding: .utf8)) ?? "" }
+        await stage.wait(0.6)
+
+        chat.draft = "Etwas Angefangenes"
+        chat.edit(first)
+        await stage.wait(0.3)
+        let scope = chat.editScope
+        check(scope == .init(index: 0, answers: 2, keepsChanges: true) && chat.draft == first.text && chat.current?.messages.count == 4, "editing a question says what sending replaces, and replaces nothing yet")
+        chat.cancelEdit()
+        check(chat.editScope == nil && chat.draft == "Etwas Angefangenes" && chat.current?.messages == old, "cancelled, the message field is as it was")
+
+        // Stopped before a word came: everything is back, and the new words are in the message field.
+        chat.edit(second)
+        chat.draft = "Und was heißt das für mich?"
+        var during: (messages: Int, session: String)?
+        chat.piForCheck = { _ in during = (chat.current?.messages.count ?? 0, session()); throw PiSession.Failure.model("Kaputt") }
+        chat.send()
+        _ = await stage.holds { !chat.isAnswering }
+        check(during?.messages == 4 && during?.session.contains("Und was heißt das") == false && during?.session.contains("Was steht") == true, "sent, the old question and its answer are gone here and in Pi's session")
+        check(chat.current?.messages == old && session() == whole && chat.draft == "Und was heißt das für mich?" && chat.editScope?.index == 2 && chat.problem == "Kaputt",
+              "when no answer begins, the old one is back, also for Pi, and the new words wait in the message field")
+        chat.cancelEdit()
+        check(chat.draft == "Etwas Angefangenes", "what was typed before the edit is not lost on the way")
+
+        // Answered: the new pair stands where the old one was.
+        chat.problem = nil
+        chat.edit(second)
+        chat.draft = "Kürzer bitte"
+        chat.piForCheck = { emit in emit(.textDelta("Du zahlst 184,37 €.")); throw PiSession.Failure.model("Verbindung weg") }
+        chat.send()
+        _ = await stage.holds { !chat.isAnswering }
+        let now = chat.current?.messages ?? []
+        check(now.count == 4 && now.prefix(2).elementsEqual(old.prefix(2)) && now[2].text == "Kürzer bitte" && now[3].text == "Du zahlst 184,37 €." && now[3].error != nil && !session().contains("Und was heißt das"),
+              "once the answer has begun, it stands in the place of the old one")
+        check(chat.draft == "Etwas Angefangenes" && chat.editScope == nil, "and what was typed before is back")
+
+        // An ordinary question never replaces anything.
+        chat.piForCheck = { emit in emit(.textDelta("Gern.")) }
+        chat.draft = "Danke"
+        chat.send()
+        _ = await stage.holds { !chat.isAnswering }
+        check(chat.current?.messages.count == 6, "a question that is no edit goes to the end")
+    }
+
+    private final class SilentVoice: ReadingVoice {
+        var read: [String] = [], language: String?, ended: (@MainActor () -> Void)?, stops = 0, speaks = true
+        func read(_ parts: [String], language: String?, ended: @escaping @MainActor () -> Void) -> Bool {
+            guard speaks else { return false }
+            read = parts; self.language = language; self.ended = ended
+            return true
+        }
+        func stop() { stops += 1 }
+    }
+
+    private static func reading(_ check: (Bool, String) -> Void) async {
+        let reader = ReadAloud.shared, saved = reader.voice, voice = SilentVoice()
+        reader.voice = voice
+        let answer = ended()
+        let stage = Stage([question, answer], answering: false)
+        let chat = stage.chat
+        defer { reader.stop(); reader.voice = saved; chat.problem = nil; stage.close() }
+        await stage.wait(0.6)
+        chat.readAloud(answer)
+        check(reader.message == answer.id && voice.language == "de" && voice.read.contains { $0.contains("184,37 €") } && !voice.read.contains { $0.contains("*") }, "an answer is read in its language, without signs")
+        chat.readAloud(answer)
+        check(reader.message == nil && voice.stops == 1, "the same button stops it")
+        chat.readAloud(answer)
+        voice.ended?()
+        check(reader.message == nil, "at the end the Stop button goes")
+        chat.readAloud(answer)
+        await stage.wait(0.2)
+        chat.showSample([Conversation(id: "other", title: "Other", updated: Date(), messages: [question])], current: "other", answering: false)
+        let quiet = await stage.holds { reader.message == nil }
+        check(quiet, "another conversation ends it")
+        voice.speaks = false
+        chat.readAloud(answer)
+        check(reader.message == nil && chat.problem != nil, "without a voice for the language she says so")
+        check(SystemReadingVoice.choice(for: "en") != .none && SystemReadingVoice.choice(for: "tlh") == .none, "the Mac's own voices are found by language")
+
+        // The whole answer on a pasteboard that is not the person's.
+        let pasteboard = NSPasteboard(name: .init("pippa-answer-checks"))
+        defer { pasteboard.releaseGlobally() }
+        AnswerCopy.put(answer.text, formatted: true, on: pasteboard)
+        let rich = pasteboard.data(forType: .rtf) != nil && pasteboard.data(forType: .html) != nil, words = pasteboard.string(forType: .string) ?? ""
+        AnswerCopy.put(answer.text, formatted: false, on: pasteboard)
+        check(rich && words.contains("• Einwände sind zwölf Monate") && pasteboard.types?.contains(.rtf) == false && pasteboard.string(forType: .string) == words, "an answer is copied with formatting, or as plain words only")
     }
 }

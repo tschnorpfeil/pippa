@@ -63,6 +63,70 @@ public enum PiSessionFiles {
         return moved
     }
 
+    /// What `rewind` took off one session file, to put it back.
+    public struct Cut: Sendable {
+        var url: URL
+        /// The file ended here; 0: the whole file was taken away.
+        var length: UInt64
+        var rest: Data
+    }
+
+    /// Takes the question asked at `asked`, and all that followed, out of every session of a conversation. Pi only ever
+    /// appends to such a file, so its beginning is exactly what it was before that question. No Pi may hold the session.
+    /// A session without that question is left alone, and so is one that cannot be read.
+    public static func rewind(conversation id: String, in directory: URL, to asked: Date, text: String) -> [Cut] {
+        let urls = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+        return urls.compactMap { url in
+            guard url.pathExtension == "jsonl", let found = header(url)?["id"] as? String, found == id || found.hasPrefix(id + "_"),
+                  url.lastPathComponent.hasSuffix("_\(found).jsonl"), let data = try? Data(contentsOf: url),
+                  let (start, answered) = question(in: data, asked: asked, text: text) else { return nil }
+            // With no answer left there is nothing to go on from: Pi starts a new session with the same id.
+            let cut = Cut(url: url, length: answered ? UInt64(start) : 0, rest: answered ? data[start...] : data)
+            do {
+                if answered {
+                    let file = try FileHandle(forWritingTo: url)
+                    defer { try? file.close() }
+                    try file.truncate(atOffset: cut.length)
+                    try file.synchronize()
+                } else { try FileManager.default.removeItem(at: url) }
+                return cut
+            } catch { return nil }
+        }
+    }
+
+    /// Puts back what `rewind` took, and drops what Pi has written since.
+    public static func restore(_ cuts: [Cut]) {
+        for cut in cuts {
+            guard cut.length > 0 else { try? cut.rest.write(to: cut.url, options: .atomic); continue }
+            guard let file = try? FileHandle(forWritingTo: cut.url) else { continue }
+            defer { try? file.close() }
+            guard let end = try? file.seekToEnd(), end >= cut.length, (try? file.truncate(atOffset: cut.length)) != nil else { continue }
+            _ = try? file.seekToEnd()
+            try? file.write(contentsOf: cut.rest)
+            try? file.synchronize()
+        }
+    }
+
+    /// Where the line of that question starts, and whether an answer stands before it. The clock decides; a follow-up
+    /// into a running answer is dated a moment after Pi wrote it down, so close to it the words count too.
+    private static func question(in data: Data, asked: Date, text: String) -> (start: Int, answered: Bool)? {
+        let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let precise = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+        var answered = false, start = data.startIndex
+        while start < data.endIndex {
+            let end = data[start...].firstIndex(of: 10) ?? data.endIndex
+            defer { start = end < data.endIndex ? data.index(after: end) : data.endIndex }
+            guard let entry = (try? JSONSerialization.jsonObject(with: data[start..<end])) as? [String: Any], entry["type"] as? String == "message",
+                  let message = entry["message"] as? [String: Any], let role = message["role"] as? String else { continue }
+            if role == "assistant" { answered = true }
+            guard role == "user", let stamp = entry["timestamp"] as? String,
+                  let date = (try? precise.parse(stamp)) ?? (try? Date.ISO8601FormatStyle().parse(stamp)) else { continue }
+            let said = message["content"] as? String ?? ((message["content"] as? [[String: Any]]) ?? []).compactMap { $0["text"] as? String }.joined(separator: "\n")
+            if date >= asked || date >= asked.addingTimeInterval(-2) && !words.isEmpty && said.contains(words) { return (start, answered) }
+        }
+        return nil
+    }
+
     /// First line as JSON (read at most 64 KB).
     static func header(_ url: URL) -> [String: Any]? {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
