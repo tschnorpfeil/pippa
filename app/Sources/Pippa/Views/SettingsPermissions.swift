@@ -47,7 +47,7 @@ enum MacPermission: CaseIterable {
         case .microphone:
             T("Lets you dictate questions directly on this Mac.", table: "Settings")
         case .accessibility:
-            T("Reads text in the open app when you ask. Never clicks, types, or reads passwords.", table: "Settings")
+            T("Reads text in the open app when you ask. Changes selected text only when you press Replace. Never reads passwords.", table: "Settings")
         }
     }
 
@@ -244,6 +244,8 @@ struct PermissionSettings: View {
                     }
                 }
             }
+
+            SelectionAppsSettings()
 
             if !passwords.entries.isEmpty {
                 SettingsSection(title: T("Saved PDF passwords", table: "Settings"),

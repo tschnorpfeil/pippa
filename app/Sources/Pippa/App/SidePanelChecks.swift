@@ -24,10 +24,7 @@ enum SidePanelChecks {
     }
 
     private static func choices(_ check: (Bool, String) -> Void) {
-        let suite = "app.pippa.side-panel-checks"
-        guard let defaults = UserDefaults(suiteName: suite) else { return check(false, "separate settings for the checks") }
-        defer { defaults.removePersistentDomain(forName: suite) }
-        defaults.removePersistentDomain(forName: suite)
+        guard let defaults = CheckHome.defaults("side-panel-checks") else { return check(false, "separate settings for the checks") }
         let browser = WKBrowserSession.makeLocalPool(), artifacts = ArtifactRegistry()
         func panel() -> SidePanelModel { SidePanelModel(browser: browser, artifacts: artifacts, defaults: defaults) }
         func shown(_ panel: SidePanelModel, _ conversation: String = "a", transcript: Bool = true) -> SidePanelTab? {

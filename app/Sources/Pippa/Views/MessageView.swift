@@ -83,6 +83,7 @@ struct MessageView: View, Equatable {
                     }
                 }
             }
+            if let quote = message.selection { SelectedQuoteView(quote: quote).padding(.leading, 64) }
             // Where it went, said where it happened: "Sent to OpenAI · GPT-6.1 with Lease.pdf, Calendar, next 7 days".
             if let destination = message.destination {
                 Label {

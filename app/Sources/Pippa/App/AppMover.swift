@@ -14,7 +14,7 @@ enum AppMover {
         // Developer builds only on request (try it from a disk image).
         guard ProcessInfo.processInfo.environment["PIPPA_TRY_MOVE"] == "1" else { return false }
         #endif
-        let defaults = UserDefaults.standard
+        let defaults = Pippa.defaults
         let bundle = Bundle.main.bundleURL
         guard bundle.pathExtension == "app",
               Bundle.main.bundleIdentifier == Pippa.bundleID,
@@ -45,7 +45,7 @@ enum AppMover {
     /// "Move to Applications…" in Settings: the person asks for it, so no question and an earlier "Not Now" no
     /// longer counts. On success Pippa quits and the moved copy starts.
     static func moveNow() {
-        UserDefaults.standard.removeObject(forKey: declinedKey)
+        Pippa.defaults.removeObject(forKey: declinedKey)
         guard Bundle.main.bundleURL.pathExtension == "app", !AppLocation.isInApplications() else { return }
         if move() { NSApp.terminate(nil) }
     }

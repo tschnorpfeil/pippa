@@ -6,12 +6,15 @@ import SwiftUI
 enum RoutineEditorSeed: Identifiable, Sendable {
     case blank
     case fromText(String)
+    /// A question the person keeps asking, at the time it usually comes.
+    case learned(String, ProactiveSchedule)
     case edit(ProactiveRoutine)
 
     var id: String {
         switch self {
         case .blank: "blank"
         case .fromText(let text): "text:" + text
+        case .learned(let question, _): "learned:" + question
         case .edit(let routine): "edit:" + routine.id.uuidString
         }
     }
@@ -82,7 +85,7 @@ struct RoutineEditorSheet: View {
                 Text(isEditing ? T("Edit Routine", table: "Views") : T("New Routine", table: "Views"))
                     .font(Typo.headline).foregroundStyle(Theme.ink)
                     .accessibilityAddTraits(.isHeader)
-                Text(T("Pippa prepares it quietly and waits for you. Nothing is sent or changed by itself.", table: "Views"))
+                Text(form.outcome)
                     .font(Typo.footnote).foregroundStyle(Theme.ink2)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -101,7 +104,7 @@ struct RoutineEditorSheet: View {
                     .font(Typo.caption.weight(.semibold))
                     .foregroundStyle(Theme.ink3)
                     .accessibilityHidden(true)
-                flowPill(label: T("Pippa prepares", table: "Views"), value: liveTargetTitle, symbol: RoutineUI.icon(form.template))
+                flowPill(label: form.onlyAsks ? T("Pippa brings back", table: "Today") : T("Pippa prepares", table: "Views"), value: liveTargetTitle, symbol: RoutineUI.icon(form.template))
                 Spacer(minLength: 0)
             }
             VStack(alignment: .leading, spacing: Space.s) {
@@ -111,7 +114,7 @@ struct RoutineEditorSheet: View {
                         .font(Typo.caption.weight(.semibold))
                         .foregroundStyle(Theme.ink3)
                         .accessibilityHidden(true)
-                    flowPill(label: T("Pippa prepares", table: "Views"), value: liveTargetTitle, symbol: RoutineUI.icon(form.template))
+                    flowPill(label: form.onlyAsks ? T("Pippa brings back", table: "Today") : T("Pippa prepares", table: "Views"), value: liveTargetTitle, symbol: RoutineUI.icon(form.template))
                 }
             }
         }
@@ -478,7 +481,7 @@ struct RoutineEditorSheet: View {
                     SettingsRow(
                         title: T("Check quietly on this Mac", table: "Views"),
                         detail: setup.isReady
-                            ? T("Pippa checks your mail, calendar, reminders, or files in the background without sending or changing anything.", table: "Views")
+                            ? T("The AI on this Mac answers in the background from your mail, calendar, reminders, and files, without sending or changing anything. Pippa can’t look things up on the web then.", table: "Today")
                             : T("Set up Pippa’s AI on this Mac in Settings to use this.", table: "Views")
                     ) {
                         Toggle(T("Check quietly on this Mac", table: "Views"), isOn: Binding(
@@ -665,6 +668,11 @@ struct RoutineForm {
                 instruction = text.trimmingCharacters(in: .whitespacesAndNewlines)
                 title = Self.suggestedTitle(from: instruction)
             }
+        case .learned(let question, let schedule):
+            apply(.customCheck)
+            instruction = question
+            title = Self.suggestedTitle(from: question)
+            load(.schedule(schedule))
         case .edit(let routine):
             existing = routine
             template = routine.template
@@ -680,6 +688,15 @@ struct RoutineForm {
 
     /// The person's own words matter only for their own routines; built-in ones have fixed builders.
     var usesOwnWords: Bool { !template.isBuiltIn }
+    /// No answer waits at that time, only the question itself.
+    var onlyAsks: Bool { usesOwnWords && executionMode != .localAIReadOnly }
+
+    /// What really happens when the time has come.
+    var outcome: String {
+        if onlyAsks { return T("When it is time, your question waits in For You. One click asks it.", table: "Today") }
+        if usesOwnWords { return T("When it is time, the AI on this Mac answers, without the web. Nothing is sent or changed.", table: "Today") }
+        return T("Pippa prepares it quietly and waits for you. Nothing is sent or changed by itself.", table: "Views")
+    }
 
     var canSave: Bool {
         guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }

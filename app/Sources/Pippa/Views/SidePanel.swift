@@ -32,7 +32,7 @@ enum SidePanelTab: String, CaseIterable, Identifiable {
 /// another tab takes its place, so there is one place to look and one button to press.
 @MainActor
 final class SidePanelModel: ObservableObject {
-    static let shared = SidePanelModel(browser: .shared, artifacts: .shared, defaults: .standard)
+    static let shared = SidePanelModel(browser: .shared, artifacts: .shared, defaults: Pippa.defaults)
 
     /// Below this window width the conversation list and the panel take turns: there is room for one of them.
     static let compactBelow: CGFloat = 1100

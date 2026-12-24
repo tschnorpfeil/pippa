@@ -58,6 +58,8 @@ struct ChatMessage: Codable, Identifiable, Equatable {
     var destination: String?
     /// Question: the parts the person checked and shared with `destination` ("Lease.pdf", "Calendar, next 7 days").
     var shared: [String]?
+    /// Question: the text the person had selected in another app (`ChatModel+Selection`).
+    var selection: SelectedQuote?
     /// Answer: the online AI stayed at its limit after all of Pi's tries. From this time on, Continue picks the answer
     /// up in the same Pi session (`ChatModel.resume`).
     var resumeAfter: Date?
@@ -333,6 +335,7 @@ final class ChatModel: ObservableObject {
         desk.forget(id)
         WKBrowserSession.shared.forgetConversation(id)
         ArtifactRegistry.shared.forgetConversation(id)
+        IslandSelection.shared.forget(id)
         store.trash(id)
         Task { await PiSession.shared.forget(id) }
     }
@@ -380,6 +383,18 @@ final class ChatModel: ObservableObject {
         submit(input, front: front)
     }
 
+    /// Told about every message the person sends: its words, whether files go with it, whether it opens the conversation, and which.
+    var onSend: ((String, _ hasFiles: Bool, _ opensConversation: Bool, _ conversation: String) -> Void)?
+
+    /// Told about words of Pippa's own, from one of her buttons or For You: sending them is no habit of the person's.
+    var onOwnWords: ((String) -> Void)?
+
+    /// Puts words of Pippa's own into the field.
+    func suggest(_ prompt: String) {
+        onOwnWords?(prompt)
+        draft = prompt
+    }
+
     /// Only a send from this conversation consumes its composer. Retries and Island follow-ups
     /// have their own input but use the same sharing and queue checks.
     func submit(_ input: ShareComposer, front: String? = nil, clearComposer: Bool = false) {
@@ -397,6 +412,7 @@ final class ChatModel: ObservableObject {
             }
             return
         }
+        onSend?(text, !files.isEmpty, current?.messages.isEmpty != false, id)
         if clearComposer { composer = ShareComposer(); frontApp = nil; problem = nil }
         if isAnswering {
             ensureConversation(id, text: text, files: files)
