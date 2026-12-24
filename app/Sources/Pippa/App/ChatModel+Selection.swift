@@ -16,10 +16,10 @@ extension ChatModel {
         composerFocus += 1
         // A text field that gets the keyboard selects all it holds: the next letter would replace the quote.
         Task { @MainActor [draft] in
-            for _ in 0..<20 {
+            for _ in 0..<50 {
                 let fields = NSApp.windows.compactMap { $0.firstResponder as? NSTextView }.filter { $0.isEditable && $0.string == draft }
                 if !fields.isEmpty { return fields.forEach { $0.setSelectedRange(NSRange(location: (draft as NSString).length, length: 0)) } }
-                try? await Task.sleep(for: .milliseconds(10))
+                try? await Task.sleep(for: .milliseconds(20))
             }
         }
     }

@@ -51,8 +51,7 @@ final class SelectionBar {
         if source === text, bar != nil { return place() }
         hide()
         source = text
-        let bar = SelectionBarHost(rootView: SelectionBarView(canRemind: text.answer != nil) { [weak self] in self?.run($0) })
-        bar.frame.size = bar.fittingSize
+        let bar = SelectionBarHost.fitting(Self.room(in: scroll).width, canRemind: text.answer != nil) { [weak self] in self?.run($0) }
         bar.alphaValue = 0
         // On the page's own scroll view: over the text, under the window's bar and the composer.
         scroll.addSubview(bar)
@@ -68,16 +67,21 @@ final class SelectionBar {
         }
     }
 
+    /// What is in sight of the conversation: not under the window's bar, the composer, the sidebar or the panel.
+    private static func room(in scroll: NSScrollView) -> NSRect {
+        var room = scroll.bounds
+        let insets = scroll.contentInsets
+        room.origin.x += insets.left; room.size.width -= insets.left + insets.right
+        room.origin.y += insets.top; room.size.height -= insets.top + insets.bottom
+        return room.insetBy(dx: Space.m, dy: Space.m)
+    }
+
     /// Above the selection, below it when there is no room, and never outside what is in sight.
     func place() {
         guard let source, let bar else { return }
         guard let scroll = source.page, let lines = source.selectedLines else { return hide() }
         let first = scroll.convert(lines.first, from: source), last = scroll.convert(lines.last, from: source)
-        let size = bar.frame.size
-        var room = scroll.bounds
-        room.origin.y += scroll.contentInsets.top
-        room.size.height -= scroll.contentInsets.top + scroll.contentInsets.bottom
-        room = room.insetBy(dx: Space.m, dy: Space.m)
+        let size = bar.frame.size, room = Self.room(in: scroll)
         bar.isHidden = last.maxY < room.minY || first.minY > room.maxY
         var y = first.minY - Self.gap - size.height
         if y < room.minY { y = last.maxY + Self.gap }
@@ -109,6 +113,17 @@ final class SelectionBarHost: NSHostingView<SelectionBarView> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .arrow) }
 
+    /// With its words where they fit, otherwise with symbols for the two steps everyone knows.
+    static func fitting(_ width: CGFloat, canRemind: Bool, run: @escaping (SelectionBarView.Action) -> Void) -> SelectionBarHost {
+        let bar = SelectionBarHost(rootView: SelectionBarView(canRemind: canRemind, run: run))
+        bar.frame.size = bar.fittingSize
+        if bar.frame.width > width {
+            bar.rootView = SelectionBarView(canRemind: canRemind, compact: true, run: run)
+            bar.frame.size = bar.fittingSize
+        }
+        return bar
+    }
+
     required init(rootView: SelectionBarView) {
         super.init(rootView: rootView)
         safeAreaRegions = []
@@ -121,21 +136,22 @@ struct SelectionBarView: View {
     enum Action { case ask, copy, remind }
     /// A passage of an answer, not of a card.
     var canRemind = true
+    var compact = false
     var run: (Action) -> Void
     private let copiedState = State(initialValue: false)
 
-    init(canRemind: Bool = true, run: @escaping (Action) -> Void) { self.canRemind = canRemind; self.run = run }
+    init(canRemind: Bool = true, compact: Bool = false, run: @escaping (Action) -> Void) { self.canRemind = canRemind; self.compact = compact; self.run = run }
 
     var body: some View {
         let copied = copiedState.wrappedValue
         HStack(spacing: Space.xxs) {
             SelectionBarItem(title: T("Ask About This", table: "Answers"), symbol: "text.quote", keys: "⇧⌘A") { run(.ask) }
-            SelectionBarItem(title: copied ? T("Copied", table: "App") : T("Copy", table: "App"), symbol: copied ? "checkmark" : "doc.on.doc", keys: "⌘C") {
+            SelectionBarItem(title: copied ? T("Copied", table: "App") : T("Copy", table: "App"), symbol: copied ? "checkmark" : "doc.on.doc", keys: "⌘C", compact: compact) {
                 copiedState.wrappedValue = true
                 run(.copy)
             }
             if canRemind {
-                SelectionBarItem(title: T("Add to Reminders", table: "Answers"), symbol: "checklist", keys: "⇧⌘R") { run(.remind) }
+                SelectionBarItem(title: T("Add to Reminders", table: "Answers"), symbol: "checklist", keys: "⇧⌘R", compact: compact) { run(.remind) }
             }
         }
         .padding(Space.xs)
@@ -150,11 +166,12 @@ private struct SelectionBarItem: View {
     var title: String
     var symbol: String
     var keys: String
+    var compact = false
     var action: () -> Void
     private let hoverState = State(initialValue: false)
 
-    init(title: String, symbol: String, keys: String, action: @escaping () -> Void) {
-        self.title = title; self.symbol = symbol; self.keys = keys; self.action = action
+    init(title: String, symbol: String, keys: String, compact: Bool = false, action: @escaping () -> Void) {
+        self.title = title; self.symbol = symbol; self.keys = keys; self.compact = compact; self.action = action
     }
 
     var body: some View {
@@ -163,7 +180,7 @@ private struct SelectionBarItem: View {
             HStack(spacing: Space.s) {
                 Image(systemName: symbol).font(Typo.caption.weight(.medium)).foregroundStyle(Theme.ink2)
                     .contentTransition(.symbolEffect(.replace))
-                Text(title).lineLimit(1)
+                if !compact { Text(title).lineLimit(1) }
             }
             .font(Typo.footnote.weight(.medium)).foregroundStyle(Theme.ink)
             .padding(.horizontal, Space.ml).frame(height: 28)
@@ -173,6 +190,7 @@ private struct SelectionBarItem: View {
         .buttonStyle(.plain)
         .onHover { hovering in withAnimation(Theme.quick) { hoverState.wrappedValue = hovering } }
         .help(title + " " + keys)
+        .accessibilityLabel(title)
     }
 }
 

@@ -280,6 +280,9 @@ enum AnswerChecks {
         check(hit.map { $0 === shown || $0.isDescendant(of: shown) } ?? false, "the bar gets the click, not the text under it")
         check(stage.window.firstResponder === text, "the text keeps the keyboard")
 
+        let narrow = SelectionBarHost.fitting(260, canRemind: true) { _ in }, wide = SelectionBarHost.fitting(900, canRemind: true) { _ in }
+        check(narrow.frame.width <= 260 && narrow.frame.width < wide.frame.width && narrow.frame.height == wide.frame.height, "in a narrow window it has symbols (\(Int(wide.frame.width)) → \(Int(narrow.frame.width)))")
+
         // The page moves, the bar with it; out of sight it is not there.
         stage.scrollUp(40)
         await stage.wait(0.2)
@@ -388,6 +391,9 @@ enum AnswerChecks {
         await stage.wait(0.3)
         let scope = chat.editScope
         check(scope == .init(index: 0, answers: 2, keepsChanges: true) && chat.draft == first.text && chat.current?.messages.count == 4, "editing a question says what sending replaces, and replaces nothing yet")
+        func caret() -> NSRange? { (stage.window.firstResponder as? NSTextView).flatMap { $0.isEditable && $0.string == chat.draft ? $0.selectedRange() : nil } }
+        let atEnd = await stage.holds { caret() == NSRange(location: (first.text as NSString).length, length: 0) }
+        check(atEnd, "the keyboard is in the message field, after the last word (\(caret().map { "\($0)" } ?? "-"))")
         chat.cancelEdit()
         check(chat.editScope == nil && chat.draft == "Etwas Angefangenes" && chat.current?.messages == old, "cancelled, the message field is as it was")
 
