@@ -22,8 +22,6 @@ extension ChatModel {
         var kept: [Kept] = []
         /// The conversation that was open, to open it again.
         var current: String?
-        /// Their Pi sessions are moved once no Pi holds them.
-        var moving: Task<Void, Never>?
         var expiry: Task<Void, Never>?
     }
 
@@ -75,9 +73,9 @@ extension ChatModel {
         conversations.removeAll { ids.contains($0.id) }
         if !showsSample {
             let list = ids.sorted()
-            deletion.moving = Task {
-                for id in list { await PiSession.shared.release(id) }
-                store.holdSessions(list, as: batch)
+            file { [self] in
+                for id in list { await releasePi(id) }
+                await store.holdSessions(list, as: batch)
             }
         }
         offerUndo(deletion, for: Self.undoDeletionFor)
@@ -125,13 +123,27 @@ extension ChatModel {
         // Back to it, unless the person writes something elsewhere by now.
         if let open = deletion.current, currentID == nil, composer.isEmpty { select(open) }
         guard !showsSample else { return }
-        restoring = Task { [earlier = restoring] in
-            await earlier?.value
-            await deletion.moving?.value
-            if await store.restore(deletion.id) { return }
-            // The file could not be moved back: what the window holds is written anew.
-            for conversation in back { save(conversation.id) }
+        // The conversations at once, so the disk always says what the window shows. What could not be moved back is
+        // written anew from here.
+        if !store.bringBack(deletion.id) { for conversation in back { save(conversation.id) } }
+        file { [store] in await store.bringBackSessions(deletion.id) }
+    }
+
+    /// One step after the other, in the order the person did things: Pi may still be ending when the next one comes.
+    private func file(_ step: @escaping @MainActor () async -> Void) {
+        filing = Task { [before = filing] in
+            await before?.value
+            await step()
         }
+    }
+
+    /// When Pippa quits: the steps so far, but no longer than `limit`. What is left then is put right at the next launch.
+    func filesSettled(within limit: Duration) async {
+        guard let filing else { return }
+        let (ends, end) = AsyncStream.makeStream(of: Void.self)
+        let steps = Task { await filing.value; end.yield() }, clock = Task { try? await Task.sleep(for: limit); end.yield() }
+        for await _ in ends { break }
+        steps.cancel(); clock.cancel()
     }
 
     /// At launch: what was deleted shortly before Pippa quit or crashed can still come back, for the rest of its time.
@@ -149,9 +161,6 @@ extension ChatModel {
         let deletion = deletions.remove(at: index)
         undoManager()?.removeAllActions(withTarget: deletion.step)
         guard !showsSample else { return }
-        Task {
-            await deletion.moving?.value
-            store.discard(id)
-        }
+        file { [store] in store.discard(id) }
     }
 }

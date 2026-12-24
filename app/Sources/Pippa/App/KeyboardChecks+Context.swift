@@ -104,7 +104,7 @@ extension KeyboardChecks {
         chat.leaveOut("Wohnt in Köln", true, in: "k1")
         // Undo is still moving the files back.
         let moved = AsyncStream<Void>.makeStream()
-        chat.restoring = Task { for await _ in moved.stream { return } }
+        chat.filing = Task { for await _ in moved.stream { return } }
         chat.draft = "Und jetzt?"
         chat.send()
         try? await Task.sleep(for: .milliseconds(200))

@@ -211,6 +211,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             async let stoppingLocalModel: Void? = server?.stop()
             async let stoppingProactivity: Void = ProactivityCoordinator.shared.shutdown()
             await PiSession.shared.shutdown()
+            await ChatModel.shared.filesSettled(within: .seconds(5))
             await stoppingProactivity
             _ = await stoppingLocalModel
             if let lateServer = PiSession.shared.ownedServer, lateServer !== server {

@@ -80,7 +80,10 @@ struct Composer: View {
             updateOffersRoutine()
         }
         .onChange(of: chat.composerFocus) { focused = true }
-        .onChange(of: focused) { _, on in if !on { menu.close() } }
+        .onChange(of: focused) { _, on in
+            chat.composerHasKeyboard = on
+            if !on { menu.close() }
+        }
         .onChange(of: menu.cursor) { _, cursor in if let cursor { place(cursor) } }
         .onDisappear { menu.close() }
         .onChange(of: focusTrigger) { _, _ in focused = true }

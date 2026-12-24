@@ -64,8 +64,8 @@ final class ConversationStore: Sendable {
     }
 
     /// Their Pi sessions follow once no Pi has them open anymore.
-    func holdSessions(_ ids: [String], as batch: UUID) {
-        queue.async { [self] in
+    func holdSessions(_ ids: [String], as batch: UUID) async {
+        await onQueue { [self] in
             let place = held.appendingPathComponent(batch.uuidString, isDirectory: true).appendingPathComponent("sessions", isDirectory: true)
             for id in ids {
                 PiSessionFiles.trash(conversation: PippaPiLaunch.piSessionID(id), in: sessions) { url in
@@ -75,19 +75,28 @@ final class ConversationStore: Sendable {
         }
     }
 
-    /// Undo: everything goes back where it was, after a move still under way. `false`: something could not be moved back.
-    func restore(_ batch: UUID) async -> Bool {
-        await withCheckedContinuation { done in
-            queue.async { [self] in
-                let place = held.appendingPathComponent(batch.uuidString, isDirectory: true)
-                var complete = true
-                for (source, target) in [(place.appendingPathComponent("sessions", isDirectory: true), sessions), (place, folder)] {
-                    for file in Self.files(in: source) where !move(file, into: target) { complete = false }
-                }
-                if complete { try? FileManager.default.removeItem(at: place) }
-                done.resume(returning: complete)
-            }
+    /// Undo: the conversations are in the history again when this returns. `false`: something could not be moved back.
+    func bringBack(_ batch: UUID) -> Bool {
+        queue.sync {
+            let place = held.appendingPathComponent(batch.uuidString, isDirectory: true)
+            return Self.files(in: place).filter { !move($0, into: folder) }.isEmpty
         }
+    }
+
+    /// Their Pi sessions follow, also when the conversation was deleted once more by now: that deletion takes them next.
+    func bringBackSessions(_ batch: UUID) async {
+        await onQueue { [self] in returnSessions(from: held.appendingPathComponent(batch.uuidString, isDirectory: true)) { _ in true } }
+    }
+
+    private func onQueue(_ work: @escaping @Sendable () -> Void) async {
+        await withCheckedContinuation { done in queue.async { work(); done.resume() } }
+    }
+
+    /// On the queue. An empty folder goes.
+    private func returnSessions(from place: URL, where belongs: (URL) -> Bool) {
+        let kept = place.appendingPathComponent("sessions", isDirectory: true)
+        for file in Self.files(in: kept) where belongs(file) { move(file, into: sessions) }
+        if Self.files(in: kept).isEmpty, Self.files(in: place).isEmpty { try? FileManager.default.removeItem(at: place) }
     }
 
     /// Undo has passed: into the Trash.
@@ -107,10 +116,13 @@ final class ConversationStore: Sendable {
     func heldEarlier(limit: TimeInterval, now: Date = Date()) -> [Held] {
         queue.sync {
             var found: [Held] = []
+            let history = Set(Self.files(in: folder).filter { $0.pathExtension == "json" }.map { PippaPiLaunch.piSessionID($0.deletingPathExtension().lastPathComponent) })
             for place in (try? FileManager.default.contentsOfDirectory(at: held, includingPropertiesForKeys: [.creationDateKey])) ?? [] {
                 // The folder was made for this one deletion.
                 let made = (try? place.resourceValues(forKeys: [.creationDateKey]))?.creationDate
                 guard let batch = UUID(uuidString: place.lastPathComponent) else { continue }
+                // Pippa ended while an Undo was still bringing them back.
+                returnSessions(from: place) { PiSessionFiles.belongs($0, to: history) }
                 guard let made, now.timeIntervalSince(made) < limit else { empty(place); continue }
                 let conversations = Self.files(in: place).filter { $0.pathExtension == "json" && !inHistory($0) }.compactMap { try? JSONDecoder().decode(Conversation.self, from: Data(contentsOf: $0)) }
                 if !conversations.isEmpty { found.append(Held(batch: batch, age: max(0, now.timeIntervalSince(made)), conversations: conversations)) }

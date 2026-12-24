@@ -33,7 +33,7 @@ extension KeyboardChecks {
         check(await settled { files().count == 6 }, "and from both folders: \(files().count)")
         check((try? fm.contentsOfDirectory(atPath: bin.path))?.isEmpty == true, "nothing is in the Trash while Undo works")
         chat.undoDeletion()
-        await chat.restoring?.value
+        await chat.filing?.value
         check(files() == before, "Undo brings every file back as it was, Pi's sessions too")
         check(chat.conversations == shown && chat.currentID == "k2" && chat.draft == "Noch eine Frage" && chat.along.quotes == ["Am Donnerstag"] && chat.undoneNotes["k1"] == ["Termin"],
               "and the list, the open conversation, its draft with the quote and the notes for Pi")
@@ -41,7 +41,7 @@ extension KeyboardChecks {
         chat.delete("k1"); chat.delete("k3")
         let first = chat.deletions.first?.id
         chat.undoDeletion(first)
-        await chat.restoring?.value
+        await chat.filing?.value
         check(chat.conversations.map(\.id) == ["k1", "k2", "k4"] && chat.deletions.count == 1, "Undo of an earlier deletion leaves the later one")
         _ = await settled { files().count == 9 }
         chat.replaceForSnapshot(sample, current: "k1", answering: true)
@@ -100,13 +100,13 @@ extension KeyboardChecks {
         check(typing.text.isEmpty && chat.deletions.count == 1, "the next ⌘Z takes back the typing in between")
         commandZ()
         check(chat.conversations.map(\.id) == ["k1", "k2", "k3", "k4"] && !undo.canUndo, "and the one after that the first deletion: \(chat.conversations.map(\.id))")
-        await chat.restoring?.value
+        await chat.filing?.value
         check(files() == all, "with every file")
         chat.delete("k1"); chat.delete("k2")
         chat.undoDeletion(chat.deletions.first?.id)
         commandZ()
         check(chat.conversations.map(\.id) == ["k1", "k2", "k3", "k4"] && !undo.canUndo, "Undo below the list leaves ⌘Z to the other deletion: \(chat.conversations.map(\.id))")
-        await chat.restoring?.value
+        await chat.filing?.value
         chat.undoManager = { nil }
 
         // Pippa ends, or crashes, with three deletions still open. One of them is older than Undo works.
@@ -130,7 +130,7 @@ extension KeyboardChecks {
         steps.undo()
         check(next.conversations.map(\.id) == ["k3", "k4"], "there too ⌘Z brings back one deletion after the other: \(next.conversations.map(\.id))")
         steps.undo()
-        await next.restoring?.value
+        await next.filing?.value
         next.undoManager = { nil }
         check(next.conversations.map(\.id) == ["k2", "k3", "k4"] && files() == all.subtracting(["k1.json", "2026_k1.jsonl"]) && Place.names(place.held).isEmpty,
               "its Undo brings back the conversations and their Pi sessions: \(next.conversations.map(\.id))")
@@ -146,6 +146,51 @@ extension KeyboardChecks {
         for _ in 0..<40 where !last.deletions.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }
         last.store.flush()
         check(offered == 1 && last.deletions.isEmpty && Place.names(place.bin).contains("k2.json"), "its ten minutes count from the deletion, not from the restart")
+
+        // Delete, ⌘Z, delete at once: the files follow the window, each step after the one before.
+        for pause in [0, 5] {
+            let quick = Place(root, "quick\(pause)"), chat = await quick.chat()
+            chat.delete("k1")
+            _ = await settled { Place.names(quick.sessions).count == 3 }
+            chat.undoDeletion()
+            check(Place.names(quick.folder).contains("k1.json"), "⌘Z has the conversation back on disk at once, whatever happens next")
+            if pause > 0 { try? await Task.sleep(for: .milliseconds(pause)) }
+            chat.delete("k1")
+            try? await Task.sleep(for: .milliseconds(400))
+            chat.store.flush()
+            let next = await quick.chat()
+            await next.offerEarlierDeletions()
+            check(next.conversations.map(\.id) == ["k2", "k3", "k4"] && next.deletions.map { $0.kept.map(\.conversation.id) } == [["k1"]],
+                  "deleted, back and deleted again, it stays deleted after a restart, with its Undo: \(next.conversations.map(\.id)) \(next.deletions.map { $0.kept.map(\.conversation.id) })")
+            next.undoDeletion()
+            _ = await settled { Place.names(quick.sessions).count == 4 }
+            check(next.conversations.count == 4 && Place.names(quick.sessions).count == 4 && Place.names(quick.folder).count == 4, "which brings back its Pi session too: \(Place.names(quick.sessions).count)")
+        }
+        // Pi takes its time to end. Quitting waits for the steps, but not forever.
+        let slow = Place(root, "slow"), busy = await slow.chat(), ending = AsyncStream.makeStream(of: Void.self)
+        busy.releasePi = { _ in for await _ in ending.stream { return } }
+        busy.delete("k1"); busy.undoDeletion(); busy.delete("k1")
+        check(!Place.names(slow.folder).contains("k1.json") && Place.names(slow.sessions).count == 4, "while Pi is ending the conversation is where the window says, and its session waits")
+        let clock = ContinuousClock(), began = clock.now
+        await busy.filesSettled(within: .milliseconds(200))
+        let waited = began.duration(to: clock.now)
+        check(waited >= .milliseconds(200) && waited < .seconds(3), "quitting waits for that with a limit: \(waited)")
+        ending.continuation.finish()
+        await busy.filesSettled(within: .seconds(5))
+        busy.store.flush()
+        check(!Place.names(slow.folder).contains("k1.json") && Place.names(slow.sessions).count == 3 && Place.names(slow.held).count == 1, "and has everything in its place when Pi ends in time: \(Place.names(slow.held).count)")
+        // ⌘Z, and Pippa ends before Pi's session is back: an hour later nothing of it goes to the Trash.
+        let ended = Place(root, "ended"), leaving = await ended.chat()
+        leaving.delete("k1")
+        _ = await settled { Place.names(ended.sessions).count == 3 }
+        let waiting = ended.held.appendingPathComponent(Place.names(ended.held).first ?? "-")
+        try? FileManager.default.moveItem(at: waiting.appendingPathComponent("k1.json"), to: ended.folder.appendingPathComponent("k1.json"))
+        try? FileManager.default.setAttributes([.creationDate: Date().addingTimeInterval(-3_600)], ofItemAtPath: waiting.path)
+        let reopened = await ended.chat()
+        await reopened.offerEarlierDeletions()
+        reopened.store.flush()
+        check(reopened.conversations.count == 4 && reopened.deletions.isEmpty && Place.names(ended.bin).isEmpty && Place.names(ended.sessions).count == 4,
+              "a conversation that was back when Pippa ended gets its Pi session at the next start: \(Place.names(ended.sessions).sorted()) Trash \(Place.names(ended.bin).sorted())")
 
         // An Undo that brought back only some of it: what is in the history again is neither offered nor thrown away.
         let half = Place(root, "half"), stopped = await half.chat()

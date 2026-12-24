@@ -178,6 +178,8 @@ final class ChatModel: ObservableObject {
     var searchResults: [String: FileSearchCard] = [:]
     /// Counts up when a card asks for the keyboard in the composer ("Ask about this").
     @Published var composerFocus = 0
+    /// The question field has the keyboard (`FreeKeyboard`).
+    var composerHasKeyboard = false
     /// When the running answer started, for the live "Thinking … 12 s".
     @Published private(set) var answerStarted: Date?
     /// The AI on this Mac is starting or loading into memory before the question goes out (shown once it takes a moment).
@@ -251,8 +253,11 @@ final class ChatModel: ObservableObject {
     @Published var deletions: [Deletion] = []
     /// Conversations that could not be put aside and so were not deleted (the bar below the list says it).
     @Published var deletionProblem: String?
-    /// Undo moves files back: a question waits for it, or Pi would begin a new session beside the old one.
-    var restoring: Task<Void, Never>?
+    /// The Pi sessions of deleted conversations and of those that came back, moved one step after the other (`file`). A
+    /// question waits for it, or Pi would begin a new session beside the old one; so does quitting.
+    var filing: Task<Void, Never>?
+    /// Ends the Pi that holds a conversation, before its session moves. Checks use a stand-in.
+    var releasePi: @MainActor (String) async -> Void = { await PiSession.shared.release($0) }
     /// Where ⌘Z of the window comes from. Checks use one of their own.
     var undoManager: @MainActor () -> UndoManager? = { ChatWindow.shared.undoManager }
     /// The saved conversations have been read (the sidebar says "nothing here" only after that).
@@ -619,7 +624,7 @@ final class ChatModel: ObservableObject {
         answer = Task {
             var refused = false
             var mcpTurnID: UUID?
-            await restoring?.value
+            await filing?.value
             do {
                 try await PippaMCPService.$onBeginTurn.withValue({ turnID in
                     mcpTurnID = turnID

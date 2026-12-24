@@ -296,6 +296,22 @@ enum KeyboardChecks {
         check(quiet, "\"@home\" is no reason for a list: \(menu.chosen ?? "-")")
         if quiet { enter() }
         check(await stage.holds { sent == ["Wir sind @home"] && chat.composer.isEmpty }, "and Return sends the question: \(sent)")
+        // The quiet line and the choice behind it: both are open lists, so Return is theirs, chosen row or not.
+        for unfinished in ["Wir treffen uns @", "@"] {
+            sent = []
+            chat.composer = ShareComposer()
+            _ = await stage.holds { chat.composer.isEmpty && !menu.isOpen }
+            type(unfinished)
+            _ = await stage.holds { menu.isOpen && menu.sections.rows.last?.id == "allow" }
+            for _ in 0..<menu.sections.rows.count where menu.chosen != "allow" { down() }
+            enter()
+            let choice = await stage.holds { menu.isOpen && menu.sections.rows.count == 2 && menu.sections.rows.allSatisfy(\.locked) && menu.chosen == nil }
+            enter(); enter(.command); enter()
+            check(await stage.holds { sent.isEmpty && menu.isOpen && chat.draft == unfinished } && choice,
+                  "“\(unfinished)”, ↓ to what is not allowed yet, Return, Return: the choice stays open and nothing is sent: \(choice) \(sent)")
+            escape()
+        }
+        sent = []
         // Return right after the last letter, before the list is there.
         sent = []
         chat.composer = ShareComposer()
@@ -396,6 +412,10 @@ enum KeyboardChecks {
         check(await stage.holds { palette.nothingFound }, "nothing found is said as such")
         escape()
         _ = await stage.holds { !palette.isOpen }
+
+        await cards(check, stage, chat, type: type, enter: { enter() }, escape: escape)
+        chat.showSample(shown, current: "k1", answering: false)
+        _ = await stage.holds { !chat.isAnswering && chat.composer.isEmpty }
 
         // The list of conversations.
         chat.showSample(sample, current: "k1", answering: false)
