@@ -110,8 +110,10 @@ struct MessageView: View, Equatable {
                     }
                 }
             }
-            if !message.text.isEmpty {
-                MarkdownText(text: message.text, highlights: live ? [] : message.unsupportedDates ?? [], live: live)
+            // There from the start of the answer, so its first words find their place.
+            if live || !message.text.isEmpty {
+                MarkdownText(text: message.text, highlights: live ? [] : message.unsupportedDates ?? [], live: live,
+                             words: live ? chat.liveWords(of: message.id) : nil)
             }
             if !live, let dates = message.unsupportedDates, !dates.isEmpty { DateNote(dates: dates) }
             if !message.cards.isEmpty { ResultCardsView(cards: message.cards, arrivingFrom: seen?.cards).environment(\.fileCardChat, chat) }

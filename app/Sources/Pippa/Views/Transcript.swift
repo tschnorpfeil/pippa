@@ -8,13 +8,28 @@ struct Transcript: View {
     @ObservedObject var setup: SetupModel
     var conversation: Conversation
     @ObservedObject private var approvals = Approvals.shared
-    /// The end of the conversation is in view: new words keep it there. Scrolled up, they don't pull the person down.
-    private let atBottomState = State(initialValue: true)
-    /// Until then the conversation just opened settles at its end.
-    private let openingUntilState = State(initialValue: Date.distantPast)
-    /// The person is scrolling (wheel, trackpad, scroll bar); only then may "at the bottom" turn off. Content growing
-    /// under a programmatic scroll never does.
-    private let userScrollingState = State(initialValue: false)
+    /// The end is followed while it is in view; scrolled up, the place belongs to the reader (`ReadingPlace`).
+    private let placeState = State(initialValue: Place())
+    private let positionState = State(initialValue: ScrollPosition(edge: .bottom))
+    /// Something is below the window and nothing brings it into view by itself.
+    private let showsJumpState = State(initialValue: false)
+
+    /// Changes with every movement and redraws nothing.
+    @MainActor
+    private final class Place {
+        var reading = ReadingPlace()
+        let glide = PageGlide()
+        /// Until then a conversation just opened settles at its end.
+        var settlesUntil = Date.distantPast
+        /// The room a running answer has taken. It keeps it when it ends, until the next question: the words do not
+        /// slide down because less room is needed, and cards and next steps find their place in it.
+        var held: (message: UUID, height: CGFloat)?
+
+        func hold(_ message: UUID, _ height: CGFloat) {
+            if held?.message != message { held = (message, height) } else if height > held?.height ?? 0 { held?.height = height }
+        }
+    }
+
     /// Messages before this one were on screen already; later ones arrive with a little motion.
     private let settledState = State(initialValue: Settled(id: "", count: 0))
 
@@ -23,21 +38,7 @@ struct Transcript: View {
         var count: Int
     }
 
-    /// What may move the end of the conversation while an answer comes in: cheap to compare on every new word,
-    /// unlike the whole message.
-    private struct Progress: Equatable {
-        var text = 0, thinking = 0, steps = 0, cards = 0, receipts = 0, answeredQuestions = 0
-        var failed = false
-    }
-
     private var answeringHere: Bool { chat.isAnswering && chat.answeringID == conversation.id }
-
-    private var progress: Progress {
-        guard let last = conversation.messages.last else { return Progress() }
-        return Progress(text: last.text.utf8.count, thinking: last.thinking?.utf8.count ?? 0, steps: last.steps.count,
-                        cards: last.cards.count, receipts: last.receipts.count,
-                        answeredQuestions: last.answeredQuestions?.count ?? 0, failed: last.error != nil)
-    }
 
     private func errorFallback(for message: ChatMessage, isLast: Bool) -> MessageView.ErrorFallback? {
         guard isLast, let error = message.error, message.destination != nil,
@@ -51,121 +52,162 @@ struct Transcript: View {
     private var showsCompactSetupStrip: Bool { setup.needsAttention && !setup.canAnswer }
 
     var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    let settled = settledState.wrappedValue
-                    ForEach(Array(conversation.messages.enumerated()), id: \.element.id) { index, message in
-                        let last = index == conversation.messages.count - 1
-                        let arrives = settled.id == conversation.id && index >= settled.count
-                        MessageView(chat: chat, message: message, live: answeringHere && last, isLast: last,
-                                    starting: answeringHere && last && chat.startingAI,
-                                    writing: answeringHere && last && chat.isWriting,
-                                    answering: chat.isAnswering, started: answeringHere && last ? chat.answerStarted : nil,
-                                    waiting: answeringHere && last ? chat.retryWait.map(ChatModel.retryLabel) : nil,
-                                    resumes: last && chat.offersResume(message),
-                                    fallback: errorFallback(for: message, isLast: last),
-                                    undoing: chat.undoing)
-                            .equatable()
-                            .arrives(arrives, delay: message.role == .assistant ? Theme.stagger : 0)
-                            .padding(.top, index == 0 ? 0 : message.role == .assistant ? 12 : 28)
-                            .id(message.id)
-                    }
-                    // Pi's questions wait right under the answer that asked; from another conversation they show here
-                    // too, so a question is never hidden.
-                    ForEach(Array(approvals.questions.enumerated()), id: \.element.id) { index, question in
-                        QuestionCard(question: question, handlesKeys: index == 0)
-                            .padding(.top, Space.l)
-                            .arrives(true)
-                    }
-                    // The end the chat follows (scrolled to its bottom): its height is the room above the composer, so a
-                    // streaming answer never runs into it. Padding below this marker would stay hidden under the composer.
-                    Color.clear.frame(height: Space.x3).id("end")
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                let settled = settledState.wrappedValue
+                ForEach(Array(conversation.messages.enumerated()), id: \.element.id) { index, message in
+                    let last = index == conversation.messages.count - 1
+                    let arrives = settled.id == conversation.id && index >= settled.count
+                    MessageView(chat: chat, message: message, live: answeringHere && last, isLast: last,
+                                starting: answeringHere && last && chat.startingAI,
+                                writing: answeringHere && last && chat.isWriting,
+                                answering: chat.isAnswering, started: answeringHere && last ? chat.answerStarted : nil,
+                                waiting: answeringHere && last ? chat.retryWait.map(ChatModel.retryLabel) : nil,
+                                resumes: last && chat.offersResume(message),
+                                fallback: errorFallback(for: message, isLast: last),
+                                undoing: chat.undoing)
+                        .equatable()
+                        .arrives(arrives, delay: message.role == .assistant ? Theme.stagger : 0)
+                        .frame(minHeight: last && placeState.wrappedValue.held?.message == message.id ? placeState.wrappedValue.held?.height : nil, alignment: .top)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { [placeState] height in
+                            if last, answeringHere { placeState.wrappedValue.hold(message.id, height) }
+                        }
+                        .padding(.top, index == 0 ? 0 : message.role == .assistant ? 12 : 28)
+                        .id(message.id)
                 }
-                .padding(.top, Space.xxl).padding(.bottom, Space.l)
-                .frame(maxWidth: Layout.column, alignment: .leading)
-                .padding(.horizontal, Layout.gutter)
-                .frame(maxWidth: .infinity)
-            }
-            // No scroll bar: `.hidden` still shows the wide one whenever a mouse is connected, `.never` does not.
-            .scrollIndicators(.never)
-            // Open at the end of the conversation, not at its top and then a jump.
-            .defaultScrollAnchor(.bottom, for: .initialOffset)
-            .onScrollPhaseChange { _, phase in
-                userScrollingState.wrappedValue = phase == .interacting || phase == .tracking || phase == .decelerating
-            }
-            .onScrollGeometryChange(for: Bool.self) { geometry in
-                geometry.visibleRect.maxY >= geometry.contentSize.height - 48
-            } action: { _, atBottom in
-                if atBottom { atBottomState.wrappedValue = true }
-                else if userScrollingState.wrappedValue { atBottomState.wrappedValue = false }
-            }
-            // A conversation that was just opened is still being laid out (lazy rows, a font that loads late): for
-            // that moment a change of its height goes to the end again. Without this the first conversation opened
-            // sometimes stood at its top. Later height changes (steps opened by hand) leave the place alone.
-            .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height } action: { _, _ in
-                if Date() < openingUntilState.wrappedValue, !userScrollingState.wrappedValue { proxy.scrollTo("end", anchor: .bottom) }
-            }
-            .onAppear {
-                // Opened mid-answer (or the first question just went out): the question and the answer still arrive.
-                settledState.wrappedValue = Settled(id: conversation.id,
-                                                    count: answeringHere ? max(0, conversation.messages.count - 2) : conversation.messages.count)
-                // Pippa Island shows a new question without taking the keyboard from the app in front; only without
-                // the island does the chat come forward for it.
-                Approvals.shared.present("chat", reveal: { if !Island.shared.isShown { ChatWindow.shared.show() } })
-                openingUntilState.wrappedValue = Date().addingTimeInterval(1)
-                proxy.scrollTo("end", anchor: .bottom)
-                // Once more after the first layout: lazy rows only know their real height then.
-                Task { @MainActor in proxy.scrollTo("end", anchor: .bottom) }
-            }
-            .onDisappear { Approvals.shared.dismiss("chat") }
-            .onChange(of: conversation.id) { _, id in
-                settledState.wrappedValue = Settled(id: id, count: conversation.messages.count)
-                atBottomState.wrappedValue = true
-                openingUntilState.wrappedValue = Date().addingTimeInterval(1)
-                proxy.scrollTo("end", anchor: .bottom)
-            }
-            .onChange(of: answeringHere) { _, answering in
-                if !answering { settledState.wrappedValue = Settled(id: conversation.id, count: conversation.messages.count) }
-            }
-            // A new question or one from Pi: always to the end, also from further up.
-            .onChange(of: conversation.messages.count + approvals.questions.count) { old, new in
-                guard new > old else { return }
-                atBottomState.wrappedValue = true
-                withAnimation(Theme.arrive) { proxy.scrollTo("end", anchor: .bottom) }
-            }
-            // Words, steps and cards coming in: follow only while the end is in view.
-            .onChange(of: progress) { _, _ in
-                if atBottomState.wrappedValue { proxy.scrollTo("end", anchor: .bottom) }
-            }
-            .overlay(alignment: .bottom) {
-                if !atBottomState.wrappedValue {
-                    JumpToLatest(answering: answeringHere) {
-                        atBottomState.wrappedValue = true
-                        withAnimation(Theme.arrive) { proxy.scrollTo("end", anchor: .bottom) }
-                    }
-                    .padding(.bottom, Space.ml)
-                    .transition(Theme.reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.85, anchor: .bottom)))
+                // Pi's questions wait right under the answer that asked; from another conversation they show here
+                // too, so a question is never hidden.
+                ForEach(Array(approvals.questions.enumerated()), id: \.element.id) { index, question in
+                    QuestionCard(question: question, handlesKeys: index == 0)
+                        .padding(.top, Space.l)
+                        .arrives(true)
                 }
             }
-            // Arrives softly when scrolled up, leaves quickly back at the end.
-            .animation(atBottomState.wrappedValue ? Theme.leave : Theme.arrive, value: atBottomState.wrappedValue)
-            .overlay(alignment: .top) { if !showsCompactSetupStrip { BarFade() } }
-            .safeAreaInset(edge: .top, spacing: 0) {
-                if showsCompactSetupStrip {
-                    CompactSetupStrip(setup: setup) { chat.newConversation() }
-                        .transition(.opacity)
-                }
-            }
-            .softBottomEdge()
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if setup.canAnswer {
-                    Composer(chat: chat, setup: setup).floatingBar()
-                }
-            }
-            .animation(Theme.arrive, value: showsCompactSetupStrip)
-            .animation(Theme.arrive, value: setup.canAnswer)
+            // The end the chat follows; below it is the room above the composer. Not a row of its own: a lazy stack
+            // guesses the height of rows out of sight, and the page went too far down and back with every line.
+            .padding(.top, Space.xxl).padding(.bottom, Space.x3)
+            .background(alignment: .bottom) { PageGlide.Anchor(glide: placeState.wrappedValue.glide).frame(height: 1) }
+            .frame(maxWidth: Layout.column, alignment: .leading)
+            .padding(.horizontal, Layout.gutter)
+            .frame(maxWidth: .infinity)
         }
+        // No scroll bar: `.hidden` still shows the wide one whenever a mouse is connected, `.never` does not.
+        .scrollIndicators(.never)
+        // Open at the end of the conversation, not at its top and then a jump.
+        .defaultScrollAnchor(.bottom, for: .initialOffset)
+        .scrollPosition(positionState.projectedValue)
+        // The text above never moves for someone who scrolled up. At the end, a running answer moves on by the room it
+        // reserves (`AnswerBodyView.reserve`), and a conversation just opened settles there.
+        .onScrollGeometryChange(for: ReadingPlace.Geometry.self) { geometry in
+            // The container is what the window's bar and the composer leave free.
+            ReadingPlace.Geometry(content: geometry.contentSize.height,
+                                  top: geometry.contentOffset.y + geometry.contentInsets.top,
+                                  height: geometry.containerSize.height, width: geometry.containerSize.width)
+        } action: { old, new in
+            let place = placeState.wrappedValue
+            // Only the person moves up without anything having changed its size.
+            if old.content == new.content, new.top < old.top - 0.5 { place.settlesUntil = .distantPast }
+            let settles = Date() < place.settlesUntil
+            if !settles { place.reading.moved(from: old, to: new) }
+            let brings = settles || answeringHere && place.reading.follows
+            if brings, new.below > 0.5 {
+                positionState.wrappedValue.scrollTo(edge: .bottom)
+            } else if brings, !settles, new.top > old.top + 1 {
+                // The place has changed at once; the window server lets the page glide there.
+                place.glide.start(new.top - old.top)
+            }
+            let jump = !brings && new.below > 48
+            if jump != showsJumpState.wrappedValue { showsJumpState.wrappedValue = jump }
+        }
+        .onAppear {
+            // Opened mid-answer (or the first question just went out): the question and the answer still arrive.
+            settledState.wrappedValue = Settled(id: conversation.id,
+                                                count: answeringHere ? max(0, conversation.messages.count - 2) : conversation.messages.count)
+            // Pippa Island shows a new question without taking the keyboard from the app in front; only without
+            // the island does the chat come forward for it.
+            Approvals.shared.present("chat", reveal: { if !Island.shared.isShown { ChatWindow.shared.show() } })
+            settle()
+            positionState.wrappedValue.scrollTo(edge: .bottom)
+            // Once more after the first layout: lazy rows only know their real height then.
+            Task { @MainActor in positionState.wrappedValue.scrollTo(edge: .bottom) }
+        }
+        .onDisappear { Approvals.shared.dismiss("chat") }
+        .onChange(of: conversation.id) { _, id in
+            settledState.wrappedValue = Settled(id: id, count: conversation.messages.count)
+            settle()
+            positionState.wrappedValue.scrollTo(edge: .bottom)
+        }
+        .onChange(of: answeringHere) { _, answering in
+            guard !answering else { return }
+            settledState.wrappedValue = Settled(id: conversation.id, count: conversation.messages.count)
+        }
+        // A new question or one from Pi: always to the end, also from further up.
+        .onChange(of: conversation.messages.count + approvals.questions.count) { old, new in
+            guard new > old else { return }
+            placeState.wrappedValue.reading.toEnd()
+            withAnimation(Theme.arrive) { positionState.wrappedValue.scrollTo(edge: .bottom) }
+        }
+        .overlay(alignment: .bottom) {
+            if showsJumpState.wrappedValue {
+                JumpToLatest(answering: answeringHere) {
+                    placeState.wrappedValue.reading.toEnd()
+                    withAnimation(Theme.arrive) { positionState.wrappedValue.scrollTo(edge: .bottom) }
+                }
+                .padding(.bottom, Space.ml)
+                .transition(Theme.reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.85, anchor: .bottom)))
+            }
+        }
+        // Arrives softly when scrolled up, leaves quickly back at the end.
+        .animation(showsJumpState.wrappedValue ? Theme.arrive : Theme.leave, value: showsJumpState.wrappedValue)
+        .overlay(alignment: .top) { if !showsCompactSetupStrip { BarFade() } }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if showsCompactSetupStrip {
+                CompactSetupStrip(setup: setup) { chat.newConversation() }
+                    .transition(.opacity)
+            }
+        }
+        .softBottomEdge()
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if setup.canAnswer {
+                Composer(chat: chat, setup: setup).floatingBar()
+            }
+        }
+        .animation(Theme.arrive, value: showsCompactSetupStrip)
+        .animation(Theme.arrive, value: setup.canAnswer)
+    }
+
+    /// The end comes into view and stays there for a moment, whatever is still being laid out (lazy rows, cards).
+    private func settle() {
+        placeState.wrappedValue.reading.toEnd()
+        placeState.wrappedValue.settlesUntil = Date().addingTimeInterval(1)
+    }
+}
+
+/// Moves the page on under a running answer. The scroll position jumps, and the page glides from where it was as an
+/// animation of the window server: animating the position itself lays out the window with every frame.
+@MainActor
+final class PageGlide {
+    private weak var anchor: NSView?
+    /// Counted for the checks.
+    static var started = 0
+
+    func start(_ distance: CGFloat) {
+        guard !Theme.reduceMotion, let layer = anchor?.enclosingScrollView?.documentView?.layer else { return }
+        let glide = CASpringAnimation(perceptualDuration: Theme.Curve.moveDuration, bounce: 0)
+        glide.keyPath = "position.y"
+        glide.isAdditive = true
+        // The conversation's layers count downwards, like its views.
+        glide.fromValue = distance
+        glide.toValue = 0
+        glide.duration = glide.settlingDuration
+        Self.started += 1
+        layer.add(glide, forKey: nil)
+    }
+
+    struct Anchor: NSViewRepresentable {
+        var glide: PageGlide
+        func makeNSView(context: Context) -> NSView { let view = NSView(); glide.anchor = view; return view }
+        func updateNSView(_ view: NSView, context: Context) { glide.anchor = view }
     }
 }
 

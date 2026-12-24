@@ -17,6 +17,11 @@ extension SnapshotArea {
             .chat("steps-script", expandsWork: true) { chat.showSample(Snapshots.sampleScript() + Snapshots.sampleConversations(), current: "script", answering: false) },
             // Words of the answer coming in: her handwriting instead of the mark.
             .chat("writing") { chat.showSample(Snapshots.sampleConversations(answering: true, writing: true), current: "c1", answering: true, writing: true) },
+            // Every kind of text an answer has, as one selectable text around its table and code.
+            .chat("answer-text", height: 1180) { chat.showSample(Snapshots.sampleLongAnswer() + Snapshots.sampleConversations(), current: "long", answering: false) },
+            .chat("answer-text-narrow", width: 640, height: 1180) { chat.showSample(Snapshots.sampleLongAnswer() + Snapshots.sampleConversations(), current: "long", answering: false) },
+            // In the middle of a word in bold, with room for the next lines.
+            .chat("answer-arriving") { chat.showSample(Snapshots.sampleLongAnswer(upTo: "zahlbar innerhalb von **vier Wo") + Snapshots.sampleConversations(), current: "long", answering: true, writing: true) },
             .chat("approval") {
                 chat.showSample(Snapshots.sampleConversations(answering: true), current: "c1", answering: true)
                 Snapshots.askSampleQuestion()
@@ -67,6 +72,45 @@ extension SnapshotArea {
 
 @MainActor
 private extension Snapshots {
+    static func sampleLongAnswer(upTo end: String? = nil) -> [Conversation] {
+        let text = """
+        ## Was in der Abrechnung steht
+
+        Die Hausverwaltung Berger nennt eine Nachzahlung von **184,37 €**, zahlbar innerhalb von **vier Wochen**. Mehr dazu steht auf der \
+        [Seite der Verbraucherzentrale](https://www.verbraucherzentrale.example/nebenkosten) und in `Mietvertrag.pdf`.
+
+        - **Heizung:** 812,40 €, etwas mehr als im Vorjahr, weil der Winter länger war und die Heizung im März noch voll lief
+          - davon Grundkosten: 243,72 €
+        - **Wasser:** 301,15 €, praktisch unverändert
+
+        ### Was du tun kannst
+
+        1. Die Belege bei der Hausverwaltung *einsehen*
+        2. Den Betrag bis zum 15. November überweisen
+
+        > Einwände gegen die Abrechnung müssen innerhalb von zwölf Monaten nach ihrem Zugang schriftlich bei der Hausverwaltung eingehen.
+
+        | Jahr | Vorauszahlung | Ergebnis |
+        |---|---:|---:|
+        | 2024 | 1.920,00 € | 90,55 € |
+        | 2025 | 2.040,00 € | 184,37 € |
+
+        ```
+        2224,37 - 2040,00 = 184,37
+        ```
+
+        ---
+        Zum Schluss: Die Vorauszahlung könnte ab Januar um 15 € im Monat steigen.
+        """
+        var answer = ChatMessage(role: .assistant, text: end.flatMap { text.range(of: $0) }.map { String(text[..<$0.upperBound]) } ?? text)
+        answer.steps = [step("a1", "read_document", ["path": "/Nebenkostenabrechnung 2025.pdf"], seconds: 3)]
+        answer.sources = [ChatSource(kind: .file, name: "Nebenkostenabrechnung 2025.pdf", location: "/Nebenkostenabrechnung 2025.pdf", detail: "4 Seiten")]
+        if end == nil { answer.duration = 12 }
+        return [Conversation(id: "long", title: "Nebenkosten 2025", updated: Date(), messages: [
+            ChatMessage(role: .user, text: "Was steht in der Nebenkostenabrechnung, und was muss ich tun?"), answer,
+        ])]
+    }
+
     /// Pi asks to search the web while the answer runs. The question goes to Pippa's own list (never the alert): a
     /// presenter is registered first, and no view's `reveal` may bring the real chat window up meanwhile.
     static func askSampleQuestion() {

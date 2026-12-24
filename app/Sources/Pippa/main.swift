@@ -81,9 +81,14 @@ if CommandLine.arguments.dropFirst().contains("--check-approvals") {
         let admission = await SharingRouteChecks.admission()
         let artifacts = await ArtifactChecks.run()
         let store = ConversationStoreChecks.run(), routes = SharingRouteChecks.run(), retry = AnswerRetryChecks.run()
-        let panel = await SidePanelChecks.run()
-        exit(max(approvals, store, routes, admission, retry, artifacts, panel))
+        let panel = await SidePanelChecks.run(), answers = await AnswerChecks.run()
+        exit(max(approvals, store, routes, admission, retry, artifacts, panel, answers))
     }
+    app.run()
+}
+// `Pippa --check-answers`: only the checks of the running answer, its next steps and its actions.
+if CommandLine.arguments.dropFirst().contains("--check-answers") {
+    Task { @MainActor in exit(await AnswerChecks.run()) }
     app.run()
 }
 // `Pippa --bench-answer`: how evenly and how cheaply an answer streams in, measured in the chat window off screen.

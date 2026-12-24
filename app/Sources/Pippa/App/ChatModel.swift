@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import ImageIO
 import UniformTypeIdentifiers
 import PiRPC
@@ -109,7 +110,24 @@ struct Conversation: Codable, Identifiable, Equatable {
 final class ChatModel: ObservableObject {
     static let shared = ChatModel()
 
-    @Published var conversations: [Conversation] = []
+    /// Every change redraws the window, except the words of the running answer (`quietly`).
+    var conversations: [Conversation] {
+        get { stored }
+        _modify {
+            if !isQuiet { objectWillChange.send() }
+            yield &stored
+        }
+        set {
+            if !isQuiet { objectWillChange.send() }
+            stored = newValue
+        }
+    }
+    private var stored: [Conversation] = []
+    private var isQuiet = false
+    /// The running answer has new words for `LiveWords`.
+    let wordsGrew = PassthroughSubject<Void, Never>()
+    /// New thinking is not on screen yet (`thought`).
+    private var thinkingRedraw: Task<Void, Never>?
     @Published var currentID: String?
     private struct SavedDraft {
         var input: ShareComposer
@@ -923,9 +941,14 @@ final class ChatModel: ObservableObject {
         if writing != isWriting { isWriting = writing }
         switch event {
         case .textDelta(let delta):
-            updateLast(in: id) { $0.text += delta }
+            quietly { updateLast(in: id) { $0.text += delta } }
+            wordsGrew.send()
         case .thinkingDelta(let delta):
-            updateLast(in: id) { $0.thinking = ($0.thinking ?? "") + delta }
+            let starts = conversations.first(where: { $0.id == id })?.messages.last?.thinking == nil
+            if starts { updateLast(in: id) { $0.thinking = delta } } else {
+                quietly { updateLast(in: id) { $0.thinking = ($0.thinking ?? "") + delta } }
+                thought()
+            }
         case .toolStarted(let call, let name, let arguments, let parent):
             // A script's own calls stay inside its one step ("Working through the list"); what they read still counts.
             if parent == nil {
@@ -1073,6 +1096,9 @@ final class ChatModel: ObservableObject {
         lastCompletedPDF = nil
     }
 
+    /// Checks only: the running sample answer is over.
+    func showEndForCheck() { end() }
+
     // MARK: Storage
 
     /// A new, empty conversation at the top of the list, shown.
@@ -1092,6 +1118,22 @@ final class ChatModel: ObservableObject {
         guard let index = conversations.firstIndex(where: { $0.id == id }),
               let message = conversations[index].messages.firstIndex(where: { $0.id == messageID }) else { return }
         change(&conversations[index].messages[message])
+    }
+
+    private func quietly(_ change: () -> Void) {
+        isQuiet = true
+        change()
+        isQuiet = false
+    }
+
+    /// Thinking comes in as fast as words but is read, if at all, line by line: the window follows four times a second.
+    private func thought() {
+        guard thinkingRedraw == nil else { return }
+        thinkingRedraw = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(250))
+            self?.thinkingRedraw = nil
+            self?.objectWillChange.send()
+        }
     }
 
     private func updateLast(in id: String, _ change: (inout ChatMessage) -> Void) {

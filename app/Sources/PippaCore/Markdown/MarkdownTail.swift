@@ -25,12 +25,12 @@ enum MarkdownTail {
             return (max(words(text, from: start, wanted: wanted, end: end, complete: complete), min(due, end)), false)
         }
         if content < end, text[content] == UInt8(ascii: "|") {
-            // The line under a table's head, then its cells one by one.
+            // The line under a table's head, then rows; a row that takes its time shows cell by cell.
             if text[content..<end].allSatisfy({ "|-: ".utf8.contains($0) }) { return complete ? (end, true) : (start, true) }
             if complete, wanted >= end { return (end, false) }
             func bar(_ range: Range<Int>) -> Int? { range.first { text[$0] == UInt8(ascii: "|") && text[$0 - 1] != UInt8(ascii: "\\") } }
             var cell = content + 1, cut = start
-            while let next = bar(cell..<end), next < max(wanted, due) { cell = next + 1; cut = cell }
+            while let next = bar(cell..<end), next < due { cell = next + 1; cut = cell }
             // A long cell shows its beginning rather than nothing.
             guard due > cell else { return (cut, false) }
             let inner = inline(text, cut: min(due, end), body: cell, end: bar(cell..<end) ?? end, due: due, complete: bar(cell..<end) != nil || complete)

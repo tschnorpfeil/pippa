@@ -71,7 +71,9 @@ enum Theme {
         static let arrive = Animation.spring(response: 0.32, dampingFraction: 0.86)
         static let leave = Animation.easeOut(duration: 0.14)
         /// Without overshoot, because text moves along.
-        static let move = Animation.spring(response: 0.32, dampingFraction: 1)
+        static let move = Animation.spring(response: moveDuration, dampingFraction: 1)
+        /// `move` for an animation the window server runs by itself (`CASpringAnimation`).
+        static let moveDuration = 0.32
         static let press = Animation.timingCurve(0.24, 1, 0.4, 1, duration: 0.125)
         static let stream = Animation.easeOut(duration: 0.2)
         static let message = Animation.spring(response: 0.42, dampingFraction: 0.82)

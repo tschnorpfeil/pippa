@@ -73,31 +73,6 @@ struct CardRowButton<Label: View>: View {
     }
 }
 
-/// A crisp 2/3-arc spinner that stays visible in static snapshots and rotates smoothly in live mode.
-struct SpinRing: View {
-    var size: CGFloat = 12
-    var lineWidth: CGFloat = 1.6
-    var color: Color = Theme.accent
-    private let spinningState = State(initialValue: false)
-
-    var body: some View {
-        ZStack {
-            Circle().stroke(color.opacity(0.22), lineWidth: lineWidth)
-            Circle().trim(from: 0, to: 0.68)
-                .stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
-                // Only the rotation repeats. `withAnimation` here would also catch whatever else changes in the same
-                // update: the open island's title and row then swung between two places for good.
-                .animation(spinningState.wrappedValue ? Theme.Curve.spin : nil) {
-                    $0.rotationEffect(.degrees(spinningState.wrappedValue ? 270 : -90))
-                }
-        }
-        .frame(width: size, height: size)
-        .onAppear {
-            if !Theme.reduceMotion { spinningState.wrappedValue = true }
-        }
-    }
-}
-
 /// The chat's button: a capsule of one height and one font ("Open Reminders", "Try Again", "Allow"). Secondary is a
 /// quiet fill, like the island's capsules; `primary` (one per decision: Allow, setup's main action) is the accent with white text.
 /// Drawn by hand so it stays crisp in dark mode and unfocused windows instead of macOS's flat inactive grey.

@@ -102,7 +102,7 @@ struct WorkView: View {
             if live {
                 ZStack {
                     if writing && !showsStarting && message.steps.allSatisfy(\.done) {
-                        Scribble(size: 16, color: Theme.accent).transition(.opacity)
+                        Scribble(size: 16, color: Theme.accent, moves: false).transition(.opacity)
                     } else {
                         PippaMark(size: 16, state: .arbeitet).transition(.opacity)
                     }
@@ -111,7 +111,7 @@ struct WorkView: View {
                 .animation(Theme.quick, value: writing)
                 Text(nowLabel).foregroundStyle(Theme.ink2).lineLimit(1).truncationMode(.middle)
                     .help(nowLabel)
-                    .shimmers(waiting == nil)
+                    .shimmers(waiting == nil && !writing)
                     .contentTransition(.opacity)
                     .animation(Theme.quick, value: nowLabel)
                 if let started, waiting == nil {
@@ -119,8 +119,6 @@ struct WorkView: View {
                         let seconds = Int(context.date.timeIntervalSince(started))
                         if seconds >= 4 {
                             Text(T("%lld s", table: "App", seconds)).monospacedDigit().foregroundStyle(Theme.ink3)
-                                .contentTransition(.numericText(countsDown: false))
-                                .animation(Theme.quick, value: seconds)
                         }
                     }
                 }
@@ -221,7 +219,7 @@ struct WorkView: View {
 }
 
 /// Seconds since `since` ("8 s", "1 min 5 s"), ticking once a second; nothing in the first second, so quick steps stay
-/// quiet. The caller sets font and colour.
+/// quiet. The digits change without rolling: that drew the window sixty times a second. The caller sets font and colour.
 struct ElapsedSeconds: View {
     var since: Date
 
@@ -231,8 +229,6 @@ struct ElapsedSeconds: View {
             if seconds >= 1 {
                 Text(WorkView.time(seconds))
                     .monospacedDigit()
-                    .contentTransition(.numericText(countsDown: false))
-                    .animation(Theme.stream, value: Int(seconds))
             }
         }
         .fixedSize()
