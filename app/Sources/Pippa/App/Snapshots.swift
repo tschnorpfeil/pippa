@@ -62,6 +62,7 @@ enum Snapshots {
         .artifacts,
         .browser,
         .composer,
+        .computer,
         .files,
         .keyboard,
         .panel,

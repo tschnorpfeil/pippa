@@ -40,6 +40,7 @@ enum StepLabel {
         case "browse":
             let site = value("action") == "open" ? host(of: value("url")) : ""
             return site.isEmpty ? T("Browsing a web page", table: "App") : T("Browsing %@", table: "App", site)
+        case "app_use": return AppUseWords.step(args, app: AppUseSession.shared.appName)
         case "remember": return T("Remembering", table: "App")
         case "ask": return T("Asking you", table: "App")
         case "calendar_read": return T("Reading Calendar", table: "App")

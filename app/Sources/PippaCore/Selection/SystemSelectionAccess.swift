@@ -52,7 +52,12 @@ public struct SystemSelectionAccess: SelectionAccess {
 
     public func length(of element: SelectionHandle) -> Int? { Self.element(element)?.value(kAXNumberOfCharactersAttribute) as? Int }
 
-    public func selectedText(in element: SelectionHandle) -> String? { Self.element(element)?.value(kAXSelectedTextAttribute) as? String }
+    /// A web page has no numbered places, only markers. So its text can be read, and Replace is not offered there.
+    public func selectedText(in element: SelectionHandle) -> String? {
+        guard let element = Self.element(element) else { return nil }
+        return (element.value(kAXSelectedTextAttribute)
+            ?? element.value("AXSelectedTextMarkerRange").flatMap { element.value("AXStringForTextMarkerRange", for: $0) }) as? String
+    }
 
     public func text(in range: NSRange, of element: SelectionHandle) -> String? {
         Self.element(element)?.value(kAXStringForRangeParameterizedAttribute, for: range) as? String
@@ -148,7 +153,10 @@ private extension AXUIElement {
 
     func value(_ attribute: String, for range: NSRange) -> CFTypeRef? {
         var range = CFRange(location: range.location, length: range.length)
-        guard let parameter = AXValueCreate(.cfRange, &range) else { return nil }
+        return AXValueCreate(.cfRange, &range).flatMap { value(attribute, for: $0) }
+    }
+
+    func value(_ attribute: String, for parameter: CFTypeRef) -> CFTypeRef? {
         AXUIElementSetMessagingTimeout(self, SystemSelectionAccess.timeout)
         var value: CFTypeRef?
         return AXUIElementCopyParameterizedAttributeValue(self, attribute as CFString, parameter, &value) == .success ? value : nil

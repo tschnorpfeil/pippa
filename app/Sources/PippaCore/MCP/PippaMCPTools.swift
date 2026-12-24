@@ -29,6 +29,10 @@ public struct PippaMCPTools: Sendable {
     let host: PippaMCPHost
     public init(host: PippaMCPHost) { self.host = host }
 
+    /// `app_use` exists only while the person's switch is on, and never for a restricted online AI or a routine. It is
+    /// not in `toolNames`: those are the tools every session has.
+    var listsAppUse: Bool { host.appUse != nil && host.egress == nil && !host.readOnly }
+
     /// Pippa reads the app in front itself when the question means it (`FrontQuestion`): the same `front_read` as Pi's
     /// call, with the same permission steps and read receipt; the result goes into the message (PiRPCChat+Shown.swift).
     public func readFront() async -> PippaMCPToolResult { await call("front_read", ToolInput("front_read", [:]), context: captureRequest()) }
@@ -103,18 +107,19 @@ public struct PippaMCPTools: Sendable {
             let ownTools = host.readOnly
                 ? Self.toolList().filter { PippaActionClasses.of($0["name"] as? String ?? "") == .read }
                 : Self.toolList()
+            let appTools = listsAppUse ? PippaMCPAppUseTool.toolList() : []
             let extraTools = host.extraTools.filter { !Self.toolNames.contains($0.name) && (!host.readOnly || $0.actionClass == .read) }
-            let tools = ownTools + extraTools.map { extra in
+            let tools = ownTools + appTools + extraTools.map { extra in
                 ["name": extra.name, "title": extra.name, "description": "Check only.",
                  "inputSchema": ["type": "object", "properties": [String: Any]()],
-                 "annotations": (extra.actionClass?.annotations ?? [:]).merging(["title": extra.name]) { a, _ in a }] as [String: Any]
+                 "annotations": extra.actionClass?.annotations ?? [:]] as [String: Any]
             }
             return Self.result(id: id, ["tools": tools])
         case "tools/call":
             guard let name = params["name"] as? String else { return Self.error(id: id, code: -32602, message: "Unknown tool") }
             // Pippa's own tools first: a host tool never replaces one.
             let extra = Self.toolNames.contains(name) ? nil : host.extraTools.first { $0.name == name }
-            guard Self.toolNames.contains(name) || extra != nil else {
+            guard Self.toolNames.contains(name) || extra != nil || (listsAppUse && name == PippaMCPAppUseTool.name) else {
                 return Self.error(id: id, code: -32602, message: "Unknown tool")
             }
             // A background routine only reads: refused before the class gate and before any body, `mail_send` included.
@@ -221,6 +226,12 @@ public struct PippaMCPTools: Sendable {
             }
             if name == PippaMCPBrowserTool.name {
                 let outcome = await browse(arguments, context: context)
+                return Self.toolResult(id: id, outcome.text, isError: outcome.isError)
+            }
+            if name == PippaMCPAppUseTool.name {
+                var (outcome, note) = await PippaMCPAppUseTool(host: host, context: context).call(arguments)
+                note.turnID = context.turn?.id
+                host.onRead?(note)
                 return Self.toolResult(id: id, outcome.text, isError: outcome.isError)
             }
             if PippaMCPWriteTools.names.contains(name) {

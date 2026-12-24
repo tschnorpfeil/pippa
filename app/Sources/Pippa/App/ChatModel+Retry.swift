@@ -88,7 +88,7 @@ extension ChatModel {
               after <= now else { return }
         let settings = SettingsModel.shared.inferenceSettings
         let destination = ShareDestination.active(settings)
-        let scope = PiSession.typedScope(settings, destination)
+        let scope = destination == nil ? Self.localScope : PiSession.typedScope(settings, destination)
         // Another AI, account or Mac access since the answer stopped: its session is not reachable from here. Continue
         // goes, and the answer offers Try Again like any other failed one.
         if scope == nil || conversations[index].messages[last].resumeScope != scope {
@@ -97,7 +97,8 @@ extension ChatModel {
             return
         }
         guard Self.resumable(conversations[index].messages, now: now, scope: scope) else { return }
-        let outgoing: PiSession.Outgoing = settings.isRestrictedOnline(destination) ? .typed(Self.resumePrompt) : .local(Self.resumePrompt)
+        let prompt = conversations[index].messages[last].stepLimit == nil ? Self.resumePrompt : Self.stepResumePrompt
+        let outgoing: PiSession.Outgoing = settings.isRestrictedOnline(destination) ? .typed(prompt) : .local(prompt)
         conversations[index].messages[last].resumeAfter = nil
         conversations[index].messages[last].resumeScope = nil
         if currentID != id { select(id) }

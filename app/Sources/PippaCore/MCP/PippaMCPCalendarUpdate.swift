@@ -15,7 +15,7 @@ extension PippaMCPWriteTools {
         func tool(_ name: String, _ title: String, _ description: String, _ properties: [String: Any], required: [String]) -> [String: Any] {
             ["name": name, "title": title, "description": description,
              "inputSchema": ["type": "object", "properties": properties, "required": required],
-             "annotations": PippaActionClass.undoable.annotations.merging(["title": title]) { a, _ in a }]
+             "annotations": PippaActionClasses.annotations(name)]
         }
         let text: [String: Any] = ["type": "string"], flag: [String: Any] = ["type": "boolean"]
         return [

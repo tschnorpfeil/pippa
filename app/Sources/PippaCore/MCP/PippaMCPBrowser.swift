@@ -28,7 +28,7 @@ import Foundation
 // They end with the answer, on Stop and Take Over, when the person uses the page, and when the page leaves that site, also for
 // a moment. They are given on the card only (`PippaMCPHost.confirmBrowserClicks`), never by an argument, a page or a setting.
 //
-// 1. "Allow clicks on this site for this answer", on a card for a click that is known to show something only. A page is a
+// 1. "Allow Clicks on This Site for This Answer", on a card for a click that is known to show something only. A page is a
 // stranger. Its words and its structure are what it says about itself, so neither is proof. Three things carry the yes instead:
 // - An allow list by structure (`BrowserClickRules.covered`), for honest pages. A link leads where its address says, so Pippa
 //   loads that address and gives the page no click. A tab, a menu, a disclosure and the button of another page of a list say in
@@ -281,7 +281,7 @@ public final class PippaMCPBrowserApprovals: @unchecked Sendable {
     /// The last step that asked nobody. What the page wants from now on, it wants because of this one.
     private var coveredStep = ""
 
-    /// "Allow clicks on this site for this answer", for the page `conversation` shows now.
+    /// "Allow Clicks on This Site for This Answer", for the page `conversation` shows now.
     /// `everything`: "Allow on … for This Answer" (`BrowserClickRules.frees`).
     public func allowClicks(on page: URL, conversation: String?, turn: UUID?, everything: Bool = false) {
         guard let turn, let origin = BrowserClickRules.origin(page) else { return }
@@ -356,7 +356,7 @@ public struct PippaMCPBrowserTool: Sendable {
                     "fields": ["type": "array", "maxItems": maxFormFields, "items": ["type": "object"]], "submit": ref,
                     "from": ["type": "integer", "minimum": 0],
                   ]],
-                  "annotations": PippaActionClasses.annotations(name, title: "Browser")]]
+                  "annotations": PippaActionClasses.annotations(name)]]
     }
 
     // MARK: Addresses
@@ -1033,8 +1033,8 @@ public struct PippaMCPBrowserTool: Sendable {
     private func confirm(_ action: String, _ title: String, _ message: String, _ longer: Longer?, on page: String) async -> (refusal: PippaMCPToolResult?, longer: Longer?) {
         guard let longer, let ask = host.confirmBrowserClicks else { return (await confirm(action, title, message), nil) }
         let words = longer == .clicks
-            ? (L("Allowing clicks on this site covers links, tabs, menus, further pages and refusing cookies. Everything else still asks.", table: "Tools"), L("Allow clicks on this site for this answer", table: "Tools"))
-            : (L("For this answer: Pippa clicks and types here without asking, and the page may load and send. Forms, buying, booking, deleting and signing out still ask.", table: "Tools"), L("Allow on %@ for This Answer", table: "Tools", page))
+            ? (L("Allowing clicks on this site covers links, tabs, menus, further pages and refusing cookies. Everything else still asks.", table: "Tools"), L("Allow Clicks on This Site for This Answer", table: "Tools"))
+            : (L("If you allow it for this answer, Pippa clicks and types here without asking, and the page may load and send. Forms, buying, booking, deleting and signing out still ask.", table: "Tools"), L("Allow on %@ for This Answer", table: "Tools", page))
         switch await ask(action, title, message + "\n" + words.0, words.1) {
         case .once: return (nil, nil)
         case .forThisAnswer: return (nil, longer)

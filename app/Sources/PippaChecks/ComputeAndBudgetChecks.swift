@@ -213,11 +213,14 @@ func runComputeAndBudgetChecks() async {
     // multi-tab arguments). Raise this ceiling only with a measured reason; shorten descriptions first.
     // Measured 2026-12-24 for `save_document` (finished PDF, Word, RTF, CSV, Excel): 465 bytes on its own, 9,790 → 10,255
     // for the whole list. Its description is already one line; format and table come from `name` and `content`.
+    // Then each tool's title still stood there twice and each one said that it is not idempotent, which is the default:
+    // without both, `app_use` fits in while it is switched on.
     let toolListCeiling = 10_300
-    check("Prompt budget: PippaMCPTools.toolList() stays under \(toolListCeiling) bytes of JSON") {
+    check("Prompt budget: PippaMCPTools.toolList() stays under \(toolListCeiling) bytes of JSON, also with app_use switched on") {
         let bytes = (try? JSONSerialization.data(withJSONObject: PippaMCPTools.toolList(), options: [.sortedKeys]))?.count ?? .max
+        let withApps = (try? JSONSerialization.data(withJSONObject: PippaMCPTools.toolList() + PippaMCPAppUseTool.toolList(), options: [.sortedKeys]))?.count ?? .max
         let own = (try? JSONSerialization.data(withJSONObject: PippaMCPComputeTool.toolList(), options: [.sortedKeys]))?.count ?? .max
-        print("  tool list: \(bytes) bytes (ceiling \(toolListCeiling), headroom \(toolListCeiling - bytes)); compute alone: \(own) bytes; save_document: \((try? JSONSerialization.data(withJSONObject: PippaMCPSaveDocument.toolList(), options: [.sortedKeys]))?.count ?? 0) bytes")
-        return bytes < toolListCeiling
+        print("  tool list: \(bytes) bytes, with app_use \(withApps) (ceiling \(toolListCeiling), headroom \(toolListCeiling - bytes)); compute alone: \(own) bytes; save_document: \((try? JSONSerialization.data(withJSONObject: PippaMCPSaveDocument.toolList(), options: [.sortedKeys]))?.count ?? 0) bytes")
+        return bytes < toolListCeiling && withApps < toolListCeiling
     }
 }

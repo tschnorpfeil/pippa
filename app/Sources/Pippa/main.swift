@@ -88,10 +88,10 @@ if CommandLine.arguments.dropFirst().contains("--check-approvals") {
         let artifacts = await ArtifactChecks.run()
         let store = ConversationStoreChecks.run(), routes = SharingRouteChecks.run(), retry = AnswerRetryChecks.run()
         let panel = await SidePanelChecks.run(), keyboard = await KeyboardChecks.run(), answers = await AnswerChecks.run(), island = await IslandFlowChecks.run()
-        let browser = await BrowserChecks.run()
+        let browser = await BrowserChecks.run(), apps = await AppUseUIChecks.run()
         // Last: it leaves calm notices in their picture mode.
         let today = await TodayPageChecks.run()
-        exit(max(approvals, store, routes, admission, retry, artifacts, panel, keyboard, answers, island, browser, today))
+        exit(max(approvals, store, routes, admission, retry, artifacts, panel, keyboard, answers, island, browser, today, apps))
     }
     app.run()
 }

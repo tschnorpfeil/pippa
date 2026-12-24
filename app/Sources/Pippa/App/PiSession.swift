@@ -520,7 +520,7 @@ final class PiSession {
         // An existing session must start in the folder it was created in, or Pi doesn't find it.
         let cwd = PiSessionFiles.pinnedWorkingDirectory(id: PippaPiLaunch.piSessionID(session), in: Self.sessionDirectory) ?? work
         var mcp: (endpoint: PippaPiLaunch.MCPEndpoint, extension: URL)
-        do { mcp = try await PippaMCPService.endpoint(extensions: extensions, egress: route.egress) }
+        do { mcp = try await PippaMCPService.endpoint(extensions: extensions, egress: route.egress, apps: route.capabilities.apps) }
         catch { throw Failure.nativeTools(String(describing: error)) }
         mcp.endpoint.exposure = route.mcpExposure
         let language = Bundle.module.preferredLocalizations.first ?? "en"
@@ -563,9 +563,9 @@ final class PiSession {
 
         /// The capabilities chosen in Settings → AI for this route become part of the key, so a change reaches the next
         /// question, also in an open conversation, while an answer that is running keeps its Pi.
-        func with(_ choice: OptionalCapabilities.Choice) -> Self {
+        func with(_ choice: OptionalCapabilities.Choice, apps: Bool = false) -> Self {
             var route = self
-            route.capabilities = PippaPiLaunch.Capabilities(web: choice.web, memory: choice.memory)
+            route.capabilities = PippaPiLaunch.Capabilities(web: choice.web, memory: choice.memory, apps: apps)
             route.key += "|" + route.capabilities.key
             return route
         }
@@ -576,12 +576,12 @@ final class PiSession {
         /// this Mac with these choices, in a session of its own (`ShareDestination.macAccessTag`). Pippa's approvals and
         /// macOS permissions still apply.
         func online(_ destination: ShareDestination, _ choice: OptionalCapabilities.Choice, rules: SourceSharing,
-                    scope: String? = nil, macAccess: OptionalCapabilities.Choice? = nil) -> Self {
+                    scope: String? = nil, macAccess: OptionalCapabilities.Choice? = nil, apps: Bool = false) -> Self {
             var route = self
             route.destination = destination
             if let macAccess, destination.isVerified {
                 route.sessionScope = destination.macAccessTag
-                route.capabilities = PippaPiLaunch.Capabilities(web: macAccess.web, memory: macAccess.memory)
+                route.capabilities = PippaPiLaunch.Capabilities(web: macAccess.web, memory: macAccess.memory, apps: apps)
             } else {
                 let egress = PippaMCPEgress(rules: rules, web: choice.web)
                 route.egress = egress
@@ -656,12 +656,12 @@ final class PiSession {
             let destination = ShareDestination(model, identity: identity)
             return LaunchRoute(key: prefix + "pi|" + model.providerID + "|" + model.modelID + "|" + destination.recipient,
                                piModel: model, handoff: handoff)
-                .online(destination, choice, rules: settings.sharing, scope: scope(destination), macAccess: macAccess(destination))
+                .online(destination, choice, rules: settings.sharing, scope: scope(destination), macAccess: macAccess(destination), apps: settings.appUse)
         }
         guard let connection else {
             await removeOnlineProvider(from: modelsJSON)
             return LaunchRoute(key: "local|" + (try Self.installTarget(ProcessInfo.processInfo.environment)).model)
-                .with(settings.capabilities.local)
+                .with(settings.capabilities.local, apps: settings.appUse)
         }
         let key = try await Task.detached { try ModelCredentialStore.read(connection.id) }.value ?? ""
         _ = try await Task.detached { try PiOnlineProvider.sync(connection, modelsJSON: modelsJSON) }.value
@@ -669,7 +669,7 @@ final class PiSession {
         let routeKey = [prefix + "online", connection.id.uuidString, connection.provider.rawValue, connection.endpoint.absoluteString,
                         connection.modelID, String(connection.contextWindow), destination.recipient].joined(separator: "|")
         return LaunchRoute(key: routeKey, online: (connection, key), handoff: handoff)
-            .online(destination, choice, rules: settings.sharing, scope: scope(destination), macAccess: macAccess(destination))
+            .online(destination, choice, rules: settings.sharing, scope: scope(destination), macAccess: macAccess(destination), apps: settings.appUse)
     }
 
     /// What the online AI gets with Mac access (issue #196), or `nil` for the limits: only the active recipient the person

@@ -149,16 +149,18 @@ public struct InferenceSettings: Codable, Sendable, Equatable {
     /// Settings → AI → "Allow Mac access" (issue #196): the one online AI the person allowed the same Mac tools as the AI
     /// on this Mac, as it was verified when they turned it on. Missing: none, also for settings saved before.
     public var macAccess: ShareDestination?
+    /// Settings → Permissions → "Let Pippa use other apps" (`app_use`). Missing: off.
+    public var appUse: Bool
     public init(policy: InferencePolicy = .localOnly, connection: ModelConnection? = nil, subscriptionModel: String? = nil,
                 piModel: PiModelSelection? = nil, capabilities: OptionalCapabilities = OptionalCapabilities(),
                 sharing: SourceSharing = SourceSharing(), handoffModel: PiModelSelection? = nil, handoffConnection: UUID? = nil,
-                macAccess: ShareDestination? = nil) {
+                macAccess: ShareDestination? = nil, appUse: Bool = false) {
         self.policy = policy; self.connection = connection; self.subscriptionModel = subscriptionModel
         self.piModel = piModel; self.capabilities = capabilities; self.sharing = sharing; self.handoffModel = handoffModel
-        self.handoffConnection = handoffConnection; self.macAccess = macAccess
+        self.handoffConnection = handoffConnection; self.macAccess = macAccess; self.appUse = appUse
     }
     enum CodingKeys: String, CodingKey {
-        case policy, connection, subscriptionModel, piModel, capabilities, sharing, handoffModel, handoffConnection, macAccess
+        case policy, connection, subscriptionModel, piModel, capabilities, sharing, handoffModel, handoffConnection, macAccess, appUse
     }
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -171,6 +173,7 @@ public struct InferenceSettings: Codable, Sendable, Equatable {
         handoffModel = try values.decodeIfPresent(PiModelSelection.self, forKey: .handoffModel)
         handoffConnection = try values.decodeIfPresent(UUID.self, forKey: .handoffConnection)
         macAccess = try values.decodeIfPresent(ShareDestination.self, forKey: .macAccess)
+        appUse = try values.decodeIfPresent(Bool.self, forKey: .appUse) ?? false
     }
 
     /// Whether `destination` has the person's Mac access: only a verified recipient, and only while its configuration,

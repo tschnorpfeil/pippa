@@ -34,7 +34,7 @@ func runMCPActionClassChecks() async {
             guard let name = tool["name"] as? String, let c = PippaActionClasses.of(name) else { return false }
             let a = tool["annotations"] as? [String: Any] ?? [:], e = expected(c)
             let ok = a["readOnlyHint"] as? Bool == e.readOnly && a["destructiveHint"] as? Bool == e.destructive
-                && a["openWorldHint"] as? Bool == e.openWorld && a["title"] as? String == tool["title"] as? String
+                && a["openWorldHint"] as? Bool == e.openWorld && a["title"] == nil && tool["title"] is String
             if !ok { print("  \(name): \(a)") }
             return ok
         }

@@ -85,6 +85,16 @@ final class SettingsModel: ObservableObject {
         inferenceSettings = settings
     }
 
+    /// "Let Pippa use other apps". On: the next question starts a Pi with `app_use`. Off: also the running answer stops
+    /// using apps (`PippaMCPHost.appUseAllowed` reads the saved choice before every step).
+    func saveAppUse(_ on: Bool) throws {
+        var settings = inferenceSettings
+        settings.appUse = on
+        try settings.save(to: PiSession.settingsDirectory)
+        inferenceSettings = settings
+        if !on { AppUsePresenter.shared.end() }
+    }
+
     /// Snapshots only: sets in-memory inference settings without writing to disk.
     func showForSnapshot(_ settings: InferenceSettings, destination: ShareDestination? = nil) {
         lookup?.cancel()

@@ -39,7 +39,7 @@ func runMCPBrowserStepChecks() async {
             }
             if offers {
                 host.confirmBrowserClicks = { [cards, site, all, yes, whileAsking] action, title, message, standing in
-                    let isForClicks = standing == L("Allow clicks on this site for this answer", table: "Tools")
+                    let isForClicks = standing == L("Allow Clicks on This Site for This Answer", table: "Tools")
                     cards.mutate { $0.append((isForClicks ? "site" : action, title, message + "|" + standing)) }; whileAsking.value?()
                     return isForClicks ? site.value : all.value ?? (yes.value ? .once : .no)
                 }
@@ -79,7 +79,7 @@ func runMCPBrowserStepChecks() async {
         let second = await w.browse(["action": "click", "ref": "@e1"])
         let card = w.cards.value.last
         return first.json["done"] as? Bool == true && second.json["done"] as? Bool == true && w.asked == ["open", "site"]
-            && card?.message.hasSuffix(L("Allow clicks on this site for this answer", table: "Tools")) == true && card?.message.contains("example.org") == true
+            && card?.message.hasSuffix(L("Allow Clicks on This Site for This Answer", table: "Tools")) == true && card?.message.contains("example.org") == true
             && w.browser.actions.suffix(2).first == .click(ref: "@e1", snapshotId: "s1") && w.browser.actions.last == .held(.click(ref: "@e1", snapshotId: "s2"))
     }
 
@@ -367,7 +367,7 @@ func runMCPBrowserStepChecks() async {
         _ = await w.browse(["action": "scroll"])
         _ = await w.browse(["action": "wait"])
         let rows = try await journal.runActions(run: w.turn.id)
-        return rows.map(\.object.kind) == ["browser.click", "browser.click"] && rows.allSatisfy { $0.state == .done && !$0.label.contains(L("Allow clicks on this site for this answer", table: "Tools")) }
+        return rows.map(\.object.kind) == ["browser.click", "browser.click"] && rows.allSatisfy { $0.state == .done && !$0.label.contains(L("Allow Clicks on This Site for This Answer", table: "Tools")) }
     }
 
     await checkAsync("MCP browse steps: the yes ends with the answer, on another site also for a moment, in another conversation, and never without an answer") {

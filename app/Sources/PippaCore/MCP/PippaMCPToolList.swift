@@ -10,7 +10,7 @@ extension PippaMCPTools {
             var schema: [String: Any] = ["type": "object", "properties": properties, "additionalProperties": false]
             if !required.isEmpty { schema["required"] = required }
             return ["name": name, "title": title, "description": description, "inputSchema": schema,
-                    "annotations": PippaActionClasses.annotations(name, title: title)]
+                    "annotations": PippaActionClasses.annotations(name)]
         }
         let string: [String: Any] = ["type": "string"], integer: [String: Any] = ["type": "integer"]
         // Closed enums already restrict their value types; repeating type adds no validation.

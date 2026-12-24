@@ -206,12 +206,13 @@ struct PermissionSettings: View {
             }
 
             SettingsSection(title: T("Voice & screen", table: "Settings"),
-                            footer: T("Pippa only uses your apps when you ask. Changes can be undone, and sending always asks first.", table: "Settings")) {
+                            footer: AppUseWords.permissionsFooter(on: settings.inferenceSettings.appUse)) {
                 ForEach(Array(MacPermission.voiceAndScreen.enumerated()), id: \.element) { index, permission in
                     if index > 0 { SettingsDivider() }
                     PermissionRow(permission: permission,
                                   access: effectiveAccess(for: permission),
                                   isRequesting: status.requesting.contains(permission),
+                                  appUse: settings.inferenceSettings.appUse,
                                   onAllow: { status.request(permission) })
                 }
                 if showsFocusRow {
@@ -226,6 +227,7 @@ struct PermissionSettings: View {
             }
 
             SelectionAppsSettings()
+            AppUseSettings(access: effectiveAccess(for: .accessibility), isRequesting: status.requesting.contains(.accessibility)) { status.request(.accessibility) }
 
             BrowserDataSettings()
         }
@@ -316,6 +318,8 @@ private struct PermissionRow: View {
     var permission: MacPermission
     var access: IntegrationAccess?
     var isRequesting: Bool
+    /// "Let Pippa use other apps": then Accessibility is for more than reading.
+    var appUse = false
     var onAllow: () -> Void
 
     var body: some View {
@@ -331,7 +335,7 @@ private struct PermissionRow: View {
                     Text(permission.name)
                         .font(Typo.callout)
                         .foregroundStyle(Theme.ink)
-                    Text(permission.why)
+                    Text(permission == .accessibility ? AppUseWords.accessibilityWhy(on: appUse) : permission.why)
                         .font(Typo.footnote)
                         .foregroundStyle(Theme.ink2)
                         .fixedSize(horizontal: false, vertical: true)

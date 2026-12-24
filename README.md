@@ -27,6 +27,7 @@ You can type, dictate or drop files on Pippa. She also:
 - rewrites, shortens or translates text you selected in another app, and replaces it when you press **Replace**;
 - shows tables you can sort, checklists you can tick and drafts you can correct, and saves answers as PDF or Word;
 - opens websites in her own browser, where you watch and can take over, and asks before she clicks or types;
+- fills in fields and clicks buttons in other Mac apps, if you turn that on, while you watch and can stop her;
 - fills your IBAN or address from the **Vault** into a website after your yes and Touch ID or your password;
 - shows your day on the start page, if you say yes, and prepares routines in **For You**;
 - opens anything with ⌘K, and takes `@` for things on your Mac and `/` for what she can do.

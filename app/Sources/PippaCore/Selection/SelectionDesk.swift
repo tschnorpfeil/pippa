@@ -163,7 +163,7 @@ public struct SelectionDesk: Sendable {
         }
         guard access.isAllowed else { return .needsAccess }
         guard !access.isSecureInput else { return .secret }
-        guard access.isRunning(app), let element = focused ?? access.focused(in: app), let field = access.field(element) else { return .nothing }
+        guard access.isRunning(app), let element = focused ?? keyboard(in: app), let field = access.field(element) else { return .nothing }
         // What it is comes first: a password's text is not even asked for.
         guard !SelectionRules.isSecret(field) else { return .secret }
         guard SelectionRules.roles.contains(field.role) else { return .nothing }
@@ -183,6 +183,15 @@ public struct SelectionDesk: Sendable {
         }
         return .text(SelectedText(app: app, element: element, text: text, range: range, placing: placing,
                                   isSingleLine: SelectionRules.singleLine.contains(field.role)))
+    }
+
+    /// A web page nobody asked about before answers only after a moment.
+    private func keyboard(in app: FrontApp) -> SelectionHandle? {
+        for look in 0..<4 {
+            if look > 0 { access.pause() }
+            if let element = access.focused(in: app) { return element }
+        }
+        return nil
     }
 
     /// Stands for a picture or a file inside text.

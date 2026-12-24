@@ -9,6 +9,7 @@
 //    session (what Continue sends) then answers, and its request still holds the first question.
 // 3. Stop during the wait (`abort_retry`, then `abort`, in one write as PiRPCClient sends them): Pi settles at once as stopped and
 //    sends nothing more to the provider.
+// 4. A rate limit in the middle of an answer with tool calls: Pi's loop starts again, Pippa's limit for the answer does not.
 import assert from "node:assert/strict";
 import { spawn, execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -26,7 +27,7 @@ const build = join(here, "../../.build");
 const QUESTION = "QUESTION-RETRY-4b1d";
 const LIMIT = { error: { message: "Rate limit reached for test on requests per min (RPM): Limit 3", type: "requests", code: "rate_limit_exceeded" } };
 
-/** A scripted provider: `script()` decides per request, 429 or an answer. */
+/** A scripted provider: `script()` decides per request: 429, an answer (200), or the name of a tool to call. */
 async function provider(script) {
 	const bodies = [];
 	const server = createServer((req, res) => {
@@ -34,7 +35,8 @@ async function provider(script) {
 		req.on("data", (chunk) => { text += chunk; });
 		req.on("end", () => {
 			bodies.push(JSON.parse(text));
-			if (script(bodies.length) === 429) {
+			const next = script(bodies.length);
+			if (next === 429) {
 				res.writeHead(429, { "Content-Type": "application/json" });
 				res.end(JSON.stringify(LIMIT));
 				return;
@@ -42,7 +44,10 @@ async function provider(script) {
 			res.writeHead(200, { "Content-Type": "text/event-stream" });
 			const chunk = (delta, finish_reason) => `data: ${JSON.stringify({ id: "fixture", object: "chat.completion.chunk", created: 0,
 				model: "test", choices: [{ index: 0, delta, finish_reason }] })}\n\n`;
-			res.write(chunk({ role: "assistant", content: "Fixture answer." }, "stop"));
+			// A tool's name: a call of it.
+			if (typeof next === "string") {
+				res.write(chunk({ role: "assistant", tool_calls: [{ index: 0, id: `call-${bodies.length}`, type: "function", function: { name: next, arguments: "{}" } }] }, "tool_calls"));
+			} else res.write(chunk({ role: "assistant", content: "Fixture answer." }, "stop"));
 			res.end("data: [DONE]\n\n");
 		});
 	});
@@ -140,6 +145,23 @@ test("real Pi: 429 every time — the tries run out, and a follow-up continues t
 		const answer = of(resumed, "message_end").map((event) => event.message).filter((message) => message.role === "assistant").at(-1);
 		assert.equal(answer.stopReason, "stop");
 		assert.ok(JSON.stringify(pi.bodies.at(-1)).includes(QUESTION), "the follow-up's request still holds the first question");
+	} finally { await pi.close(); }
+});
+
+test("real Pi: a retry after a rate limit is the same answer, so its calls go on counting; the next message starts afresh", { skip, timeout: 60_000 }, async () => {
+	// Every request asks for another tool, every seventh is refused: 20 calls, three stopped ones, and the answer ends.
+	let first = 0;
+	const pi = await onlinePi(short, (request) => request - first > 60 ? 200 : request % 7 === 0 ? 429 : `invented_${request}`);
+	try {
+		const run = async () => {
+			const events = await pi.prompt(QUESTION);
+			first = pi.bodies.length;
+			return { calls: of(events, "tool_execution_end").length, retries: of(events, "auto_retry_start").length, starts: of(events, "agent_start").length };
+		};
+		const one = await run(), two = await run();
+		assert.equal(one.calls, 23);
+		assert.ok(one.retries >= 3 && one.starts > one.retries, `Pi started its loop again after each limit: ${JSON.stringify(one)}`);
+		assert.equal(two.calls, 23, "a new message has its own budget");
 	} finally { await pi.close(); }
 });
 

@@ -133,7 +133,7 @@ public struct PippaMCPTurnTools: Sendable {
         func tool(_ name: String, _ title: String, _ description: String, _ properties: [String: Any], required: [String]) -> [String: Any] {
             ["name": name, "title": title, "description": description,
              "inputSchema": ["type": "object", "properties": properties, "required": required],
-             "annotations": PippaActionClasses.annotations(name, title: title)]
+             "annotations": PippaActionClasses.annotations(name)]
         }
         let string: [String: Any] = ["type": "string"]
         return [

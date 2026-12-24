@@ -186,9 +186,13 @@ struct RunReceiptRow: View {
     var undoing = false
     /// `nil`: no Undo here (while the answer is still running).
     var undo: (() -> Void)? = nil
-    private var attention: Bool { summary.unclear > 0 || summary.failed > 0 || summary.left > 0 }
-    private var symbol: String { summary.undoFinished ? "arrow.uturn.backward" : attention ? "exclamationmark.triangle" : "checkmark.seal" }
-    private var tint: Color { attention ? Theme.need : summary.undoFinished ? Theme.ink2 : Theme.ok }
+    private var attention: Bool { summary.unclear > 0 || summary.failed > 0 || summary.left > 0 || summary.appUnclear != nil }
+    /// Only steps in other apps: nothing was read back, so no seal says so.
+    private var onlySteps: Bool { summary.changes == 0 && summary.appSteps != nil }
+    private var symbol: String {
+        summary.undoFinished ? "arrow.uturn.backward" : attention ? "exclamationmark.triangle" : onlySteps ? "cursorarrow.motionlines" : "checkmark.seal"
+    }
+    private var tint: Color { attention ? Theme.need : summary.undoFinished || onlySteps ? Theme.ink2 : Theme.ok }
 
     var body: some View {
         // Only rows Pippa can put back count; an answer without any shows no Undo.
@@ -205,7 +209,7 @@ struct RunReceiptRow: View {
                 .font(Typo.footnote.weight(.semibold))
                 .foregroundStyle(tint)
                 .frame(width: 28, height: 28)
-                .background(attention ? Theme.needTint : summary.undoFinished ? Theme.fill2 : Theme.okTint,
+                .background(attention ? Theme.needTint : summary.undoFinished || onlySteps ? Theme.fill2 : Theme.okTint,
                             in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
             labelText
                 .font(Typo.callout.weight(.semibold)).fontDesign(.rounded)
@@ -242,6 +246,8 @@ struct RunReceiptRow: View {
     }
 
     private static func parts(_ s: RunSummary) -> (primary: String, unclear: String?) {
+        // Steps in other apps are named apart: nothing says they were saved, and Undo does not reach them.
+        if let split = AppUseWords.receipt(s, others: parts) { return split }
         var undoParts: [String] = []
         if s.undoTried {
             if s.undone > 0 { undoParts.append(s.undone == 1 ? T("1 change undone", table: "App") : T("%lld changes undone", table: "App", s.undone)) }

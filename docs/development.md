@@ -66,7 +66,7 @@ the latest snapshot (up to 40,000 characters, 2,500 at a time). `wait` (for a te
 `scroll` change nothing and ask nothing; `press` sends one key of a short closed list. Steps return a compact page view
 (800 characters and 40 refs) that says what is new (`BrowserChange`), while `open`, `snapshot` and handoffs keep the full
 page. Two yeses last for the answer, each on one site; the reasoning is in the header of `PippaMCPBrowser.swift`.
-"Allow clicks on this site for this answer" covers an allow list judged by structure (`BrowserClickRules.covered`) and held
+"Allow Clicks on This Site for This Answer" covers an allow list judged by structure (`BrowserClickRules.covered`) and held
 by the app (`BrowserAction.held`): from such a click on the page can only read (`WKBrowserSession.hold`). Forms, windows,
 other sites and files are stopped, and a content rule blocks everything scripts load or send, by kind and not by method,
 because WebKit compares a rule's `request-method` with the page's own request. That ends when the page is left or with the
@@ -86,10 +86,34 @@ title), supports real child-window OAuth popups under the same URL and private-D
 open directly in Pippa's browser panel. A page opened before the first question goes with the conversation once that has a
 name (`renameConversation`), as it stands.
 
+**Other apps (`app_use`).** Off by default (`InferenceSettings.appUse`). The app sets `PippaMCPHost.appUse` only for a Pi
+whose route may use Mac tools; without it the tool is neither listed nor known. `PippaPiLaunch.Capabilities.apps`,
+`PIPPA_APP_USE` and `requiredTools` in `pippa-mcp.ts` follow the same switch, so readiness fails if they disagree. The
+rules are pure code in `app/Sources/PippaCore/ComputerUse/`: `AppUseWalk` (the bounded element list), `AppUseRules` (what
+a yes for the answer covers, everything else asks), `AppUseRules+Apps` (apps she never uses, by bundle ID and by what the
+bundle declares), `AppUseSession` (refs and what was allowed in this answer). The yes for the answer is an allow list
+(`AppUseRules.covers`). Menu commands are told by the action behind them (`AXIdentifier`, such as `copy:`), never by their
+title, and `AppUseSession.undos` counts how often Undo may run without a card. Tabs and disclosure triangles with a word
+from the word list ask too; elsewhere that list only makes the warning on a card stronger. Only `SystemAppOperator` talks to macOS,
+behind `AppOperating`, and inside it only `Hand` acts: it asks right before every action whether Stop or a pause came in
+between. Checks use `DemoAppOperator`. The tool (`PippaMCPAppUse.swift`) compares app, window, element, row, value and menu
+item before the card and again after it. The Vault has no part in it: a placeholder in any argument is refused in
+`PippaMCPTools` before a card, and what a window shows doesn't pass its filter. `AppUsePresenter` draws the frame, keeps it on the window and watches
+for the person's own events. An answer may use the tool 60 times (`APP_CALLS` in `pippa-assist.ts`), counted apart from the
+other tools; then the chat says so and offers **Continue**. Limits and loop brake reset on `before_agent_start`, once per
+message of the person: Pi sends `agent_start` again inside one answer after a rate limit or a compaction. The declaration costs
+610 bytes and only while the switch is on. A `tell` names at most the app; what the app wrote stands on a card between
+quotation marks (`AppUseText.cited`).
+
+`scripts/check-app-use.sh` proves the guards in a real window, in a test app of its own (`scripts/app-use-test/`). It needs an
+unlocked screen and hands off the keyboard: [check-app-use.md](check-app-use.md). `PippaChecks` runs the same guards
+against an invented twin; `PIPPA_APP_USE_CHECKS=1` runs the `app_use` checks alone.
+
 **Run journal.** `app/Sources/PippaCore/RunJournal.swift` writes one row per action into `journal.sqlite` before the
 action starts, as `dispatched`, and after it reads the object back from its source (a mail by Message-ID in the target
 mailbox, an event or reminder by its EventKit identifier, a file by path and identity) to mark it `done` or `unclear`.
-Rows exist for MCP writes, Pi-side file changes, card-confirmed tools, acting browse steps and online shell commands.
+Rows exist for MCP writes, Pi-side file changes, card-confirmed tools, acting browse steps, online shell commands and
+steps in other apps (`app.press` and so on, without Undo and without the typed text).
 Web searches, pages read and `remember` are not journaled. A row still `dispatched` at the next start was interrupted:
 the receipt shows it as "unclear, please check" and nothing repeats it. The receipt under an answer comes from these
 rows, with one Undo for the whole answer that walks the rows backwards and skips objects changed since. Rows are kept

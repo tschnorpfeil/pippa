@@ -59,6 +59,8 @@ await focused("PIPPA_RELIABILITY_CHECKS", "Reliability") {
 }
 await focused("PIPPA_SEARCH_CHECKS", "Search") { await runSearchChecks() }
 await focused("PIPPA_CONTEXT_CHECKS", "Context") { runContextChecks(); await runPickedIDChecks() }
+if let bundle = ProcessInfo.processInfo.environment["PIPPA_APP_USE_REAL"] { exit(await runAppUseRealChecks(bundle)) }
+await focused("PIPPA_APP_USE_CHECKS", "App use") { await runAppUseChecks(); await runAppUseGuardChecks() }
 await focused("PIPPA_DURABLE_JOB_CHECKS", "Durable job") { await runDurableJobChecks() }
 await focused("PIPPA_FILE_PREPARATION_CHECKS", "File preparation") { await runFilePreparationChecks() }
 await focused("PIPPA_MCP_FILE_PREPARATION_CHECKS", "MCP file preparation") { await runMCPFilePreparationChecks() }
@@ -92,6 +94,8 @@ await focused("PIPPA_MCP_CHECKS", "MCP") {
     runMailScriptVariableChecks()
     await runMCPChecks()
     await runMCPBrowserChecks()
+    await runAppUseChecks()
+    await runAppUseGuardChecks()
     await runNativeReminderChecks()
     await runRunJournalChecks()
 }
@@ -515,6 +519,8 @@ await runFilesChecks()
 await runMCPAppleAppsChecks()
 await runMCPBrowserChecks()
 await runMCPBrowserStepChecks()
+await runAppUseChecks()
+await runAppUseGuardChecks()
 await runVaultChecks()
 await runNativeReminderChecks()
 await runRunJournalChecks()

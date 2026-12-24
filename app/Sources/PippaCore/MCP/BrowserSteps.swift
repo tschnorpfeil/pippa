@@ -101,7 +101,7 @@ extension PippaMCPBrowserTool {
     }
 }
 
-/// Which clicks "Allow clicks on this site for this answer" covers. The reasoning is in PippaMCPBrowser.swift.
+/// Which clicks "Allow Clicks on This Site for This Answer" covers. The reasoning is in PippaMCPBrowser.swift.
 enum BrowserClickRules {
     enum Way: Equatable {
         /// Load the link's own address; the page gets no click.

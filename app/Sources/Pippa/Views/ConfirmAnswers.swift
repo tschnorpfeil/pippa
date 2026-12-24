@@ -2,7 +2,7 @@ import PiRPC
 import SwiftUI
 
 extension Confirmations {
-    /// The third option of a `confirm`: a yes that lasts for the answer ("Allow clicks on this site for this answer").
+    /// The third option of a `confirm`: a yes that lasts for the answer ("Allow Clicks on This Site for This Answer").
     static func standingLabel(_ request: PiUIRequest) -> String? {
         request.method == "confirm" && request.options.count == 3 ? request.options[2] : nil
     }

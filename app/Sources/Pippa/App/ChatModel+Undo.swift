@@ -52,7 +52,8 @@ extension ChatModel {
             update(messageID, in: id) { message in
                 // No rows any more (pruned after 30 days): nothing left to undo.
                 message.run = summary ?? RunSummary(run: run.run, changes: run.changes, checked: run.checked, unclear: run.unclear,
-                                                    undone: run.undone, left: run.left, failed: run.failed)
+                                                    undone: run.undone, left: run.left, failed: run.failed,
+                                                    appSteps: run.appSteps, appUnclear: run.appUnclear)
                 Self.markUndone(&message.cards, outcomes: outcomes)
                 // The answer's own receipt rows say the same as the run receipt.
                 for index in message.receipts.indices where message.receipts[index].undo == nil {

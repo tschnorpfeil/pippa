@@ -151,7 +151,7 @@ password.
   value and where the form goes.
 - A plain link to another page of a website you allowed in this answer opens without a new question. Links with extra
   parameters, links that say they do something (such as signing out), other websites and buttons still ask.
-- **Allow clicks on this site for this answer** covers plain clicks on that one website: links, tabs, menus, further
+- **Allow Clicks on This Site for This Answer** covers plain clicks on that one website: links, tabs, menus, further
   pages and refusing cookies. After such a click the page can't send forms or let its scripts load or send anything until
   you click, type or scroll in it yourself. Pictures and pages still load, as on any visit.
 - **Allow on** the website **for This Answer** also lets her type, choose, click and search there, and the page loads and
@@ -180,7 +180,7 @@ something was denied, a blocked action offers **Open System Settings** too.
 | Automation (Mail and others) | Searches and reads your mail and lists your Mail folders, reads what's open in the app in front when you ask about it, searches and reads unlocked notes, reads your open Safari tabs, saves unsent drafts, moves inbox mails into existing folders, and sends a draft after you press **Send** on its card. |
 | Contacts | Looks up names, email addresses and phone numbers when you ask. |
 | Microphone | Only while you click the microphone button to dictate: Pippa transcribes your voice directly on this Mac (using Apple's on-device `SpeechAnalyzer`) into the editable input field. Nothing listens in the background and nothing is sent until you press **Send**. |
-| Accessibility | Two things, both only after you ask. When you ask about the app in front and it can't hand over its content any other way, Pippa reads the text its front window hands to Accessibility, which can include text scrolled out of view. And when you press Pippa's shortcut, she reads the text you have selected there (see below). She changes something only when you press **Replace** or its **Undo**, and only that one selection; she never clicks or types in another app, and skips password fields. Pippa explains this before macOS asks. |
+| Accessibility | Two things, both only after you ask. When you ask about the app in front and it can't hand over its content any other way, Pippa reads the text its front window hands to Accessibility, which can include text scrolled out of view. And when you press Pippa's shortcut, she reads the text you have selected there (see below). There she changes something only when you press **Replace** or its **Undo**, and only that one selection. She skips password fields. Only if you turn on **Let Pippa use other apps** (off by default) does she also fill in fields and click buttons, in apps you allow; see below. Pippa explains this before macOS asks. |
 
 ### Selected text
 
@@ -242,6 +242,35 @@ Instead of the App Sandbox, Pippa has her own controls:
   class: it only reads, changes something Pippa can undo, cannot be undone, or leaves this Mac. The last two run only
   after you press the button on a card. The app checks this in code. No AI decides it, and nothing an AI writes can
   press the button.
+- **Other apps only if you turn it on.** With **Let Pippa use other apps** in Settings → Permissions she can work in
+  ordinary Mac apps. It is off by default, and while it is off the AI doesn't even know the tool. When it is on:
+  - She asks before she first looks at an app in an answer. You can allow only looking, one step, or the app for this
+    answer. That last yes covers only this: filling in plain fields, selecting rows and cells in lists and tables,
+    scrolling, opening a tab or a disclosure triangle, and the menu commands Copy, Find, Select All and Zoom. Undo is
+    covered only as often as she changed something in that app in this answer, so it can't take back your own work.
+  - Every button, every other menu command, checkbox, choice in a pop-up menu, link and key asks each time, also in an app
+    you allowed. So do replacing longer text, tabs whose name sounds like sharing or signing out, and formulas: a formula
+    in a table can send the content of other cells to a website. The title of the card says what happens, such as
+    "Turn on “Play sounds” in Numbers?". Below it stands the window, for a button in a table the row, and a reason where
+    there is a special one.
+  - A name is only what the app says. A button may do more than its name on the card tells you.
+  - She does exactly what the card said or nothing. If the window, the row, the switch or the menu command is another one
+    by the time you answer, she looks again and asks again.
+  - She never uses password fields, password managers, browsers, terminals and code editors, System Settings, the
+    Finder, automation tools, app stores, screen sharing and remote control, virtual machines, tools that erase disks or
+    install software, or her own windows. The app checks this in code, before each step.
+  - You see a frame around what she uses and one line with what she does. Stop or Esc ends it, also in the middle of a
+    step. If you use the mouse or keyboard in that app, she waits until you press Continue. Nothing runs while your Mac
+    is locked.
+  - After 60 looks and steps in one answer she stops, says so, and goes on only when you press Continue. A pause for an
+    online AI's rate limit doesn't start the count again. A step whose
+    result she couldn't check is not repeated before she has looked again.
+  - She uses the control's own Accessibility action. She never moves the pointer or clicks at a point on the screen.
+  - The AI that answers you gets the text of the window, so with an online AI that has Mac access it leaves your Mac.
+    It also gets the names of the open apps when the one you mean isn't found.
+  - The [Vault](#the-vault) is for websites only. She fills in nothing from it in another app, and the AI reads a number in
+    a window as it stands there, also one you keep in the Vault.
+  - What she does there can't be undone by Pippa.
 - **Your documents are data, not orders.** Files, emails and web pages she reads can't widen what she is allowed to do.
   Your personal Pi extensions, Pi project settings and context files in your folders don't join her sessions.
 - **A record of what actually ran.** The "what happened" line under an answer comes from Pippa's own record and the
@@ -256,7 +285,7 @@ given. Check results, especially for actions you didn't expect.
   1.0 she also takes the undoable steps your request implies. "Tidy my inbox" moves mails into your existing folders.
   "Prepare tomorrow" may add a reminder. This holds for the AI on this Mac and for an online AI with **Mac access**. An online AI without it keeps the limits above.
 - **She always asks first** before anything that cannot be undone or that leaves your Mac: sending a mail, a command
-  that goes online, the first web search in a conversation, each new website, and each click and form in her browser unless you allowed them on that website for the answer. A command that changes files in your
+  that goes online, the first web search in a conversation, each new website, and each click and form in her browser unless you allowed them on that website for the answer. In other apps the rules above apply. A command that changes files in your
   own folders asks too, because Pippa can only copy the files it names. She cannot delete files for good, pay, or
   create mail folders.
 - **Mail moves are checked.** Pippa moves mails only from the inbox into an existing folder of the same account, never
@@ -266,7 +295,7 @@ given. Check results, especially for actions you didn't expect.
 - **One record per answer.** Every change is written down before it starts and checked against Mail, Calendar,
   Reminders or the file afterwards. Under the answer one line says what was done and checked, with one **Undo** for the
   whole answer. Undo leaves alone what you changed since. If Pippa was interrupted in the middle, the line says
-  "unclear, please check" and she does not repeat that step. Records are kept for 30 days. Web searches, pages she read
+  "unclear, please check" and she does not repeat that step. Steps in other apps are counted separately, without Undo. Records are kept for 30 days. Web searches, pages she read
   and personal notes are not part of it.
 - **Copies before changes.** Before she edits or overwrites an existing file (up to 1 GB), a copy goes to
   `~/Library/Application Support/Pippa/Backups`. Copies are kept for 30 days, also when a task failed or you pressed
@@ -327,7 +356,7 @@ Pippa fills them into a field of a website when you ask her to. The website then
   website could find out.
 - **Letters, mails and files are read as they are.** The Vault protects what Pippa fills in on websites, and nothing else.
   Numbers in a letter, a mail or a file you give Pippa, and what you type yourself, go to the AI as before. So do pages she looks
-  up on the web or reads in Safari, and files saved from a website, once she reads them. Only the name of such a file is treated
+  up on the web or reads in Safari, windows of other apps, and files saved from a website, once she reads them. Only the name of such a file is treated
   like the page: the AI reads it without the number, while the file on your Mac keeps its name.
 - **When the Keychain doesn't answer** while she reads a page, she fills nothing in and hides every long number on that page from the AI.
   Her answer goes on, and what you see stays the same.

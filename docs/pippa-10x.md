@@ -115,12 +115,17 @@ declared while off. Needs Accessibility. Only the AI on this Mac or an online AI
 
 - `see` returns a bounded list of elements with refs (`@a1`) for one app window. `act` presses, sets text, picks a menu
   item, scrolls or sends a named key. A ref belongs to one `see`; a stale ref fails before anything happens.
-- **Consent.** The first step in an app asks, and the card offers "Allow in Numbers for this answer". Even then these ask
-  every time: a dialog's or sheet's buttons, the default button, and any control whose label sends, deletes, pays, buys
-  or publishes. The label list only ever adds questions.
+- **Consent.** The first step in an app asks, and the card offers "Allow in Numbers for This Answer". That yes is an allow
+  list: setting text in a plain field, selecting a row or cell, scrolling, a tab or disclosure triangle without a warning
+  word, and a few menu commands macOS knows by identity (Copy, Find, Select All, Zoom; Undo only for her own steps).
+  Every button, other menu item, pop-up choice, checkbox, link, key and formula asks each time. The title of the card says
+  what happens; a reason stands there only when it is a special one.
+- **No Vault.** She fills in nothing from the Vault here, and what a window shows doesn't pass its filter: the Vault protects
+  what she fills in on websites, and nothing else.
 - **Never:** Pippa herself, terminals, System Settings, password managers, Keychain Access, Script Editor, Automator,
-  Shortcuts, Finder (file tools do that with Undo) and web browsers (`browse` does that with its guards). Never a secure
-  field. Never coordinates or synthetic clicks outside the element's own action.
+  Shortcuts, stores, screen sharing and virtual machines, Finder (file tools do that with Undo) and web browsers
+  (`browse` does that with its guards). Never a secure field. Never coordinates or synthetic clicks outside the element's
+  own action.
 - **Visible.** A frame around the element she uses, one line that says what she does, and Stop. Esc, or the person using
   the mouse or keyboard in that app, pauses her.
 

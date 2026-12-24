@@ -73,6 +73,8 @@ struct ChatMessage: Codable, Identifiable, Equatable {
     var resumeAfter: Date?
     /// The Pi session that answer ran in (`PiSession.resumeScope`): Continue only while typed words still go there.
     var resumeScope: String?
+    /// Answer: Pippa stopped after this many steps in other apps (`stoppedAtStepLimit`).
+    var stepLimit: Int?
     /// Answer: the saved facts that went along, by digest (`PersonalMemoryStore.digest`); `nil`: not reported.
     var facts: [String]?
     /// Read-only records of Pi questions answered or cancelled during this assistant message.
@@ -1184,6 +1186,7 @@ final class ChatModel: ObservableObject {
             steered(text, in: id)
         case .notice(let text, let kind) where kind == "error" || kind == "warning":
             updateLast(in: id) { $0.error = text }
+        case .notice(let text, "pippa-loop-stop"): stoppedAtStepLimit(text, in: id)
         case .notice(let text, "pippa-change"):
             recordChange(text, in: id)
         case .notice(let text, "pippa-memory"):
