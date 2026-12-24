@@ -69,6 +69,9 @@ private final class StubDay: DaySource, @unchecked Sendable {
     var sticks: Bool { get { lock.withLock { _sticks } } set { lock.withLock { _sticks = newValue } } }
     private var _letGo = false
     func letGo() { lock.withLock { _letGo = true } }
+    /// These never answer while they stand here, however often somebody cancels them.
+    var stuck: Set<Integration> { get { lock.withLock { _stuck } } set { lock.withLock { _stuck = newValue } } }
+    private var _stuck: Set<Integration> = []
     var reads: Int { lock.withLock { _reads } }
     var readsOnMain: Int { lock.withLock { _onMain } }
 
@@ -77,7 +80,7 @@ private final class StubDay: DaySource, @unchecked Sendable {
     private func touch(_ integration: Integration) async throws {
         lock.withLock { _reads += 1; if pthread_main_np() != 0 { _onMain += 1 } }
         guard allows(integration) else { throw PippaError.accessDenied(integration.rawValue) }
-        while hangs { try? await Task.sleep(for: .milliseconds(2)) }
+        while hangs || stuck.contains(integration) { await Task.detached { try? await Task.sleep(for: .milliseconds(2)) }.value }
         if sticks { while !lock.withLock({ _letGo }) { await Task.detached { try? await Task.sleep(for: .milliseconds(5)) }.value } }
         if fails { throw PippaError.notAvailable }
     }
@@ -504,6 +507,38 @@ private func runDaySuggestionChecks() {
         try? await Task.sleep(for: .milliseconds(60))
         return desk.titles == ["New"]
     }
+    await checkDay("Today: a source that hangs costs only its own line; the other one shows at once, stays and goes on") {
+        for (stuck, name) in [(Integration.reminders, "Reminders"), (.calendar, "Calendar")] {
+            let source = StubDay(events: [event("Team", at(14), url: "https://zoom.us/j/1")], reminders: [reminder("Milk", at(0))])
+            source.stuck = [stuck]
+            let desk = Desk(source)
+            defer { source.stuck = [] }
+            let there = stuck == .reminders ? "Team" : "Milk", problem = "Couldn’t read \(name) just now"
+            desk.model.appear()
+            guard await soon({ desk.clock.pending.contains(at(9).addingTimeInterval(DayModel.patience)) }) else { return false }
+            try? await Task.sleep(for: .milliseconds(20))
+            desk.clock.set(at(9).addingTimeInterval(DayModel.patience))
+            // Nothing is claimed about the one that has not answered yet.
+            guard await soon({ desk.titles == [there] }), desk.model.day?.quiet == nil else { return false }
+            desk.clock.set(at(9).addingTimeInterval(11))
+            guard await soon({ desk.titles == [there, problem] }) else { return false }
+            if stuck == .reminders { guard case .join? = desk.model.day?.lines[0].action else { return false } }
+            // It keeps up with changes, and Try Again asks only the other one, without taking this one away.
+            source.events = [event("Team", at(15), url: "https://zoom.us/j/1")]
+            if stuck == .reminders {
+                desk.center.post(name: .EKEventStoreChanged, object: nil)
+                guard await soon({ desk.model.day?.nextChange == at(14, 45) }) else { return false }
+            }
+            var gone = false
+            let watch = desk.model.$day.sink { if $0?.lines.contains(where: { $0.title == there }) != true { gone = true } }
+            source.stuck = []
+            desk.model.retry()
+            guard await soon({ desk.titles == ["Team", "Milk"] }) else { return false }
+            watch.cancel()
+            guard !gone else { return false }
+        }
+        return true
+    }
     await checkDay("Today: at midnight yesterday's lines go, also when the new day takes long to come") {
         let desk = Desk(StubDay(events: [event("Team", at(14)), event("Dentist", at(9, 30, day: 25))]))
         desk.model.appear()
@@ -633,7 +668,8 @@ private func runQuestionDigestChecks() {
                      ("What is due", "What is not due"), ("Was kostet 1,5 Liter", "Was kostet 15 Liter"), ("Kann ich das drucken", "Kann ich das drücken"), ("News about C", "News about C++"),
                      ("Area 10² metres", "Area 102 metres"), ("Mail from Anna", "Mail to Anna"), ("Weather today", "Weather tomorrow"), ("Train at 8:30", "Train at 8:20"),
                      ("Temperature under -5", "Temperature under 5"), ("Was heißt danke", "Was heißt bitte"), ("Danke auf Spanisch", "Bitte auf Spanisch"),
-                     ("What is hello in Greek", "What is thanks in Greek"), ("Pippa Middleton news", "Middleton news")]
+                     ("What is hello in Greek", "What is thanks in Greek"), ("Was heißt, danke?", "Was heißt, bitte?"),
+                     ("Danke, auf Spanisch", "Bitte, auf Spanisch"), ("Was heißt: danke", "Was heißt: bitte"), ("Pippa Middleton news", "Middleton news")]
         return pairs.allSatisfy { !same($0.0, $0.1) }
     }
     check("Routines: greetings, single words, pasted texts and questions about “this” are not counted") {
@@ -659,6 +695,11 @@ private func runLearnedQuestionChecks() async {
         }
         /// As after the next launch.
         func reopened(isOn: Bool = true) -> LearnedQuestions { LearnedQuestions(baseDirectory: base, key: key, isOn: isOn) }
+    }
+
+    func offers(_ learned: LearnedQuestions, _ question: String) async -> Bool {
+        for day in 10...14 { if await learned.asked(question, at: at(8, day: day), calendar: cal) != nil { return true } }
+        return false
     }
 
     check("Routines: a run of checks never gets the person's Keychain or folder for its counts") {
@@ -746,6 +787,50 @@ private func runLearnedQuestionChecks() async {
             if await on.asked("Weather tomorrow", at: date, calendar: cal) != nil { return false }
         }
         return true
+    }
+    await checkAsync("Routines: switched off, only counts that could be read go; a file that can't be read or is newer keeps every no") {
+        func declined(_ name: String) async -> Notebook {
+            let book = Notebook(name)
+            for day in 1...3 { if let offer = await book.learned.asked("Weather tomorrow", at: at(8, day: day), calendar: cal) { _ = await book.learned.settle(offer) } }
+            _ = await book.learned.asked("Emails to answer", at: at(8, day: 4), calendar: cal)
+            return book
+        }
+        let blind = await declined("off-blind"), before = blind.text
+        try fm.setAttributes([.posixPermissions: 0], ofItemAtPath: blind.file.path)
+        let later = blind.reopened(isOn: false)
+        later.setOn(false)
+        await later.tidy(now: at(9, day: 5), calendar: cal)
+        guard fm.fileExists(atPath: blind.file.path), blind.key.value != nil else { return false }
+        try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: blind.file.path)
+        guard blind.text == before else { return false }
+        // Readable again: now the counts go, and the no stays.
+        await later.tidy(now: at(9, day: 6), calendar: cal)
+        guard !blind.text.contains("2026-12"), await !offers(blind.reopened(), "Weather tomorrow") else { return false }
+
+        for text in [#"{"version":2,"habits":[1,2,3]}"#, #"{"version":2,"questions":{"a":[{"day":"2026-12-01","minute":480}]},"settled":["b"]}"#, "{broken"] {
+            let newer = await declined("off-newer-\(text.count)")
+            try Data(text.utf8).write(to: newer.file)
+            let key = newer.key.value, learned = newer.reopened(isOn: false)
+            learned.setOn(false)
+            await learned.tidy(now: at(9, day: 5), calendar: cal)
+            guard newer.text == text, newer.key.value == key else { return false }
+        }
+        return true
+    }
+    await checkAsync("Routines: without their key old counts go at once, but a newer file is left alone") {
+        let book = Notebook("no-key")
+        _ = await book.learned.asked("Weather tomorrow", at: at(8, day: 1), calendar: cal)
+        try book.key.delete()
+        await book.reopened().tidy(now: at(9, day: 31, month: 3).addingTimeInterval(365 * 86_400), calendar: cal)
+        guard !book.text.contains("2026-12") else { return false }
+        let newer = Notebook("no-key-newer"), text = #"{"version":2,"habits":[1,2,3]}"#
+        _ = await newer.learned.asked("Weather tomorrow", at: at(8, day: 1), calendar: cal)
+        try newer.key.delete()
+        try Data(text.utf8).write(to: newer.file)
+        let learned = newer.reopened()
+        await learned.tidy(now: at(9, day: 2), calendar: cal)
+        for day in 2...5 { _ = await learned.asked("Weather tomorrow", at: at(8, day: day), calendar: cal) }
+        return newer.text == text
     }
     await checkAsync("Routines: three days a month apart are no habit, and the old ones are gone") {
         let book = Notebook("sparse")

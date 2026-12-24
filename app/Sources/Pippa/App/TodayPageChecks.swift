@@ -84,15 +84,20 @@ enum TodayPageChecks {
         return ((root as? V).map { [$0] } ?? []) + root.subviews.flatMap { views(type, in: $0) }
     }
 
+    private struct Element {
+        let label: String, frame: NSRect, object: NSObject
+        func press() { _ = object.perform(NSSelectorFromString("accessibilityPerformPress")) }
+    }
+
     /// What VoiceOver finds in the window, each with its place there (as in `SidePanelChecks`).
-    private static func elements(in window: NSWindow) -> [(label: String, frame: NSRect)] {
+    private static func elements(in window: NSWindow) -> [Element] {
         NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true as NSNumber, with: "AXEnhancedUserInterface")
         func get(_ object: NSObject, _ name: String) -> Any? { object.responds(to: NSSelectorFromString(name)) ? object.value(forKey: name) : nil }
-        var seen: Set<ObjectIdentifier> = [], open: [NSObject] = [window.contentView].compactMap(\.self), found: [(label: String, frame: NSRect)] = []
+        var seen: Set<ObjectIdentifier> = [], open: [NSObject] = [window.contentView].compactMap(\.self), found: [Element] = []
         while let object = open.popLast() {
             guard seen.insert(ObjectIdentifier(object)).inserted else { continue }
             let words = ["accessibilityLabel", "accessibilityValue"].compactMap { get(object, $0) as? String }.first { !$0.isEmpty }
-            if let words, let frame = get(object, "accessibilityFrame") as? NSRect, !frame.isEmpty { found.append((words, window.convertFromScreen(frame))) }
+            if let words, let frame = get(object, "accessibilityFrame") as? NSRect, !frame.isEmpty { found.append(Element(label: words, frame: window.convertFromScreen(frame), object: object)) }
             open += (object as? NSView)?.subviews ?? []
             open += ((get(object, "accessibilityChildren") as? [Any]) ?? []).compactMap { $0 as? NSObject }
         }
@@ -172,7 +177,7 @@ enum TodayPageChecks {
             let facts = DayFacts(events: .items([event]), reminders: .items((0..<3).map { ReminderItem(id: "\($0)", title: "Reminder \($0)", list: "Home", due: now) }), readAt: now)
             TodayModel.shared.day.show(.on, day: Day.make(facts, matters: [matter("Brief", .morningBrief), matter("Bill", .watchedFile)], now: now, calendar: .current, language: "en"))
         }
-        func look(_ size: NSSize, _ read: ([(label: String, frame: NSRect)]) -> Void) async {
+        func look(_ size: NSSize, _ read: ([Element]) -> Void) async {
             let window = window(ChatView(chat: .shared, setup: .shared), size)
             _ = await holds { elements(in: window).contains { $0.label == T("My week ahead", table: "App") || $0.label.contains("“") } }
             read(elements(in: window))
@@ -199,7 +204,33 @@ enum TodayPageChecks {
                 check(title > 300, "a long \(place == nil ? "host" : "place") leaves the title its room (\(Int(title)) pt)")
             }
         }
+        await host(check)
         Snapshots.reset()
+    }
+
+    /// Where a stranger's link really leads stands there whole at every width, or there is no button.
+    private static func host(_ check: Check) async {
+        let now = Calendar.current.date(bySettingHour: 13, minute: 55, second: 0, of: Date()) ?? Date()
+        var stranger = CalendarEvent(id: "e", title: "Your account needs attention", start: now.addingTimeInterval(-20 * 3600), end: now.addingTimeInterval(3600), calendar: "Work",
+                                     url: "https://accounts.google.com.secure-login-session-4711.evil.example/x")
+        stranger.selfStatus = .pending
+        let day = Day.make(DayFacts(events: .items([stranger]), reminders: .items([]), readAt: now), matters: [], now: now, calendar: .current, language: "de")
+        TodayModel.shared.day.show(.on, day: day)
+        let button = T("Open Link", table: "Today") + ", " + stranger.title
+        var wrong: [Int] = [], without: [Int] = []
+        for width in stride(from: 160, through: 760, by: 24) {
+            let window = window(DayCard(today: .shared), NSSize(width: width, height: 300))
+            _ = await holds { elements(in: window).contains { $0.label == stranger.title } }
+            let found = elements(in: window)
+            window.orderOut(nil); window.contentView = nil
+            guard found.contains(where: { $0.label == button }) else { without.append(width); continue }
+            let host = found.first { $0.label.hasSuffix("evil.example") }
+            let whole = host.map { NSHostingView(rootView: Text($0.label).font(Typo.footnote).monospacedDigit().fixedSize()).fittingSize.width } ?? .infinity
+            if host == nil || host!.frame.width < whole - 1 || host!.frame.maxX > CGFloat(width) { wrong.append(width) }
+        }
+        // A window of 640 pt leaves the card 352.
+        check(wrong.isEmpty && without.allSatisfy { $0 < 340 } && without.contains(160),
+              "the end of a stranger's host stands there whole at every width, or without a button (cut at \(wrong), no button at \(without))")
     }
 
     // MARK: For You
@@ -366,6 +397,27 @@ enum TodayPageChecks {
         check(await holds { FileManager.default.fileExists(atPath: file.path) }, "one that opens a conversation is")
         try? FileManager.default.removeItem(at: file)
         chat.startForCheck = nil
+
+        // Pippa's own buttons on the start page: her words, not a habit.
+        let due = (0..<3).map { ReminderItem(id: "\($0)", title: "Reminder \($0)", list: "Home", due: Date()) }
+        today.day.show(.on, day: Day.make(DayFacts(events: .items([]), reminders: .items(due), readAt: Date()), matters: [], now: Date(), calendar: .current, language: "en"))
+        var asked: Set<String> = []
+        chat.startForCheck = { asked.insert($1); _ = ($0, $2) }
+        for index in 0..<4 {
+            stand.now = day(index)
+            for name in ["Go through 3 due reminders", T("Emails to answer", table: "App")] {
+                chat.showSample([], current: nil, answering: false)
+                let page = window(Welcome(chat: chat, setup: .shared, today: today), NSSize(width: 1000, height: 760))
+                _ = await holds { elements(in: page).contains { $0.label == name } }
+                elements(in: page).first { $0.label == name }?.press()
+                try? await Task.sleep(for: .milliseconds(60))
+                page.orderOut(nil); page.contentView = nil
+            }
+        }
+        chat.startForCheck = nil
+        today.day.show(.off)
+        check(asked.count == 2 && !FileManager.default.fileExists(atPath: file.path) && today.offer == nil, "Pippa's own suggestions are no habit (\(asked.count) asked)")
+        try? FileManager.default.removeItem(at: file)
 
         // None of these is a habit: a file, a later message, a question For You prepared, a routine in the person's own words.
         today.prepared("What changes for my Friday?")
