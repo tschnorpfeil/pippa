@@ -493,17 +493,20 @@ final class ChatModel: ObservableObject {
     /// The person may send a short follow-up into the answer running here: typed words only, no files, no review, and
     /// only while Pi's turn takes one (`PiSession.canSteer`: not a single question, an approved message or a turn after
     /// the settings changed). Follow-ups in quick succession go as one (`steer`).
-    var canSteerHere: Bool {
-        isAnsweringHere && review == nil && attachments.isEmpty && along.isEmpty && PiSession.shared.canSteer
+    var canSteerHere: Bool { canSteer(fromIsland: false) }
+
+    /// Pippa Island does not show the chips that wait in the window, so there they neither hold the words back nor go along.
+    private func canSteer(fromIsland: Bool) -> Bool {
+        isAnsweringHere && review == nil && attachments.isEmpty && (fromIsland || along.isEmpty) && PiSession.shared.canSteer
     }
 
     /// Sends the draft into the running answer; Pi reads it after its current step and it shows as the person's message
     /// (`steered`). Follow-ups within `steerCoalesceDelay` of each other go to Pi as one message (sent right away when
     /// an open approval card waits, cancelling the card once Pi accepts the follow-up). Refused by Pi: the words go back
     /// into the composer.
-    func steer() {
+    func steer(fromIsland: Bool = false) {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard canSteerHere, !text.isEmpty else { return }
+        guard canSteer(fromIsland: fromIsland), !text.isEmpty else { return }
         if VoiceInputModel.shared.isActive { VoiceInputModel.shared.stopForImmediateAction() }
         let targetID = answeringID ?? currentID
         let turn = generation
@@ -633,6 +636,9 @@ final class ChatModel: ObservableObject {
         case .local(let prompt), .typed(let prompt):
             // A date in a quoted answer is still the answer's: it proves nothing about itself.
             evidence.add(prompt: QuestionContext.prompt(quotes: along.quotes).map { prompt.replacingOccurrences(of: $0, with: "") } ?? prompt)
+            // Text from another app is not an answer's.
+            let here = conversations.first { $0.id == id }?.messages ?? []
+            for quote in along.quotes where here.selection(quoted: quote) != nil { evidence.add(prompt: quote) }
         case .approved(let approval): evidence.add(prompt: approval.message)
         }
         let turn = generation
@@ -727,10 +733,13 @@ final class ChatModel: ObservableObject {
     /// A sentence over the composer when something was not sent (the online AI changed meanwhile).
     @Published var problem: String?
 
-    /// The person picks up their question again: its words and files go back into the composer.
+    /// The person picks up their question again: its words, files and chips go back into the composer. Text selected in
+    /// another app comes back as a passage; what it is stays known (`selection(quoted:)`).
     func edit(_ message: ChatMessage) {
         guard !isAnswering, message.role == .user else { return }
-        composer = ShareComposer(text: message.text, files: message.files.map { URL(fileURLWithPath: $0) }, context: message.along ?? QuestionContext())
+        var along = message.along ?? QuestionContext()
+        if let text = message.selection?.text, !along.quotes.contains(text) { along.quotes.insert(text, at: 0) }
+        composer = ShareComposer(text: message.text, files: message.files.map { URL(fileURLWithPath: $0) }, context: along)
         composerFocus += 1
     }
 

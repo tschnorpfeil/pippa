@@ -135,6 +135,10 @@ struct ContextPanel: View {
                 add(path, Basis(id: path, symbol: "doc", title: (path as NSString).lastPathComponent, detail: T("You added it", table: "Composer"),
                                 open: { NSWorkspace.shared.open(URL(fileURLWithPath: path)) }))
             }
+            if let selection = message.selection {
+                let key = "selection|" + selection.app + selection.text
+                add(key, Basis(id: key, symbol: "text.quote", title: Mention.line(selection.text), detail: T("Selected text from %@", table: "Island", selection.app)))
+            }
             for mention in message.along?.mentions ?? [] {
                 add(mention.id, Basis(id: mention.id, symbol: mention.kind.symbol, title: mention.title, detail: T("You added it", table: "Composer"), open: mention.show))
             }

@@ -59,8 +59,8 @@ enum ConversationExport {
                      "*" + T("Conversation with Pippa, %@", table: "Composer", conversation.updated.formatted(.dateTime.day().month(.wide).year().locale(locale))) + "*"]
         for message in conversation.messages {
             parts.append("## " + (message.role == .user ? T("You", table: "Composer") : "Pippa"))
-            let quotes = message.along?.quotes.map { $0.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map { "> " + $0 }.joined(separator: "\n") }
-            parts += quotes ?? []
+            if let selection = message.selection { parts += ["*" + plain(T("Selected text from %@", table: "Island", selection.app)) + "*", quoted(selection.text)] }
+            parts += (message.along?.quotes ?? []).map(quoted)
             if !message.text.isEmpty { parts.append(message.role == .user ? message.text : lowered(message.text)) }
             parts += message.cards.compactMap(card)
             var facts = message.files.map { ($0 as NSString).lastPathComponent } + (message.along?.mentions.map(\.title) ?? [])
@@ -72,6 +72,10 @@ enum ConversationExport {
             if let error = message.error { parts.append("*" + plain(error) + "*") }
         }
         return parts.joined(separator: "\n\n") + "\n"
+    }
+
+    private static func quoted(_ text: String) -> String {
+        text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map { "> " + $0 }.joined(separator: "\n")
     }
 
     /// An answer's own headings go below "Pippa"; code stays as it is.

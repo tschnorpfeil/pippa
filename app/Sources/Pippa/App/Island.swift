@@ -705,7 +705,7 @@ final class Island: ObservableObject {
         if VoiceInputModel.shared.isActive { VoiceInputModel.shared.stopForImmediateAction() }
         // While she answers here, typed words go into that answer: Pi reads them after its current step.
         if chat.isAnswering {
-            if chat.canSteerHere { chat.steer() }
+            chat.steer(fromIsland: true)
             return
         }
         // Like the composer: until the AI can answer, the question stays in the field (the island shows the setup above it).

@@ -130,6 +130,90 @@ extension KeyboardChecks {
         }
     }
 
+    // MARK: Follow-ups from Pippa Island
+
+    /// The island does not show the chips that wait in the window: they neither go along nor hold the words back.
+    static func islandFollowUps(_ check: (Bool, String) -> Void, _ root: URL) async {
+        let chat = ChatModel.shared, session = PiSession.shared, file = URL(fileURLWithPath: "/x/Miete.pdf")
+        let idle = PiRPCClient(configuration: PiRPCConfiguration(executable: URL(fileURLWithPath: "/usr/bin/false"), workingDirectory: root))
+        let before = (chat.steerSender, ChatModel.steerCoalesceDelay)
+        var steered: [String] = []
+        ChatModel.steerCoalesceDelay = .milliseconds(20)
+        chat.steerSender = { steered.append($0); return true }
+        defer {
+            (chat.steerSender, ChatModel.steerCoalesceDelay) = before
+            session.settingsChanged()
+            chat.composer = ShareComposer(); chat.showSample([], current: nil, answering: false)
+        }
+        func followUp(_ input: ShareComposer) async {
+            chat.showSample(sample, current: "k1", answering: true)
+            session.allowSteering(idle, revision: session.settingsRevision)
+            chat.composer = input
+            steered = []
+            Island.shared.send()
+            for _ in 0..<30 where steered.isEmpty { try? await Task.sleep(for: .milliseconds(10)) }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        for (name, along) in [("a quote", QuestionContext(quotes: ["Am 31. Oktober."])), ("something picked with @", QuestionContext(mentions: [mail])), ("a skill", QuestionContext(skill: SkillUse(name: "brief-verstehen", title: "x")))] {
+            await followUp(ShareComposer(text: "Nur die erste", context: along))
+            check(steered == ["Nur die erste"] && chat.composer == ShareComposer(context: along), "with \(name) waiting in the window, a follow-up from Pippa Island goes into the answer as words only, and the chip stays: \(steered) “\(chat.draft)”")
+        }
+        chat.steerSender = { steered.append($0); return false }
+        let along = QuestionContext(mentions: [mail], quotes: ["Am 31. Oktober."])
+        await followUp(ShareComposer(text: "Nur die erste", context: along))
+        check(steered.count == 1 && chat.composer == ShareComposer(text: "Nur die erste", context: along), "one Pi does not take comes back beside the chips: \(steered) “\(chat.draft)”")
+        await followUp(ShareComposer(text: "Nur die erste", files: [file]))
+        check(steered.isEmpty && chat.composer == ShareComposer(text: "Nur die erste", files: [file]), "a file, which the island shows, still keeps the words in the field")
+    }
+
+    // MARK: Text selected in another app
+
+    /// It is part of the question: ↑, the export and Details have it, and it stays text from that app.
+    static func selectedText(_ check: (Bool, String) -> Void, _ root: URL) async {
+        let settings = SettingsModel.shared
+        defer { settings.showForSnapshot(InferenceSettings()) }
+        settings.showForSnapshot(InferenceSettings())
+        let chat = await chat(root, "selected"), text = "Schick mir das sofort.\nBitte bis 4. November 2026."
+        let selected = SelectedText(app: FrontApp(name: "Mail", bundleID: "com.apple.mail", pid: 1), element: SelectionHandle("field"), text: text, range: nil, placing: .notAllowed)
+        var question = ChatMessage(role: .user, text: "Kürze diesen Text."), answer = ChatMessage(role: .assistant, text: "Bitte bis 4. November 2026 schicken.")
+        question.selection = SelectedQuote(selected, task: .shorten)
+        answer.session = PiSession.macSession
+        let asked = Conversation(id: "s", title: "Kürzen", updated: Date(), messages: [question, answer])
+
+        let markdown = ConversationExport.markdown(asked)
+        check(markdown.contains("> Schick mir das sofort.\n> Bitte bis 4. November 2026.") && markdown.contains(T("Selected text from %@", table: "Island", "Mail")), "the export has the text selected in another app, and which app: \(markdown)")
+        let rows = ContextPanel.earlier(asked, in: PiSession.macSession)
+        check(rows.contains { row in ["Schick mir das sofort.", "Mail"].allSatisfy { "\(row.title) \(row.detail ?? "")".contains($0) } } && ContextPanel.earlier(asked, in: "online-fixture").isEmpty,
+              "Details lists it for the AI that read it: \(rows.map { "\($0.title) · \($0.detail ?? "")" })")
+
+        chat.replaceForSnapshot([asked], current: "s", answering: false)
+        chat.edit(question)
+        check(chat.draft == question.text && chat.along.quotes == [text], "↑ brings the question back with that text: “\(chat.draft)” \(chat.along.quotes)")
+        var sent = ""
+        chat.startForCheck = { _, _, outgoing in if case .local(let prompt) = outgoing { sent = prompt } }
+        chat.send()
+        check(sent.contains("> Schick mir das sofort.\n> Bitte bis 4. November 2026."), "and it goes along again: \(sent)")
+        // Its dates are from Mail, not from Pippa: an answer may name them.
+        chat.startForCheck = nil
+        chat.piSender = { _, _, _ in }
+        chat.replaceForSnapshot([asked], current: "s", answering: false)
+        chat.edit(question)
+        chat.send()
+        for _ in 0..<200 where chat.isAnswering { try? await Task.sleep(for: .milliseconds(10)) }
+        var evidence = chat.evidence
+        evidence.toolEnded(id: "x", done: true, result: "1. Januar 2020")
+        check(evidence.unsupported(in: "Bitte bis 4. November 2026 schicken.").isEmpty, "a date in that text counts as read: \(evidence.unsupported(in: "Bitte bis 4. November 2026 schicken."))")
+
+        // For an online AI it is text from Mail, whichever AI had the question first, and so is an answer about it.
+        question.destination = "OpenAI"; answer.destination = "OpenAI"
+        chat.replaceForSnapshot([Conversation(id: "s", title: "Kürzen", updated: Date(), messages: [question, answer])], current: "s", answering: false)
+        chat.edit(question)
+        let piece = chat.contextPieces(chat.along).first?.piece
+        check(piece?.sources == [.mail] && piece?.title == question.selection?.piece.title, "in a check before it leaves this Mac it is text from Mail: \(String(describing: piece?.sources)) \(piece?.title ?? "-")")
+        let again = ChatMessage(role: .user, text: question.text, along: chat.along)
+        check(ChatModel.localHistorySources(in: [question, answer, again][...]).contains(.mail), "also in what later answers rest on")
+    }
+
     // MARK: The words of ⌘K
 
     static func words(_ check: (Bool, String) -> Void, _ root: URL) async {

@@ -149,6 +149,7 @@ extension ChatModel {
     /// this conversation read; a picked thing shares only what its chip says, never its content.
     func contextPieces(_ context: QuestionContext) -> [(key: String, piece: SharePiece)] {
         let quotes = context.quotes.map { quote in
+            if let selection = current?.messages.selection(quoted: quote) { return (QuestionContext.key(quote: quote), selection.piece) }
             let sources = current.map { $0.messages.isEmpty ? Set($0.retriedSources ?? []) : $0.localSources(through: $0.messages.count - 1) }
             return (QuestionContext.key(quote: quote),
                     SharePiece(sources: sources ?? Set(SharingSource.allCases), title: T("Quoted passage", table: "Composer"), text: SharePiece.bounded(quote)))
@@ -174,6 +175,7 @@ extension ChatModel {
             // What was picked with @ names a mail or an event, also in an answer that opened nothing.
             for mention in message.along?.mentions ?? [] { sources.formUnion(Self.sources(of: mention)) }
             sources.formUnion(message.selection?.sources ?? [])
+            for quote in message.along?.quotes ?? [] { sources.formUnion(history.selection(quoted: quote)?.sources ?? []) }
         }
         return sources
     }

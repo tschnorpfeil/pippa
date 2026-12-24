@@ -34,6 +34,8 @@ enum KeyboardChecks {
         facts(check, root)
         await sessions(check, root)
         await guards(check, root)
+        await islandFollowUps(check, root)
+        await selectedText(check, root)
         await words(check, root)
         await speed(check, root)
         await window(check)
@@ -283,19 +285,32 @@ enum KeyboardChecks {
         check(await stage.holds(typing), "and the person goes on typing")
         chat.composer = ShareComposer()
         _ = await stage.holds { chat.composer.isEmpty }
-        type("Wann ist @zahn")
-        _ = await stage.holds { menu.isOpen && menu.chosen != nil }
-        enter(.command)
-        check(await stage.holds { sent.isEmpty && !menu.isOpen && chat.along.mentions.count == 1 && chat.draft == "Wann ist zahn" }, "⌘↩ in the open list chooses too, and sends nothing: \(sent) \(chat.draft)")
-        chat.composer = ShareComposer()
-        _ = await stage.holds { chat.composer.isEmpty }
+        // Every key AppKit turns into "send", with the list open and before it is there.
+        let returns: [(name: String, press: () -> Void)] = [("Return", { enter() }), ("⇧Return", { enter(.shift) }), ("Enter on the keypad", { key("\u{3}", 76, .numericPad) }), ("⌘Return", { enter(.command) })]
+        func empty() async { sent = []; menu.close(); chat.composer = ShareComposer(); _ = await stage.holds { chat.composer.isEmpty && !menu.isOpen } }
+        for (name, press) in returns {
+            await empty()
+            type("Wann ist @zahn")
+            let opened = await stage.holds { menu.isOpen && menu.chosen != nil }
+            press()
+            check(await stage.holds { sent.isEmpty && !menu.isOpen && chat.along.mentions.count == 1 && chat.draft == "Wann ist zahn" } && opened, "\(name) in the open list chooses, and sends nothing: \(sent) “\(chat.draft)”")
+            await empty()
+            type("Wann ist @zahn"); press()
+            check(await stage.holds { sent.isEmpty && chat.along.mentions.count == 1 && chat.draft == "Wann ist zahn" }, "\(name) before the list is there waits for it: \(sent) “\(chat.draft)”")
+        }
+        await empty()
         // Nothing matches, and sources macOS has not allowed: Return belongs to the question.
         menu.sources.showForSnapshot([.people: .locked(denied: false), .events: .locked(denied: true)])
-        type("Wir sind @home")
-        let quiet = await stage.holds { !menu.isOpen }
-        check(quiet, "\"@home\" is no reason for a list: \(menu.chosen ?? "-")")
-        if quiet { enter() }
-        check(await stage.holds { sent == ["Wir sind @home"] && chat.composer.isEmpty }, "and Return sends the question: \(sent)")
+        for (name, press) in returns {
+            for question in ["Wir sind @home", "Wann denn?"] {
+                await empty()
+                type(question)
+                let quiet = await stage.holds { !menu.isOpen && chat.draft == question }
+                check(quiet, "“\(question)” is no reason for a list: \(menu.chosen ?? "-")")
+                if quiet { press() }
+                check(await stage.holds { sent == [question] && chat.composer.isEmpty }, "and \(name) sends the question: \(sent)")
+            }
+        }
         // The quiet line and the choice behind it: both are open lists, so Return is theirs, chosen row or not.
         for unfinished in ["Wir treffen uns @", "@"] {
             sent = []
@@ -371,8 +386,8 @@ enum KeyboardChecks {
         down(); down(); up()
         check(await stage.holds { palette.chosen == palette.sections.rows[1].id && palette.chosen != first }, "the arrows move the choice")
         let second = palette.chosen
-        enter()
-        check(await stage.holds { !palette.isOpen && chat.currentID.map { "conversation|" + $0 } == second }, "Return opens the chosen conversation: \(chat.currentID ?? "-")")
+        key("\u{3}", 76, .numericPad)
+        check(await stage.holds { !palette.isOpen && chat.currentID.map { "conversation|" + $0 } == second }, "Enter on the keypad opens the chosen conversation, like Return: \(chat.currentID ?? "-")")
         // While an input method composes a letter, Return and the arrows are its own.
         await openPalette()
         let field = stage.window.firstResponder as? NSTextView
