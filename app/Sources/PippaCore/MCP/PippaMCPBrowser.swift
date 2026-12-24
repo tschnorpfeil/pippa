@@ -1034,7 +1034,7 @@ public struct PippaMCPBrowserTool: Sendable {
         guard let longer, let ask = host.confirmBrowserClicks else { return (await confirm(action, title, message), nil) }
         let words = longer == .clicks
             ? (L("Allowing clicks on this site covers links, tabs, menus, further pages and refusing cookies. Everything else still asks.", table: "Tools"), L("Allow clicks on this site for this answer", table: "Tools"))
-            : (L("Allowed for this answer, Pippa types, chooses and clicks on this site without asking, and the page may load and send. Sending a form, buying, booking, deleting, signing out and the like still ask.", table: "Tools"), L("Allow on %@ for This Answer", table: "Tools", page))
+            : (L("For this answer: Pippa clicks and types here without asking, and the page may load and send. Forms, buying, booking, deleting and signing out still ask.", table: "Tools"), L("Allow on %@ for This Answer", table: "Tools", page))
         switch await ask(action, title, message + "\n" + words.0, words.1) {
         case .once: return (nil, nil)
         case .forThisAnswer: return (nil, longer)
@@ -1384,13 +1384,13 @@ public struct PippaMCPBrowserTool: Sendable {
             let step = key?.name ?? element.map { label($0) } ?? ""
             return (title, (unsent == .form ? L("The page on %@ wanted to send something.", table: "Vault", page) : L("The page on %@ wanted to load or send something. Pippa can’t tell which.", table: "Vault", page))
                 + " " + L("It could send what Pippa filled in: %@.", table: "Vault", filledIn.joined(separator: ", "))
-                + "\n\n" + L("Pippa stopped it. If you allow it, she does her last step (“%@”) once more, and the page may load and send.", table: "Vault", step))
+                + "\n\n" + L("Pippa stopped it. With your yes, she does her last step (“%@”) once more, and the page may load and send.", table: "Vault", step))
         }
         let did = key.map { L("On %@, Pippa pressed %@.", table: "Tools", page, $0.name) }
             ?? L("On %@, Pippa clicked “%@”.", table: "Tools", page, element.map { label($0) } ?? "")
         let wanted = unsent == .form ? L("The page then wanted to send something.", table: "Tools")
             : L("The page then wanted to load or send something. Pippa can’t tell which.", table: "Tools")
-        return (title, did + " " + wanted + "\n\n" + L("Pippa stopped it. If you allow it, she does this once more, and the page may load and send again.", table: "Tools"))
+        return (title, did + " " + wanted + "\n\n" + L("Pippa stopped it. With your yes, she does this step once more.", table: "Tools"))
     }
 
     static func shortHost(_ host: String) -> String {

@@ -204,7 +204,7 @@ or a table that clearly goes on; when unsure, separate. `ArtifactWorkspace` is t
 - *Export.* `ArtifactExport` paints drawings with the same shut web view, always on a light ground, and hands them to the
   document writers as finished pictures (`DocumentPicture`); tables stay tables.
 
-**Concurrency and follow-ups (`ChatModel`).** The composer's **One PDF** action (`PippaMCPService.makePDF`) runs in its
+**Concurrency and follow-ups (`ChatModel`).** The composer's **Make one PDF** action (`PippaMCPService.makePDF`) runs in its
 own `PippaMCPTurns` alongside an active answer. Other conversations can queue one pending message while Pippa answers
 elsewhere; on dequeue, Pippa re-verifies settings, sharing rules and destination before sending. Mid-turn follow-ups
 coalesce rapid bursts (250 ms) and send immediately when an approval card is open, cancelling open approval cards once Pi
@@ -418,7 +418,7 @@ scripts/while-locked.sh app/.build/debug/Pippa --check-approvals        # questi
 scripts/while-locked.sh app/.build/debug/Pippa --check-answers [turns|window]    # the part of it about answers: words arriving, selection, next steps, editing; turns: what an edit, a quit, another AI or a correction must not lose
 scripts/while-locked.sh app/.build/debug/Pippa --bench-answer           # main-thread time and lag of an arriving answer, three recorded patterns
 PIPPA_KEYBOARD_CHECKS=1 scripts/while-locked.sh app/.build/debug/Pippa --check-approvals        # only ⌘K, @, /, what may leave the Mac, deleting with Undo
-scripts/while-locked.sh app/.build/debug/Pippa --check-artifacts [files|guards|dark|work|panel|answers|speed|reading|list|reminders]    # its artifact part alone (list: beside a wide conversation list); PIPPA_ARTIFACT_PICTURES=<folder> keeps the pictures
+scripts/while-locked.sh app/.build/debug/Pippa --check-artifacts [files|guards|dark|work|panel|answers|room|speed|reading|list|reminders]    # its artifact part alone (list: beside a wide conversation list); PIPPA_ARTIFACT_PICTURES=<folder> keeps the pictures
 scripts/while-locked.sh app/.build/debug/Pippa --check-browser          # only the browser part of it: invented and hostile pages, no network, and filling in from the Vault
 PIPPA_VAULT_CHECKS=1 app/.build/debug/PippaChecks                       # only the Vault: the filter, every road out of a page, each way a filling can go wrong
 app/.build/debug/Pippa --snapshot <folder>                              # sample windows as PNGs, no system glass
@@ -464,6 +464,17 @@ and nothing asked since; otherwise it goes to the Trash. Ticks, corrections and 
 and dark. A new area is one file, `Snapshots+<Area>.swift` with a `SnapshotArea`, and one line in that list. Pictures
 without the window server lack glass and some system controls (search field, toolbar symbols), so judge color, contrast
 and motion in live mode. Live mode needs the display to be on, and only one live run works at a time.
+
+German pictures need an app bundle: the bare build has no list of languages, so macOS ignores `-AppleLanguages` and the
+pictures come out in English. Pack a throwaway bundle the way `scripts/render-app-pictures.sh` does (its `Info.plist` names
+`en` and `de` in `CFBundleLocalizations`, its own bundle ID keeps it away from the installed Pippa), then:
+
+```bash
+scripts/while-locked.sh <bundle>/Contents/MacOS/Pippa --snapshot <folder> -AppleLanguages "(de)" -AppleLocale de_DE
+```
+
+`PIPPA_SNAPSHOT_ONLY` and `--snapshot-island` work the same way. Several processes may draw side by side, each into its own
+folder.
 
 ### Headless evidence and the memory experiment
 
@@ -570,7 +581,7 @@ app/.build/debug/Pippa --ask "What's on my calendar this week?"
 dist/Pippa.app/Contents/MacOS/Pippa --ask "Find my lease and tell me the notice period"
 ```
 
-`Pippa --make-pdf <files…>` runs the **One PDF** button's job (`prepare_files`, no model) and prints the result.
+`Pippa --make-pdf <files…>` runs the **Make one PDF** button's job (`prepare_files`, no model) and prints the result.
 
 A debug build without a bundle loads the extensions and web access from this checkout's `runtime/`. macOS asks for
 Calendar, Mail or Photos in the name of the process that runs it; a re-signed development copy asks again.

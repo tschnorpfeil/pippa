@@ -2,8 +2,8 @@ import AppKit
 import PippaCore
 import SwiftUI
 
-/// "Details": what goes along with the next question, what the latest answer read, did and checked, and what the
-/// conversation rests on: earlier files and sources, saved facts, how full it is. Facts from tool calls and Pi, never from
+/// "Details": what goes along with the next question, what the latest answer read, did and checked, and, folded, what the
+/// conversation rests on: earlier files and sources, saved facts. Facts from tool calls and Pi, never from
 /// the model's text. Which AI answers next and where the words go sits pinned at the bottom.
 struct ContextPanel: View {
     @ObservedObject var chat: ChatModel
@@ -11,6 +11,9 @@ struct ContextPanel: View {
     @ObservedObject private var settings = SettingsModel.shared
     @ObservedObject private var saved = SavedFacts.shared
     private let showsAllState = State(initialValue: false)
+    private let conversationState = State(initialValue: Self.unfolded)
+    /// For a snapshot of what is folded.
+    static var unfolded = false
 
     private var answer: ChatMessage? { chat.current?.messages.last { $0.role == .assistant } }
     private var running: Bool { chat.isAnswering && chat.answeringID == chat.currentID }
@@ -68,7 +71,7 @@ struct ContextPanel: View {
                                  side: .remove { chat.along.quotes.removeAll { $0 == quote } })
                     }
                     if let skill { PanelRow(symbol: "wand.and.stars", title: skill.title, detail: T("Skill", table: "Composer"), side: .remove { chat.along.skill = nil }) }
-                    if let front { PanelRow(symbol: "macwindow", title: T("Looking at %@", table: "App", front), side: .remove { chat.frontApp = nil }) }
+                    if let front { PanelRow(symbol: "macwindow", title: T("You were in %@", table: "App", front), side: .remove { chat.frontApp = nil }) }
                 }
                 if settings.isRestrictedOnline { note(T("You check each part before it leaves this Mac.", table: "Composer")) }
             }
@@ -81,14 +84,22 @@ struct ContextPanel: View {
         if let current = chat.current {
             let earlier = Self.earlier(current, in: chat.nextSession)
             let usage = Self.usage(current, in: chat.nextSession)
-            if !earlier.isEmpty || usage != nil || showsFacts(current) {
-                headline(T("In this conversation", table: "Composer"))
-                    .padding(.top, Space.xs)
-                    .overlay(alignment: .top) { Rectangle().fill(Theme.hairline).frame(height: 1).offset(y: -Space.l) }
+            if !earlier.isEmpty || showsFacts(current) {
+                DisclosureGroup(isExpanded: conversationState.projectedValue) {
+                    VStack(alignment: .leading, spacing: Space.xxl) {
+                        if !earlier.isEmpty { basis(earlier) }
+                        factsSection(current)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, Space.l)
+                } label: {
+                    headline(T("In this conversation", table: "Composer"))
+                }
+                .padding(.top, Space.xs)
+                .overlay(alignment: .top) { Rectangle().fill(Theme.hairline).frame(height: 1).offset(y: -Space.l) }
             }
-            if !earlier.isEmpty { basis(earlier) }
-            factsSection(current)
-            if let usage { fullness(usage) }
+            // Only once it matters.
+            if let usage, usage.fraction > 0.75 { fullness(usage) }
         }
     }
 
@@ -209,7 +220,7 @@ struct ContextPanel: View {
                 GeometryReader { geometry in
                     ZStack(alignment: .leading) {
                         Capsule().fill(Theme.fill3)
-                        Capsule().fill(usage.fraction > 0.75 ? Theme.need : Theme.ink3).frame(width: max(4, geometry.size.width * usage.fraction))
+                        Capsule().fill(Theme.need).frame(width: max(4, geometry.size.width * usage.fraction))
                     }
                 }
                 .frame(height: 5)
@@ -218,7 +229,7 @@ struct ContextPanel: View {
             .padding(.vertical, Space.xs)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(T("%@ full", table: "Composer", usage.fraction.formatted(.percent.precision(.fractionLength(0)).locale(locale))))
-            if usage.fraction > 0.75 { longConversationHint }
+            longConversationHint
         }
     }
 
@@ -254,6 +265,9 @@ struct ContextPanel: View {
     }
 
     @ViewBuilder private var facts: some View {
+        // A date to check comes before anything else.
+        let unsupported = answer?.unsupportedDates ?? []
+        if !unsupported.isEmpty { dates }
         let sources = answer?.sources ?? []
         let receipts = answer?.receipts ?? []
         if sources.isEmpty && receipts.isEmpty {
@@ -292,21 +306,22 @@ struct ContextPanel: View {
                     ForEach(Array(receipts.enumerated()), id: \.offset) { _, receipt in
                         PanelRow(symbol: ReceiptRow.symbol(receipt), title: ReceiptRow.title(receipt),
                                  detail: receipt.name.isEmpty ? nil : receipt.name,
-                                 tint: receipt.outcome == "done" ? Theme.ok : Theme.need,
+                                 tint: receipt.undo == "removed" ? Theme.ink3 : receipt.outcome == "done" ? Theme.ok : Theme.need,
                                  action: ReceiptRow.openAction(receipt))
                     }
                 }
             }
         }
-        let checked = answer?.checkedDates ?? [], unsupported = answer?.unsupportedDates ?? []
-        if !checked.isEmpty || !unsupported.isEmpty {
-            section(T("Dates checked", table: "App")) {
-                ForEach(checked, id: \.self) {
-                    PanelRow(symbol: "checkmark.circle", title: $0, detail: T("In what I read", table: "App"), tint: Theme.ok)
-                }
-                ForEach(unsupported, id: \.self) {
-                    PanelRow(symbol: "exclamationmark.triangle", title: $0, detail: T("Worked out, please check", table: "App"), tint: Theme.need)
-                }
+        if unsupported.isEmpty, answer?.checkedDates?.isEmpty == false { dates }
+    }
+
+    private var dates: some View {
+        section(T("Dates checked", table: "App")) {
+            ForEach(answer?.unsupportedDates ?? [], id: \.self) {
+                PanelRow(symbol: "exclamationmark.triangle", title: $0, detail: T("Worked out, please check", table: "App"), tint: Theme.need)
+            }
+            ForEach(answer?.checkedDates ?? [], id: \.self) {
+                PanelRow(symbol: "checkmark.circle", title: $0, detail: T("In what I read", table: "App"), tint: Theme.ok)
             }
         }
     }
@@ -330,7 +345,7 @@ struct ContextPanel: View {
         let name = OnlineServiceNames.activeLabel(for: settings.inferenceSettings)
         let web = settings.inferenceSettings.capabilities[online: online].web
         let title = online ? T("%@ answers your next question", table: "Composer", name) : T("The AI on this Mac answers your next question", table: "Composer")
-        let detail = !online ? (web ? T("Nothing leaves this Mac except the words of a web search.", table: "Composer") : T("Nothing leaves this Mac.", table: "Composer"))
+        let detail = !online ? (web ? T("No online AI gets your words. Web searches and page visits go online.", table: "Composer") : T("No online AI gets your words.", table: "Composer"))
             : settings.hasMacAccess ? T("Your words and what Pippa reads for an answer go to %@.", table: "Composer", name)
             : T("Only the words you type go to %@. Files, quotes and anything from this Mac go only after you check them.", table: "Composer", name)
         return HStack(alignment: .top, spacing: Space.m) {

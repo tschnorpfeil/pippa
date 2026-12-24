@@ -947,13 +947,7 @@ final class ChatModel: ObservableObject {
         pdfTask = nil
     }
 
-    /// The button shows when everything attached is a photo or a PDF.
-    var canMakePDF: Bool {
-        !attachments.isEmpty && attachments.allSatisfy { url in
-            let type = UTType(filenameExtension: url.pathExtension.lowercased())
-            return type?.conforms(to: .image) == true || type?.conforms(to: .pdf) == true
-        }
-    }
+    var canMakePDF: Bool { OnePDF.isOffered(for: attachments) }
 
     /// Stop in the composer: the answer here, otherwise the PDF being made here.
     func stop() {

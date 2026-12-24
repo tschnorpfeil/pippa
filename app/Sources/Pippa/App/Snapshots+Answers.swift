@@ -43,6 +43,11 @@ extension SnapshotArea {
                 chat.showSample(Snapshots.sampleConversations(answering: true), current: "c1", answering: true)
                 Snapshots.askSampleQuestion()
             },
+            // A shell command that changes files: the sentence says what it does, the command waits behind a click.
+            .chat("approval-command") {
+                chat.showSample(Snapshots.sampleConversations(answering: true), current: "c1", answering: true)
+                Snapshots.askSampleCommand()
+            },
             // One-card select question with direct options + inline free-text, plus a persisted answered question above.
             .chat("ask-select") {
                 chat.showSample(Snapshots.sampleAnsweredQuestion() + Snapshots.sampleConversations(), current: "ask", answering: true)
@@ -236,6 +241,16 @@ private extension Snapshots {
                                   message: "Pippa möchte bei DuckDuckGo suchen nach:\n\n„aktuelle Kosten MSCI World ETF Sparplan“")
         Task {
             _ = await approvals.ask(request)
+            approvals.dismiss("snapshot")
+        }
+    }
+
+    static func askSampleCommand() {
+        let approvals = Approvals.shared
+        for _ in 0..<20 where approvals.hasPresenter { approvals.dismiss("chat") }
+        approvals.present("snapshot")
+        Task {
+            _ = await approvals.ask(IslandSnapshots.commandQuestion)
             approvals.dismiss("snapshot")
         }
     }

@@ -54,12 +54,14 @@ extension SnapshotArea {
                 all[0].withoutFacts = [PersonalMemoryStore.digest(facts[1])]
                 chat.showSample(all, current: "c1", answering: false)
                 SavedFacts.shared.showForSnapshot(facts)
+                ContextPanel.unfolded = true
             },
             .chat("details-online", height: 1000, panel: .details) {
                 show()
                 Snapshots.showRestrictedOnline()
                 chat.along.quotes = ["Drei Monate zum Monatsende"]
                 SavedFacts.shared.showForSnapshot(["Wohnt in Köln"])
+                ContextPanel.unfolded = true
             },
             .chat("sent-along", modes: [.light]) {
                 chat.showSample([Conversation(id: "s", title: "Passt der Termin?", updated: Date(), messages: [

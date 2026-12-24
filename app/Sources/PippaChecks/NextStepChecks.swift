@@ -19,6 +19,9 @@ func runNextStepChecks() async {
     func saved(_ name: String, undo: String? = nil) -> ResultCard {
         .savedDocument(SavedDocumentCard(run: UUID(), path: "/Users/x/Documents/\(name)", folder: "Documents", bytes: 10, undo: undo))
     }
+    func prepared(_ name: String) -> ResultCard {
+        .preparedFiles(PreparedFilesCard(jobID: UUID(), files: [URL(fileURLWithPath: "/Users/x/Documents/\(name)")], pageCount: 3, totalBytes: 10, sizeLimitBytes: nil, withinLimit: nil, note: ""))
+    }
     func receipt(_ action: String) -> PippaMCPWriteReceipt { PippaMCPWriteReceipt(action: action, outcome: "done", name: "x") }
     let table = """
     Hier sind die Kosten der letzten drei Jahre:
@@ -107,7 +110,9 @@ func runNextStepChecks() async {
         .init(name: "mails she only searched", question: "Such die Mails von Anna.", text: "Drei Mails von Anna, die neueste zur Übergabe.", cards: [mails([("Anna", "Übergabe")], unanswered: false)], expects: []),
         .init(name: "a reply she has already drafted", question: "Antworte Anna.", text: "Der Entwurf an Anna liegt in Mail, gesendet ist nichts.",
               cards: [mails([("Anna", "Übergabe")], unanswered: true)], receipts: [receipt("mailDraft")], expects: []),
-        .init(name: "a saved file", question: "Speicher das als PDF.", text: "Die Übersicht liegt jetzt in deinen Dokumenten.", cards: [saved("Übersicht.pdf")], expects: [.openFile]),
+        // Its card has the button that opens it: no step says it again.
+        .init(name: "a saved file", question: "Speicher das als PDF.", text: "Die Übersicht liegt jetzt in deinen Dokumenten.", cards: [saved("Übersicht.pdf")], expects: []),
+        .init(name: "a prepared file", question: "Mach daraus ein PDF.", text: "Aus den drei Fotos ist ein PDF geworden.", cards: [prepared("Fotos.pdf")], expects: []),
         .init(name: "a saved file taken back", question: "Speicher das als PDF.", text: "Die Übersicht liegt jetzt in deinen Dokumenten.", cards: [saved("Übersicht.pdf", undo: "removed")], expects: []),
         .init(name: "one file found", question: "Wo ist mein Mietvertrag?", text: "Dein Mietvertrag liegt in den Dokumenten.", cards: [found(["Mietvertrag.pdf"])], expects: [.askFile]),
         .init(name: "many files found", question: "Wo sind meine Rechnungen?", text: "Ich habe zwölf Rechnungen gefunden.", cards: [found(["a.pdf", "b.pdf", "c.pdf"])], expects: []),
@@ -116,13 +121,13 @@ func runNextStepChecks() async {
         .init(name: "a table that is a chart already", question: "Zeig mir die Kosten.", text: table + "\n\n```chart\n{\"type\":\"bar\",\"labels\":[\"2023\"],\"values\":[744]}\n```", expects: []),
         .init(name: "a table of two rows", question: "Was kostet mehr?", text: "Der Vergleich der beiden Tarife:\n\n| Tarif | Preis |\n|---|---|\n| A | 10 € |\n| B | 12 € |", expects: []),
         .init(name: "everything at once: at most three", question: "Was liegt an?", text: "Du musst die Rechnung bis zum 15. November 2026 zahlen.\n\n" + table,
-              cards: [mails([("Anna", "Übergabe")], unanswered: true), saved("Übersicht.pdf")], dates: ["15. November 2026"], expects: [.reminder, .reply, .openFile]),
+              cards: [mails([("Anna", "Übergabe")], unanswered: true), saved("Übersicht.pdf")], dates: ["15. November 2026"], expects: [.reminder, .reply, .chart]),
         // Nothing to add.
         .init(name: "a plain answer", question: "Wie heißt die Hauptstadt von Portugal?", text: "Lissabon.", expects: []),
         .init(name: "a thank you", question: "Danke!", text: "Gern geschehen.", expects: []),
         .init(name: "an answer that failed", text: "Du musst die Rechnung bis zum 15. November 2026 zahlen.", dates: ["15. November 2026"], whole: false, expects: []),
         .init(name: "an empty answer", text: " \n", expects: []),
-        .init(name: "a file in an answer in French", question: "Où est mon bail ?", text: "Votre bail se trouve dans vos documents, et la facture doit être payée avant le 15.11.2026.", cards: [saved("Bail.pdf")], dates: ["15.11.2026"], expects: [.openFile]),
+        .init(name: "a file in an answer in French", question: "Où est mon bail ?", text: "Votre bail se trouve dans vos documents, et la facture doit être payée avant le 15.11.2026.", cards: [found(["Bail.pdf"])], dates: ["15.11.2026"], expects: [.askFile]),
         // An online AI without access to the Mac.
         .init(name: "online: a deadline and mails", text: "Du musst die Rechnung bis zum 15. November 2026 zahlen, und Anna wartet auf eine Antwort.", cards: [mails([("Anna", "Übergabe")], unanswered: true)], dates: ["15. November 2026"], mac: false, expects: []),
         .init(name: "online: a table", question: "Wie haben sich die Kosten entwickelt?", text: table, mac: false, expects: [.chart]),
@@ -177,7 +182,7 @@ func runNextStepChecks() async {
     check("Next steps: only a step that reads is sent at once") {
         examples.flatMap(steps).allSatisfy { step in
             switch (step.kind, step.action) {
-            case (.chart, .send), (.reminder, .fill), (.reply, .fill), (.openFile, .open), (.askFile, .attach): true
+            case (.chart, .send), (.reminder, .fill), (.reply, .fill), (.askFile, .attach): true
             default: false
             }
         }

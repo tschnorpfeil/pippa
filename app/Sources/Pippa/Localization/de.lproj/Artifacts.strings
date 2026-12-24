@@ -27,7 +27,7 @@
 "1 row" = "1 Zeile";
 "%lld rows" = "%lld Zeilen";
 "%lld of %lld done" = "%lld von %lld erledigt";
-"Add to Reminders" = "In Erinnerungen übernehmen";
+"Add to Reminders" = "Zu Erinnerungen hinzufügen";
 "Adds the open items to Reminders" = "Legt die offenen Punkte in Erinnerungen an";
 "In Reminders" = "In Erinnerungen";
 "Done" = "Erledigt";

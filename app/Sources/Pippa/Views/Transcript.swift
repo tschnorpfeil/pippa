@@ -194,18 +194,7 @@ struct Transcript: View {
             placeState.wrappedValue.reading.toEnd()
             withAnimation(Theme.arrive) { positionState.wrappedValue.scrollTo(edge: .bottom) }
         }
-        .overlay(alignment: .bottom) {
-            if showsJumpState.wrappedValue {
-                JumpToLatest(answering: answeringHere) {
-                    placeState.wrappedValue.reading.toEnd()
-                    withAnimation(Theme.arrive) { positionState.wrappedValue.scrollTo(edge: .bottom) }
-                }
-                .padding(.bottom, Space.ml)
-                .transition(Theme.reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.85, anchor: .bottom)))
-            }
-        }
-        // Arrives softly when scrolled up, leaves quickly back at the end.
-        .animation(showsJumpState.wrappedValue ? Theme.arrive : Theme.leave, value: showsJumpState.wrappedValue)
+        .overlay(alignment: .bottom) { if !setup.canAnswer { jump(over: 0) } }
         .overlay(alignment: .top) { if !showsCompactSetupStrip { BarFade() } }
         .safeAreaInset(edge: .top, spacing: 0) {
             if showsCompactSetupStrip {
@@ -220,12 +209,32 @@ struct Transcript: View {
                     if let edit { EditNotice(scope: edit) { chat.cancelEdit() }.transition(.opacity) }
                     Composer(chat: chat, setup: setup)
                 }
+                // At the right end of the column and half over the edge: in the middle it lay on words and buttons.
+                .overlay(alignment: .top) { jump(over: 16) }
                 .floatingBar()
                 .animation(edit == nil ? Theme.leave : Theme.arrive, value: edit)
             }
         }
         .animation(Theme.arrive, value: showsCompactSetupStrip)
         .animation(Theme.arrive, value: setup.canAnswer)
+    }
+
+    /// "To the end", `over` points above the edge it hangs on.
+    private func jump(over: CGFloat) -> some View {
+        ZStack {
+            if showsJumpState.wrappedValue {
+                JumpToLatest(answering: answeringHere) {
+                    placeState.wrappedValue.reading.toEnd()
+                    withAnimation(Theme.arrive) { positionState.wrappedValue.scrollTo(edge: .bottom) }
+                }
+                .transition(Theme.reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.85)))
+            }
+        }
+        .frame(maxWidth: Layout.column, alignment: .trailing)
+        .padding(.horizontal, Layout.gutter)
+        .offset(y: -over)
+        // Arrives softly when scrolled up, leaves quickly back at the end.
+        .animation(showsJumpState.wrappedValue ? Theme.arrive : Theme.leave, value: showsJumpState.wrappedValue)
     }
 
     /// The end comes into view and stays there for a moment, whatever is still being laid out (lazy rows, cards).

@@ -2034,21 +2034,21 @@ final class ProactivityCoordinator: ObservableObject {
         let minutesUntil = Int(ceil(earliest.date.timeIntervalSince(now) / 60))
         if minutesUntil <= 60 {
             let mins = max(1, minutesUntil)
-            return de ? "In \(mins) Min · \(earliest.title)" : "In \(mins) min · \(earliest.title)"
+            return "\(earliest.title) in \(mins) \(de ? "Min." : "min")"
         }
         let comps = calendar.dateComponents([.hour, .minute, .weekday], from: earliest.date)
         let timeStr = String(format: "%02d:%02d", comps.hour ?? 0, comps.minute ?? 0)
         if calendar.isDateInToday(earliest.date) {
-            return de ? "\(earliest.title) · Heute \(timeStr)" : "\(earliest.title) · Today \(timeStr)"
+            return "\(earliest.title) \(de ? "um" : "at") \(timeStr)"
         }
         if calendar.isDateInTomorrow(earliest.date) {
-            return de ? "\(earliest.title) · Morgen \(timeStr)" : "\(earliest.title) · Tomorrow \(timeStr)"
+            return "\(earliest.title) \(de ? "morgen um" : "tomorrow at") \(timeStr)"
         }
         let weekdaysEN = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
         let weekdaysDE = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"]
         let idx = min(max((comps.weekday ?? 2) - 1, 0), 6)
         let dayLabel = de ? weekdaysDE[idx] : weekdaysEN[idx]
-        return "\(earliest.title) · \(dayLabel) \(timeStr)"
+        return "\(earliest.title) \(de ? "am" : "on") \(dayLabel) \(de ? "um" : "at") \(timeStr)"
     }
 
     func resolveOwner(for matter: ProactiveMatter, in list: [ProactiveRoutine]) -> ProactiveRoutine? {

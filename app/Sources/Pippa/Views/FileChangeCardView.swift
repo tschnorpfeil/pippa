@@ -2,19 +2,51 @@ import AppKit
 import PippaCore
 import SwiftUI
 
-/// What Pippa changed in a text file: removed and added lines with their numbers, unchanged stretches folded.
+/// What Pippa changed in a text file: what is new and what is gone. The whole comparison, with line numbers and unchanged
+/// stretches folded, is one click away.
 struct FileChangeCardView: View {
     var card: FileChangeCard
+    private let comparesState = State(initialValue: false)
+    /// So many lines of each kind stand in the short list.
+    private static let few = 6
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            CardHeader(symbol: "plus.forwardslash.minus", title: card.url.lastPathComponent, detail: card.folder)
-            counts
-            if card.undo != "removed" { diff }
+            CardHeader(symbol: "pencil.line", title: card.url.lastPathComponent, detail: card.folder)
+            if card.undo != "removed" {
+                let words = card.diff.words
+                VStack(alignment: .leading, spacing: Space.s) {
+                    list(T("New:", table: "Files"), words.new, of: card.diff.added, Theme.ok)
+                    list(T("Gone:", table: "Files"), words.gone, of: card.diff.removed, Theme.bad)
+                    Button(comparesState.wrappedValue ? T("Hide all changes", table: "Files") : T("Show all changes", table: "Files")) {
+                        withAnimation(Theme.move) { comparesState.wrappedValue.toggle() }
+                    }
+                    .pippa(.quiet).font(Typo.footnote.weight(.medium))
+                }
+                .padding(.horizontal, Space.card).padding(.bottom, Space.m)
+                if comparesState.wrappedValue { counts; diff }
+            }
             FileCardActions(path: card.path, run: card.run, undo: card.undo, preview: false)
         }
         .resultCard()
         .accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder private func list(_ title: String, _ lines: [String], of all: Int, _ ink: Color) -> some View {
+        // A long comparison is cut: then the lines it leaves out count too.
+        let more = (card.diff.cut > 0 ? all : lines.count) - Self.few
+        if !lines.isEmpty {
+            HStack(alignment: .firstTextBaseline, spacing: Space.m) {
+                Text(title).font(Typo.callout.weight(.semibold)).foregroundStyle(ink)
+                VStack(alignment: .leading, spacing: Space.xxs) {
+                    ForEach(Array(lines.prefix(Self.few).enumerated()), id: \.offset) { Text($1).lineLimit(3) }
+                    if more > 0 { Text(T("and %lld more", table: "Files", more)).foregroundStyle(Theme.ink3) }
+                }
+                .font(Typo.callout).foregroundStyle(Theme.ink)
+                .textSelection(.enabled)
+            }
+            .accessibilityElement(children: .combine)
+        }
     }
 
     private var counts: some View {

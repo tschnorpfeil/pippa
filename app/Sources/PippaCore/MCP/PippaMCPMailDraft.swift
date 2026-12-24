@@ -26,11 +26,11 @@ extension PippaMCPWriteTools {
                 if case .blocked(let status, let tell) = await ensure(.mail) { return Self.blocked(status, tell, receipt: notDone(status)) }
                 do {
                     guard let mail = try await host.integrations.selectedMail() else {
-                        return Self.blocked("nothing_selected", L("No email is selected in Mail. Select one and ask again.", table: "MCP"), receipt: notDone("nothingSelected"))
+                        return Self.blocked("nothing_selected", L("No mail is selected in Mail. Select one and ask again.", table: "MCP"), receipt: notDone("nothingSelected"))
                     }
                     if mail.isUnsentDraft { return Self.invalid(Self.draftReplyError) }
                     guard let found = mail.replySource else {
-                        return Self.blocked("no_message_id", L("Pippa can’t reply to this email in its thread. Copy the text and reply in Mail yourself.", table: "MCP"),
+                        return Self.blocked("no_message_id", L("Pippa can’t reply to this mail in its thread. Copy the text and reply in Mail yourself.", table: "MCP"),
                                             receipt: notDone("noMessageID"))
                     }
                     if let wantedID, found.messageID != wantedID {
@@ -63,7 +63,7 @@ extension PippaMCPWriteTools {
                 }
                 if inspected.isDraft { return Self.invalid(Self.draftReplyError) }
                 if filedOrigin?.requiresStrictLocator == true, filedOrigin?.locator?.strict != true {
-                    return Self.blocked("not_found", L("Pippa couldn’t find the original email in Mail, so no reply was created.", table: "MCP"),
+                    return Self.blocked("not_found", L("Pippa couldn’t find the original mail in Mail, so no reply was created.", table: "MCP"),
                                         receipt: notDone("not_found"))
                 }
                 if case .blocked(let status, let tell) = await ensure(.mail, openMail: true) { return Self.blocked(status, tell, receipt: notDone(status)) }
@@ -107,7 +107,7 @@ extension PippaMCPWriteTools {
     private func replySource(ref token: String) async -> RefSource {
         let label = L("reply", table: "MCP")
         func notDone(_ status: String) -> RefSource {
-            .notDone(Self.blocked(status, L("Pippa couldn’t find the original email in Mail, so no reply was created.", table: "MCP"),
+            .notDone(Self.blocked(status, L("Pippa couldn’t find the original mail in Mail, so no reply was created.", table: "MCP"),
                                   receipt: PippaMCPWriteReceipt(action: "mailDraft", outcome: "failed", name: label, reason: status)))
         }
         // The answer this request belongs to owns the search's references; any other answer finds none.
@@ -190,9 +190,9 @@ extension PippaMCPWriteTools {
             ]), isError: false, receipt: receipt("unclear", "unconfirmed"))
         case let failure as MailReplyFailure:
             let (status, tell): (String, String) = switch failure {
-            case .missingOriginal: ("not_found", L("Pippa couldn’t find the original email in Mail, so no reply was created.", table: "MCP"))
-            case .ambiguousOriginal: ("ambiguous", L("Mail has several emails with the same identity, so Pippa created no reply.", table: "MCP"))
-            case .searchIncomplete: ("search_incomplete", L("Mail didn’t answer in time while Pippa looked for the original email. Nothing was created; try again in a moment.", table: "MCP"))
+            case .missingOriginal: ("not_found", L("Pippa couldn’t find the original mail in Mail, so no reply was created.", table: "MCP"))
+            case .ambiguousOriginal: ("ambiguous", L("Mail has several mails with the same identity, so Pippa created no reply.", table: "MCP"))
+            case .searchIncomplete: ("search_incomplete", L("Mail didn’t answer in time while Pippa looked for the original mail. Nothing was created; try again in a moment.", table: "MCP"))
             default: ("not_created", L("Mail didn’t create the reply. Nothing is in Mail; try again in a moment.", table: "MCP"))
             }
             return Self.blocked(status, tell, receipt: receipt("failed", status))

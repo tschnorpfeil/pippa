@@ -192,7 +192,7 @@ enum TodayPageChecks {
                 let prepare = found.first { $0.label.hasPrefix("Prepare for “Team meeting”") }?.frame
                 guard let send, let join, let prepare else { return check(false, "\(name): the next event, its Join and one question about it are on the page") }
                 check(join.minY >= 0 && join.maxY < send.minY && prepare.maxY < join.minY, "\(name): the next event with Join is in sight under the composer, the questions below it")
-                let fixed = [T("Emails to answer", table: "App"), T("Explain a letter or bill…", table: "App"), T("My week ahead", table: "App"), T("Photos into 1 PDF…", table: "App")]
+                let fixed = [T("Mails to answer", table: "App"), T("Explain a letter or bill…", table: "App"), T("My week ahead", table: "App"), T("Photos into 1 PDF…", table: "App")]
                 check(found.filter { fixed.contains($0.label) }.count == 1, "\(name): beside it one question from the fixed list")
             }
         }
@@ -213,10 +213,19 @@ enum TodayPageChecks {
         let now = Calendar.current.date(bySettingHour: 13, minute: 55, second: 0, of: Date()) ?? Date()
         var stranger = CalendarEvent(id: "e", title: "Your account needs attention", start: now.addingTimeInterval(-20 * 3600), end: now.addingTimeInterval(3600), calendar: "Work",
                                      url: "https://accounts.google.com.secure-login-session-4711.evil.example/x")
-        stranger.selfStatus = .pending
-        let day = Day.make(DayFacts(events: .items([stranger]), reminders: .items([]), readAt: now), matters: [], now: now, calendar: .current, language: "de")
-        TodayModel.shared.day.show(.on, day: day)
+        func show(_ status: CalendarEvent.ParticipantStatus) {
+            stranger.selfStatus = status
+            TodayModel.shared.day.show(.on, day: Day.make(DayFacts(events: .items([stranger]), reminders: .items([]), readAt: now), matters: [], now: now, calendar: .current, language: "de"))
+        }
         let button = T("Open Link", table: "Today") + ", " + stranger.title
+        show(.pending)
+        let open = window(DayCard(today: .shared), NSSize(width: 560, height: 300))
+        _ = await holds { elements(in: open).contains { $0.label == stranger.title } }
+        let offered = elements(in: open).map(\.label)
+        open.orderOut(nil); open.contentView = nil
+        check(offered.contains(stranger.title) && offered.contains { $0.contains("noch nicht beantwortet") } && !offered.contains { $0.contains("evil.example") || $0 == button },
+              "an invitation nobody answered has no button and says so")
+        show(.accepted)
         var wrong: [Int] = [], without: [Int] = []
         for width in stride(from: 160, through: 760, by: 24) {
             let window = window(DayCard(today: .shared), NSSize(width: width, height: 300))
@@ -411,7 +420,7 @@ enum TodayPageChecks {
         chat.startForCheck = { _ = ($0, $2); asked.insert($1) }
         for index in 0..<4 {
             stand.now = day(index)
-            for name in ["Go through 3 due reminders", T("Emails to answer", table: "App")] {
+            for name in ["Go through 3 due reminders", T("Mails to answer", table: "App")] {
                 chat.showSample([], current: nil, answering: false)
                 let page = window(Welcome(chat: chat, setup: .shared, today: today), NSSize(width: 1000, height: 760))
                 _ = await holds { elements(in: page).contains { $0.label == name } }

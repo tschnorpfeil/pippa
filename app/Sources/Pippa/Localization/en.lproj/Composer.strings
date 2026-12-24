@@ -145,8 +145,8 @@
 "%@ full" = "%@ full";
 "%@ answers your next question" = "%@ answers your next question";
 "The AI on this Mac answers your next question" = "The AI on this Mac answers your next question";
-"Nothing leaves this Mac." = "Nothing leaves this Mac.";
-"Nothing leaves this Mac except the words of a web search." = "Nothing leaves this Mac except the words of a web search.";
+"No online AI gets your words." = "No online AI gets your words.";
+"No online AI gets your words. Web searches and page visits go online." = "No online AI gets your words. Web searches and page visits go online.";
 "Your words and what Pippa reads for an answer go to %@." = "Your words and what Pippa reads for an answer go to %@.";
 "Only the words you type go to %@. Files, quotes and anything from this Mac go only after you check them." = "Only the words you type go to %@. Files, quotes and anything from this Mac go only after you check them.";
 "Change…" = "Change…";

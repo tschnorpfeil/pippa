@@ -52,4 +52,4 @@
 "The page on %@ wanted to send something." = "The page on %@ wanted to send something.";
 "The page on %@ wanted to load or send something. Pippa can’t tell which." = "The page on %@ wanted to load or send something. Pippa can’t tell which.";
 "It could send what Pippa filled in: %@." = "It could send what Pippa filled in: %@.";
-"Pippa stopped it. If you allow it, she does her last step (“%@”) once more, and the page may load and send." = "Pippa stopped it. If you allow it, she does her last step (“%@”) once more, and the page may load and send.";
+"Pippa stopped it. With your yes, she does her last step (“%@”) once more, and the page may load and send." = "Pippa stopped it. With your yes, she does her last step (“%@”) once more, and the page may load and send.";

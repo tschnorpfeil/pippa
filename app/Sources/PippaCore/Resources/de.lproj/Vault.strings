@@ -52,4 +52,4 @@
 "The page on %@ wanted to send something." = "Die Seite auf %@ wollte etwas abschicken.";
 "The page on %@ wanted to load or send something. Pippa can’t tell which." = "Die Seite auf %@ wollte etwas laden oder senden. Was von beidem, kann Pippa nicht erkennen.";
 "It could send what Pippa filled in: %@." = "Sie könnte senden, was Pippa eingesetzt hat: %@.";
-"Pippa stopped it. If you allow it, she does her last step (“%@”) once more, and the page may load and send." = "Pippa hat das aufgehalten. Wenn du es erlaubst, macht sie ihren letzten Schritt („%@“) noch einmal, und die Seite darf laden und senden.";
+"Pippa stopped it. With your yes, she does her last step (“%@”) once more, and the page may load and send." = "Pippa hat das angehalten. Mit deinem Ja macht sie ihren letzten Schritt („%@“) noch einmal, und die Seite darf laden und senden.";

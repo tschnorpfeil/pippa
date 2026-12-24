@@ -54,7 +54,7 @@
 "Undone: %@ removed" = "Undone: %@ removed";
 "Reply draft created in Mail: %@ · not sent" = "Reply draft created in Mail: %@ · not sent";
 "Reply opened in Mail, text not confirmed: %@ · not sent" = "Reply opened in Mail, text not confirmed: %@ · not sent";
-"New email opened in Mail: %@ · not sent" = "New email opened in Mail: %@ · not sent";
+"New mail opened in Mail: %@ · not sent" = "New mail opened in Mail: %@ · not sent";
 "Unclear whether a reply is open in Mail: %@ · nothing sent" = "Unclear whether a reply is open in Mail: %@ · nothing sent";
 "No draft created in Mail: %@" = "No draft created in Mail: %@";
 "Added to Calendar: %@" = "Added to Calendar: %@";
@@ -63,7 +63,7 @@
 "Reminder not added: %@" = "Reminder not added: %@";
 "%@ (that time is already taken)" = "%@ (that time is already taken)";
 "No draft in Mail yet" = "No draft in Mail yet";
-"%@ (I can’t find the email in Mail anymore)" = "%@ (I can’t find the email in Mail anymore)";
+"%@ (I can’t find the mail in Mail anymore)" = "%@ (I can’t find the mail in Mail anymore)";
 "%@ · you can put it back from the Trash" = "%@ · you can put it back from the Trash";
 
 "Remembered: “%@” (instead of “%@”)" = "Remembered: “%@” (instead of “%@”)";

@@ -395,7 +395,7 @@ struct RoutineEditorSheet: View {
     ]
 
     private var whatSection: some View {
-        SettingsSection(title: T("What Pippa prepares", table: "Views")) {
+        SettingsSection(title: form.onlyAsks ? T("What Pippa brings back", table: "Today") : T("What Pippa prepares", table: "Views")) {
             if !isEditing {
                 FlowRow(spacing: Space.s, maxItemWidth: 220) {
                     ForEach(Self.templateChoices, id: \.self) { template in
@@ -411,11 +411,12 @@ struct RoutineEditorSheet: View {
                 SettingsDivider()
             }
             if form.usesOwnWords {
+                let label = form.onlyAsks ? T("Your question", table: "Today") : T("What should Pippa check?", table: "Views")
                 VStack(alignment: .leading, spacing: Space.xs) {
-                    Text(T("What should Pippa check?", table: "Views")).font(Typo.footnote).foregroundStyle(Theme.ink2)
-                    TextField(T("For example: Check my unread emails for invoices", table: "Views"), text: binding.instruction, axis: .vertical)
+                    Text(label).font(Typo.footnote).foregroundStyle(Theme.ink2)
+                    TextField(T("For example: Check my unread mails for invoices", table: "Views"), text: binding.instruction, axis: .vertical)
                         .textFieldStyle(.roundedBorder).lineLimit(3...6)
-                        .accessibilityLabel(T("What should Pippa check?", table: "Views"))
+                        .accessibilityLabel(label)
                         .onChange(of: form.instruction) { _, newValue in
                             guard !titleEditedState.wrappedValue else { return }
                             binding.wrappedValue.title = RoutineForm.suggestedTitle(from: newValue)
@@ -522,7 +523,7 @@ struct RoutineEditorSheet: View {
                     coordinator.deleteRoutine(existing.id)
                     onDismiss()
                 }
-                .pippa(.quiet).foregroundStyle(Theme.bad)
+                .pippa(.quiet)
             }
             Spacer(minLength: 0)
             Button(T("Cancel", table: "Views")) { onDismiss() }
@@ -693,7 +694,7 @@ struct RoutineForm {
 
     /// What really happens when the time has come.
     var outcome: String {
-        if onlyAsks { return T("When it is time, your question waits in For You. One click asks it.", table: "Today") }
+        if onlyAsks { return T("At that time your question waits in For You. Click it and Pippa answers.", table: "Today") }
         if usesOwnWords { return T("When it is time, the AI on this Mac answers, without the web. Nothing is sent or changed.", table: "Today") }
         return T("Pippa prepares it quietly and waits for you. Nothing is sent or changed by itself.", table: "Views")
     }

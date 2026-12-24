@@ -155,6 +155,15 @@ final class AnswerBlockHost: NSHostingView<AnswerBlockView> {
         sizingOptions = [.intrinsicContentSize]
         // The window's bar and the composer lie over the conversation: that is the scroll view's business.
         safeAreaRegions = []
+        // A block that changes by itself (a drawing that has loaded) does not reach `invalidateIntrinsicContentSize`: the
+        // words around it stayed where they were, under it.
+        rootView.grew = { [weak self] in self?.grew(to: $0.rounded(.up)) }
+    }
+
+    private func grew(to height: CGFloat) {
+        guard let known, known != height else { return }
+        self.known = height
+        resized?()
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { nil }
@@ -241,6 +250,7 @@ struct AnswerBlockView: View {
     var width: CGFloat
     var answer: AnswerContext?
     var edge: VisibleEdge?
+    var grew: ((CGFloat) -> Void)?
 
     var body: some View {
         Group {
@@ -255,6 +265,7 @@ struct AnswerBlockView: View {
         .textSelection(.enabled)
         .frame(width: width, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { [grew] in grew?($0) }
         .coordinateSpace(.named(VisibleEdge.space))
         .environment(\.answer, answer)
         .environment(\.visibleEdge, edge)

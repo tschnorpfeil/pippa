@@ -93,8 +93,6 @@ extension ChatModel {
             suggest(text)
             along = step.along
             if case .send = step.action { send() } else { focusComposerAtEnd() }
-        case .open(let path):
-            NSWorkspace.shared.open(URL(fileURLWithPath: path))
         case .attach(let path):
             askAbout(URL(fileURLWithPath: path))
         }

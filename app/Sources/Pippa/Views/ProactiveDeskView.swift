@@ -83,38 +83,28 @@ struct ProactiveDeskView: View {
 
     private var header: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(alignment: .top, spacing: Space.l) {
-                titleBlock
+            HStack(spacing: Space.l) {
+                pulse
                 Spacer(minLength: Space.m)
                 headerActions
             }
             VStack(alignment: .leading, spacing: Space.l) {
-                titleBlock
+                pulse
                 headerActions
             }
         }
     }
 
-    private var titleBlock: some View {
-        VStack(alignment: .leading, spacing: Space.s) {
-            Text(T("For You", table: "Views"))
-                .font(Typo.title).foregroundStyle(Theme.ink)
-                .accessibilityAddTraits(.isHeader)
-            pulse
-        }
-    }
-
-    /// Whether Pippa is watching right now, in one line.
+    /// What comes next, in one line. The window's title already says where this is.
     private var pulse: some View {
-        let next = coordinator.nextScheduledSummary
+        let next = coordinator.nextScheduledSummary.map { T("Next: %@", table: "Today", $0) }
         let (color, text): (Color, String) = {
             if !settings.enabled { return (Theme.ink3, T("Off — turn on a routine below to start", table: "Views")) }
             if coordinator.isFocusActiveNow {
                 let base = T("Waiting during Focus", table: "Views")
                 return (Theme.need, next.map { base + " · " + $0 } ?? base)
             }
-            let base = T("Watching quietly", table: "Views")
-            return (Theme.ok, next.map { base + " · " + $0 } ?? base)
+            return (Theme.ok, next ?? T("Watching quietly", table: "Views"))
         }()
         return HStack(spacing: Space.s) {
             Circle().fill(color).frame(width: 7, height: 7).accessibilityHidden(true)

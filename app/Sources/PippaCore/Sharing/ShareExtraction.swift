@@ -52,11 +52,11 @@ public struct ShareExtraction: Sendable {
         switch SharingSource.of(file: url) {
         case .mail:
             guard let data = mailData(url) else {
-                return SharePiece(sources: [.mail], title: name, text: L("(Pippa couldn’t read this email.)", table: "Core"))
+                return SharePiece(sources: [.mail], title: name, text: L("(Pippa couldn’t read this mail.)", table: "Core"))
             }
             let mail = MailParser.parse(data)
             let subject = mail.headers["subject"] ?? name
-            return SharePiece(sources: [.mail], title: L("Email “%@”", table: "Core", subject),
+            return SharePiece(sources: [.mail], title: L("Mail “%@”", table: "Core", subject),
                               text: SharePiece.bounded(mailText(from: mail.headers["from"], date: mail.headers["date"], subject: subject,
                                                                 body: mail.body, attachments: mail.attachments)))
         case .photos:
@@ -105,10 +105,10 @@ public struct ShareExtraction: Sendable {
     public func selectedMail() async throws -> SharePiece {
         try await open(.mail)
         guard let mail = try await host.integrations.selectedMail() else {
-            throw Failure.blocked(L("Select an email in Mail first, then try again.", table: "Core"))
+            throw Failure.blocked(L("Select a mail in Mail first, then try again.", table: "Core"))
         }
         let date = mail.date.map { Self.format($0, "EEE d MMM y HH:mm") }
-        return SharePiece(sources: [.mail], title: L("Email “%@”", table: "Core", mail.subject),
+        return SharePiece(sources: [.mail], title: L("Mail “%@”", table: "Core", mail.subject),
                           text: SharePiece.bounded(Self.mailText(from: mail.sender, date: date, subject: mail.subject, body: mail.body,
                                                                  attachments: mail.attachmentNames)))
     }

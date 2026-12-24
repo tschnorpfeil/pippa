@@ -237,7 +237,7 @@ struct PiProviderSettings: View {
                     ForEach(selected.methods) { method in
                         Button(methodLabel(method, in: selected)) { provider.connect(method: method.id) }.pippa(.secondary).disabled(blocked)
                     }
-                    SettingsNote(T("Your sign-in stays private on this Mac.", table: "Settings"))
+                    SettingsNote(T("Your sign-in is kept on this Mac.", table: "Settings"))
                     if selected.methods.isEmpty {
                         SettingsNote(T("This service needs extra setup outside Pippa. Once it’s set up, refresh the list here.", table: "Settings"))
                     }
@@ -392,7 +392,9 @@ struct ProviderLoginSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.xl) {
             Text(T("Connect %@", table: "Settings", serviceName)).font(Typo.headline)
-            SettingsNote(T("Your sign-in stays private on this Mac and is never shared with Pippa.", table: "Settings"))
+            SettingsNote(provider.prompt?.type == "secret"
+                         ? T("Pippa keeps your access key on this Mac and uses it only for %@.", table: "Settings", serviceName)
+                         : T("Pippa keeps your sign-in on this Mac and uses it only for %@.", table: "Settings", serviceName))
             if !provider.progress.isEmpty {
                 ScrollView {
                     Text(provider.progress)
@@ -416,13 +418,13 @@ struct ProviderLoginSheet: View {
                 Button(T("Open sign-in page", table: "Settings")) { NSWorkspace.shared.open(url) }.pippa(.secondary)
             }
             if let prompt = provider.prompt {
-                Text(prompt.message ?? "").fixedSize(horizontal: false, vertical: true)
+                Text(Self.plain(prompt.message, T("Access key", table: "Settings"))).fixedSize(horizontal: false, vertical: true)
                 if prompt.type == "select" {
                     ForEach(prompt.options ?? []) { option in
                         Button(option.label) { provider.respond(option.id) }.pippa(.secondary)
                     }
                 } else if prompt.type == "secret" {
-                    SecureField(prompt.placeholder ?? "", text: answerState.projectedValue)
+                    SecureField(Self.plain(prompt.placeholder, T("Enter access key…", table: "Settings")), text: answerState.projectedValue)
                         .textFieldStyle(.roundedBorder)
                         .onSubmit(submit)
                 } else {
@@ -441,7 +443,7 @@ struct ProviderLoginSheet: View {
                 Spacer()
                 Button(T("Cancel", table: "Settings")) { answer = ""; provider.cancel() }
                     .keyboardShortcut(.cancelAction)
-                    .pippa(.quiet)
+                    .pippa(.secondary)
                 if let prompt = provider.prompt, prompt.type != "select" {
                     Button(T("Continue", table: "Settings"), action: submit)
                         .pippa(.primary)
@@ -455,6 +457,12 @@ struct ProviderLoginSheet: View {
         .frame(width: 460)
         .background(Color(nsColor: Theme.chatTint))
         .onChange(of: provider.prompt?.id) { _, _ in answer = "" }
+    }
+
+    /// Pi's own words, except its many forms of "Enter OpenRouter API key": those in the app's language and Pippa's word.
+    static func plain(_ text: String?, _ key: String) -> String {
+        guard let text else { return "" }
+        return text.hasSuffix("API key") ? key : text
     }
 
     private func submit() {

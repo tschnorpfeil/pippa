@@ -26,9 +26,9 @@ public enum InferenceError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .invalidConnection(let reason): reason
-        case .missingCredential: L("Please add an API key for this online AI.", table: "Core")
+        case .missingCredential: L("Please add an access key for this online AI.", table: "Core")
         case .busy: L("I’m still busy with something else. Please try again in a moment.", table: "Core")
-        case .credentialStorage: L("The API key couldn’t be saved to or read from the keychain.", table: "Core")
+        case .credentialStorage: L("The access key couldn’t be saved to or read from the keychain.", table: "Core")
         case .invalidResponse: L("Your connected AI didn’t give a valid answer for this task.", table: "Core")
         case .onlineDeclined(let service): L("I didn’t ask %@. Nothing left your Mac.", table: "Core", service)
         }

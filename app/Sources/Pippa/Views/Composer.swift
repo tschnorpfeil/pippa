@@ -322,16 +322,14 @@ struct Composer: View {
                 ProgressView().controlSize(.mini)
                 Text(T("Getting the microphone ready…", table: "App")).foregroundStyle(Theme.ink2)
                 Spacer(minLength: Space.m)
-                Button(T("Cancel", table: "App")) { voice.cancel() }.controlSize(.small)
+                ActionPill(title: T("Cancel", table: "App")) { voice.cancel() }
             case .listening:
                 Circle().fill(Theme.bad).frame(width: 8, height: 8).accessibilityHidden(true)
                 Text(T("Listening on this Mac…", table: "App")).foregroundStyle(Theme.ink)
                 Spacer(minLength: Space.m)
-                Button(T("Cancel", table: "App")) { voice.cancel() }
-                    .controlSize(.small)
+                ActionPill(title: T("Cancel", table: "App")) { voice.cancel() }
                     .help(T("Drop the dictated words", table: "App"))
-                Button(T("Done", table: "Views")) { voice.stop() }
-                    .controlSize(.small)
+                ActionPill(title: T("Done", table: "Views")) { voice.stop() }
                     .help(T("Stop dictation and keep the words", table: "App"))
             case .stopping:
                 ProgressView().controlSize(.mini)
@@ -380,8 +378,7 @@ struct Composer: View {
                 Text(preview).font(Typo.caption).foregroundStyle(Theme.ink2).lineLimit(1).truncationMode(.tail)
             }
             Spacer(minLength: Space.m)
-            Button(T("Cancel", table: "App")) { chat.cancelQueued(in: queued.conversationID) }
-                .controlSize(.small)
+            ActionPill(title: T("Cancel", table: "App")) { chat.cancelQueued(in: queued.conversationID) }
                 .help(T("Take the message back to edit it; nothing is sent", table: "App"))
         }
         .font(Typo.footnote).foregroundStyle(Theme.ink)
@@ -455,7 +452,7 @@ struct Composer: View {
                 if !settings.usesOnlineAI, let recipient = chat.handoffDestination {
                     Text(T("For one question to %@", table: "App", OnlineServiceNames.displayName(for: recipient)))
                 }
-                shareItem(T("Selected Email in Mail", table: "App"), .mail, rules)
+                shareItem(T("Selected mail", table: "App"), .mail, rules)
                 shareItem(T("Calendar, Next 7 Days", table: "App"), .calendar, rules)
                 shareItem(T("Current Reminders", table: "App"), .reminders, rules)
             }
@@ -573,20 +570,30 @@ struct AttachmentStrip: View {
     var thumbnailSize: CGFloat = 42
 
     var body: some View {
-        HStack(spacing: Space.m) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: Space.s) {
-                    ForEach(chat.attachments, id: \.self) { url in
-                        Chip(url: url, size: thumbnailSize) {
-                            withAnimation(Theme.leave) { chat.attachments.removeAll { $0 == url } }
-                        }
-                    }
+        // Beside the files only when they all fit: the button never covers one.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: Space.m) { chips; Spacer(minLength: 0); pdfButton }
+            VStack(alignment: .leading, spacing: Space.s) {
+                ScrollView(.horizontal, showsIndicators: false) { chips }
+                pdfButton
+            }
+        }
+    }
+
+    private var chips: some View {
+        HStack(spacing: Space.s) {
+            ForEach(chat.attachments, id: \.self) { url in
+                Chip(url: url, size: thumbnailSize) {
+                    withAnimation(Theme.leave) { chat.attachments.removeAll { $0 == url } }
                 }
             }
-            if chat.canMakePDF && !chat.isMakingPDF {
-                ActionPill(title: T("One PDF", table: "App"), primary: true) { chat.makePDF() }
-                    .help(T("Make one PDF from these files, right here on your Mac", table: "App"))
-            }
+        }
+    }
+
+    @ViewBuilder private var pdfButton: some View {
+        if chat.canMakePDF && !chat.isMakingPDF {
+            ActionPill(title: T("Make one PDF", table: "App")) { chat.makePDF() }
+                .help(T("Make one PDF from these files, right here on your Mac", table: "App"))
         }
     }
 }
