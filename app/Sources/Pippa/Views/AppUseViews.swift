@@ -80,7 +80,7 @@ struct AppUseSettings: View {
         let on = settings.inferenceSettings.appUse
         SettingsSection(title: T("Other apps", table: "Computer"),
                         footer: failureState.wrappedValue
-                            ?? T("Never in password fields, password managers, browsers, Terminal, the Finder or System Settings. She can’t undo what she does in other apps.", table: "Computer")) {
+                            ?? T("Never in password fields, password managers, mail and message apps, browsers, Terminal, the Finder or System Settings. She can’t undo what she does in other apps.", table: "Computer")) {
             SettingsRow(title: T("Let Pippa use other apps", table: "Computer"),
                         detail: T("Reads the window, fills in fields and clicks buttons in apps you ask her to use.", table: "Computer"),
                         info: T("She asks before she starts, and you see every step. Esc stops her.", table: "Computer")) {

@@ -8,7 +8,7 @@
 "Stop" = "Stop";
 "Esc stops Pippa too" = "Esc stops Pippa too";
 "Other apps" = "Other apps";
-"Never in password fields, password managers, browsers, Terminal, the Finder or System Settings. She can’t undo what she does in other apps." = "Never in password fields, password managers, browsers, Terminal, the Finder or System Settings. She can’t undo what she does in other apps.";
+"Never in password fields, password managers, mail and message apps, browsers, Terminal, the Finder or System Settings. She can’t undo what she does in other apps." = "Never in password fields, password managers, mail and message apps, browsers, Terminal, the Finder or System Settings. She can’t undo what she does in other apps.";
 "Let Pippa use other apps" = "Let Pippa use other apps";
 "Reads the window, fills in fields and clicks buttons in apps you ask her to use." = "Reads the window, fills in fields and clicks buttons in apps you ask her to use.";
 "She asks before she starts, and you see every step. Esc stops her." = "She asks before she starts, and you see every step. Esc stops her.";

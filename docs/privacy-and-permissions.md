@@ -12,9 +12,9 @@ is in German.
 - **She acts, and you can take it back.** What Pippa can undo, she does without asking: an event, a reminder, an
   unsent draft, moving files or sorting mails into folders you already have. Under each answer one line says what she
   did, with one **Undo** for all of it.
-- **She never sends anything without your click.** Before something leaves your Mac or cannot be taken back, a card
-  shows exactly what happens, and nothing runs until you press its button. Mail, Calendar and Reminders may sync
-  through your accounts, such as iCloud.
+- **She never sends a mail or a form without your click.** A card shows exactly what happens, and nothing runs until you
+  press its button. On a website or in another app you can allow simple steps, such as filling in fields, for one answer;
+  those then come without a card of their own. Mail, Calendar and Reminders may sync through your accounts, such as iCloud.
 - **Online only where needed.** Downloads, updates, websites and web searches use the internet, and she asks before
   searching the web. The code is open source (MIT), so anyone can check.
 - **The Vault covers websites only.** It keeps what Pippa fills in on websites away from the AI. Letters, mails and files
@@ -114,7 +114,7 @@ until it finishes or you press Stop. Messages you approve in a review and single
 | Provider setup | Browser sign-in, credential setup, and model catalog refresh when requested in Settings. No conversation contents. |
 | Online AI | Only while you have it switched on, or for one question you sent with **Ask [provider]…**: what you typed and what you checked and shared (see above). When it says "too many requests", Pippa waits 15, 30, 60 and 60 seconds, shows the countdown and continues. If it is still at its limit, the answer ends with **Continue**, which you can press after a minute. A used-up allowance is named as such. |
 | Commands that go online | Pippa's command-line helper asks before each command that goes online, such as downloading a file. A yes covers that one command. |
-| Sending a mail | Only a draft Pippa saved in this conversation, after a card that shows recipient, subject and text, and only when you press **Send**. Mail then sends it through your account. |
+| Sending a mail | With Mail, only a draft Pippa saved in this conversation, after a card that shows recipient, subject and text, and only when you press **Send**. Mail then sends it through your account. On a website or in another app she asks before she presses a button that sends something. |
 | Mail, Calendar, Reminders, Photos | These are Apple's apps. They may sync through your accounts, such as iCloud or your mail server, as usual. |
 
 Apart from the cases above, your files and conversations stay on your Mac.
@@ -237,7 +237,8 @@ Instead of the App Sandbox, Pippa has her own controls:
   good outside those folders, write to `~/Library` (except iCloud Drive and cloud folders), hidden folders such as
   `~/.ssh` or Pippa's own folder, or control other apps. On a Mac without Apple's developer tools, they never start
   python3, git or the other placeholders that would only open Apple's install dialog.
-- **Fixed tools for Mac apps.** Changes to other apps go only through dedicated tools: add an event, add a reminder,
+- **Fixed tools for Mac apps.** Unless you turn on the switch below, changes to other apps go only through dedicated
+  tools: add an event, add a reminder,
   save an unsent Mail draft, move inbox mails into an existing folder, and send one saved draft. Each tool has a fixed
   class: it only reads, changes something Pippa can undo, cannot be undone, or leaves this Mac. The last two run only
   after you press the button on a card. The app checks this in code. No AI decides it, and nothing an AI writes can
@@ -246,8 +247,8 @@ Instead of the App Sandbox, Pippa has her own controls:
   ordinary Mac apps. It is off by default, and while it is off the AI doesn't even know the tool. When it is on:
   - She asks before she first looks at an app in an answer. You can allow only looking, one step, or the app for this
     answer. That last yes covers only this: filling in plain fields, selecting rows and cells in lists and tables,
-    scrolling, opening a tab or a disclosure triangle, and the menu commands Copy, Find, Select All and Zoom. Undo is
-    covered only as often as she changed something in that app in this answer, so it can't take back your own work.
+    scrolling, opening a tab or a disclosure triangle, and the menu commands Copy, Find, Select All and Zoom. Undo
+    always asks, because the last change in that app may be your own.
   - Every button, every other menu command, checkbox, choice in a pop-up menu, link and key asks each time, also in an app
     you allowed. So do replacing longer text, tabs whose name sounds like sharing or signing out, and formulas: a formula
     in a table can send the content of other cells to a website. The title of the card says what happens, such as
@@ -258,10 +259,11 @@ Instead of the App Sandbox, Pippa has her own controls:
     by the time you answer, she looks again and asks again.
   - She never uses password fields, password managers, browsers, terminals and code editors, System Settings, the
     Finder, automation tools, app stores, screen sharing and remote control, virtual machines, tools that erase disks or
-    install software, or her own windows. The app checks this in code, before each step.
-  - You see a frame around what she uses and one line with what she does. Stop or Esc ends it, also in the middle of a
-    step. If you use the mouse or keyboard in that app, she waits until you press Continue. Nothing runs while your Mac
-    is locked.
+    install software, or her own windows. She doesn't use apps for mail, messages and calls either: she writes you a mail
+    draft with her own tools, or a text to copy. The app checks this in code, before each step.
+  - You see a frame around what she uses and one line with what she does. Stop, or Esc in another app, ends it, also in the
+    middle of a step. If you use the mouse or keyboard in that app, she waits for you to press Continue. After two
+    minutes without it she leaves that step and tells you. Nothing runs while your Mac is locked.
   - After 60 looks and steps in one answer she stops, says so, and goes on only when you press Continue. A pause for an
     online AI's rate limit doesn't start the count again. A step whose
     result she couldn't check is not repeated before she has looked again.
@@ -284,8 +286,10 @@ given. Check results, especially for actions you didn't expect.
 - **She does what can be undone without asking.** Up to 0.8, Pippa carried out the specific action you asked for. From
   1.0 she also takes the undoable steps your request implies. "Tidy my inbox" moves mails into your existing folders.
   "Prepare tomorrow" may add a reminder. This holds for the AI on this Mac and for an online AI with **Mac access**. An online AI without it keeps the limits above.
-- **She always asks first** before anything that cannot be undone or that leaves your Mac: sending a mail, a command
-  that goes online, the first web search in a conversation, each new website, and each click and form in her browser unless you allowed them on that website for the answer. In other apps the rules above apply. A command that changes files in your
+- **She asks first** before anything that cannot be undone or that leaves your Mac: sending a mail, a command
+  that goes online, the first web search in a conversation, each new website, and each click and form in her browser and
+  each step in another app. Only you can shorten that: with a yes for one answer, simple steps on that
+  [website](#pippas-browser) or in that [app](#why-she-runs-outside-the-app-sandbox) need no further question. A command that changes files in your
   own folders asks too, because Pippa can only copy the files it names. She cannot delete files for good, pay, or
   create mail folders.
 - **Mail moves are checked.** Pippa moves mails only from the inbox into an existing folder of the same account, never

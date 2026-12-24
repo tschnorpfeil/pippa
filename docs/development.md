@@ -93,7 +93,7 @@ rules are pure code in `app/Sources/PippaCore/ComputerUse/`: `AppUseWalk` (the b
 a yes for the answer covers, everything else asks), `AppUseRules+Apps` (apps she never uses, by bundle ID and by what the
 bundle declares), `AppUseSession` (refs and what was allowed in this answer). The yes for the answer is an allow list
 (`AppUseRules.covers`). Menu commands are told by the action behind them (`AXIdentifier`, such as `copy:`), never by their
-title, and `AppUseSession.undos` counts how often Undo may run without a card. Tabs and disclosure triangles with a word
+title. Undo always asks: the app's last step may be the person's. Tabs and disclosure triangles with a word
 from the word list ask too; elsewhere that list only makes the warning on a card stronger. Only `SystemAppOperator` talks to macOS,
 behind `AppOperating`, and inside it only `Hand` acts: it asks right before every action whether Stop or a pause came in
 between. Checks use `DemoAppOperator`. The tool (`PippaMCPAppUse.swift`) compares app, window, element, row, value and menu

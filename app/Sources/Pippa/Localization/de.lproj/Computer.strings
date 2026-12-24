@@ -8,7 +8,7 @@
 "Stop" = "Stopp";
 "Esc stops Pippa too" = "Auch Esc stoppt Pippa";
 "Other apps" = "Andere Apps";
-"Never in password fields, password managers, browsers, Terminal, the Finder or System Settings. She can’t undo what she does in other apps." = "Nie in Passwortfeldern, Passwortmanagern, Browsern, im Terminal, im Finder oder in den Systemeinstellungen. Was sie in anderen Apps tut, kann sie nicht rückgängig machen.";
+"Never in password fields, password managers, mail and message apps, browsers, Terminal, the Finder or System Settings. She can’t undo what she does in other apps." = "Nie in Passwortfeldern, Passwortmanagern, Mail- und Nachrichten-Apps, Browsern, im Terminal, im Finder oder in den Systemeinstellungen. Was sie in anderen Apps tut, kann sie nicht rückgängig machen.";
 "Let Pippa use other apps" = "Pippa andere Apps benutzen lassen";
 "Reads the window, fills in fields and clicks buttons in apps you ask her to use." = "Liest das Fenster, füllt Felder aus und klickt auf Knöpfe, wenn du sie darum bittest.";
 "She asks before she starts, and you see every step. Esc stops her." = "Sie fragt, bevor sie anfängt, und du siehst jeden Schritt. Esc stoppt sie.";
