@@ -155,12 +155,20 @@ or a table that clearly goes on; when unsure, separate. `ArtifactWorkspace` is t
 
 - *Shut.* A page has no scripts, no network and no navigation: the policy and renamed tags in `ArtifactPage`, and a
   second time the rule list and delegates in `ArtifactWebView`. Zoom, the ground for dark windows (`ArtifactPage.dress`)
-  and measuring are Pippa's own scripts in a content world of their own. `ArtifactChecks` proves with a listener on this
-  Mac that neither the panel nor an export fetches anything.
-- *Tables.* `LiveTable` sorts and sums with `CellValue.column`, the reading the Excel export uses, so both always agree.
-- *What the person changes* belongs to the conversation: a tick is one character of the answer's text
-  (`MarkdownBlock.tick`), a corrected draft is a `DraftEdit` on `ChatMessage` beside the first version. An answer still
-  being written takes neither. **Add to Reminders** runs `reminder_add`'s writer with its journal, receipts and Undo.
+  and measuring are Pippa's own scripts in a content world of their own. Links lose their address: pressing one would
+  already look it up. `ArtifactChecks` proves with a listener on this Mac that nothing connects, and tries each guard alone.
+- *Saved as SVG or HTML*, a file has none of these guards. `CleanMarkup` reads it as a tree and writes it anew from lists of
+  allowed elements, attributes and CSS properties; never patch its text. A drawing it cannot read is not offered as SVG.
+- *Tables.* `ColumnReader` is the one reader for the screen, `LiveTable` and Excel. What a column leaves open ("1.200") is
+  decided by the answer (`NumberConvention`): its other numbers, then its language, then the Mac's region. If they disagree
+  the cells stay text. A row that equals the sum of rows above it ends the sum, and the bar says why.
+- *While a table grows*, a word costs the cell it is in: `RenderedTable` keeps its finished rows, and only the columns in
+  sight are laid out. `--check-artifacts speed` holds this under 8 ms.
+- *What the person changes* changes the answer's text, so there is one text for the screen, the island, Copy, exports and a
+  hand-over: a tick (`MarkdownBlock.tick`) and a corrected draft (`MarkdownBlock.replaceDraft`). `DraftEdit` keeps the first
+  wording for Show Original, `ChatMessage.known` the text Pi knows; the next question tells Pi the difference
+  (`AnswerChanges`). An answer still being written takes neither. Ask Again asks first when such work would go. **Add to
+  Reminders** runs `reminder_add`'s writer with its journal, receipts and Undo.
 - *Export.* `ArtifactExport` paints drawings with the same shut web view, always on a light ground, and hands them to the
   document writers as finished pictures (`DocumentPicture`); tables stay tables.
 
@@ -338,7 +346,7 @@ node --test runtime/pippa-auth/*.test.mjs                               # Provid
 node --experimental-strip-types --test runtime/pippa-local-server/test/autostart.test.mjs   # terminal autostart, fake server
 scripts/check-downloads.sh                                              # downloader fixtures; build PippaChecks first
 app/.build/debug/Pippa --check-approvals                                # questions, conversation files and the side panel, no window on screen
-app/.build/debug/Pippa --check-artifacts [dark|work|panel|reminders]    # its artifact part alone; PIPPA_ARTIFACT_PICTURES=<folder> keeps the pictures
+app/.build/debug/Pippa --check-artifacts [files|guards|dark|work|panel|answers|speed|reminders]    # its artifact part alone; PIPPA_ARTIFACT_PICTURES=<folder> keeps the pictures
 app/.build/debug/Pippa --snapshot <folder>                              # sample windows as PNGs, no system glass
 PIPPA_SNAPSHOT_LIVE=1 app/.build/debug/Pippa --snapshot <folder>        # the same, drawn by the window server with Liquid Glass
 PIPPA_SNAPSHOT_ONLY=answers,panel app/.build/debug/Pippa --snapshot <folder>  # only these areas, or scenes whose name starts like this
