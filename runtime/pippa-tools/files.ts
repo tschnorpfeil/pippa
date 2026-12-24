@@ -47,14 +47,19 @@ export async function isFolder(path: string): Promise<boolean> {
  * `to` is the new name or path. A relative `to` without a folder part stays in the folder of `from`
  * ("Einkauf.txt" -> "Liste.txt" means rename, not move to the working folder).
  */
+/** What a target like "Bills" is meant from: the folder of the person's file. Only files in Pippa's own working folder stay there. */
+function base(from: string, cwd: string): string {
+	return `${from}/`.startsWith(`${cwd}/`) ? cwd : dirname(from);
+}
+
 export async function moveTarget(from: string, rawTo: unknown, cwd: string): Promise<string> {
 	const text = String(rawTo ?? "").trim();
 	const plainName = text !== "" && !text.includes("/") && !text.startsWith("~") && !text.startsWith("@");
-	const to = plainName ? join(dirname(from), text) : resolvePath(text, cwd);
+	const to = plainName ? join(dirname(from), text) : resolvePath(text, base(from, cwd));
 	if ((await isFolder(to)) && !(await sameEntry(from, to))) return join(to, basename(from));
 	// "Move it to Archiv": a folder of that name in the working folder counts too.
 	if (plainName) {
-		const inCwd = resolvePath(text, cwd);
+		const inCwd = resolvePath(text, base(from, cwd));
 		if ((await isFolder(inCwd)) && !(await sameEntry(from, inCwd))) return join(inCwd, basename(from));
 	}
 	return to;
@@ -106,19 +111,19 @@ export interface PlannedMove {
  * an untyped object and wrote comma-separated strings (r7 sort). A map is still accepted. A target is a subfolder of
  * `folder`: relative (may be nested) or a path that lands inside `folder`; a target outside `folder` gets a per-item
  * error (other places: `from`/`to`). A name is a file or folder in `folder`.
- * Never overwrites: an existing target, a missing source or a second item with the same target gets an `error`.
+ * Without `folder` it is the one the first file lies in. Never overwrites: an existing target, a missing source or a second item with the same target gets an `error`.
  * `created`: target folders (and folders in between) that do not exist yet and will be created; `folders`: the topmost
  * of those, like a plain `mkdir -p`.
  */
 export async function planMoves(rawFolder: unknown, rawGroups: unknown, cwd: string): Promise<{ folder: string; items: PlannedMove[]; folders: string[]; created: string[] }> {
-	const folder = resolvePath(rawFolder || ".", cwd);
-	const items: PlannedMove[] = [];
 	const targets = new Set<string>();
 	const folders: string[] = [];
 	const created: string[] = [];
 	const groups: [unknown, unknown][] = Array.isArray(rawGroups)
 		? rawGroups.map((group: any) => [group?.into, group?.files])
 		: rawGroups && typeof rawGroups === "object" ? Object.entries(rawGroups as Record<string, unknown>) : [];
+	const folder = resolvePath(rawFolder || base(resolvePath(groups.flatMap(([, names]) => names)[0], cwd), cwd), cwd);
+	const items: PlannedMove[] = [];
 	for (const [rawTarget, rawNames] of groups) {
 		const intoText = String(rawTarget ?? "").trim();
 		// Written as a path ("~/Downloads/Bilder") is fine as long as it lands inside folder (r7: models do that).

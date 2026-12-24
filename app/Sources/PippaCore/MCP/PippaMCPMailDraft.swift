@@ -90,8 +90,9 @@ extension PippaMCPWriteTools {
             guard let subject = input.text("subject") else {
                 return Self.invalid("A new email needs subject (and to). To reply, give reply_to: the exact path of the shown email file, or selected.")
             }
-            let to = input.text("to")
-            if let to, MailAddress.parse(to).address != to { return Self.invalid("to must be one email address.") }
+            // "Name <address>" counts too, by its address alone. Two addresses are not one with a long name.
+            let named = input.text("to"), to = named.flatMap { $0.count { $0 == "@" } == 1 ? MailAddress.parse($0).address : nil }
+            guard named == nil || to != nil else { return Self.invalid("to must be one email address.") }
             if case .blocked(let status, let tell) = await ensure(.mail, openMail: true) {
                 return Self.blocked(status, tell, receipt: PippaMCPWriteReceipt(action: "mailDraft", outcome: "failed", name: Self.quoted(subject), reason: status))
             }
@@ -208,11 +209,11 @@ extension PippaMCPWriteTools {
         }
         let (state, reason, next): (String, String, String) = switch result {
         case .reply: ("draft_saved", "reply",
-                      "The reply is saved as an unsent draft in Mail, in the thread. Say that in one sentence. Never say it was sent.")
+                      "The reply is saved as an unsent draft in Mail, in the thread. Say that in one sentence; the card shows the text, do not repeat it. Never say it was sent.")
         case .replyNeedsPaste: ("opened_text_unconfirmed", "opened",
                                 "The reply is open in Mail, but Mail did not confirm the text in it. Say so: the card under the answer has the text to copy and paste, do not repeat it. Nothing was sent.")
         case .newMessage: ("new_mail_open", "newMessage",
-                           "A new unsent email is open in Mail. Say that in one sentence. Never say it was sent.")
+                           "A new unsent email is open in Mail. Say that in one sentence; the card shows the text, do not repeat it. Never say it was sent.")
         }
         var data: [String: Any] = ["subject": draft.replySubject]
         if let to = draft.to { data["to"] = to }

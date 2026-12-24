@@ -288,7 +288,7 @@ export default function (pi: ExtensionAPI) {
 			}
 			const summary = [...counts].map(([label, n]) => `${n} → ${label}`).join(", ");
 			const errors = failed.map((f) => `${f.name}: ${f.error}`).join("; ");
-			const text = [moved.length ? `${moved.length} moved: ${summary}.` : "", failed.length ? `Not moved: ${errors}.` : ""].filter(Boolean).join(" ");
+			const text = [moved.length ? `${moved.length} moved in ${folderLabel(plan.folder, plan.folder)}: ${summary}.` : "", failed.length ? `Not moved: ${errors}.` : ""].filter(Boolean).join(" ");
 			// Nothing moved: an error, so the receipt says "not moved" (partial success stays a normal result).
 			if (moved.length === 0) throw new Error(`${text || "No files given."} Nothing was changed.`);
 			return { content: [{ type: "text", text }], details: { folder: plan.folder, moved, failed } };

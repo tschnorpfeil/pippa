@@ -45,6 +45,22 @@ test("move_files plan: grouped by subfolder, new folders, per-item errors, never
 	assert.deepEqual((await planMoves(dir, [{ name: "a.pdf", into: "X" }], root)).items, [], "the old item shape plans nothing");
 });
 
+test("move_files: a folder that is only named lies beside the person's files, never in Pippa's working folder", async () => {
+	const { moveOne } = await import("./files.ts");
+	const theirs = await mkdtemp(join(root, "theirs-")), work = await mkdtemp(join(root, "work-"));
+	for (const f of ["a.pdf", "b.pdf"]) await writeFile(join(theirs, f), f);
+	const plan = await planMoves(undefined, [{ into: "Rechnungen", files: [join(theirs, "a.pdf"), join(theirs, "b.pdf")] }], work);
+	assert.deepEqual([plan.folder, ...plan.items.map((i) => i.to), ...plan.items.map((i) => i.error)],
+		[theirs, join(theirs, "Rechnungen/a.pdf"), join(theirs, "Rechnungen/b.pdf"), undefined, undefined]);
+	for (const folder of ["Rechnungen", "Archiv"]) await mkdir(join(work, folder));
+	await mkdir(join(theirs, "Rechnungen"));
+	assert.equal((await moveOne(join(theirs, "a.pdf"), "Rechnungen/a.pdf", work, () => {})).details.to, join(theirs, "Rechnungen/a.pdf"));
+	assert.equal((await moveOne(join(theirs, "b.pdf"), "Archiv", work, () => {})).details.to, join(theirs, "Archiv"), "a new name, not the folder in there");
+	await writeFile(join(work, "c.pdf"), "c");
+	assert.equal((await moveOne("c.pdf", "Archiv", work, () => {})).details.to, join(work, "Archiv/c.pdf"), "her own files stay in there");
+	assert.equal((await planMoves(undefined, [{ into: "X", files: ["Archiv/c.pdf"] }], work)).folder, work);
+});
+
 test("result cap follows the context window; bash keeps the end, MCP results stay whole, short ones untouched", () => {
 	assert.deepEqual([resultLimit(16_384), resultLimit(32_768), resultLimit(8_192), resultLimit(undefined)], [12_288, 24_000, 6_144, 12_288]);
 	const long = "x".repeat(20_000);

@@ -178,7 +178,7 @@ export default function (pi: ExtensionAPI) {
 			const parts: string[] = [];
 			if (change.forgotten.length) parts.push(`Forgotten: ${change.forgotten.join("; ")}.`);
 			else if (params?.forget) parts.push("Nothing matched to forget.");
-			if (change.added) parts.push(`Remembered: ${change.added}.`);
+			if (change.added) parts.push(`Remembered: ${change.added.replace(/\.$/, "")}.`);
 			return { content: [{ type: "text", text: parts.join(" ") }], details: { count: change.facts.length, forgotten: change.forgotten.length, dropped: change.dropped.length } };
 		},
 	});

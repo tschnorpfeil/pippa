@@ -158,6 +158,17 @@ func runMCPMailSendChecks() async {
     }
     let yes: @Sendable (PippaMCPConfirmation) async -> Bool = { _ in true }
 
+    await checkAsync("Mail draft: a recipient written as name and address counts by its address, two at once are refused") {
+        let world = World(answer: yes)
+        func made(_ to: String) async -> String? {
+            let result = await context.call(world.tools, "mail_draft", ["to": to, "subject": "Belege", "body": "Guten Tag"])
+            return (result.json["draft"] as? [String: Any])?["to"] as? String
+        }
+        let named = await made("Anna Berger <info@berger-hv.example>"), plain = await made("info@berger-hv.example")
+        let two = await made("Anna <anna@example.test>, Bernd <bernd@example.test>"), none = await made("Anna Berger")
+        return named == "info@berger-hv.example" && plain == named && two == nil && none == nil
+    }
+
     // A1: class, lists, annotations, receipts, egress.
     check("Mail send: mail_send is external, listed with openWorldHint, and known to readiness and the receipt") {
         let listed = PippaMCPTools.toolList().first { $0["name"] as? String == "mail_send" }
