@@ -118,7 +118,7 @@ func runMCPAppleAppsChecks() async {
 
     // MARK: 3. Safari Multi-Tab Reader (`safariTabsRead`)
 
-    await checkAsync("MCP front_read Safari tabs: listTabs (capped at 40), readSafariTab, out-of-range error, and denied handling") {
+    await checkAsync("MCP front_read Safari tabs: listTabs (capped at 40), readSafariTab, an id from no list, and denied handling") {
         func tools(front: DemoFrontApp, ask: Bool = false) -> PippaMCPTools {
             let demo = DemoIntegrations(granted: true)
             var host = PippaMCPHost(integrations: demo, sheets: DemoSheetReader(granted: true),
@@ -145,7 +145,7 @@ func runMCPAppleAppsChecks() async {
         let tabJSON = decodeJSON(tabRead.result.text)
         let tabData = tabJSON["data"] as? [String: Any] ?? [:]
 
-        // A tab that is not there returns a clean not_found error.
+        // An id from no list is the model's own: an invalid argument, not a tab that is gone (`runPickedIDChecks`).
         let absent = await happyTools.safariTabsRead(id: "0123456789abcdef")
         let absentJSON = decodeJSON(absent.result.text)
 
@@ -176,7 +176,7 @@ func runMCPAppleAppsChecks() async {
             && !tabRead.result.isError && tabJSON["untrusted"] as? Bool == true
             && tabData["title"] as? String == "Bahnverbindung Köln – München"
             && (tabData["text"] as? String)?.contains("ICE 515") == true
-            && absent.result.isError && absentJSON["status"] as? String == "not_found" && absentJSON["app"] as? String == "Safari" && alike
+            && absent.result.isError && absentJSON["status"] as? String == "invalid_arguments" && absentJSON["app"] as? String == "Safari" && alike
             && denied.result.isError && deniedJSON["status"] as? String == "denied"
             && denied.result.permissionRepair == .automation && deniedJSON["app"] as? String == "Safari"
             && pending.result.isError && pendingJSON["status"] as? String == "needs_access"
