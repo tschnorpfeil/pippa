@@ -157,6 +157,9 @@ public final class Vault: @unchecked Sendable {
     /// Texts of a website that belong together, in this order, without the numbers kept here (`VaultFilter`).
     public func cleanPage(_ texts: [String]) -> [String] { current()?.page(texts) ?? VaultFilter.pageByShape(texts) }
 
+    /// What Pippa writes down about a page, for the person. When the Keychain doesn't answer nothing is filled in, and nothing changes here.
+    func cleanRecord(_ text: String) -> String { current()?.page([text])[0] ?? text }
+
     private func current() -> VaultFilter? {
         lock.withLock {
             if let filter { return filter }
@@ -164,8 +167,7 @@ public final class Vault: @unchecked Sendable {
             var looks: [VaultFilter.Look] = []
             for entry in entries {
                 guard let value = try? store.value(entry.id) else { return nil }
-                guard entry.kind.isFiltered(value) else { continue }
-                for text in [value] + entry.kind.numbers(in: value) where !looks.contains(.init(text)) { looks.append(.init(text)) }
+                if let look = entry.kind.pattern(value).map(VaultFilter.Look.init), !looks.contains(look) { looks.append(look) }
             }
             filter = VaultFilter(looks: looks)
             return filter

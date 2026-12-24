@@ -110,6 +110,8 @@ public struct BrowserSnapshot: Sendable, Equatable {
     public var files: [BrowserFile] = []
     /// What the page wanted since the last held step and did not get.
     public var unsent: BrowserUnsent?
+    /// The entries of the Vault Pippa filled in here since the page was loaded, by name.
+    public var filledIn: [String] = []
     public init(snapshotId: String, url: String, title: String, text: String, refs: [BrowserElementRef], truncated: Bool = false,
                 loginDetected: Bool = false, captchaDetected: Bool = false) {
         self.snapshotId = snapshotId; self.url = url; self.title = title; self.text = text; self.refs = refs
@@ -122,8 +124,10 @@ public struct BrowserFormField: Sendable, Equatable {
     public var ref: String
     public var text: String
     public var choose: Bool
-    /// `text` comes from the Vault: typed only into a field that is visible and not covered (Vault+Browse.swift).
-    public var isPrivate = false
+    /// The entries of the Vault in `text`, by name (Vault+Browse.swift).
+    public var entries: [String] = []
+    /// Typed only into a field that is visible and not covered.
+    public var isPrivate: Bool { !entries.isEmpty }
     public init(ref: String, text: String, choose: Bool = false) { self.ref = ref; self.text = text; self.choose = choose }
 }
 
@@ -605,6 +609,7 @@ public struct PippaMCPBrowserTool: Sendable {
         page.url = clean([page.url])[0]
         let words = clean([page.title, page.text])
         (page.title, page.text) = (words[0], words[1])
+        page.files = page.files.map { BrowserDownloads.forAI($0, clean: { clean([$0])[0] }) }
         page.view = page.view.map { BrowserView(text: clean([$0.text])[0], atEnd: $0.atEnd) }
         // A number can stand in several fields: one after another, or a name and its value.
         let count = page.refs.count, both = clean(page.refs.flatMap { [$0.name, $0.value ?? ""] })
@@ -682,13 +687,14 @@ public struct PippaMCPBrowserTool: Sendable {
             let refs = request.action == "form" ? request.fields.map(\.ref) + (request.submit.map { [$0] } ?? []) : [request.ref].compactMap { $0 }
             var elements: [String: BrowserElementRef] = [:]
             for ref in refs {
-                guard let element = current.refs.first(where: { $0.ref == ref }) else {
+                // As the page has it: cards are for the person. What Pippa writes down goes through `noted`.
+                guard let element = captured.refs.first(where: { $0.ref == ref }) else {
                     return (Self.stale("\(ref) is not in the latest snapshot. Call browse with action snapshot and use its refs."), "")
                 }
                 elements[ref] = element
             }
             let page = Self.shortHost(pageURL?.host(percentEncoded: false) ?? current.url)
-            func label(_ element: BrowserElementRef) -> String { Self.label(element) }
+            func label(_ element: BrowserElementRef) -> String { Self.label(noted(element)) }
             var title = "", message = ""
             var needsOK = true, sendsForm = false, leadsTo: URL?
             // An acting step without a card of its own still gets its row; a link opened by its address, or a scroll, gets none.
@@ -727,14 +733,14 @@ public struct PippaMCPBrowserTool: Sendable {
                 do throws(VaultRefusal) { vault = try vaultFill([(element, BrowserFormField(ref: element.ref, text: request.text!))], submit: nil, on: pageURL) }
                 catch { return (error.result, detail) }
                 title = L("May Pippa type this?", table: "Tools")
-                message = L("On %@, Pippa wants to type into “%@”:\n\n%@", table: "Tools", page, detail, BrowserWords.typed(request.text!, 300))
+                message = L("On %@, Pippa wants to type into “%@”:\n\n%@", table: "Tools", page, Self.label(element), BrowserWords.typed(request.text!, 300))
                 action = .fill(ref: element.ref, text: request.text!, snapshotId: current.snapshotId)
                 if frees([element]) { longer = .everything }
             case "select":
                 let element = elements[request.ref!]!
                 detail = label(element)
                 title = L("May Pippa choose this?", table: "Tools")
-                message = L("On %@, Pippa wants to choose “%@” in “%@”.", table: "Tools", page, BrowserWords.label(request.value!, 120), detail)
+                message = L("On %@, Pippa wants to choose “%@” in “%@”.", table: "Tools", page, BrowserWords.label(request.value!, 120), Self.label(element))
                 action = .select(ref: element.ref, value: request.value!, snapshotId: current.snapshotId)
                 if frees([element]), !BrowserClickRules.raises(request.value!) { longer = .everything }
             case "scroll":
@@ -757,7 +763,7 @@ public struct PippaMCPBrowserTool: Sendable {
                 // Esc closes, and arrows move within tabs or a menu. Return sends, and any key in a field belongs to its form.
                 if clicksAllowed, !isFree, key != .enter,
                    element.map({ $0.facts.control != nil && !$0.facts.inForm && !BrowserClickRules.raises($0.name) }) ?? (key == .escape) {
-                    if host.browserApprovals.asks(step) { (title, message) = Self.unsentPrompt(page: page, element: element, key: key, .script); action = .again(action); sendsForm = true }
+                    if host.browserApprovals.asks(step) { (title, message) = Self.unsentPrompt(page: page, element: element, key: key, .script, filledIn: captured.filledIn); action = .again(action); sendsForm = true }
                     else { needsOK = false; action = .held(action) }
                 }
             default:
@@ -784,7 +790,7 @@ public struct PippaMCPBrowserTool: Sendable {
                             if let name = Self.normalizedHost(url), !(await host.resolveHostIsPrivate(name)) { action = .open(url); needsOK = false }
                         case .click?:
                             step = Self.stepName(element)
-                            if host.browserApprovals.asks(step) { (title, message) = Self.unsentPrompt(page: page, element: element, key: nil, .script); action = .again(action); sendsForm = true }
+                            if host.browserApprovals.asks(step) { (title, message) = Self.unsentPrompt(page: page, element: element, key: nil, .script, filledIn: captured.filledIn); action = .again(action); sendsForm = true }
                             else { needsOK = false; action = .held(action) }
                         case nil: break
                         }
@@ -831,7 +837,7 @@ public struct PippaMCPBrowserTool: Sendable {
                 if isFree { host.browserApprovals.endClicks() }
             }
             if journaled {
-                do { row = try await self.row(for: request, on: page, vault?.record ?? message) }
+                do { row = try await self.row(for: request, on: page, vault?.record ?? message, about: Array(elements.values)) }
                 catch { return (unavailable(), detail) }
             }
         case "back": action = .back
@@ -855,7 +861,6 @@ public struct PippaMCPBrowserTool: Sendable {
     /// and after a yes the step once more on the page as it is, without the block.
     private func askForUnsent(_ unsent: BrowserUnsent, _ step: BrowserAction, _ page: BrowserSnapshot, _ request: Request, _ browser: any BrowserOperating,
                               _ detail: String) async -> (PippaMCPToolResult, String) {
-        let page = await seen(page)
         let ref: String?, again: BrowserAction, key: BrowserKey?
         switch step {
         case .click(let old, _): ref = old; key = nil; again = .again(.click(ref: old, snapshotId: page.snapshotId))
@@ -864,7 +869,7 @@ public struct PippaMCPBrowserTool: Sendable {
         }
         // The page did not change, so the refs are the same; the page itself checks once more that the element is.
         let element = page.refs.first { $0.ref == ref }, site = Self.shortHost(URL(string: page.url)?.host(percentEncoded: false) ?? page.url)
-        let prompt = Self.unsentPrompt(page: site, element: element, key: key, unsent), address = URL(string: page.url)
+        let prompt = Self.unsentPrompt(page: site, element: element, key: key, unsent, filledIn: page.filledIn), address = URL(string: page.url)
         let longer: Longer? = address.map { address in element.map { BrowserClickRules.frees($0, on: address) } ?? (key == .escape) } == true ? .everything : nil
         await browser.asks(about: again, conversation: conversation)
         let answer = await confirm(request.action, prompt.title, prompt.message, longer, on: site)
@@ -876,7 +881,7 @@ public struct PippaMCPBrowserTool: Sendable {
         }
         if writes.snapshot.cancelled { return (stopped, detail) }
         if let instead = await yieldToPerson(browser, request, answered: true) { return instead }
-        guard let row = try? await self.row(for: request, on: site, prompt.message) else { return (unavailable(), detail) }
+        guard let row = try? await self.row(for: request, on: site, prompt.message, about: [element].compactMap { $0 }) else { return (unavailable(), detail) }
         if answer.longer != nil, let address { host.browserApprovals.allowClicks(on: address, conversation: conversation, turn: turn, everything: true) }
         else { host.browserApprovals.approve(address: nil, turn: turn) }
         let outcome = await perform(answer.longer == nil ? again : .freed(again), request: request, browser: browser, detail: detail, mutating: true)
@@ -885,9 +890,17 @@ public struct PippaMCPBrowserTool: Sendable {
         return (outcome.result, outcome.detail)
     }
 
+    /// An element as Pippa's notes and her journal name it: without the numbers of the Vault.
+    func noted(_ element: BrowserElementRef) -> BrowserElementRef { var element = element; element.name = host.vault.cleanRecord(element.name); return element }
+
     /// After the yes: a run journal row (external, no Undo) on disk before the step acts on the page.
-    private func row(for request: Request, on page: String, _ message: String) async throws -> PippaMCPRunRow? {
-        try await PippaMCPRunRow.dispatch(host, run: turn, tool: Self.name, actionClass: .external,
+    private func row(for request: Request, on page: String, _ message: String, about elements: [BrowserElementRef]) async throws -> PippaMCPRunRow? {
+        // A name is cleaned whole, before it is cut to fit.
+        let message = host.vault.cleanRecord(elements.reduce(message) { words, element in
+            let now = noted(element)
+            return now.name == element.name ? words : [60, 80].reduce(words) { $0.replacingOccurrences(of: Self.label(element, $1), with: Self.label(now, $1)) }
+        })
+        return try await PippaMCPRunRow.dispatch(host, run: turn, tool: Self.name, actionClass: .external,
                                           object: RunObject(kind: "browser." + request.action, fields: ["page": page]),
                                           label: String(message.split(whereSeparator: \.isNewline).joined(separator: " ").prefix(200)))
     }
@@ -932,14 +945,14 @@ public struct PippaMCPBrowserTool: Sendable {
                 return ended(Self.done(["closed": true], source: nil, next: "The browser panel is closed."))
             }
             if let page = URL(string: captured.url) { host.browserApprovals.arrived(at: page, conversation: conversation) }
-            var snapshot = await seen(captured)
+            var snapshot = await seen(captured), files = captured.files
             var isFound: Bool?
             if request.action == "wait", let wanted = request.text {
                 // Looked for in what the AI may read, never in the page itself: the answer to a question is a result too.
                 isFound = Self.shows(wanted, snapshot)
                 for _ in 1..<Self.maxWaitRounds where isFound == false && !writes.snapshot.cancelled {
                     guard let next = try await browser.perform(action, conversation: conversation) else { break }
-                    snapshot = await seen(next)
+                    snapshot = await seen(next); files += next.files
                     isFound = Self.shows(wanted, snapshot)
                 }
                 if writes.snapshot.cancelled { return ended(stopped) }
@@ -950,7 +963,7 @@ public struct PippaMCPBrowserTool: Sendable {
             if !["click", "fill", "select", "form", "press"].contains(request.action) {
                 detail = Self.shortHost(URL(string: snapshot.url)?.host(percentEncoded: false) ?? "")
             }
-            let card = await keepFiles(snapshot.files)
+            let card = await keepFiles(files)
             if snapshot.loginDetected || snapshot.captchaDetected {
                 var result = handoff(snapshot.captchaDetected ? "captcha" : "login", url: snapshot.url, snapshot: snapshot, dispatched: mutating)
                 result.card = card
@@ -1364,13 +1377,20 @@ public struct PippaMCPBrowserTool: Sendable {
     }
 
     /// The card after a held step that made the page want more than showing something. It is a yes for this one step.
-    static func unsentPrompt(page: String, element: BrowserElementRef?, key: BrowserKey?, _ unsent: BrowserUnsent) -> (title: String, message: String) {
+    static func unsentPrompt(page: String, element: BrowserElementRef?, key: BrowserKey?, _ unsent: BrowserUnsent, filledIn: [String] = []) -> (title: String, message: String) {
+        let title = unsent == .form ? L("May the page send something?", table: "Tools") : L("May the page load or send something?", table: "Tools")
+        // Since something from the Vault stands in the page, that is what matters, and nobody knows whether the last step had to do with it.
+        if !filledIn.isEmpty {
+            let step = key?.name ?? element.map { label($0) } ?? ""
+            return (title, (unsent == .form ? L("The page on %@ wanted to send something.", table: "Vault", page) : L("The page on %@ wanted to load or send something. Pippa can’t tell which.", table: "Vault", page))
+                + " " + L("It could send what Pippa filled in: %@.", table: "Vault", filledIn.joined(separator: ", "))
+                + "\n\n" + L("Pippa stopped it. If you allow it, she does her last step (“%@”) once more, and the page may load and send.", table: "Vault", step))
+        }
         let did = key.map { L("On %@, Pippa pressed %@.", table: "Tools", page, $0.name) }
             ?? L("On %@, Pippa clicked “%@”.", table: "Tools", page, element.map { label($0) } ?? "")
         let wanted = unsent == .form ? L("The page then wanted to send something.", table: "Tools")
             : L("The page then wanted to load or send something. Pippa can’t tell which.", table: "Tools")
-        return (unsent == .form ? L("May the page send something?", table: "Tools") : L("May the page load or send something?", table: "Tools"),
-                did + " " + wanted + "\n\n" + L("Pippa stopped it. If you allow it, she does this once more, and the page may load and send again.", table: "Tools"))
+        return (title, did + " " + wanted + "\n\n" + L("Pippa stopped it. If you allow it, she does this once more, and the page may load and send again.", table: "Tools"))
     }
 
     static func shortHost(_ host: String) -> String {

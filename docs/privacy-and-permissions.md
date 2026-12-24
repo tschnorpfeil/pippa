@@ -231,23 +231,27 @@ given. Check results, especially for actions you didn't expect.
 ## The Vault
 
 In **Settings → Vault** you can keep private details, such as your IBAN, a card number, your address or a customer number.
-Pippa fills them into a field of a website when you ask her to.
+Pippa fills them into a field of a website when you ask her to. The website then has them, as if you had typed them.
 
 - **Where they are.** In your macOS Keychain on this Mac, not in iCloud. Showing, changing and filling in an entry needs
   Touch ID or your Mac's password. While Pippa answers, macOS asks once per answer.
+- **One entry, one thing.** An entry for a number holds the number and nothing else. An expiry date, a second number or words get an
+  entry of their own: beside the number they would keep Pippa from finding it on a page. She says so when you save.
 - **What the AI gets.** The names of your entries, together with a page that has fields. To fill one in it writes the name, and
   the app types the rest. Choose names that give nothing away. A name with a long number in it is refused.
 - **What you see first.** One card shows the entry's name, its last four characters or first letters, the website and the field.
   Nothing is typed before you say yes. Each yes counts once: "Allow on … for This Answer" never covers the Vault, and Pippa
   asks again about the page's other steps once something from it is filled in. It is no yes to sending: the click on the form's
   button asks on a card of its own.
-- **When she refuses.** The field changed or moved out of sight while you read the card; the form sends to another website; it is
-  a search field. This protects you from mistakes, not from a dishonest website: it gets what you say yes to. Entries of the
+- **When she refuses.** The field changed or moved out of sight, or the entry was changed or deleted, while you read the card; the
+  form sends to another website, or unencrypted from an encrypted page; it is a search field. What she types is what the card showed. This protects you from mistakes, not from a dishonest website: it gets what you say yes to. Entries of the
   Vault go into no address, search, file, mail or other tool.
-- **Numbers she hides in her browser.** IBANs, card, insurance, ID, passport and tax numbers, and every phone number, customer number
-  or other entry with nine or more letters and digits, one of them a digit. When a page in Pippa's browser shows such a number in full, the AI
-  reads "[private]" instead, whatever spaces, dashes or invisible characters stand in between, with or without words such as
-  "Customer no.", and for a phone number with or without the country code (save it with its 0 or its +).
+- **When a page wants to send later.** If Pippa held something back that a page wanted to load or send after she filled something
+  in, the card names the entry: the page could send it.
+- **Numbers she hides in her browser.** The complete numbers saved here: IBANs, card, insurance, ID, passport and tax numbers, and every
+  phone number, customer number or other number with nine or more letters and digits. When a page in Pippa's browser shows one of
+  them in full, the AI reads "[private]" instead, whatever spaces, dashes or invisible characters stand in between, and for a phone
+  number with or without the country code (save it with its 0 or its +). Numbers you didn't save here she doesn't know.
 - **Similar numbers go, too.** A website could show many guesses and see which one is missing. So Pippa hides every number that is as
   long as yours, has letters and digits in the same places and begins with the same half. All of them look the same to the AI.
   It then can't read some numbers of other people either, for example an account at the same bank. How your number begins, a
@@ -255,10 +259,11 @@ Pippa fills them into a field of a website when you ask her to.
 - **Letters, mails and files are read as they are.** The Vault protects what Pippa fills in on websites, and nothing else.
   Numbers in a letter, a mail or a file you give Pippa, and what you type yourself, go to the AI as before. So do pages she looks
   up on the web or reads in Safari, and files saved from a website, once she reads them. Only the name of such a file is treated
-  like the page.
-- **When the Keychain doesn't answer** while she reads a page, she fills nothing in and hides every long number on that page.
-  Her answer goes on.
-- **What she writes down.** Her record of actions and her log have the name of the entry she filled in, not its content.
+  like the page: the AI reads it without the number, while the file on your Mac keeps its name.
+- **When the Keychain doesn't answer** while she reads a page, she fills nothing in and hides every long number on that page from the AI.
+  Her answer goes on, and what you see stays the same.
+- **What she writes down.** Her record of actions and her log have the name of the entry she filled in, not its content. A file you
+  let her save stands there under its own name.
 - **What an AI may read.** Names, addresses, birthdays and short entries, as soon as a website or file shows them. Parts of a
   long number, too, such as the last four digits many websites show. The card says which of the two applies.
 - **What this can't do.** Pippa finds a number as text. She doesn't find it in a picture that an AI looks at, spelled out in

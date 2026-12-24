@@ -83,8 +83,8 @@ A few more things she can do when you ask:
   take over the page at any time.
 - **Filling in private details.** Keep your IBAN, address or customer number in **Settings → Vault** and say “Fill in my IBAN on
   this page”. A card shows which entry goes into which field on which website. After your yes and Touch ID, or your password,
-  Pippa types it. Sending the form is a question of its own. The AI needs only the entry's name. In her browser she hides complete IBANs, card and ID numbers from it;
-  it can read the rest the website shows, such as your address or the last four digits. Letters, mails and files you give Pippa are
+  Pippa types it. Sending the form is a question of its own. The AI needs only the entry's name; the website gets the
+  entry as if you had typed it. In her browser she hides the complete numbers saved in the Vault from the AI; it can read the rest the website shows, such as your address or the last four digits. Letters, mails and files you give Pippa are
   read as they are. More in
   [Privacy and permissions](privacy-and-permissions.md#the-vault).
 - **Your own page.** The browser panel also works without a question: search in a page, change its size, show only its

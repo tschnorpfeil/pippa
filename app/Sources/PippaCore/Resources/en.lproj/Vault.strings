@@ -46,3 +46,10 @@
 "This entry is no longer there." = "This entry is no longer there.";
 "The Keychain didn’t answer. Please try again." = "The Keychain didn’t answer. Please try again.";
 "“%@”" = "“%@”";
+"Put only the number here, without words. For an expiry date or a second number, add an entry of its own." = "Put only the number here, without words. For an expiry date or a second number, add an entry of its own.";
+"Nothing filled in: the entry was changed or deleted in the meantime." = "Nothing filled in: the entry was changed or deleted in the meantime.";
+"This form sends unencrypted, so Pippa doesn’t fill in anything from your Vault." = "This form sends unencrypted, so Pippa doesn’t fill in anything from your Vault.";
+"The page on %@ wanted to send something." = "The page on %@ wanted to send something.";
+"The page on %@ wanted to load or send something. Pippa can’t tell which." = "The page on %@ wanted to load or send something. Pippa can’t tell which.";
+"It could send what Pippa filled in: %@." = "It could send what Pippa filled in: %@.";
+"Pippa stopped it. If you allow it, she does her last step (“%@”) once more, and the page may load and send." = "Pippa stopped it. If you allow it, she does her last step (“%@”) once more, and the page may load and send.";

@@ -268,15 +268,20 @@ per tool (`PippaMCPCalendarAdd`, `PippaMCPReminderAdd`, `PippaMCPMailDraft`; onl
 so listing reads no value). Two rules, each in one place:
 
 - *A page hands no number of the Vault to an AI.* `VaultFilter.page` (text in, text out) runs on the whole page before `browse` cuts it into
-  parts (`seen` in `PippaMCPBrowser.swift`), and on the names of downloads. Nothing else passes it: letters, mails, files, other
+  parts (`seen` in `PippaMCPBrowser.swift`), names of downloads included; the file keeps its name, and `BrowserDownloads.realPath` leads from
+  the path the AI reads to it. Cards show the page as it is. Nothing else passes the filter: letters, mails, files, other
   tools and Pi's requests stay as they are. It replaces every number that has the length of one in the Vault, letters and digits in
   the same places and the same first half (without the check digits of an IBAN) with `[private]`. The second half never decides
   anything. Counting equal places wherever they are would let a page set known digits wrong and try the others one at a time;
-  `VaultChecks` does exactly that. `VaultKind.numbers(in:)` leaves out words and a phone number's country code and zero. While the
+  `VaultChecks` does exactly that. There is one pattern for an entry (`VaultKind.pattern`), because an entry holds one thing:
+  `VaultKind.isOneNumber` refuses a word, a date or a second number when it is saved. An address is decoded until it no longer changes, five
+  times at most. While the
   Keychain does not answer, `pageByShape` takes out every long number instead.
 - *A value leaves only through a field.* The AI writes `{{vault:Name}}` as the text of a field in `browse` (`fill` or `form`);
-  anywhere else it is refused. `Vault+Browse.swift` shows one card and unlocks once per answer (`VaultUnlocking`). Only then does it read
-  the value. Right before typing, the page script checks that the field is the one on the card and in sight
+  anywhere else it is refused. `Vault+Browse.swift` shows one card and unlocks once per answer (`VaultUnlocking`). The card is a
+  promise about the values it showed: when an entry has changed since, nothing is typed. A form that sends elsewhere, or unencrypted from an
+  encrypted page, is refused. Until the page is left, `BrowserSnapshot.filledIn` names the entries in it, and a card for something kept back
+  says so. Right before typing, the page script checks that the field is the one on the card and in sight
   (`BrowserFormField.isPrivate`, `isInSight` in `WKBrowserSession.actionScript`). The names come with a page that has fields (`vault`),
   so the tool list did not grow. The card offers no longer yes and none covers it. After the filling "Allow on <host> for This
   Answer" is over. A `submit` in the same call is not pressed: `filled` tells the AI that the button is a step of its own.

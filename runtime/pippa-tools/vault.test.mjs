@@ -9,7 +9,11 @@ const { guardVault, misplacedVault } = await import("./vault.ts");
 test("a placeholder in a file, a command or a search is refused; in browse the app decides", () => {
 	assert.match(misplacedVault({ command: "echo '{{vault:IBAN}}' > a.txt" }), /only work as the text of a field/);
 	assert.match(misplacedVault({ content: "IBAN: {{ Vault : IBAN }}" }), /only work/);
-	assert.equal(misplacedVault({ command: "ls" }), undefined);
+	for (const marker of ["{{\nvault:IBAN}}", "{\n{vault:IBAN}}", "{ {\tvault\r\n: IBAN } }", "{{va\u200bult:IBAN}}"]) {
+		assert.match(misplacedVault({ edits: [{ newText: `IBAN: ${marker}` }] }) ?? "", /only work/, JSON.stringify(marker));
+		assert.match(misplacedVault({ [marker]: 1 }) ?? "", /only work/);
+	}
+	assert.equal(misplacedVault({ command: "ls", content: "{{ vault_password }}" }), undefined);
 	assert.equal(misplacedVault(undefined), undefined);
 });
 

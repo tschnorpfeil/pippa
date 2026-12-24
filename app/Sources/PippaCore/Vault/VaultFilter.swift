@@ -28,7 +28,7 @@ struct VaultFilter: Sendable {
     let looks: [Look]
 
     /// The letters and digits of a text, without case, accents, width or script of digits.
-    static func plain(_ text: String) -> [UInt32] { Stream([Array(text.unicodeScalars)], .asWritten).plain }
+    static func plain(_ text: String) -> [UInt32] { Stream(text).plain }
     static func isDigit(_ value: UInt32) -> Bool { (48...57).contains(value) }
 
     /// `texts` belong together, in this order: a number spread over several of them is found too.
@@ -63,8 +63,7 @@ struct VaultFilter: Sendable {
     private static func replacing(_ texts: [String], _ find: (Stream) -> [Range<Int>]) -> [String] {
         let scalars = texts.map { Array($0.unicodeScalars) }
         var found: [(text: Int, range: Range<Int>, mark: String)] = []
-        for way in Stream.Way.allCases where way == .asWritten || texts.contains(where: { $0.utf8.contains(where: way.signs.contains) }) {
-            let stream = Stream(scalars, way)
+        for stream in Stream.readings(scalars) {
             for range in find(stream) {
                 var mark = "[private]"
                 // One place per text it stands in; only the first gets the words.
@@ -97,43 +96,65 @@ struct VaultFilter: Sendable {
 
     /// The letters and digits of some texts in a row, and where each one stands.
     private struct Stream {
-        /// How a text is read. Every way is tried: `%20` can be a space in an address and a price in a sentence.
-        enum Way: CaseIterable {
-            case asWritten
-            /// `%20`, `\u00a0`, `\n`, `&nbsp;` and `&#49;` are what they stand for.
-            case decoded
-            /// The same without `<b>` and other tags.
-            case withoutTags
-
-            var signs: [UInt8] { self == .withoutTags ? [UInt8(ascii: "<")] : [UInt8(ascii: "%"), UInt8(ascii: "\\"), UInt8(ascii: "&")] }
-        }
+        /// A text as it is read: what stands there, and which part of the text says so.
+        private typealias Reading = [(scalar: Unicode.Scalar, range: Range<Int>)]
 
         private(set) var plain: [UInt32] = []
         private(set) var places: [(text: Int, range: Range<Int>)] = []
 
-        init(_ texts: [[Unicode.Scalar]], _ way: Way) {
-            var known: [Unicode.Scalar: [UInt32]] = [:]
-            for (text, scalars) in texts.enumerated() {
-                var at = 0
-                while at < scalars.count {
-                    var end = at + 1, meant = [scalars[at]]
-                    if way != .asWritten, let sign = Self.sign(scalars, at, tags: way == .withoutTags) { (end, meant) = sign }
-                    for scalar in meant {
-                        if scalar.value < 0x80 {
-                            let value = scalar.value
-                            guard (48...57).contains(value) || (97...122).contains(value) || (65...90).contains(value) else { continue }
-                            plain.append(value < 65 || value > 90 ? value : value + 32)
-                            places.append((text, at..<end))
-                        } else {
-                            let folded = known[scalar] ?? Self.fold(scalar)
-                            known[scalar] = folded
-                            for value in folded { plain.append(value); places.append((text, at..<end)) }
-                        }
-                    }
+        /// Every way to read the texts: as they are, and with `%20`, `\u00a0`, `&nbsp;` and `&#49;` as what they stand for, with and
+        /// without `<b>` and other tags. An address can hold an address: read again until nothing changes, five times at most.
+        /// Each reading counts: `%20` can be a space in an address and a price in a sentence.
+        static func readings(_ texts: [[Unicode.Scalar]]) -> [Stream] {
+            let written = texts.map { $0.enumerated().map { ($0.element, $0.offset..<($0.offset + 1)) } as Reading }
+            var streams = [Stream(written)]
+            for tags in [false, true] where !tags || texts.contains(where: { $0.contains("<") }) {
+                var now = written
+                for _ in 0..<5 {
+                    var changed = false
+                    now = now.map { read($0, tags: tags, &changed) }
+                    guard changed else { break }
+                    streams.append(Stream(now))
+                }
+            }
+            return streams
+        }
+
+        private static func read(_ text: Reading, tags: Bool, _ changed: inout Bool) -> Reading {
+            guard text.contains(where: { "%\\&".unicodeScalars.contains($0.scalar) || tags && $0.scalar == "<" }) else { return text }
+            let scalars = text.map(\.scalar)
+            var out: Reading = [], at = 0
+            out.reserveCapacity(text.count)
+            while at < text.count {
+                if let (end, meant) = sign(scalars, at, tags: tags) {
+                    // A gap stays a gap, so that nothing reads as one sign that was none.
+                    for scalar in meant.isEmpty ? [" "] : meant { out.append((scalar, text[at].range.lowerBound..<text[end - 1].range.upperBound)) }
+                    changed = true
                     at = end
+                } else { out.append(text[at]); at += 1 }
+            }
+            return out
+        }
+
+        private init(_ texts: [Reading]) {
+            var known: [Unicode.Scalar: [UInt32]] = [:]
+            for (text, reading) in texts.enumerated() {
+                for (scalar, range) in reading {
+                    if scalar.value < 0x80 {
+                        let value = scalar.value
+                        guard (48...57).contains(value) || (97...122).contains(value) || (65...90).contains(value) else { continue }
+                        plain.append(value < 65 || value > 90 ? value : value + 32)
+                        places.append((text, range))
+                    } else {
+                        let folded = known[scalar] ?? Self.fold(scalar)
+                        known[scalar] = folded
+                        for value in folded { plain.append(value); places.append((text, range)) }
+                    }
                 }
             }
         }
+
+        init(_ text: String) { self.init([text.unicodeScalars.enumerated().map { ($0.element, $0.offset..<($0.offset + 1)) }]) }
 
         /// A letter or digit without its case, accents, width or script of digits. Everything else, also what nobody sees,
         /// gives nothing.
@@ -169,7 +190,10 @@ struct VaultFilter: Sendable {
                 return ("nrtbfv".unicodeScalars.contains(text[end]) ? end + 1 : end, [])
             case "&":
                 guard let end = text[at..<min(at + 12, text.count)].firstIndex(of: ";"), end > at + 1 else { return nil }
-                guard text[at + 1] == "#" else { return text[(at + 1)..<end].allSatisfy(\.properties.isAlphabetic) ? (end + 1, []) : nil }
+                guard text[at + 1] == "#" else { 
+                    let name = String(String.UnicodeScalarView(text[(at + 1)..<end])).lowercased()
+                    return name.allSatisfy(\.isLetter) ? (end + 1, ["amp": ["&"], "lt": ["<"], "gt": [">"]][name] ?? []) : nil
+                }
                 let isHex = text[at + 2].properties.lowercaseMapping == "x"
                 let value = isHex ? hex(at + 3..<max(at + 3, end)) : UInt32(String(String.UnicodeScalarView(text[(at + 2)..<end])))
                 return value.map { (end + 1, [Unicode.Scalar($0)].compactMap { $0 }) }

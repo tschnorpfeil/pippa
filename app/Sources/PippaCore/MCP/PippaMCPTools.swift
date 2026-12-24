@@ -141,7 +141,7 @@ public struct PippaMCPTools: Sendable {
                 arguments = [:]
             }
             // The Vault fills in fields of web pages and nothing else.
-            if name != PippaMCPBrowserTool.name, Vault.mentions(Self.json(arguments)) {
+            if name != PippaMCPBrowserTool.name, Vault.isMentioned(in: arguments) {
                 return Self.toolResult(id: id, invalid("Entries of the Vault only work as the text of a field in browse. Nothing was done.").text, isError: true)
             }
             // `mail_send` builds its card from the draft as Mail has it now, then passes the same gate (PippaMCPMailSend.swift).

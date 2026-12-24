@@ -12,8 +12,7 @@ public enum BrowserDownloads {
     public static func fileName(_ suggested: String?, fallback: String) -> String {
         func clean(_ raw: String) -> String {
             let last = raw.split(whereSeparator: { "/\\".contains($0) }).last.map(String.init) ?? ""
-            // The AI gets the name to read the file with, and a bank writes the whole number into it.
-            var text = Vault.shared.cleanPage([BrowserWords.plain(last)])[0].replacingOccurrences(of: ":", with: "-")
+            var text = BrowserWords.plain(last).replacingOccurrences(of: ":", with: "-")
             text = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
             text = text.replacingOccurrences(of: " +\\.", with: ".", options: .regularExpression)
             return text.trimmingCharacters(in: CharacterSet(charactersIn: " ."))
@@ -27,6 +26,28 @@ public enum BrowserDownloads {
         base = base.trimmingCharacters(in: .whitespaces)
         return ext.isEmpty ? base : base + "." + ext
     }
+
+    private static let lock = NSLock()
+    /// Files whose name an AI reads differently, by the path it reads.
+    nonisolated(unsafe) private static var paths: [String: String] = [:]
+
+    /// The file as an AI reads of it: a bank writes the whole number into the name. The file itself keeps its name, and the path
+    /// the AI gets leads to it all the same (`realPath`).
+    static func forAI(_ file: BrowserFile, clean: (String) -> String) -> BrowserFile {
+        let name = clean(file.name)
+        guard name != file.name else { return file }
+        guard let path = file.path else { return BrowserFile(name: name, path: nil, bytes: file.bytes) }
+        let url = URL(fileURLWithPath: path), base = (name as NSString).deletingPathExtension, ext = url.pathExtension
+        return lock.withLock {
+            for n in 1... {
+                let shown = n == 1 ? name : "\(base) (\(n))" + (ext.isEmpty ? "" : ".\(ext)"), alias = url.deletingLastPathComponent().appendingPathComponent(shown).path
+                if paths[alias] ?? path == path, !FileManager.default.fileExists(atPath: alias) { paths[alias] = path; return BrowserFile(name: shown, path: alias, bytes: file.bytes) }
+            }
+            return file
+        }
+    }
+
+    static func realPath(_ path: String) -> String? { lock.withLock { paths[path] } }
 
     /// Something that can run or install: the question says so.
     public static func isProgram(_ name: String) -> Bool {

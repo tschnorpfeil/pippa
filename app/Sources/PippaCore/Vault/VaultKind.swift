@@ -37,26 +37,35 @@ public enum VaultKind: String, Sendable, CaseIterable, Codable, Identifiable {
     }
 
     /// Whether the texts may say that an AI doesn't get to read it in full on a website. Not for an email address, which can be
-    /// written with "at", and not for a short number that is long only with the words kept beside it.
-    public func isKeptFromAI(_ value: String) -> Bool { self != .email && isFiltered(value) && !numbers(in: value).isEmpty }
+    /// written with "at", and not for a text with some digits in it.
+    public func isKeptFromAI(_ value: String) -> Bool {
+        guard isFiltered(value) else { return false }
+        return switch self { case .email: false; case .phone: Self.national(value).count >= 7; case .other: Self.isOneNumber(value); default: true }
+    }
 
-    /// The value as others may write it: without words ("Kd.-Nr."), a phone number without country code and leading zero.
-    func numbers(in value: String) -> [String] {
-        switch self {
-        case .iban, .card: return [value]
-        case .name, .address, .birthday, .email: return []
-        case .phone: return [Self.national(value)].filter { $0.count >= 7 }
-        case .insuranceNumber, .idNumber, .customerNumber, .other:
-            var parts = [""]
-            for token in value.split(whereSeparator: \.isWhitespace) {
-                let isWord = !token.contains(where: \.isNumber) && token.count(where: \.isLetter) >= (token.contains(where: \.isLowercase) ? 2 : 3)
-                if isWord { parts.append("") } else {
-                    parts[parts.count - 1] += " " + token.replacingOccurrences(of: #"^[\p{L}.\-]*\p{L}[.:#]+(?=.*[0-9])"#, with: "", options: .regularExpression)
-                }
-            }
-            let least = self == .insuranceNumber || self == .idNumber ? 8 : 9
-            return parts.filter { VaultFilter.plain($0).count >= least && $0.contains(where: \.isNumber) }
+    /// What the filter looks for: the entry itself, a phone number as every notation of it has it. `nil`: an AI may read it.
+    func pattern(_ value: String) -> String? {
+        guard isFiltered(value) else { return nil }
+        let national = self == .phone ? Self.national(value) : ""
+        return national.count >= 7 ? national : value
+    }
+
+    /// One number and nothing else. A website shows a number without the words, the date or the other number somebody keeps beside
+    /// it, and then the filter would look for something that is not there. Spaces may part a number, but not from something that is
+    /// long enough to be a number of its own.
+    static func isOneNumber(_ text: String) -> Bool {
+        if (try? IBAN.canonical(text)) != nil { return true }
+        let marks: Set<Character> = ["-", "‑", "–", "/", "."]
+        guard text.contains(where: \.isNumber), text.allSatisfy({ $0.isLetter || $0.isNumber || $0.isWhitespace || marks.contains($0) }) else { return false }
+        let pieces = text.split(whereSeparator: \.isWhitespace).filter { !$0.allSatisfy(marks.contains) }
+        let hasWord = pieces.contains { piece in
+            let letters = piece.contains(where: \.isNumber) ? 3 : 2
+            return piece.split { !$0.isLetter }.contains { $0.count > letters || $0.count > 1 && $0.contains(where: \.isLowercase) }
         }
+        let hasSecond = pieces.count > 1 && pieces.contains {
+            VaultFilter.plain(String($0)).count >= 8 || $0.range(of: #"^[0-9]{1,2}[./-]([0-9]{1,2}[./-])?([0-9]{2}|[0-9]{4})$"#, options: .regularExpression) != nil
+        }
+        return !hasWord && !hasSecond && text.split { $0.isWhitespace || marks.contains($0) }.count { $0.count >= 8 } < 2
     }
 
     /// The digits every notation of a phone number has in common.
@@ -73,7 +82,7 @@ public enum VaultKind: String, Sendable, CaseIterable, Codable, Identifiable {
 
     /// The value as the Vault keeps it, or why it can't be one.
     func canonical(_ raw: String) throws -> String {
-        let lines = raw.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        let lines = raw.split(whereSeparator: \.isNewline).map { BrowserWords.visible(String($0)).trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         let text = lines.joined(separator: "\n")
         guard !text.isEmpty else { throw VaultProblem.emptyValue }
         guard text.count <= VaultEntry.maxValue else { throw VaultProblem.valueTooLong }
@@ -82,18 +91,25 @@ public enum VaultKind: String, Sendable, CaseIterable, Codable, Identifiable {
         case .phone:
             let digits = text.filter(\.isNumber).count
             guard digits >= 6, text.allSatisfy({ $0.isNumber || " +()/-.\u{00A0}".contains($0) }) else { throw VaultProblem.invalidPhone }
+            // With a country code no number has more than 15 digits, and "00" or "(0)" adds two.
+            guard digits <= 17, text.split(whereSeparator: { !$0.isNumber }).count(where: { $0.count >= 6 }) < 2 else { throw VaultProblem.moreThanTheNumber }
         case .email:
             let parts = text.split(separator: "@", omittingEmptySubsequences: false)
             guard parts.count == 2, !parts[0].isEmpty, parts[1].contains("."), !parts[1].hasPrefix("."), !parts[1].hasSuffix("."),
                   !text.contains(where: \.isWhitespace) else { throw VaultProblem.invalidEmail }
         case .card:
+            guard Self.isOneNumber(text) else { throw VaultProblem.moreThanTheNumber }
             let digits = text.filter { $0.isASCII && $0.isNumber }
             guard (12...19).contains(digits.count), text.allSatisfy({ $0.isNumber || " -\u{00A0}".contains($0) }), Self.isCard(digits) else { throw VaultProblem.invalidCard }
             return digits
-        case .insuranceNumber, .idNumber:
+        case .insuranceNumber, .idNumber, .customerNumber:
+            guard Self.isOneNumber(text) else { throw VaultProblem.moreThanTheNumber }
             // A page could simply list every shorter number and see which one is taken out.
-            guard !numbers(in: text).isEmpty else { throw VaultProblem.valueTooShort }
-        case .name, .address, .birthday, .customerNumber, .other: break
+            guard self == .customerNumber || VaultFilter.plain(text).count >= 8 else { throw VaultProblem.valueTooShort }
+        case .other:
+            // A number, or a text without one.
+            guard Self.isOneNumber(text) || VaultFilter.pageByShape([text]) == [text] else { throw VaultProblem.moreThanTheNumber }
+        case .name, .address, .birthday: break
         }
         return text
     }
@@ -133,7 +149,7 @@ enum IBAN {
     static func canonical(_ text: String) throws -> String {
         let compact = text.uppercased().filter { !$0.isWhitespace && $0 != "-" }
         guard compact.range(of: "^[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}$", options: .regularExpression) != nil else { throw VaultProblem.incompleteIBAN(nil) }
-        if let expected = lengths[String(compact.prefix(2))], compact.count != expected { throw VaultProblem.incompleteIBAN(expected) }
+        if let expected = lengths[String(compact.prefix(2))], compact.count != expected { throw compact.count > expected && checksum(String(compact.prefix(expected))) == 1 ? VaultProblem.moreThanTheNumber : .incompleteIBAN(expected) }
         guard checksum(compact) == 1 else { throw VaultProblem.wrongIBAN }
         return compact
     }
@@ -150,7 +166,7 @@ enum IBAN {
 /// Why the Vault did not take an entry, in words for the person.
 public enum VaultProblem: LocalizedError, Sendable, Equatable {
     case emptyLabel, labelTooLong, labelCharacters, labelTaken, labelHoldsNumber
-    case emptyValue, valueTooShort, valueTooLong, invalidPhone, invalidEmail, invalidCard
+    case emptyValue, moreThanTheNumber, valueTooShort, valueTooLong, invalidPhone, invalidEmail, invalidCard
     /// The number of characters its country uses, when known.
     case incompleteIBAN(Int?)
     case wrongIBAN
@@ -164,6 +180,7 @@ public enum VaultProblem: LocalizedError, Sendable, Equatable {
         case .labelTaken: L("There’s already an entry with this name.", table: "Vault")
         case .labelHoldsNumber: L("Leave numbers and your entry out of the name: the AI sees the name.", table: "Vault")
         case .emptyValue: L("Enter what Pippa should keep.", table: "Vault")
+        case .moreThanTheNumber: L("Put only the number here, without words. For an expiry date or a second number, add an entry of its own.", table: "Vault")
         case .valueTooShort: L("Too short for this kind of number. Choose “Something else” to keep it anyway; the AI may read it once a website shows it.", table: "Vault")
         case .valueTooLong: L("That’s too long. An entry holds up to 500 characters.", table: "Vault")
         case .invalidPhone: L("That doesn’t look like a phone number.", table: "Vault")

@@ -46,3 +46,10 @@
 "This entry is no longer there." = "Diesen Eintrag gibt es nicht mehr.";
 "The Keychain didn’t answer. Please try again." = "Der Schlüsselbund hat nicht geantwortet. Bitte versuch es noch einmal.";
 "“%@”" = "„%@“";
+"Put only the number here, without words. For an expiry date or a second number, add an entry of its own." = "Trag hier nur die Nummer ein, ohne Worte. Für ein Ablaufdatum oder eine zweite Nummer leg einen eigenen Eintrag an.";
+"Nothing filled in: the entry was changed or deleted in the meantime." = "Nichts eingesetzt: Der Eintrag wurde inzwischen geändert oder gelöscht.";
+"This form sends unencrypted, so Pippa doesn’t fill in anything from your Vault." = "Dieses Formular schickt unverschlüsselt. Deshalb setzt Pippa nichts aus deinem Tresor ein.";
+"The page on %@ wanted to send something." = "Die Seite auf %@ wollte etwas abschicken.";
+"The page on %@ wanted to load or send something. Pippa can’t tell which." = "Die Seite auf %@ wollte etwas laden oder senden. Was von beidem, kann Pippa nicht erkennen.";
+"It could send what Pippa filled in: %@." = "Sie könnte senden, was Pippa eingesetzt hat: %@.";
+"Pippa stopped it. If you allow it, she does her last step (“%@”) once more, and the page may load and send." = "Pippa hat das aufgehalten. Wenn du es erlaubst, macht sie ihren letzten Schritt („%@“) noch einmal, und die Seite darf laden und senden.";
