@@ -108,6 +108,9 @@ struct IslandSelectionResult: View {
     let job: IslandSelection.Job
     @ObservedObject var model: IslandSelection
     private let copied = State(initialValue: false)
+    private let place = State(initialValue: ScrollPosition())
+    /// How far down the next page of the new text begins.
+    private let next = State(initialValue: CGFloat(0))
 
     private var canReplace: Bool {
         guard text != nil, job.task.replaces, case .possible = job.selection.placing else { return false }
@@ -145,8 +148,16 @@ struct IslandSelectionResult: View {
                         .padding(10)
                 }
                 .scrollIndicators(.automatic)
+                .scrollPosition(place.projectedValue)
+                .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: { _, now in
+                    next.wrappedValue = now.visibleRect.maxY - 30
+                    if now.contentSize.height > 1, now.visibleRect.height > 1, now.visibleRect.maxY >= now.contentSize.height - 1 { model.wasSeen(text) }
+                }
+                // Another text starts at its top, and as unread.
+                .id(text)
                 .frame(maxHeight: 220)
                 .fixedSize(horizontal: false, vertical: true)
+                .overlay(alignment: .bottom) { if model.seen != text { IslandMoreBelow() } }
                 .background(RoundedRectangle(cornerRadius: IslandStyle.wellRadius, style: .continuous).fill(IslandStyle.white(0.08)))
                 .accessibilityLabel(T("New text", table: "Island"))
             }
@@ -161,18 +172,25 @@ struct IslandSelectionResult: View {
                     copied.wrappedValue = true
                 }
                 .buttonStyle(IslandButtonStyle(prominent: !canReplace))
+                if case .problem(let problem) = model.note, let old = problem.old {
+                    Button(T("Copy Old Text", table: "Island")) { model.copy(old) }.buttonStyle(IslandButtonStyle())
+                }
                 if canReplace, let text {
-                    Button { model.replace(with: text) } label: {
+                    let isRead = model.seen == text
+                    Button {
+                        if isRead { model.replace(with: text) } else { place.wrappedValue.scrollTo(y: next.wrappedValue) }
+                    } label: {
                         HStack(spacing: 6) {
-                            Text(T("Replace", table: "Island"))
+                            Text(isRead ? T("Replace", table: "Island") : T("Show the Rest", table: "Island"))
                             Text(verbatim: "⌘R").foregroundStyle(Color.white.opacity(0.8))
                         }
                     }
                     .buttonStyle(IslandButtonStyle(prominent: true))
                     .keyboardShortcut("r", modifiers: .command)
                     .disabled(model.isBusy)
-                    .help(T("Put this in place of the selected text in %@", table: "Island", job.selection.app.name))
-                    .accessibilityLabel(T("Replace", table: "Island"))
+                    .help(isRead ? T("Put this in place of the selected text in %@", table: "Island", job.selection.app.name)
+                          : T("Replace is here once you have seen all of the new text", table: "Island"))
+                    .accessibilityLabel(isRead ? T("Replace", table: "Island") : T("Show the Rest", table: "Island"))
                 }
             }
         }
@@ -194,10 +212,11 @@ enum IslandSelectionWords {
         case .changed: T("The selection is no longer the same, so nothing was changed. Select the text again, or copy the new one.", table: "Island")
         case .notAllowed(let app): T("%@ doesn’t let Pippa change this text. Copy it and paste it yourself.", table: "Island", app)
         case .ignored(let app): T("%@ didn’t take the new text; the old one still stands there. Copy it and paste it yourself.", table: "Island", app)
-        case .unclear(let app): T("%@ changed the text in a way Pippa didn’t expect. Please look at it there; ⌘Z takes it back.", table: "Island", app)
+        case .unclear(let app, _): T("%@ changed the text in a way Pippa didn’t expect. Please look at it there. You can copy the old text here.", table: "Island", app)
         case .same: T("The text already reads exactly like this.", table: "Island")
         case .undoChanged(let app, _): T("The text was changed since, so Pippa left it alone. ⌘Z in %@ can still go back.", table: "Island", app)
-        case .undoUnclear(let app): T("Pippa can’t tell whether the old text is back. Please look at it in %@.", table: "Island", app)
+        case .undoUnclear(let app, _): T("Pippa can’t tell whether the old text is back. Please look at it in %@. You can copy the old text here.", table: "Island", app)
+        case .undoElsewhere(let placed): T("Click into the text in %@ first, then press Undo again.", table: "Island", placed.app.name)
         }
     }
 }
@@ -210,11 +229,9 @@ struct IslandSelectionNote: View {
     var body: some View {
         switch note {
         case .placed:
-            row("checkmark.circle.fill", IslandStyle.ok, IslandSelectionWords.sentence(note)) {
-                Button(T("Undo", table: "Island")) { model.undo() }
-                    .buttonStyle(IslandButtonStyle()).disabled(model.isBusy)
-                    .help(T("Put the old text back", table: "Island"))
-            }
+            row("checkmark.circle.fill", IslandStyle.ok, IslandSelectionWords.sentence(note)) { undo }
+        case .problem(.undoElsewhere):
+            row("cursorarrow.click", IslandStyle.warn, IslandSelectionWords.sentence(note)) { undo }
         case .undone:
             row("arrow.uturn.backward.circle.fill", IslandStyle.accent, IslandSelectionWords.sentence(note)) { EmptyView() }
         case .problem(let problem):
@@ -222,11 +239,17 @@ struct IslandSelectionNote: View {
                 row("exclamationmark.circle", IslandStyle.warn, IslandSelectionWords.sentence(problem)) {
                     IslandDismissButton(help: T("Close", table: "App")) { model.dismissNote() }
                 }
-                if case .undoChanged(_, let old) = problem {
+                if let old = problem.old {
                     Button(T("Copy Old Text", table: "Island")) { model.copy(old); model.dismissNote() }.buttonStyle(IslandButtonStyle())
                 }
             }
         }
+    }
+
+    private var undo: some View {
+        Button(T("Undo", table: "Island")) { model.undo() }
+            .buttonStyle(IslandButtonStyle()).disabled(model.isBusy)
+            .help(T("Put the old text back", table: "Island"))
     }
 
     private func row(_ symbol: String, _ tint: Color, _ text: String, @ViewBuilder _ button: () -> some View) -> some View {
@@ -250,7 +273,7 @@ struct IslandSelectionHint: View {
         switch reading {
         case .nothing, .text: false
         case .needsAccess: !hidden
-        case .refused, .secret, .tooLong: true
+        case .refused, .secret, .tooLong, .asks: true
         }
     }
 
@@ -267,6 +290,19 @@ struct IslandSelectionHint: View {
                         .padding(.top, -4)
                 }
                 Button(T("Allow…", table: "Island")) { model.askForAccess() }.buttonStyle(IslandButtonStyle())
+            }
+        case .asks:
+            VStack(alignment: .leading, spacing: IslandStyle.buttonGap) {
+                Text(T("Read selected text in %@?", table: "Island", model.appName))
+                    .font(IslandStyle.title).foregroundStyle(IslandStyle.white(IslandStyle.primary))
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(T("Pippa doesn’t know this app. She would read only what you select, when you press her shortcut. You can change this in Settings.", table: "Island"))
+                    .font(IslandStyle.small).foregroundStyle(IslandStyle.white(IslandStyle.secondary + 0.1))
+                    .fixedSize(horizontal: false, vertical: true)
+                IslandButtonRow {
+                    Button(T("Don’t Read", table: "Island")) { model.mayRead(false) }.buttonStyle(IslandButtonStyle())
+                    Button(T("Read", table: "Island")) { model.mayRead(true) }.buttonStyle(IslandButtonStyle(prominent: true))
+                }
             }
         case .refused:
             caption("hand.raised", T("Pippa doesn’t read selected text in %@.", table: "Island", model.appName))
@@ -310,5 +346,26 @@ struct SelectedQuoteView: View {
         .buttonStyle(.plain)
         .help(expanded.wrappedValue ? T("Show less", table: "Island") : T("Show all of it", table: "Island"))
         .accessibilityHint(expanded.wrappedValue ? T("Show less", table: "Island") : T("Show all of it", table: "Island"))
+    }
+}
+
+/// In Settings: the apps the person was asked about, each with a switch.
+struct SelectionAppsSettings: View {
+    @ObservedObject private var model = IslandSelection.shared
+
+    var body: some View {
+        if !model.apps.isEmpty {
+            SettingsSection(title: T("Selected text", table: "Settings"),
+                            footer: T("Apps Pippa asked you about. In common apps such as Mail, Notes and Word she reads selected text without asking; in password managers, terminals and remote desktops never.", table: "Settings")) {
+                ForEach(Array(model.apps.enumerated()), id: \.element.id) { index, app in
+                    if index > 0 { SettingsDivider() }
+                    SettingsRow(title: app.name.isEmpty ? app.bundleID : app.name) {
+                        Toggle(T("Read selected text in %@", table: "Settings", app.name), isOn: Binding { app.reads } set: { model.setReads($0, in: app.bundleID, name: app.name) })
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                    }
+                }
+            }
+        }
     }
 }

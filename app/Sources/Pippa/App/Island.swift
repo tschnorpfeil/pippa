@@ -64,8 +64,6 @@ final class Island: ObservableObject {
     private var answeringID: String?
     /// The island opened by itself for a question and closes again once it is answered.
     private var openedForQuestion = false
-    /// A question came while a film filled the display: the island opens for it as soon as the film no longer does.
-    private var questionWaits = false
     /// The next event, for its row in the open island whatever else that shows.
     @Published private(set) var upcoming: Upcoming?
     struct Upcoming: Equatable { var event: IslandEvent, minutes: Int }
@@ -389,15 +387,11 @@ final class Island: ObservableObject {
         if next != upcoming { upcoming = next }
         activities.wakeUp(at: IslandActivity.nextChange(facts, now: now))
         // Closed, the island stays out of the way of a film, a call or a full-screen app. Open, the person called it.
-        let covered = !isOpen && isShown && activity.map { hides($0) } == true
+        let covered = !isOpen && isShown && activity.map { !$0.shows(on: stage, atNotch: presenter?.placement?.isNotch == true) } == true
         let status = covered ? .rest : IslandStatus.words(for: activity, chat: .shared, names: activities.namesWhenClosed || isOpen)
         if status != self.status { self.status = status }
         watchStage(activity != nil && !isOpen && isShown)
         guard isShown, let presenter else { return }
-        if questionWaits, !hides(.question) {
-            questionWaits = false
-            if facts.questions > 0 { return reveal() }
-        }
         presenter.setStatusTone(status.tone)
         presenter.view.compact.setAccessibilityValue(status.label)
         // Refreshes come with every token and keystroke: the displays are asked again only when the island has no place
@@ -415,10 +409,7 @@ final class Island: ObservableObject {
         presenter.setCompact(width: compactWidth(status, placement))
     }
 
-    private func hides(_ activity: IslandActivity) -> Bool {
-        guard let placement = presenter?.placement else { return false }
-        return !activity.shows(on: IslandActivities.shared.stage(on: placement), atNotch: placement.isNotch)
-    }
+    private var stage: IslandActivity.Stage { presenter?.placement.map { IslandActivities.shared.stage(on: $0) } ?? .desktop }
 
     /// Nothing says when a film starts to fill the display or ends: while the closed island has something to show, it looks
     /// every three seconds. At rest nothing runs.
@@ -485,7 +476,8 @@ final class Island: ObservableObject {
         open(key: true, focus: true)
     }
 
-    /// A new question from Pi: the island opens by itself, without taking the keyboard from the app in front.
+    /// A new question from Pi: the island opens by itself, without taking the keyboard from the app in front. Over a film,
+    /// a call or a talk it stays small and only says that there is one, until the person opens it.
     func reveal() {
         // Open as a drop tray: the question takes its place, and the drag no longer closes it.
         if dropMode {
@@ -495,10 +487,7 @@ final class Island: ObservableObject {
             return
         }
         guard isShown, !isOpen else { return }
-        if hides(.question) {
-            questionWaits = true
-            return refresh()
-        }
+        guard IslandActivity.opensForQuestion(on: stage) else { return refresh() }
         openedForQuestion = true
         open(key: false)
     }
@@ -571,6 +560,10 @@ final class Island: ObservableObject {
         continuing = conversation
         freshAnswer = message
     }
+
+    /// Replace and Undo: only while the app in front has the keyboard does it say which of its fields the person is in.
+    func lendKeyboard() { presenter?.releaseKeyboard() }
+    func takeKeyboardBack() { if isOpen { presenter?.open(key: true) } }
 
     /// The new text stands in the other app: that app gets the keyboard back, so ⌘Z works there, while the island says so
     /// and offers its own Undo for a moment.

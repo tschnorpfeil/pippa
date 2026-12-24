@@ -7,7 +7,7 @@ import PippaCore
 /// numbers beside it. Reads no calendar, opens no conversation of the person and asks no AI.
 @MainActor
 enum IslandMotionChecks {
-    private struct NoEvents: IslandEventSource { func events(in interval: DateInterval) async -> [CalendarEvent] { [] } }
+    private struct NoEvents: IslandEventSource { func events(in interval: DateInterval) async -> [IslandEvent] { [] } }
 
     private struct Frame { var height, compact, content, drop: CGFloat, oneMark: Bool, picture: NSBitmapImageRep? }
 
@@ -144,6 +144,109 @@ enum IslandMotionChecks {
             presenter.reduceMotion = { false }
         }
         island.placementForCheck = nil
+
+        // MARK: Over a film, beside a selection, and a long text
+
+        let activities = IslandActivities.shared, model = IslandSelection.shared
+        func still() async {
+            await settle()
+            for _ in 0..<240 where !presenter.isStill { presenter.advance(by: 1.0 / 60) }
+        }
+        let soon = Date().addingTimeInterval(90)
+        let event = IslandEvent(id: "e", title: "A made-up event", start: soon, end: soon.addingTimeInterval(1_800), join: URL(string: "https://meet.example.org/x"))
+        chat.showSample([], current: nil, answering: false)
+        activities.show(events: [event])
+        activities.stageForCheck = .film
+        island.refresh()
+        let covered = island.status
+        activities.stageForCheck = .desktop
+        island.refresh()
+        check(covered == .rest && island.status.tone == .notice("calendar"), "an event stays away over a film and shows on the desktop")
+        activities.show()
+        for (stage, opens) in [(IslandActivity.Stage.film, false), (.fullScreen, true), (.desktop, true)] {
+            activities.stageForCheck = stage
+            let asked = Task { await Approvals.shared.ask(IslandSnapshots.commandQuestion) }
+            await still()
+            let shown = island.status
+            check(island.isOpen == opens && (opens || shown.showsCompact && shown == IslandStatus.words(for: .question, chat: chat, names: false)),
+                  opens ? "a question opens the island by itself: \(stage)" : "over a film a question shows small, without its content, and does not open the island")
+            if !opens {
+                activities.stageForCheck = .desktop
+                island.refresh()
+                await still()
+                check(!island.isOpen && island.status.tone == .needsYou, "after the film it is still there and waits for a click")
+                island.compactClicked()
+                check(island.isOpen, "a click opens it")
+            }
+            Approvals.shared.cancelAll()
+            _ = await asked.value
+            await still()
+            presenter.close(animated: false)
+        }
+        activities.stageForCheck = nil
+
+        let sentence = "A made-up sentence that is a little longer than it needs to be."
+        func selected(in access: IslandFlowChecks.Field) -> SelectedText? {
+            if case .text(let text) = SelectionDesk(access).read(FrontApp(name: "TextEdit", bundleID: "com.apple.TextEdit", pid: 4711)) { text } else { nil }
+        }
+        func result(_ text: String, for selection: SelectedText) {
+            let answer = ChatMessage(role: .assistant, text: "```draft\n\(text)\n```")
+            chat.showSample([Conversation(id: "film", title: "Film", updated: Date(), messages: [ChatMessage(role: .user, text: "?"), answer])], current: "film", answering: false)
+            model.show(.nothing, job: .init(selection: selection, task: .shorten, conversation: "film"))
+            island.showForSnapshot(.rest, fresh: answer.id)
+        }
+        let access = IslandFlowChecks.Field("Hello. " + sentence + " Regards", selecting: sentence)
+        if let selection = selected(in: access) {
+            var heights: [String: [CGFloat]] = [:]
+            for (name, show) in [("nothing", { model.show(.nothing) }), ("a selection", { model.show(.text(selection)) }), ("its result", { result("Short.", for: selection) })] as [(String, () -> Void)] {
+                for events in [[], [event]] {
+                    chat.showSample([], current: nil, answering: false)
+                    activities.show(events: events)
+                    island.toggle()
+                    show()
+                    island.refresh()
+                    await still()
+                    heights[name, default: []].append(presenter.view.shapeHeight)
+                    presenter.close(animated: false)
+                }
+            }
+            func same(_ name: String) -> Bool { heights[name].map { $0.count == 2 && abs($0[0] - $0[1]) < 0.5 } == true }
+            check(!same("nothing") && same("a selection") && same("its result"), "the next event shows in the open island, but not under a selection or its new text (\(heights))")
+
+            // A text longer than the island: ⌘R goes through it first, and only then replaces.
+            activities.show()
+            let saved = (model.access, model.front)
+            (model.access, model.front) = (access, { 4711 })
+            let long = (1...40).map { "Line \($0) of a new made-up text." }.joined(separator: "\n")
+            func pressReplace() {
+                guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: presenter.panel.windowNumber,
+                                                   context: nil, characters: "r", charactersIgnoringModifiers: "r", isARepeat: false, keyCode: 15) else { return }
+                _ = presenter.panel.performKeyEquivalent(with: event)
+            }
+            island.toggle()
+            result(long, for: selection)
+            await still()
+            let unread = model.seen == nil
+            var presses = 0
+            while model.seen != long, presses < 20 { pressReplace(); presses += 1; await settle() }
+            let untouched = access.text.contains(sentence)
+            check(unread && presses > 1 && model.seen == long && untouched, "a long new text is shown to its end before it can replace anything (⌘R \(presses) times)")
+            pressReplace()
+            for _ in 0..<100 where access.text.contains(sentence) { try? await Task.sleep(for: .milliseconds(10)) }
+            check(access.text == "Hello. " + long + " Regards", "then the same shortcut replaces the selection")
+            presenter.close(animated: false)
+            island.toggle()
+            result("Short.", for: selection)
+            await still()
+            check(model.seen == "Short.", "a short new text can be replaced at once")
+            presenter.close(animated: false)
+            (model.access, model.front) = saved
+        } else {
+            check(false, "the made-up field has a selection")
+        }
+        chat.showSample([], current: nil, answering: false)
+        model.show(.nothing)
+        island.showForSnapshot(.rest)
 
         // MARK: Every way out
 

@@ -35,7 +35,8 @@ public enum MarkdownBlock: Equatable, Sendable {
 struct MarkdownLineState: Sendable {
     private enum Mode: Sendable {
         case text
-        case code([String], Artifact.Kind?)
+        /// `String`: the marks that close it, as many as opened it.
+        case code([String], Artifact.Kind?, String)
         case table([String], [[String]])
     }
 
@@ -55,13 +56,13 @@ struct MarkdownLineState: Sendable {
     mutating func take(_ raw: Substring, next: Substring?, into blocks: inout [MarkdownBlock]) -> Bool {
         let line = Self.trimmed(raw)
         switch mode {
-        case .code(var code, let kind):
-            if line.hasPrefix("```") {
+        case .code(var code, let kind, let fence):
+            if line.hasPrefix(fence) {
                 blocks.append(Self.fenced(code, kind, complete: true))
                 mode = .text
             } else {
                 code.append(String(raw))
-                mode = .code(code, kind)
+                mode = .code(code, kind, fence)
             }
             return false
         case .table(let header, var rows):
@@ -82,7 +83,7 @@ struct MarkdownLineState: Sendable {
         if line.isEmpty { flush(into: &blocks); return false }
         if line.hasPrefix("```") {
             flush(into: &blocks)
-            mode = .code([], Artifact.kind(fence: line))
+            mode = .code([], Artifact.kind(fence: line), String(line.prefix { $0 == "`" }))
             return false
         }
         if let level = Self.headingLevel(line) {
@@ -130,7 +131,7 @@ struct MarkdownLineState: Sendable {
     /// The end of the text: whatever is still open becomes a block.
     mutating func finish(into blocks: inout [MarkdownBlock]) {
         switch mode {
-        case .code(let code, let kind): blocks.append(Self.fenced(code, kind, complete: false))
+        case .code(let code, let kind, _): blocks.append(Self.fenced(code, kind, complete: false))
         case .table(let header, let rows): blocks.append(.table(header, rows))
         case .text: flush(into: &blocks)
         }

@@ -37,7 +37,7 @@ public enum SelectionPrompt {
         \(text)
         <<<end \(mark)>>>
         """]
-        let block = "one ```draft block: plain text without Markdown, no To or Subject line, no quotation marks around it. Do the same for every later version."
+        let block = "one \(marks(around: text))draft block: plain text without Markdown, no To or Subject line, no quotation marks around it. Do the same for every later version."
         if task.isText {
             parts.append("[Answer with only the finished text, in \(block)]")
         } else if task == .own {
@@ -49,38 +49,105 @@ public enum SelectionPrompt {
     /// The finished text alone, as it would stand in place of the selection, or `nil` when the answer does not say clearly
     /// which part that is. The answer in the conversation stays as the AI wrote it.
     ///
-    /// The AI marks the text with a `draft` block. Without one, only an answer that is nothing but text counts: no
-    /// heading, no code, no "Here is a shorter version:" in front. After the person's own words only the block counts:
-    /// what they asked may have been a question.
+    /// Only what the AI marked with a `draft` block counts. Nothing is guessed: without a block there is no text.
     public static func plain(_ answer: String, task: SelectionTask, for selection: String, singleLine: Bool = false) -> String? {
-        guard task != .explain else { return nil }
-        let blocks = MarkdownBlock.parse(answer)
-        let drafts = blocks.compactMap { block -> Artifact? in
-            if case .artifact(let artifact) = block, artifact.kind == .draft { artifact } else { nil }
-        }
-        var text: String
-        if let draft = drafts.first {
-            guard drafts.count == 1, draft.complete else { return nil }
-            text = draft.source
-        } else {
-            guard task.isText, blocks.allSatisfy({ if case .paragraph = $0 { true } else { false } }), !isAnnounced(blocks, selection) else { return nil }
-            text = answer
-        }
-        text = text.replacingOccurrences(of: "\r\n", with: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-        text = unquoted(text, unless: selection)
+        guard task != .explain, let block = draft(in: answer, for: selection) else { return nil }
+        var text = unquoted(visible(block).trimmingCharacters(in: .whitespacesAndNewlines), unless: selection)
         if singleLine { text = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: " ") }
         guard !text.isEmpty else { return nil }
-        // A selected paragraph brings its line break along; without it two paragraphs would grow together.
-        let head = selection.prefix { $0.isWhitespace }, tail = selection.reversed().prefix { $0.isWhitespace }.reversed()
-        return singleLine ? text : head + text + String(tail)
+        // A selected paragraph brings its line break along; without it two paragraphs would grow together. The same goes
+        // for a space at the edge of a few words.
+        func isEdge(_ sign: Character) -> Bool { sign.isWhitespace && !(singleLine && sign.isNewline) }
+        return selection.prefix(while: isEdge) + text + String(selection.reversed().prefix(while: isEdge).reversed())
     }
 
-    /// Words about the text in front of it, or a remark after it: then nobody can say where the text begins.
-    private static func isAnnounced(_ blocks: [MarkdownBlock], _ selection: String) -> Bool {
-        let own = MarkdownBlock.parse(selection)
-        guard case .paragraph(let first)? = blocks.first else { return true }
-        let colon = first.split(whereSeparator: \.isNewline).first.map { $0.trimmingCharacters(in: .whitespaces).hasSuffix(":") } ?? false
-        return (colon && !selection.contains(":")) || blocks.count > own.count
+    // MARK: The block
+
+    /// More backticks than anywhere in the text, so none of its lines can end the block.
+    private static func marks(around text: String) -> String { String(repeating: "`", count: max(3, longestRun(text) + 1)) }
+
+    private static func longestRun(_ text: String) -> Int {
+        var longest = 0, run = 0
+        for sign in text { run = sign == "`" ? run + 1 : 0; longest = max(longest, run) }
+        return longest
+    }
+
+    /// A line that opens or closes a block, as CommonMark reads it.
+    private struct Fence {
+        var mark: Character, length: Int, indent: Int, info: String
+
+        init?(_ line: Substring) {
+            indent = line.prefix { $0 == " " }.count
+            let rest = line.dropFirst(indent)
+            guard indent < 4, let first = rest.first, first == "`" || first == "~" else { return nil }
+            mark = first
+            length = rest.prefix { $0 == first }.count
+            info = rest.dropFirst(length).trimmingCharacters(in: .whitespaces)
+            guard length >= 3, first == "~" || !info.contains("`") else { return nil }
+        }
+
+        func closes(_ open: Fence) -> Bool { mark == open.mark && length >= open.length && info.isEmpty }
+    }
+
+    /// What stands in the answer's one block, if that is a closed `draft`. A second block means that nobody can say which one
+    /// is meant, or that a line inside the text ended it early. Words after it are a remark, unless the selection itself has
+    /// such lines: then they may be the rest of the text.
+    private static func draft(in answer: String, for selection: String) -> String? {
+        var found: String?, open: (fence: Fence, lines: [Substring])?
+        for line in answer.replacingOccurrences(of: "\r\n", with: "\n").split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
+            if let block = open {
+                if Fence(line)?.closes(block.fence) == true {
+                    found = block.lines.joined(separator: "\n")
+                    open = nil
+                } else {
+                    let indent = min(block.fence.indent, line.prefix { $0 == " " }.count)
+                    open?.lines.append(line.dropFirst(indent))
+                }
+            } else if let fence = Fence(line) {
+                guard found == nil, fence.info.lowercased().split(separator: " ").first == "draft" else { return nil }
+                open = (fence, [])
+            } else if found != nil, longestRun(selection) >= 3, line.contains(where: { !$0.isWhitespace }) {
+                return nil
+            }
+        }
+        return open == nil ? found : nil
+    }
+
+    // MARK: Its characters
+
+    /// Without what nobody sees: control characters, marks that turn the direction of the words around them, invisible
+    /// letters. What an emoji or a script needs to look right stays.
+    static func visible(_ text: String) -> String {
+        let scalars = Array(text.unicodeScalars)
+        let scripts: [ClosedRange<UInt32>] = [0x590...0x8FF, 0xFB1D...0xFDFF, 0xFE70...0xFEFC, 0x10800...0x10FFF, 0x1E800...0x1EFFF]
+        let rightToLeft = scalars.contains { scalar in scripts.contains { $0.contains(scalar.value) } }
+        var kept = String.UnicodeScalarView()
+        for (index, scalar) in scalars.enumerated() {
+            let last = kept.last
+            switch scalar.value {
+            case 0x09, 0x0A: kept.append(scalar)
+            case 0x0B...0x0D, 0x85, 0x2028, 0x2029: kept.append("\n")
+            case 0x200E, 0x200F, 0x061C: if rightToLeft { kept.append(scalar) }
+            case 0x200C, 0x200D: if let last, index + 1 < scalars.count, joins(last, scalars[index + 1]) { kept.append(scalar) }
+            // One of them picks the look of the character before it; more would only carry something along.
+            case 0xFE00...0xFE0F, 0xE0100...0xE01EF: if let last, !last.properties.isVariationSelector { kept.append(scalar) }
+            // Letters without a shape, and the sign for a picture that isn't there.
+            case 0x115F, 0x1160, 0x17B4, 0x17B5, 0x2800, 0x3164, 0xFFA0, 0xFFFC: break
+            default:
+                switch scalar.properties.generalCategory {
+                case .control, .format: break
+                default: kept.append(scalar)
+                }
+            }
+        }
+        return String(kept)
+    }
+
+    /// Two emoji, or two letters of a script that joins its letters.
+    private static func joins(_ one: Unicode.Scalar, _ other: Unicode.Scalar) -> Bool {
+        func isEmoji(_ scalar: Unicode.Scalar) -> Bool { scalar.value > 0x2000 && (scalar.properties.isEmoji || scalar.properties.isVariationSelector) }
+        func isJoining(_ scalar: Unicode.Scalar) -> Bool { (0x590...0x1CFF).contains(scalar.value) }
+        return isEmoji(one) && isEmoji(other) || isJoining(one) && isJoining(other)
     }
 
     private static let quotes: [(Character, Character)] = [("“", "”"), ("„", "“"), ("\"", "\""), ("«", "»"), ("»", "«"), ("‘", "’"), ("‚", "‘"), ("'", "'")]
@@ -104,18 +171,4 @@ public enum SelectionPrompt {
     }
 
     private static func base(_ language: String) -> String { String(language.split(whereSeparator: { "-_".contains($0) }).first ?? "en").lowercased() }
-
-    /// Which of the person's sources a selection in this app counts as when it goes to an online AI. `nil`: Pippa can't
-    /// tell, so every source has to allow it.
-    public static func source(bundleID: String) -> SharingSource? {
-        switch bundleID.lowercased() {
-        case "com.apple.mail", "com.microsoft.outlook": .mail
-        case "com.apple.ical": .calendar
-        case "com.apple.reminders": .reminders
-        case "com.apple.addressbook": .contacts
-        case "com.apple.textedit", "com.apple.notes", "com.apple.iwork.pages", "com.apple.iwork.keynote", "com.apple.iwork.numbers",
-             "com.apple.preview", "com.microsoft.word", "com.microsoft.excel", "com.microsoft.powerpoint": .documents
-        default: nil
-        }
-    }
 }

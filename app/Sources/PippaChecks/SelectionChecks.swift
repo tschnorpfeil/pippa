@@ -3,8 +3,12 @@ import PippaCore
 
 /// An invented app with one text field, and the ways real ones misbehave.
 final class TextApp: SelectionAccess, @unchecked Sendable {
-    enum Habit { case ordinary, refusesText, ignoresText, garblesText, answersLate, curlsQuotes, hidesPlace }
-    static let editor = FrontApp(name: "Editor", bundleID: "test.pippa.editor", pid: 4711)
+    enum Habit {
+        case ordinary, refusesText, ignoresText, garblesText, answersLate, curlsQuotes, hidesPlace
+        /// Only drops the selection; puts the text in front of it; takes the next letter along; leaves the selection where it is.
+        case deselects, putsBeside, eatsNext, ignoresSelect
+    }
+    static let editor = FrontApp(name: "TextEdit", bundleID: "com.apple.TextEdit", pid: 4711)
 
     private let lock = NSLock()
     private var content: NSString
@@ -14,6 +18,8 @@ final class TextApp: SelectionAccess, @unchecked Sendable {
     var allowed = true, secure = false, running = true, formatted = false
     var kind = SelectionField(role: "AXTextArea")
     var element = SelectionHandle("field")
+    /// Another element has the keyboard now, as after a click into a second window.
+    var front: SelectionHandle?
     var says: SelectionRules.Block?
     /// Every question about content, to prove that some are never asked.
     private(set) var contentReads = 0
@@ -29,10 +35,11 @@ final class TextApp: SelectionAccess, @unchecked Sendable {
 
     var isAllowed: Bool { allowed }
     var isSecureInput: Bool { secure }
-    func isRunning(_ app: FrontApp) -> Bool { running && app == Self.editor }
+    func isRunning(_ app: FrontApp) -> Bool { running && app.pid == Self.editor.pid }
     func declares(_ app: FrontApp) -> SelectionRules.Block? { says }
-    func focused(in app: FrontApp) -> SelectionHandle? { element }
+    func focused(in app: FrontApp) -> SelectionHandle? { front ?? element }
     func field(_ element: SelectionHandle) -> SelectionField? { element == self.element ? kind : nil }
+    func length(of element: SelectionHandle) -> Int? { lock.withLock { content.length } }
     func selectedRange(in element: SelectionHandle) -> NSRange? { habit == .hidesPlace ? nil : lock.withLock { range } }
     func selectedText(in element: SelectionHandle) -> String? { lock.withLock { contentReads += 1; return content.substring(with: range) } }
     func text(in range: NSRange, of element: SelectionHandle) -> String? {
@@ -40,7 +47,7 @@ final class TextApp: SelectionAccess, @unchecked Sendable {
     }
     func isFormatted(_ range: NSRange, of element: SelectionHandle) -> Bool { formatted }
     func takesText(_ element: SelectionHandle) -> Bool { habit != .refusesText }
-    func select(_ range: NSRange, in element: SelectionHandle) -> Bool { lock.withLock { self.range = range }; return true }
+    func select(_ range: NSRange, in element: SelectionHandle) -> Bool { if habit != .ignoresSelect { lock.withLock { self.range = range } }; return true }
     func insert(_ text: String, into element: SelectionHandle) -> Bool {
         lock.withLock {
             switch habit {
@@ -49,7 +56,10 @@ final class TextApp: SelectionAccess, @unchecked Sendable {
             case .answersLate: due = (range, text)
             case .garblesText: put(String(text.reversed()), range)
             case .curlsQuotes: put(text.replacingOccurrences(of: "\"", with: "“"), range)
-            case .ordinary, .hidesPlace: put(text, range)
+            case .ordinary, .hidesPlace, .ignoresSelect: put(text, range)
+            case .deselects: range = NSRange(location: NSMaxRange(range), length: 0)
+            case .putsBeside: put(text, NSRange(location: range.location, length: 0))
+            case .eatsNext: put(text, NSRange(location: range.location, length: min(range.length + 1, content.length - range.location)))
             }
             return true
         }
@@ -64,7 +74,7 @@ final class TextApp: SelectionAccess, @unchecked Sendable {
 /// Selected text from another app: what is read, what never is, and that Replace changes exactly one place or nothing.
 func runSelectionChecks() {
     let sentence = "Dies ist ein langer Satz, den man kürzen kann.", page = "Hallo Welt. \(sentence) Ende."
-    let editor = TextApp.editor
+    let editor = TextApp.editor, stranger = FrontApp(name: "Example", bundleID: "org.example.app", pid: 4711)
     func found(_ app: TextApp) -> SelectedText? { if case .text(let text) = SelectionDesk(app).read(editor) { text } else { nil } }
 
     // MARK: Read
@@ -125,7 +135,26 @@ func runSelectionChecks() {
             (.init(info: ["LSApplicationCategoryType": "public.app-category.developer-tools"]), .commands),
             (.init(info: scheme("https")), nil), (.init(info: file("txt")), nil)]
         let app = TextApp(page, selecting: sentence); app.says = .passwords
-        return said.allSatisfy { SelectionRules.declared($0) == $1 } && SelectionDesk(app).read(editor) == .refused(.passwords) && app.contentReads == 0
+        return said.allSatisfy { SelectionRules.declared($0) == $1 } && SelectionDesk(app, answers: ["org.example.app": true]).read(stranger) == .refused(.passwords) && app.contentReads == 0
+    }
+    check("Selection: apps people write in are read at once, unknown ones only after a yes, and a yes never opens what is never read") {
+        func reading(_ id: String, _ answer: Bool? = nil) -> SelectionDesk.Reading {
+            let app = TextApp(page, selecting: sentence), found = SelectionDesk(app, answers: answer.map { [id: $0] } ?? [:]).read(FrontApp(name: "X", bundleID: id, pid: 4711))
+            if case .text = found { return found }
+            return app.contentReads == 0 ? found : .tooLong(0)
+        }
+        func reads(_ id: String, _ answer: Bool? = nil) -> Bool { if case .text = reading(id, answer) { true } else { false } }
+        let known = ["com.apple.Notes", "com.apple.mail", "com.apple.MobileSMS", "com.apple.Safari", "com.google.Chrome", "com.microsoft.Word", "com.tinyspeck.slackmacgap"]
+        let never = ["com.apple.Passwords", "com.apple.Terminal", "com.apple.ScreenSharing", "com.apple.dt.Xcode", "com.apple.ScriptEditor2", "com.apple.Automator", ""]
+        return known.allSatisfy { reads($0) } && reading(stranger.bundleID) == .asks && reads(stranger.bundleID, true) && reading(stranger.bundleID, false) == .nothing
+            && never.allSatisfy { if case .refused = reading($0, true) { true } else { false } }
+    }
+    check("Selection: a yes taken back stops Replace and Undo as well") {
+        let app = TextApp(page, selecting: sentence), yes = SelectionDesk(app, answers: [stranger.bundleID: true]), no = SelectionDesk(app, answers: [stranger.bundleID: false])
+        guard case .text(let text) = yes.read(stranger) else { return false }
+        let refused = no.replace(text, with: "Kurz."), left = app.text
+        guard case .done(let placed) = yes.replace(text, with: "Kurz.") else { return false }
+        return refused == .changed && left == page && no.undo(placed) == .changed && app.text == "Hallo Welt. Kurz. Ende."
     }
     check("Selection: a very long selection is counted, not read") {
         let long = String(repeating: "lang ", count: 2_000), app = TextApp(long, selecting: long)
@@ -177,6 +206,45 @@ func runSelectionChecks() {
         return ignored.0 == .ignored && ignored.1.text == page && garbled.0 == .unclear && refused.0 == .notAllowed && refused.1.text == page
             && late.1.text.contains("Kurz.") && placed.text == "Er sagt “ja“." && SelectionDesk(curled.1).undo(placed) == .done && curled.1.text == page
     }
+    check("Replace and Undo: a second window has the keyboard, so nothing is written into the one the person has left") {
+        let app = TextApp(page, selecting: sentence), desk = SelectionDesk(app)
+        guard let text = found(app) else { return false }
+        app.front = SelectionHandle("the other window")
+        let elsewhere = desk.replace(text, with: "Kurz."), left = app.text
+        app.front = nil
+        guard case .done(let placed) = desk.replace(text, with: "Kurz.") else { return false }
+        app.front = SelectionHandle("the other window")
+        let undone = desk.undo(placed), after = app.text
+        app.front = nil
+        return elsewhere == .changed && left == page && undone != .done && after == "Hallo Welt. Kurz. Ende." && desk.undo(placed) == .done && app.text == page
+    }
+    check("Replace: is not reported when the app only dropped the selection, put the text beside it or took more along") {
+        func outcome(_ habit: TextApp.Habit) -> (SelectionDesk.Placing, String)? {
+            let app = TextApp(page, selecting: sentence)
+            guard let text = found(app) else { return nil }
+            app.habit = habit
+            // It begins like the old text, so it stands there already when nothing but the selection went.
+            return (SelectionDesk(app).replace(text, with: "Dies ist ein"), app.text)
+        }
+        guard let dropped = outcome(.deselects), let beside = outcome(.putsBeside), let eaten = outcome(.eatsNext) else { return false }
+        return dropped.0 == .ignored && dropped.1 == page && beside.0 == .unclear && eaten.0 == .unclear
+    }
+    check("Undo: is not reported when the old text was put beside the new one or took more along, and never writes without its selection") {
+        func outcome(_ habit: TextApp.Habit) -> (SelectionDesk.Undoing, String)? {
+            let app = TextApp(page, selecting: sentence)
+            guard let text = found(app), case .done(let placed) = SelectionDesk(app).replace(text, with: "Dies ist ein") else { return nil }
+            app.habit = habit
+            return (SelectionDesk(app).undo(placed), app.text)
+        }
+        guard let beside = outcome(.putsBeside), let eaten = outcome(.eatsNext), let elsewhere = outcome(.ignoresSelect) else { return false }
+        return beside.0 == .unclear && eaten.0 == .unclear && elsewhere.0 == .changed && elsewhere.1 == "Hallo Welt. Dies ist ein Ende."
+    }
+    check("Undo: a text that was changed right beside it is left alone") {
+        let app = TextApp(page, selecting: sentence), desk = SelectionDesk(app)
+        guard let text = found(app), case .done(let placed) = desk.replace(text, with: "Kurz.") else { return false }
+        app.type("Kurz. Und", over: "Kurz.")
+        return desk.undo(placed) == .changed && app.text == "Hallo Welt. Kurz. Und Ende."
+    }
     check("Replace: the same text again changes nothing") {
         let app = TextApp(page, selecting: sentence)
         return found(app).map { SelectionDesk(app).replace($0, with: sentence) == .same } == true && app.text == page
@@ -208,9 +276,9 @@ func runSelectionChecks() {
             SelectionPrompt.plain(answer, task: task, for: selection, singleLine: line)
         }
         return plain("Hier ist die kürzere Fassung:\n\n```draft\nKurz.\n```\n\nSag Bescheid, wenn sie noch kürzer sein soll.") == "Kurz."
-            && plain("```draft\n„Kurz.“\n```") == "Kurz." && plain("Kurz.") == "Kurz." && plain("\"Kurz.\"") == "Kurz."
-            && plain("```draft\nKurz.\n```", .shorten, sentence + "\n") == "Kurz.\n" && plain("Kurz.", .shorten, "  " + sentence) == "  Kurz."
-            && plain("“Ja,” sagte sie, “gern.”") == "“Ja,” sagte sie, “gern.”" && plain("\"Kurz.\"", .shorten, "\"Lang.\"") == "\"Kurz.\""
+            && plain("```draft\n„Kurz.“\n```") == "Kurz." && plain("```draft\n\"Kurz.\"\n```") == "Kurz."
+            && plain("```draft\nKurz.\n```", .shorten, sentence + "\n") == "Kurz.\n" && plain("```draft\nKurz.\n```", .shorten, "  " + sentence) == "  Kurz."
+            && plain("```draft\n“Ja,” sagte sie, “gern.”\n```") == "“Ja,” sagte sie, “gern.”" && plain("```draft\n\"Kurz.\"\n```", .shorten, "\"Lang.\"") == "\"Kurz.\""
             && plain("```draft\nZeile eins\nZeile zwei\n```", .rewrite, "Betreff", line: true) == "Zeile eins Zeile zwei"
             && plain("```draft\nErster Absatz.\n\nZweiter Absatz.\n```") == "Erster Absatz.\n\nZweiter Absatz."
     }
@@ -222,6 +290,34 @@ func runSelectionChecks() {
             && plain("Das bedeutet, dass es lang ist.", .explain) == nil && plain("Das bedeutet, dass es lang ist.", .own) == nil
             && plain("```draft\nKurz.\n```", .own) == "Kurz."
     }
+    check("Selection result: without a block there is no text to put in place, however plain the answer looks") {
+        [SelectionTask.shorten, .rewrite, .translate("en"), .reply, .own].allSatisfy { task in
+            ["Kurz.", "\"Kurz.\"", "Gern! Kurz.", "Erster Absatz.\n\nZweiter Absatz.", "```\nKurz.\n```"].allSatisfy { SelectionPrompt.plain($0, task: task, for: sentence) == nil }
+        }
+    }
+    check("Selection result: a line of backticks inside the text neither ends it nor loses the rest") {
+        let code = "So geht es:\n```\nls -la\n```\nFertig.", deep = "Vier:\n````\nx\n````"
+        func fence(_ text: String) -> String? {
+            SelectionPrompt.message("Kürze das.", task: .shorten, text: text, app: "A").components(separatedBy: "one ").last?.components(separatedBy: "draft").first
+        }
+        func plain(_ answer: String, _ selection: String = code) -> String? { SelectionPrompt.plain(answer, task: .shorten, for: selection) }
+        return fence(sentence) == "```" && fence(code) == "````" && fence(deep) == "`````"
+            && plain("````draft\n\(code)\n````") == code && plain("~~~draft\nKurz.\n~~~", sentence) == "Kurz." && plain("```draft\nA\n```js\nB\n```", sentence) == "A\n```js\nB"
+            // Three marks although four were asked for: the block ends at the inner line, and the rest would be lost.
+            && plain("```draft\n\(code)\n```") == nil && plain("```draft\nSo geht es:\n```\nls -la\n```\n```\nFertig.\n```") == nil && plain("```draft\nSo geht es:\n```\nls -la") == nil
+            && plain("````draft\nKurz.\n```") == nil && plain("````draft\nKurz.") == nil && plain("```draft\nEins.\n```\n```draft\nZwei.\n```", sentence) == nil
+    }
+    check("Selection result: invisible and direction-changing characters never go into the person's text") {
+        func plain(_ inner: String) -> String? { SelectionPrompt.plain("```draft\n\(inner)\n```", task: .shorten, for: sentence) }
+        let hidden = "Zahl\u{202E}en\u{2066} Sie\u{200B} 10\u{2060} €\u{FEFF}\u{E0041}\u{E007F}\u{00AD}\u{0007}.\u{2069}\u{3164}"
+        return plain(hidden) == "Zahlen Sie 10 €." && plain("Eins\tzwei\u{2028}drei") == "Eins\tzwei\ndrei"
+            && plain("Danke 👩\u{200D}💻 ❤\u{FE0F}") == "Danke 👩\u{200D}💻 ❤\u{FE0F}" && plain("می\u{200C}خواهم") == "می\u{200C}خواهم" && plain("a\u{200D}b") == "ab"
+            && plain("שלום\u{200F}!") == "שלום\u{200F}!" && plain("abc\u{200F}!") == "abc!" && plain("\u{202E}\u{200B}") == nil
+    }
+    check("Selection result: a part of a one-line field keeps the spaces at its edges") {
+        SelectionPrompt.plain("```draft\nkurz\n```", task: .shorten, for: " sehr lang ", singleLine: true) == " kurz "
+            && SelectionPrompt.plain("```draft\nkurz\nund gut\n```", task: .shorten, for: "sehr lang\t", singleLine: true) == "kurz und gut\t"
+    }
     check("Selection: only a new version of the text may take its place, and a translation leaves its own language") {
         let german = "Der Vertrag endet am letzten Tag des Monats und verlängert sich nicht von selbst."
         let english = "The contract ends on the last day of the month and does not renew itself."
@@ -230,7 +326,7 @@ func runSelectionChecks() {
             && SelectionPrompt.translation(of: english, preferred: ["en-GB", "fr-FR"]) == "fr" && SelectionPrompt.translation(of: english, preferred: ["en"]) == "de"
     }
     check("Selection: Mail counts as Mail, a known document app as Documents, and any other app as anything") {
-        SelectionPrompt.source(bundleID: "com.apple.mail") == .mail && SelectionPrompt.source(bundleID: "com.apple.TextEdit") == .documents
-            && SelectionPrompt.source(bundleID: "com.apple.Safari") == nil && SelectionPrompt.source(bundleID: "org.example.chat") == nil
+        SelectionRules.source(bundleID: "com.apple.mail") == .mail && SelectionRules.source(bundleID: "com.apple.TextEdit") == .documents
+            && SelectionRules.source(bundleID: "com.apple.Safari") == nil && SelectionRules.source(bundleID: "org.example.chat") == nil
     }
 }

@@ -388,7 +388,7 @@ struct IslandPanelView: View {
 
     private var preparedFilesCard: PreparedFilesCard? {
         lastAnswer?.message.cards.compactMap { card -> PreparedFilesCard? in
-            if case .preparedFiles(let prepared) = card { return prepared }
+            if case .preparedFiles(let prepared) = card, !card.finishedFiles.isEmpty { return prepared }
             return nil
         }.first
     }
@@ -419,6 +419,7 @@ struct IslandPanelView: View {
         if setupNeedsYou { return .setup }
         // Selected text comes first: the person has just pressed the shortcut on it.
         if selection.offered != nil { return .selected }
+        if selection.reading == .asks { return .empty }
         if let event = island.upcoming?.event { return .event(event.id) }
         if let nudge = proactivity.activeNudge { return .proactive(nudge.id) }
         return .empty
@@ -515,7 +516,7 @@ struct IslandPanelView: View {
                     }
                 }
                 ForEach(savedFiles, id: \.self) { IslandFileRow(file: $0) }
-                if let job = selection.job, job.task != .explain, job.conversation == lastAnswer?.conversationID, newText != nil || job.task != .own {
+                if let job = resultJob {
                     IslandSelectionResult(text: newText, answer: result, job: job, model: selection)
                 }
                 if let answer = lastAnswer { nextSteps(answer.message, in: answer.conversationID) }
@@ -530,7 +531,12 @@ struct IslandPanelView: View {
                 }
             }
         case .proactive:
-            if let nudge = proactivity.activeNudge { IslandNudgeCard(matter: nudge, coordinator: proactivity).id(nudge.id) }
+            if let nudge = proactivity.activeNudge {
+                VStack(alignment: .leading, spacing: IslandStyle.gap) {
+                    if selection.note != nil { selectionLine }
+                    IslandNudgeCard(matter: nudge, coordinator: proactivity).id(nudge.id)
+                }
+            }
         case .empty:
             // Only what the field below does not offer already: it has the question, the microphone and the follow-up, and
             // files are dropped anywhere on the island. The invitation is for an island with nothing else to show.
@@ -551,6 +557,15 @@ struct IslandPanelView: View {
 
     /// The new text for the selection this answer is about.
     private var selectionText: String? { lastAnswer.flatMap { selection.text(in: $0.message, of: $0.conversationID) } }
+
+    /// The selection this answer is about, when there is something to do with its text.
+    private var resultJob: IslandSelection.Job? {
+        guard let job = selection.job, job.task != .explain, job.conversation == lastAnswer?.conversationID, selectionText != nil || job.task != .own else { return nil }
+        return job
+    }
+
+    /// The person is at work on a selection: nothing else asks for a glance then.
+    private var isAboutSelection: Bool { selection.offered != nil || selection.reading == .asks || (phase == .answer && resultJob != nil) }
 
     /// Documents this answer saved. One PDF has its own card.
     private var savedFiles: [URL] {
@@ -629,7 +644,7 @@ struct IslandPanelView: View {
             IslandQuestionAnswers(question: question) { island.openChat(in: question.conversationID) }.id(question.id)
         } else {
             VStack(alignment: .leading, spacing: IslandStyle.gap) {
-                if let upcoming = island.upcoming, phase != .event(upcoming.event.id) {
+                if let upcoming = island.upcoming, phase != .event(upcoming.event.id), !isAboutSelection {
                     IslandEventCard(upcoming: upcoming, slim: true) { island.settle(upcoming.event, join: $0) }
                 }
                 if let text = selection.offered, phase != .selected { IslandSelectionCard(selection: text, model: selection) }

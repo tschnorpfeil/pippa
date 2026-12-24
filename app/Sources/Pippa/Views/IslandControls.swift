@@ -123,7 +123,7 @@ struct IslandQuestionText: View {
 }
 
 /// "There is more below" over the bottom edge of a scrolling question text; clicks and VoiceOver pass through.
-private struct IslandMoreBelow: View {
+struct IslandMoreBelow: View {
     var body: some View {
         ZStack(alignment: .bottom) {
             LinearGradient(colors: [Color.black.opacity(0), Color.black], startPoint: .top, endPoint: .bottom)

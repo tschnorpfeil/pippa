@@ -3,13 +3,14 @@ import IOKit.pwr_mgt
 import PippaCore
 
 extension ResultCard {
-    /// Files this card finished, to drag out of the island.
+    /// Files this card finished, to drag out of the island, as long as they are there.
     var finishedFiles: [URL] {
-        switch self {
+        let files: [URL] = switch self {
         case .preparedFiles(let card): card.files
         case .savedDocument(let card) where card.undo == nil: [card.url]
         default: []
         }
+        return files.filter { FileManager.default.fileExists(atPath: $0.path) }
     }
 }
 
@@ -76,7 +77,7 @@ final class IslandActivities: ObservableObject {
         guard showsEvents else { events = []; return }
         let source = source, now = Date()
         reading = Task {
-            let found = await source.events(in: DateInterval(start: now.addingTimeInterval(-600), duration: 600 + Self.ahead)).compactMap(IslandEvent.init)
+            let found = await source.events(in: DateInterval(start: now.addingTimeInterval(-600), duration: 600 + Self.ahead))
             guard !Task.isCancelled, showsEvents, found != events else { return }
             events = found
             settledEvents.formIntersection(found.map(\.id))
@@ -117,10 +118,13 @@ final class IslandActivities: ObservableObject {
 
     // MARK: What fills the display
 
+    /// Checks only.
+    var stageForCheck: IslandActivity.Stage? { didSet { stageChanged() } }
     private var stage = (at: Date.distantPast, screen: CGRect.zero, value: IslandActivity.Stage.desktop)
 
     /// Asked while the closed island wants to show something, at most every other second.
     func stage(on placement: IslandPlacement) -> IslandActivity.Stage {
+        if let stageForCheck { return stageForCheck }
         let screen: CGRect, inset: CGFloat
         switch placement {
         case .notch(let housing, let frame): (screen, inset) = (frame, housing.height)
@@ -153,13 +157,9 @@ final class IslandActivities: ObservableObject {
         }
     }
 
-    /// Some app keeps the display from sleeping, as players, calls and slide shows do.
     private static func keepsDisplayAwake() -> Bool {
         var found: Unmanaged<CFDictionary>?
         guard IOPMCopyAssertionsByProcess(&found) == kIOReturnSuccess, let all = found?.takeRetainedValue() as? [NSNumber: [[String: Any]]] else { return false }
-        let kinds: Set<String> = [kIOPMAssertPreventUserIdleDisplaySleep as String, "NoDisplaySleepAssertion"]
-        return all.values.joined().contains { assertion in
-            (assertion[kIOPMAssertionTypeKey] as? String).map(kinds.contains) == true && (assertion[kIOPMAssertionLevelKey] as? Int ?? 0) != 0
-        }
+        return IslandActivity.keepsDisplayAwake(Dictionary(all.map { ($0.int32Value, $1) }) { $0 + $1 }, front: NSWorkspace.shared.frontmostApplication?.processIdentifier)
     }
 }

@@ -61,11 +61,18 @@ func runIslandActivityChecks() {
         }
         return wakes > 10 && wakes < 40 && shown == nil
     }
-    check("Activity: a film is never covered, and in full screen only what covers nothing or a question") {
+    check("Activity: over a film only a question shows, and in full screen only what covers nothing or a question") {
         let quiet: [IslandActivity] = [.question, .answer, .event(event(), minutes: 3), .conversion, .file(link), .ended(failed: false)]
-        return quiet.allSatisfy { !$0.shows(on: .film, atNotch: true) && !$0.shows(on: .film, atNotch: false) }
+        return [true, false].allSatisfy { notch in quiet.filter { $0.shows(on: .film, atNotch: notch) } == [.question] }
             && quiet.allSatisfy { $0.shows(on: .fullScreen, atNotch: true) && $0.shows(on: .desktop, atNotch: false) }
             && quiet.filter { $0.shows(on: .fullScreen, atNotch: false) } == [.question]
+    }
+    check("Activity: it is a film only while the app in front itself keeps the display awake, and only then a question doesn't open the island") {
+        let awake: [String: Any] = ["AssertType": "PreventUserIdleDisplaySleep", "AssertLevel": 255], old: [String: Any] = ["AssertType": "NoDisplaySleepAssertion", "AssertLevel": 255]
+        let off: [String: Any] = ["AssertType": "PreventUserIdleDisplaySleep", "AssertLevel": 0], busy: [String: Any] = ["AssertType": "PreventUserIdleSystemSleep", "AssertLevel": 255]
+        func film(_ all: [Int32: [[String: Any]]], _ front: Int32? = 7) -> Bool { IslandActivity.keepsDisplayAwake(all, front: front) }
+        return film([7: [busy, awake]]) && film([7: [old]]) && !film([8: [awake]]) && !film([7: [busy], 8: [awake]]) && !film([7: [off]]) && !film([7: [awake]], nil) && !film([:])
+            && !IslandActivity.opensForQuestion(on: .film) && IslandActivity.opensForQuestion(on: .desktop) && IslandActivity.opensForQuestion(on: .fullScreen)
     }
     check("Activity: a window that fills the display is told from a large one under the menu bar and from another display") {
         let screen = CGRect(x: 0, y: 0, width: 1512, height: 982), below = CGRect(x: 0, y: 0, width: 1512, height: 950)
@@ -85,6 +92,17 @@ func runIslandActivityChecks() {
             && made { $0.location = "Raum 3" }?.place == "Raum 3" && made { $0.location = "https://zoom.us/j/9" }?.join?.absoluteString == "https://zoom.us/j/9"
             && made { $0.allDay = true } == nil && made { $0.status = .cancelled } == nil && made { $0.declined = true } == nil
             && made { $0.start = $0.start.addingTimeInterval(86_400) }?.id != noted?.id
+    }
+    check("Island event: a page of a meeting service that only leads on is no meeting, and an open invitation does not show") {
+        func made(_ change: (inout CalendarEvent) -> Void) -> IslandEvent? {
+            var event = CalendarEvent(id: "x", title: "Team", start: start, end: start.addingTimeInterval(1800), calendar: "Arbeit", status: .confirmed)
+            change(&event); return IslandEvent(event)
+        }
+        let away = ["https://meet.google.com/linkredirect?dest=https://evil.example/x", "https://meet.google.com/linkredirect?dest=https%3A%2F%2Fevil.example",
+                    "https://meet.google.com/", "https://zoom.us/launch?next=//evil.example"]
+        let real = ["https://meet.google.com/abc-defg-hij", "https://meet.google.com/abc-defg-hij?authuser=0", "https://us02web.zoom.us/j/123?pwd=abc.1"]
+        return away.allSatisfy { link in made { $0.notes = link }.map { $0.join == nil } == true } && real.allSatisfy { link in made { $0.notes = link }?.join?.absoluteString == link }
+            && made { $0.selfStatus = .pending } == nil && made { $0.selfStatus = .accepted } != nil && made { $0.selfStatus = .tentative } != nil
     }
 }
 

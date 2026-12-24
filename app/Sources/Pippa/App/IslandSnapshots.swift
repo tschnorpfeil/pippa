@@ -288,6 +288,7 @@ enum IslandSnapshots {
             ("selection-long", true, { reading(.text(selected(long, app: "Microsoft Word for the Whole Family"))) }),
             ("selection-own-words", true, { reading(.text(selected())); chat.draft = german ? "freundlicher und mit neuem Termin" : "friendlier, and suggest a new date" }),
             ("selection-needs-access", true, { reading(.needsAccess) }),
+            ("selection-asks", true, { reading(.asks, app: "Example Writer") }),
             ("selection-refused", true, { reading(.refused(.commands), app: "Terminal") }),
             ("selection-password", true, { reading(.secret) }),
             ("selection-too-long", true, { reading(.tooLong(20_000)) }),
@@ -295,13 +296,16 @@ enum IslandSnapshots {
             ("selection-result-long", true, { result(selected(long), .rewrite, answer: "```draft\n\(long)\n\n\(long)\n```") }),
             ("selection-result-formatted", true, { result(selected(placing: .possible(formatted: true))) }),
             ("selection-result-not-allowed", true, { result(selected(app: "Example Browser", placing: .notAllowed)) }),
-            ("selection-result-unclear", true, { result(selected(), answer: "Sure! Here is a shorter version:\n\n\(paragraph.short)\n\nShall I make it friendlier?") }),
+            ("selection-result-no-block", true, { result(selected(), answer: "Sure! Here is a shorter version:\n\n\(paragraph.short)\n\nShall I make it friendlier?") }),
             ("selection-result-changed", true, { result(selected(), note: .problem(.changed)) }),
             ("selection-result-ignored", true, { result(selected(), note: .problem(.ignored(app: "Example Notes"))) }),
+            ("selection-result-unclear", true, { result(selected(), note: .problem(.unclear(app: "Example Notes", old: "x"))) }),
             ("selection-reply", true, { result(selected(), .reply) }),
             ("selection-explained", true, { result(selected(), .explain, answer: paragraph.short) }),
             ("selection-replaced", true, { reading(.nothing, note: .placed(PlacedText(app: selected().app, element: SelectionHandle(1), place: NSRange(), text: "", before: ""))) }),
             ("selection-undone", true, { reading(.nothing, note: .undone(app: "TextEdit")) }),
+            ("selection-undo-elsewhere", true, { reading(.nothing, note: .problem(.undoElsewhere(PlacedText(app: selected().app, element: SelectionHandle(1), place: NSRange(), text: "", before: "")))) }),
+            ("selection-undo-unclear", true, { reading(.nothing, note: .problem(.undoUnclear(app: "TextEdit", old: ""))) }),
             ("selection-undo-changed", true, { reading(.nothing, note: .problem(.undoChanged(app: "TextEdit", old: ""))) }),
             ("event-closed", false, { closed(.event(event(8).event, minutes: 8)) }),
             ("event-closed-now", false, { closed(.event(event(0).event, minutes: 0)) }),
@@ -520,7 +524,7 @@ enum IslandSnapshots {
         message: "Bleibt auf diesem Mac. Die KI bekommt es nie zu sehen.", placeholder: "Passwort")
 
     /// As shell.ts asks before a write (`grantAskText`), with a command near its 300-character limit.
-    private static let commandQuestion = PiUIRequest(
+    static let commandQuestion = PiUIRequest(
         id: "island-snapshot-command", method: "confirm", title: "Darf Pippa deine Dateien ändern?",
         message: "Für diese Antwort möchte Pippa mit einem Befehl Dateien in Dokumente/Steuer ändern (vorher legt Pippa Kopien an)."
             + "\n\nDetails:\nfor f in ~/Documents/Steuer/2026/Belege/*.pdf; do n=$(basename \"$f\" .pdf); "

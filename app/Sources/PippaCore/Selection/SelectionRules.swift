@@ -1,14 +1,54 @@
 import Foundation
 
-/// What Pippa never reads when the person calls her with text selected: whole apps by who they are, and single fields by
-/// what they are. Decided before any text is asked for.
+/// Where Pippa reads selected text when the person calls her: at once in the apps people read and write in, never where
+/// passwords, commands or other computers are, and anywhere else only after the person said so for that app. Single fields
+/// are told by what they are. All of it is decided before any text is asked for.
 public enum SelectionRules {
+    public enum Standing: Sendable, Equatable {
+        case reads
+        /// Pippa doesn't know the app: the person decides, once.
+        case asks
+        /// The person said no.
+        case declined
+        case never(Block)
+    }
+
+    /// Never comes first: neither a list nor a yes opens a password manager. `answer`: what the person said about this app.
+    public static func standing(bundleID: String, declares: () -> Block? = { nil }, answer: Bool? = nil) -> Standing {
+        let id = bundleID.lowercased()
+        if let block = block(bundleID: id) { return .never(block) }
+        if known.contains(where: { $0.apps.contains(id) }) { return .reads }
+        if let block = declares() { return .never(block) }
+        return answer.map { $0 ? .reads : .declined } ?? .asks
+    }
+
+    /// Apps for reading and writing text, and which of the person's sources their text is. `nil`: it could be from anywhere.
+    /// Lower case. An app missing here asks once.
+    static let known: [(source: SharingSource?, apps: Set<String>)] = [
+        (.mail, ["com.apple.mail", "com.microsoft.outlook", "org.mozilla.thunderbird", "com.readdle.smartemail-mac", "com.readdle.sparkdesktop",
+                 "it.bloop.airmail2", "com.mimestream.mimestream", "com.freron.mailmate"]),
+        (.documents, ["com.apple.textedit", "com.apple.notes", "com.apple.stickies", "com.apple.preview", "com.apple.journal", "com.apple.freeform", "com.apple.ibooksx",
+                      "com.apple.iwork.pages", "com.apple.iwork.numbers", "com.apple.iwork.keynote", "com.microsoft.word", "com.microsoft.excel",
+                      "com.microsoft.powerpoint", "com.microsoft.onenote.mac", "org.libreoffice.script", "org.openoffice.script"]),
+        (.calendar, ["com.apple.ical"]), (.reminders, ["com.apple.reminders"]), (.contacts, ["com.apple.addressbook"]),
+        (nil, ["com.apple.mobilesms", "com.apple.dictionary", "com.apple.news", "com.apple.helpviewer", "net.whatsapp.whatsapp", "org.whispersystems.signal-desktop",
+               "ru.keepcoder.telegram", "com.tinyspeck.slackmacgap", "com.microsoft.teams2", "com.microsoft.teams", "com.hnc.discord",
+               "com.apple.safari", "com.apple.safaritechnologypreview", "com.google.chrome", "org.mozilla.firefox", "com.microsoft.edgemac", "com.brave.browser",
+               "company.thebrowser.browser", "com.operasoftware.opera", "com.vivaldi.vivaldi", "com.duckduckgo.macos.browser", "org.chromium.chromium"]),
+    ]
+
+    /// Which of the person's sources text from this app counts as when an online AI may get it. `nil`: Pippa can't tell, so
+    /// every source has to allow it.
+    public static func source(bundleID: String) -> SharingSource? {
+        known.first { $0.apps.contains(bundleID.lowercased()) }?.source
+    }
+
     public enum Block: String, Sendable, Equatable, CaseIterable {
         /// Her own windows.
         case pippa
         /// Keeps passwords or sign-in codes.
         case passwords
-        /// Commands run there: a terminal, or a code editor with one built in.
+        /// Commands or scripts are written or run there: a terminal, a script editor, a tool for developers.
         case commands
         /// Another computer, phone or virtual machine in a window.
         case remote
@@ -17,7 +57,7 @@ public enum SelectionRules {
     }
 
     /// Lower case. An entry that ends in a dot stands for everything below it. No list of apps is ever complete, so
-    /// `declared` also asks what the app says it is.
+    /// `declared` also asks an unknown app what it says it is, before the person is asked.
     static let blocked: [(Block, [String])] = [
         (.pippa, [Pippa.bundleID.lowercased(), Pippa.bundleID.lowercased() + "."]),
         (.passwords, ["com.apple.keychainaccess", "com.apple.passwords", "com.1password.", "com.agilebits.", "com.bitwarden.", "org.keepassxc.",
@@ -30,7 +70,11 @@ public enum SelectionRules {
                      "io.alacritty", "com.github.wez.wezterm", "co.zeit.hyper", "org.tabby", "com.raphaelamorim.rio", "com.termius.",
                      "com.termius-dmg.", "com.vandyke.", "com.panic.prompt.", "com.panic.nova", "com.microsoft.vscode",
                      "com.microsoft.vscodeinsiders", "com.vscodium", "com.todesktop.230313mzl4w4u92", "com.exafunction.windsurf", "dev.zed.",
-                     "com.jetbrains.", "com.google.android.studio", "com.apple.dt.", "org.gnu.emacs", "org.vim.macvim", "com.qvacua.vimr"]),
+                     "com.jetbrains.", "com.google.android.studio", "com.apple.dt.", "org.gnu.emacs", "org.vim.macvim", "com.qvacua.vimr",
+                     "com.apple.scripteditor2", "com.apple.automator", "com.apple.shortcuts", "com.apple.console", "com.barebones.bbedit",
+                     "com.sublimetext.", "com.sublimemerge", "com.macromates.textmate", "com.coteditor.coteditor", "com.panic.", "com.github.",
+                     "com.latenightsw.", "com.stairways.keyboardmaestro.", "com.postmanlabs.mac", "com.docker.docker", "com.tinyapp.tableplus",
+                     "com.fournova.tower3", "com.torusknot.sourcetreenotmas"]),
         (.remote, ["com.apple.screensharing", "com.apple.screencontinuity", "com.apple.remotedesktop", "com.teamviewer.", "com.philandro.",
                    "com.microsoft.rdc", "com.microsoft.rdc.", "com.realvnc.", "com.tigervnc.", "com.nomachine.", "com.edovia.", "com.p5sys.",
                    "com.carriez.", "com.rustdesk.", "com.splashtop.", "com.citrix.", "com.logmein.", "tv.parsec.", "com.moonlight-stream.",
@@ -38,12 +82,9 @@ public enum SelectionRules {
                    "com.codeweavers.", "codes.rambo.virtualbuddy", "com.isaacmarovitz.", "com.bluestacks.", "com.genymotion.", "com.genymobile."]),
     ]
 
-    /// Why nothing is read in this app; `nil`: the selection may be read. The list first, then what the bundle says.
-    public static func block(bundleID: String, declares: Block? = nil) -> Block? {
-        let id = bundleID.lowercased()
+    private static func block(bundleID id: String) -> Block? {
         guard !id.isEmpty else { return .unknown }
-        for (block, entries) in blocked where entries.contains(where: { $0.hasSuffix(".") ? id.hasPrefix($0) : id == $0 }) { return block }
-        return declares
+        return blocked.first { $0.1.contains { $0.hasSuffix(".") ? id.hasPrefix($0) : id == $0 } }?.0
     }
 
     /// What an app says about itself in its own bundle. It has to, or macOS would not let it do its work.

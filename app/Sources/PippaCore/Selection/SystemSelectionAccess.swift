@@ -44,6 +44,8 @@ public struct SystemSelectionAccess: SelectionAccess {
         return NSRange(location: range.location, length: range.length)
     }
 
+    public func length(of element: SelectionHandle) -> Int? { Self.element(element)?.value(kAXNumberOfCharactersAttribute) as? Int }
+
     public func selectedText(in element: SelectionHandle) -> String? { Self.element(element)?.value(kAXSelectedTextAttribute) as? String }
 
     public func text(in range: NSRange, of element: SelectionHandle) -> String? {

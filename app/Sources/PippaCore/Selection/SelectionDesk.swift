@@ -31,6 +31,8 @@ public protocol SelectionAccess: Sendable {
     func declares(_ app: FrontApp) -> SelectionRules.Block?
     func focused(in app: FrontApp) -> SelectionHandle?
     func field(_ element: SelectionHandle) -> SelectionField?
+    /// How many characters its whole text has.
+    func length(of element: SelectionHandle) -> Int?
     func selectedRange(in element: SelectionHandle) -> NSRange?
     func selectedText(in element: SelectionHandle) -> String?
     func text(in range: NSRange, of element: SelectionHandle) -> String?
@@ -87,14 +89,26 @@ public struct PlacedText: Sendable, Equatable {
     public let app: FrontApp
     let element: SelectionHandle
     let place: NSRange
+    let around: Surroundings
     public let text: String
     /// What stood there.
     public let before: String
 
     /// Pictures and checks only: a real one comes from `SelectionDesk.replace`.
     public init(app: FrontApp, element: SelectionHandle, place: NSRange, text: String, before: String) {
-        self.app = app; self.element = element; self.place = place; self.text = text; self.before = before
+        self.init(app: app, element: element, place: place, around: Surroundings(before: "", after: "", length: 0), text: text, before: before)
     }
+
+    init(app: FrontApp, element: SelectionHandle, place: NSRange, around: Surroundings, text: String, before: String) {
+        self.app = app; self.element = element; self.place = place; self.around = around; self.text = text; self.before = before
+    }
+}
+
+/// The text next to a place and how long the whole text is: what a write there must leave alone.
+struct Surroundings: Sendable, Equatable {
+    var before: String
+    var after: String
+    var length: Int
 }
 
 /// Reads the selection once, puts a text back in its place and takes that back again. Everything here fails closed: when
@@ -104,7 +118,13 @@ public struct SelectionDesk: Sendable {
     public static let limit = 8_000
 
     public let access: any SelectionAccess
-    public init(_ access: any SelectionAccess) { self.access = access }
+    /// What the person said about apps Pippa doesn't know, by bundle identifier.
+    public var answers: [String: Bool]
+    public init(_ access: any SelectionAccess, answers: [String: Bool] = [:]) { self.access = access; self.answers = answers }
+
+    func standing(_ app: FrontApp) -> SelectionRules.Standing {
+        SelectionRules.standing(bundleID: app.bundleID, declares: { access.declares(app) }, answer: answers[app.bundleID])
+    }
 
     // MARK: Read
 
@@ -112,6 +132,8 @@ public struct SelectionDesk: Sendable {
         /// Nothing is selected, or the app does not say what.
         case nothing
         case needsAccess
+        /// The person has not said yet whether Pippa may read selected text in this app.
+        case asks
         case refused(SelectionRules.Block)
         /// A password field.
         case secret
@@ -121,7 +143,12 @@ public struct SelectionDesk: Sendable {
 
     /// The selection in `app`. `focused`: the element that had the keyboard when the shortcut was pressed.
     public func read(_ app: FrontApp, focused: SelectionHandle? = nil) -> Reading {
-        if let block = SelectionRules.block(bundleID: app.bundleID, declares: access.declares(app)) { return block == .pippa ? .nothing : .refused(block) }
+        let standing = standing(app)
+        switch standing {
+        case .never(let block): return block == .pippa ? .nothing : .refused(block)
+        case .declined: return .nothing
+        case .reads, .asks: break
+        }
         guard access.isAllowed else { return .needsAccess }
         guard !access.isSecureInput else { return .secret }
         guard access.isRunning(app), let element = focused ?? access.focused(in: app), let field = access.field(element) else { return .nothing }
@@ -129,11 +156,15 @@ public struct SelectionDesk: Sendable {
         guard !SelectionRules.isSecret(field) else { return .secret }
         guard SelectionRules.roles.contains(field.role) else { return .nothing }
         let range = access.selectedRange(in: element)
+        // Whether anything is selected is no text: without a selection there is nothing to ask the person about.
+        guard standing == .reads else { return range?.length == 0 ? .nothing : .asks }
         if let range, range.length > Self.limit { return .tooLong(range.length) }
         guard let text = access.selectedText(in: element), text.contains(where: { !$0.isWhitespace && $0 != Self.picture }) else { return .nothing }
         guard text.utf16.count <= Self.limit else { return .tooLong(text.utf16.count) }
         let placing: SelectedText.Placing
-        if let range, range.length == text.utf16.count, access.takesText(element), access.text(in: range, of: element) == text {
+        // A place it can't look at afterwards is none it writes to.
+        if let range, range.length == text.utf16.count, access.takesText(element), access.text(in: range, of: element) == text,
+           surroundings(of: range, in: element) != nil {
             placing = text.contains(Self.picture) ? .holdsPicture : .possible(formatted: access.isFormatted(range, of: element))
         } else {
             placing = .notAllowed
@@ -163,14 +194,15 @@ public struct SelectionDesk: Sendable {
     /// Only for a press on Replace.
     public func replace(_ selection: SelectedText, with text: String) -> Placing {
         guard case .possible = selection.placing, let range = selection.range else { return .notAllowed }
-        guard isStill(selection, range) else { return .changed }
+        guard hasKeyboard(selection.element, in: selection.app), isStill(selection, range),
+              let around = surroundings(of: range, in: selection.element) else { return .changed }
         guard text != selection.text else { return .same }
-        guard access.takesText(selection.element) else { return .notAllowed }
         let place = NSRange(location: range.location, length: text.utf16.count)
-        let taken = access.insert(text, into: selection.element)
-        switch settle(place, holds: text, in: selection.element, before: { isStill(selection, range) }) {
-        case .holds(let now): return .done(PlacedText(app: selection.app, element: selection.element, place: place, text: now, before: selection.text))
-        case .before: return taken ? .ignored : .notAllowed
+        switch write(text, over: selection.text, at: range, around, of: selection.app, in: selection.element) {
+        case .holds(let now): return .done(PlacedText(app: selection.app, element: selection.element, place: place, around: around, text: now, before: selection.text))
+        case .left: return .changed
+        case .refused: return .notAllowed
+        case .untouched: return .ignored
         case .other: return .unclear
         }
     }
@@ -182,21 +214,57 @@ public struct SelectionDesk: Sendable {
     }
 
     private func reaches(_ app: FrontApp, _ element: SelectionHandle) -> Bool {
-        guard access.isAllowed, !access.isSecureInput, access.isRunning(app),
-              SelectionRules.block(bundleID: app.bundleID, declares: access.declares(app)) == nil,
-              let field = access.field(element) else { return false }
+        guard access.isAllowed, !access.isSecureInput, access.isRunning(app), standing(app) == .reads, let field = access.field(element) else { return false }
         return !SelectionRules.isSecret(field) && SelectionRules.roles.contains(field.role)
     }
 
-    private enum Settled { case holds(String), before, other }
-
-    /// Looks until the new text stands there. Some apps change it a moment later.
-    private func settle(_ place: NSRange, holds text: String, in element: SelectionHandle, before: () -> Bool) -> Settled {
+    /// The element has the keyboard in its app: the person has not gone on to another window or field. Right after the
+    /// island gave the keyboard back, the app needs a moment to say so.
+    private func hasKeyboard(_ element: SelectionHandle, in app: FrontApp) -> Bool {
         for look in 0..<8 {
             if look > 0 { access.pause() }
-            if let now = access.text(in: place, of: element), Self.alike(now, text), !before() { return .holds(now) }
+            if access.focused(in: app) == element { return true }
         }
-        return before() ? .before : .other
+        return false
+    }
+
+    // MARK: Writing
+
+    private static let near = 200
+
+    private func surroundings(of place: NSRange, in element: SelectionHandle) -> Surroundings? {
+        guard let length = access.length(of: element), NSMaxRange(place) <= length else { return nil }
+        func text(from start: Int, to end: Int) -> String? {
+            start == end ? "" : access.text(in: NSRange(location: start, length: end - start), of: element)
+        }
+        guard let before = text(from: max(0, place.location - Self.near), to: place.location),
+              let after = text(from: NSMaxRange(place), to: min(length, NSMaxRange(place) + Self.near)) else { return nil }
+        return Surroundings(before: before, after: after, length: length)
+    }
+
+    private enum Written {
+        case holds(String)
+        /// The person went to another window or field at the last moment: nothing was written.
+        case left
+        /// Every character is as it was; `refused`: the app said no.
+        case refused, untouched
+        case other
+    }
+
+    /// The only place that changes a text. `old` is selected at `place`. Looks until `new` stands there and nothing before,
+    /// after or anywhere else came or went; some apps change it a moment later.
+    private func write(_ new: String, over old: String, at place: NSRange, _ around: Surroundings, of app: FrontApp, in element: SelectionHandle) -> Written {
+        guard access.focused(in: app) == element else { return .left }
+        let taken = access.insert(new, into: element)
+        let there = NSRange(location: place.location, length: new.utf16.count)
+        var grown = around
+        grown.length += there.length - place.length
+        func isUntouched() -> Bool { access.text(in: place, of: element) == old && surroundings(of: place, in: element) == around }
+        for look in 0..<8 {
+            if look > 0 { access.pause() }
+            if !isUntouched(), let now = access.text(in: there, of: element), Self.alike(now, new), surroundings(of: there, in: element) == grown { return .holds(now) }
+        }
+        return isUntouched() ? (taken ? .untouched : .refused) : .other
     }
 
     /// The same text, whatever the app made of its quotation marks, dashes and line breaks.
@@ -224,24 +292,31 @@ public struct SelectionDesk: Sendable {
         case alreadyBack
         /// The text was changed since: it stays.
         case changed
+        /// The text stands in a window or field that doesn't have the keyboard: nothing was done, and it can be tried again.
+        case elsewhere
         case unclear
     }
 
-    /// Puts the old text back, only while exactly what Pippa wrote still stands there.
+    /// Puts the old text back, only while exactly what Pippa wrote still stands there, between the same words, in the field
+    /// the person is in.
     public func undo(_ placed: PlacedText) -> Undoing {
-        let old = NSRange(location: placed.place.location, length: placed.before.utf16.count)
-        guard reaches(placed.app, placed.element) else { return .changed }
-        guard access.text(in: placed.place, of: placed.element) == placed.text else {
-            return access.text(in: old, of: placed.element) == placed.before ? .alreadyBack : .changed
+        let element = placed.element, old = NSRange(location: placed.place.location, length: placed.before.utf16.count)
+        guard reaches(placed.app, element) else { return .changed }
+        func stands(_ text: String, at place: NSRange) -> Surroundings? {
+            guard access.text(in: place, of: element) == text, let around = surroundings(of: place, in: element),
+                  around.before == placed.around.before, around.after == placed.around.after else { return nil }
+            return around
         }
-        func isStill() -> Bool {
-            access.selectedRange(in: placed.element) == placed.place && access.selectedText(in: placed.element) == placed.text
+        guard let around = stands(placed.text, at: placed.place) else { return stands(placed.before, at: old) != nil ? .alreadyBack : .changed }
+        guard hasKeyboard(element, in: placed.app) else { return .elsewhere }
+        func isSelected() -> Bool { access.selectedRange(in: element) == placed.place && access.selectedText(in: element) == placed.text }
+        guard access.select(placed.place, in: element) else { return .changed }
+        for _ in 0..<4 where !isSelected() { access.pause() }
+        guard isSelected() else { return .changed }
+        switch write(placed.before, over: placed.text, at: placed.place, around, of: placed.app, in: element) {
+        case .holds: return .done
+        case .left: return .elsewhere
+        case .refused, .untouched, .other: return .unclear
         }
-        guard access.select(placed.place, in: placed.element) else { return .changed }
-        for _ in 0..<4 where !isStill() { access.pause() }
-        guard isStill() else { return .changed }
-        _ = access.insert(placed.before, into: placed.element)
-        if case .holds = settle(old, holds: placed.before, in: placed.element, before: isStill) { return .done }
-        return .unclear
     }
 }

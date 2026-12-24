@@ -73,7 +73,8 @@ struct IslandStatus: Equatable {
         facts.ready = setup.justBecameReady
         facts.events = activities.events
         facts.settledEvents = activities.settledEvents
-        facts.file = activities.file
+        // Moved or deleted meanwhile: nothing to offer any more.
+        facts.file = activities.file.flatMap { FileManager.default.fileExists(atPath: $0.url.path) ? $0 : nil }
         return facts
     }
 

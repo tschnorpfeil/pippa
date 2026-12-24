@@ -13,9 +13,12 @@ struct SelectedQuote: Codable, Equatable {
         app = selection.app.name; bundleID = selection.app.bundleID; text = selection.text; self.task = task
     }
 
+    /// Which of the person's sources it counts as. An app Pippa can't tell about could hold text from any of them.
+    var sources: Set<SharingSource> { SelectionRules.source(bundleID: bundleID).map { [$0] } ?? Set(SharingSource.allCases) }
+
     /// The part of a review it becomes for an online AI.
     var piece: SharePiece {
-        let source = SelectionPrompt.source(bundleID: bundleID)
+        let source = SelectionRules.source(bundleID: bundleID)
         return SharePiece(sources: source.map { [$0] } ?? [], title: T("Selected text from %@", table: "Island", app), text: text,
                           unknownOrigin: source == nil)
     }

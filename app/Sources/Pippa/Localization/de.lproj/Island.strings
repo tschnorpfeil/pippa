@@ -83,10 +83,10 @@
 "The selection holds a picture that Replace would remove. Copy the text instead." = "In der Auswahl steht ein Bild, das beim Ersetzen verschwinden würde. Kopiere den Text stattdessen.";
 "The selection is no longer the same, so nothing was changed. Select the text again, or copy the new one." = "Die Auswahl ist nicht mehr dieselbe, deshalb wurde nichts geändert. Markiere den Text noch einmal oder kopiere den neuen.";
 "%@ didn’t take the new text; the old one still stands there. Copy it and paste it yourself." = "%@ hat den neuen Text nicht angenommen, dort steht noch der alte. Kopiere ihn und setze ihn selbst ein.";
-"%@ changed the text in a way Pippa didn’t expect. Please look at it there; ⌘Z takes it back." = "%@ hat den Text anders geändert als erwartet. Sieh bitte dort nach; ⌘Z macht es rückgängig.";
+"%@ changed the text in a way Pippa didn’t expect. Please look at it there. You can copy the old text here." = "%@ hat den Text anders geändert als erwartet. Sieh bitte dort nach. Den alten Text kannst du hier kopieren.";
 "The text already reads exactly like this." = "Der Text lautet schon genau so.";
 "The text was changed since, so Pippa left it alone. ⌘Z in %@ can still go back." = "Der Text wurde inzwischen geändert, deshalb lässt Pippa ihn so. Mit ⌘Z in %@ kommst du noch zurück.";
-"Pippa can’t tell whether the old text is back. Please look at it in %@." = "Pippa kann nicht erkennen, ob der alte Text wieder da ist. Sieh bitte in %@ nach.";
+"Pippa can’t tell whether the old text is back. Please look at it in %@. You can copy the old text here." = "Pippa kann nicht erkennen, ob der alte Text wieder da ist. Sieh bitte in %@ nach. Du kannst ihn hier kopieren.";
 "Replaced in %@" = "In %@ ersetzt";
 "The old text is back in %@" = "In %@ steht wieder der alte Text";
 "To work on text you select in other apps, Pippa needs Accessibility. It lets her read and change text there." = "Für Text, den du in anderen Apps markierst, braucht Pippa „Bedienungshilfen“. Damit kann sie dort Text lesen und ändern.";
@@ -94,6 +94,13 @@
 "Don’t offer this again" = "Nicht mehr anbieten";
 "Pippa doesn’t read selected text in %@." = "In %@ liest Pippa keinen markierten Text.";
 "Pippa doesn’t read password fields." = "Passwortfelder liest Pippa nicht.";
+"Click into the text in %@ first, then press Undo again." = "Klick zuerst in %@ in den Text und drück dann noch einmal „Rückgängig“.";
+"Show the Rest" = "Rest zeigen";
+"Replace is here once you have seen all of the new text" = "„Ersetzen“ kommt, sobald du den ganzen neuen Text gesehen hast";
+"Read selected text in %@?" = "Markierten Text in %@ lesen?";
+"Pippa doesn’t know this app. She would read only what you select, when you press her shortcut. You can change this in Settings." = "Pippa kennt diese App nicht. Sie würde nur lesen, was du markierst, wenn du ihr Tastenkürzel drückst. Ändern kannst du das in den Einstellungen.";
+"Don’t Read" = "Nicht lesen";
+"Read" = "Lesen";
 "The selected text is too long to work on here: %@ characters at most." = "Der markierte Text ist zu lang, um ihn hier zu bearbeiten: höchstens %@ Zeichen.";
 "Show less" = "Weniger zeigen";
 "Show all of it" = "Alles zeigen";
@@ -103,7 +110,7 @@
 "Event in %lld min" = "Termin in %lld Min.";
 "Event" = "Termin";
 "Put this event away" = "Diesen Termin ausblenden";
-"Join" = "Beitreten";
+"Join" = "Teilnehmen";
 "Continuing in %lld s" = "Weiter in %lld s";
 "Trying again in %lld s" = "Neuer Versuch in %lld s";
 "Working on it…" = "Bin dran …";

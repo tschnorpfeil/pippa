@@ -119,14 +119,26 @@ public enum IslandActivity: Sendable, Equatable {
         case film
     }
 
-    /// Whether the closed island may show itself. A film is never covered, whatever it is; a question then waits until
-    /// the film is over or the person calls Pippa. Beside the camera nothing is covered in full screen; under the menu
-    /// bar the capsule would hang over the app, so only a question may.
+    /// Whether the closed island may show itself. Over a film, a call or a talk only a question does, because Pippa waits for
+    /// the person: small, closed and without its content. Beside the camera nothing is covered in full screen; under the
+    /// menu bar the capsule would hang over the app, so there too only a question may.
     public func shows(on stage: Stage, atNotch: Bool) -> Bool {
         switch stage {
         case .desktop: true
         case .fullScreen: atNotch || self == .question || self == .dragged
-        case .film: self == .dragged
+        case .film: self == .question || self == .dragged
+        }
+    }
+
+    /// Whether the island opens by itself for a question, which then stands there for everybody to read.
+    public static func opensForQuestion(on stage: Stage) -> Bool { stage != .film }
+
+    /// Whether the app in front keeps the display from sleeping, as players, calls and slide shows do. Only its own word
+    /// counts: a player in the background says nothing about what fills the display. `assertions`: macOS' list by process.
+    public static func keepsDisplayAwake(_ assertions: [Int32: [[String: Any]]], front: Int32?) -> Bool {
+        guard let front else { return false }
+        return (assertions[front] ?? []).contains { assertion in
+            ["PreventUserIdleDisplaySleep", "NoDisplaySleepAssertion"].contains(assertion["AssertType"] as? String) && (assertion["AssertLevel"] as? Int ?? 0) != 0
         }
     }
 
