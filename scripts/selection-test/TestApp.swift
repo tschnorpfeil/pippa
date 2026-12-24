@@ -2,13 +2,14 @@ import AppKit
 import WebKit
 
 // An invented app for scripts/check-selection.sh: one window with a text, a one-line field, a password field, a text nobody
-// can change and a web page. It holds no data and touches nothing. Each line on standard input is one command, answered
+// can change and a web page, and a second window with a text. It holds no data and touches nothing. Each line on standard input is one command, answered
 // with "done <JSON string>" once it is on screen.
 
 @MainActor final class Delegate: NSObject, NSApplicationDelegate {
     var window: NSWindow!
     let text = NSTextView(frame: NSRect(x: 0, y: 0, width: 460, height: 90)), fixed = NSTextView(frame: NSRect(x: 0, y: 0, width: 460, height: 40))
     let field = NSTextField(string: "One line that could be shorter."), secret = NSSecureTextField(string: "not-a-real-secret")
+    let second = NSWindow(contentRect: NSRect(x: 720, y: 200, width: 300, height: 120), styleMask: [.titled], backing: .buffered, defer: false)
     let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 460, height: 80))
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -32,6 +33,12 @@ import WebKit
         window = NSWindow(contentRect: NSRect(x: 200, y: 200, width: 500, height: 340), styleMask: [.titled], backing: .buffered, defer: false)
         window.title = "Selection test"
         window.contentView = stack
+        let other = NSTextView(frame: NSRect(x: 0, y: 0, width: 300, height: 120))
+        other.string = "A second window."
+        second.isReleasedWhenClosed = false
+        second.title = "Second window"
+        second.contentView = other
+        second.initialFirstResponder = other
         window.makeKeyAndOrderFront(nil)
         NSApp.activate()
         Thread.detachNewThread {
@@ -51,7 +58,11 @@ import WebKit
     func run(_ words: [String]) {
         var reply = ""
         switch words.first {
-        case "reset": window.makeFirstResponder(nil); reset()
+        case "reset": second.orderOut(nil); window.makeFirstResponder(nil); reset()
+        // Another window comes to the front, as after a click; the first one keeps its selection.
+        case "window":
+            (words[1] == "second" ? second : window)?.makeKeyAndOrderFront(nil)
+            NSApp.activate()
         case "focus":
             let views: [String: NSView] = ["text": text, "field": field, "secret": secret, "fixed": fixed, "web": web]
             window.makeKeyAndOrderFront(nil)
@@ -65,6 +76,9 @@ import WebKit
         case "undo":
             // What ⌘Z does; without a key window, the same step on the field itself.
             if !NSApp.sendAction(Selector(("undo:")), to: nil, from: nil) { window.firstResponder?.undoManager?.undo() }
+        case "text" where words[1] == "web":
+            web.evaluateJavaScript("document.getElementById('b').innerText") { text, _ in Self.done((text as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)) }
+            return
         case "text": reply = words[1] == "field" ? (field.currentEditor()?.string ?? field.stringValue) : text.string
         case "type": focused?.insertText(words.dropFirst().joined(separator: " "), replacementRange: NSRange(location: 0, length: 0))
         default: reply = "?"

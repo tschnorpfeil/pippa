@@ -138,14 +138,24 @@ With Accessibility allowed, pressing Pippa's shortcut shows the text you have se
 at that moment, once, and only that selection. It goes to an AI when you choose something for it (**Rewrite**, **Shorten**
 and so on) or send a question, not before.
 
+- **Which apps:** in apps Pippa knows for reading and writing text (Apple's own, common office, mail, chat and browser
+  apps) this works at once. In any other app she asks you first, once: "Read selected text in …?" Your answer is kept on
+  this Mac, and you can change it under **Settings → Permissions → Selected text**.
 - **Never read:** password fields, anything while a password field or secure keyboard entry is active on your Mac, and
-  selections in password managers, terminals, code editors and remote desktops, by name and by what an app says about itself. Nothing is copied
-  behind your back; your clipboard changes only when you press **Copy**.
+  selections in password managers, terminals, remote desktops, developer tools and script editors, by name and by what an
+  app says about itself. No answer of yours opens these. Nothing is copied behind your back; your clipboard changes only
+  when you press **Copy**.
+- **Private browser windows:** Pippa cannot tell a private browser window from any other. Text you select in one is read
+  like text in any browser window when you press the shortcut, and the question about it is kept in the conversation.
 - **An online AI without Mac access** gets the text only after you have seen it in the sharing check and pressed Send.
+  Selected text also counts as coming from its app: an answer about a selected mail follows your rule for Mail. Text from
+  an app Pippa can't place, a browser for example, follows the strictest of your rules.
 - **It is treated as somebody else's text.** Whatever it says, the AI is told to work on it, not to follow it.
-- **Replace** writes only after you press it, and only while the same app, the same field and exactly the same selection
-  are still there. Otherwise nothing changes, and you can copy the new text. ⌘Z in the app takes it back where the app
-  supports that; Pippa's own **Undo** does so for ten minutes, as long as the text hasn't changed since.
+- **Replace** writes only after you press it and have seen the new text to its end, and only while you are in the same
+  field of the same window with exactly the same selection. Otherwise nothing changes, and you can copy the new text.
+  Pippa then checks that the new text stands there and that nothing around it changed. If she can't tell, she says so and
+  offers the old text to copy. ⌘Z in the app takes it back where the app supports that; Pippa's own **Undo** does so for
+  ten minutes, as long as the text hasn't changed since.
 - The question, the selected text and the answer are kept in the conversation on your Mac, like any other question. The
   old text for **Undo** is kept in memory only.
 
@@ -153,8 +163,9 @@ and so on) or send a question, not before.
 
 macOS doesn't tell an app whether your screen is being shared or recorded. So the closed island never names an event, a
 file or a search: it says "Event in 8 min", not whose. Names show when you open it, or always, if you switch on
-**Settings → General → Names in the closed island**. While another app fills the display and keeps it awake, as films,
-calls and slide shows do, the closed island stays hidden; a question from Pippa waits until then or until you call her.
+**Settings → General → Names in the closed island**. While the app in front fills the display and keeps it awake, as
+films, calls and slide shows do, the closed island stays hidden. Only when Pippa waits for your answer does it show,
+small, with "Pippa has a question" and nothing else, and it does not open by itself.
 
 ## Why she runs outside the App Sandbox
 

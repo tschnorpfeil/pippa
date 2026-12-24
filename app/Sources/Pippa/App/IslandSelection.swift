@@ -277,6 +277,9 @@ final class IslandSelection: ObservableObject {
         Island.shared.close()
     }
 
+    /// Snapshots only: nothing is remembered.
+    func showForSnapshot(_ apps: [AppAnswer]) { self.apps = apps }
+
     /// Checks and snapshots only.
     func show(_ reading: SelectionDesk.Reading, app: String = "TextEdit", job: Job? = nil, note: Note? = nil) {
         round += 1

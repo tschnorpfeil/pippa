@@ -8,7 +8,8 @@ import PippaCore
 private final class Testapp {
     private let process = Process(), commands = Pipe(), answers = Pipe()
     private var rest = Data()
-    var app: FrontApp { FrontApp(name: "Testapp", bundleID: "test.pippa.selection", pid: process.processIdentifier) }
+    static let bundleID = "test.pippa.selection"
+    var app: FrontApp { FrontApp(name: "Testapp", bundleID: Self.bundleID, pid: process.processIdentifier) }
 
     init?(_ bundle: URL) {
         process.executableURL = bundle.appendingPathComponent("Contents/MacOS/Testapp")
@@ -41,7 +42,7 @@ private final class Testapp {
 /// 0: all passed, 1: a check failed, 2: could not run.
 @MainActor
 func runSelectionRealChecks(_ bundle: URL) -> Int32 {
-    let access = SystemSelectionAccess(), desk = SelectionDesk(access)
+    let access = SystemSelectionAccess(), desk = SelectionDesk(access, answers: [Testapp.bundleID: true])
     guard access.isAllowed else {
         print("Not run: the app this runs in has no Accessibility permission (System Settings → Privacy & Security → Accessibility).")
         return 2
@@ -87,14 +88,22 @@ func runSelectionRealChecks(_ bundle: URL) -> Int32 {
         check("Undo leaves a text alone that was changed since", undone == .changed && now.hasPrefix("Oh.") && now.contains(sentence), (undone, now))
     }
 
-    if case .text(let text) = selected("text", place) {
-        test.tell("select 0 5")
+    // Each with a selection of its own: after the first one the others would be refused for that reason alone.
+    for (name, command) in [("another selection", "select 0 5"), ("another field", "focus field"), ("another window of the same app", "window second")] {
+        guard case .text(let text) = selected("text", place) else { check("\(name): nothing is written", false, "nothing was read"); continue }
+        test.tell(command)
         done = desk.replace(text, with: short)
-        check("another selection: nothing is written", done == .changed && test.tell("text text") == page, (done, test.tell("text text") ?? ""))
-        test.tell("focus field")
-        done = desk.replace(text, with: short)
-        check("another field: nothing is written", done == .changed && test.tell("text text") == page, (done, test.tell("text text") ?? ""))
+        check("\(name): nothing is written", done == .changed && test.tell("text text") == page, (done, test.tell("text text") ?? ""))
+        test.tell("window first")
     }
+    if case .text(let text) = selected("text", place), case .done(let placed) = desk.replace(text, with: short) {
+        test.tell("window second")
+        let elsewhere = desk.undo(placed), left = test.tell("text text")
+        test.tell("window first"); test.tell("focus text")
+        let undone = desk.undo(placed)
+        check("Undo in another window changes nothing, and works once the person is back",
+              elsewhere == .elsewhere && left == "Hello.\n\(short)\nRegards" && undone == .done && test.tell("text text") == page, (elsewhere, left ?? "", undone, test.tell("text text") ?? ""))
+    } else { check("Undo in another window changes nothing, and works once the person is back", false, "nothing was replaced") }
 
     // As with the open island: a panel of another process has the keyboard, the app stays in front.
     NSApplication.shared.setActivationPolicy(.accessory)
@@ -103,11 +112,12 @@ func runSelectionRealChecks(_ bundle: URL) -> Int32 {
         panel.makeKeyAndOrderFront(nil)
         RunLoop.main.run(until: Date().addingTimeInterval(0.4))
         let key = panel.isKeyWindow
-        done = desk.replace(text, with: short)
-        check("while Pippa's own panel has the keyboard, the selection is still the same and can be replaced",
-              key && { if case .done = done { true } else { false } }() && test.tell("text text") == "Hello.\n\(short)\nRegards", ("panel has the keyboard: \(key)", done))
+        // Replace gives it back first, as the island does.
         panel.orderOut(nil)
-    }
+        done = desk.replace(text, with: short)
+        check("once Pippa's own panel has given the keyboard back, the selection is still the same and can be replaced",
+              key && { if case .done = done { true } else { false } }() && test.tell("text text") == "Hello.\n\(short)\nRegards", ("panel had the keyboard: \(key)", done))
+    } else { check("once Pippa's own panel has given the keyboard back, the selection is still the same and can be replaced", false, "nothing was read") }
 
     let line = selected("field", NSRange(location: 0, length: 8))
     if case .text(let text) = line {
@@ -127,12 +137,23 @@ func runSelectionRealChecks(_ bundle: URL) -> Int32 {
         check("a text nobody can change is read, and Replace is not offered", text.placing == .notAllowed && done == .notAllowed, (text, done))
     } else { check("a text nobody can change is read, and Replace is not offered", false, fixed) }
 
-    // Web pages differ: only what Pippa says about them has to be true.
+    // A web page: what Pippa says about it has to be what the page itself says stands there.
     test.tell("reset"); test.tell("focus web")
     usleep(300_000)
-    if case .text(let text) = read() {
-        print("NOTE a web page: read \(text.words) words, placing \(text.placing), Replace: \(desk.replace(text, with: short))")
-    } else { print("NOTE a web page: nothing was read") }
+    let sentenceThere = "A web page with a sentence that could be shorter.", web = read()
+    if case .text(let text) = web {
+        done = desk.replace(text, with: short)
+        usleep(300_000)
+        let now = test.tell("text web") ?? "", old = sentenceThere, isTrue = switch done {
+        case .done: now == short
+        case .notAllowed, .ignored, .changed: now == old
+        case .same: false
+        // She may be unsure, but not when the page is as it was or as it should be.
+        case .unclear: now != old && now != short
+        }
+        check("a web page: its selection is read, and what Pippa says about Replace is what the page shows", text.text.trimmingCharacters(in: .whitespacesAndNewlines) == old && isTrue, (text, done, now))
+        print("     a web page: placing \(text.placing), Replace said \(done)")
+    } else { check("a web page: its selection is read, and what Pippa says about Replace is what the page shows", false, web) }
 
     print(failed == 0 ? "Selection checks passed." : "\(failed) selection check(s) failed.")
     return failed == 0 ? 0 : 1

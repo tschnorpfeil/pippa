@@ -159,33 +159,36 @@ enum IslandFlowChecks {
             check(false, "a finished text is offered for Replace")
         }
 
-        field.select(sentence)
-        if let reply = await ask(field, .explain, answer: "Die Lieferung dauert länger."), let id = started.first?.id {
+        // Each with a field of its own: what one of them writes must not hide the next.
+        var untouched = Field(page, selecting: sentence)
+        if let reply = await ask(untouched, .explain, answer: "Die Lieferung dauert länger."), let id = started.first?.id {
             check(model.text(in: reply, of: id) == nil, "an explanation is never offered for Replace")
             model.wasSeen("x")
             model.replace(with: "x")
             await aMoment()
-            check(field.text == page && model.note == nil, "nor written if something asks for it")
-        }
-        if let reply = await ask(field, .reply, answer: "```draft\nDanke für die Nachricht.\n```"), let id = started.first?.id {
+            check(untouched.text == page && model.note == nil, "nor written if something asks for it")
+        } else { check(false, "Explain gets an answer") }
+        untouched = Field(page, selecting: sentence)
+        if let reply = await ask(untouched, .reply, answer: "```draft\nDanke für die Nachricht.\n```"), let id = started.first?.id {
             let text = model.text(in: reply, of: id)
             model.wasSeen(text ?? "x")
             model.replace(with: text ?? "x")
             await aMoment()
-            check(text == "Danke für die Nachricht." && field.text == page && model.note == nil, "a reply can be copied and is never written over the text it answers")
-        }
-        if var reply = await ask(field, .shorten, answer: written), let id = started.first?.id {
+            check(text == "Danke für die Nachricht." && untouched.text == page && model.note == nil, "a reply can be copied and is never written over the text it answers")
+        } else { check(false, "Reply gets an answer") }
+        untouched = Field(page, selecting: sentence)
+        if var reply = await ask(untouched, .shorten, answer: written), let id = started.first?.id {
             reply.stopped = true
             let stopped = model.text(in: reply, of: id)
             reply.stopped = nil; reply.error = "x"
             check(stopped == nil && model.text(in: reply, of: id) == nil, "a stopped or failed answer offers no text")
-        }
-        if let reply = await ask(field, .shorten, answer: written), let id = started.first?.id {
+        } else { check(false, "Shorten gets an answer") }
+        if let reply = await ask(untouched, .shorten, answer: written), let id = started.first?.id {
             model.begin(editor)
             await until { Island.shared.freshAnswer == reply.id || model.offered != nil }
             // The island is closed in this check: `showAnswer` leaves it alone, and the text is not offered as new either.
             check(model.offered == nil && model.isAbout(id), "⌥Space on the same selection goes back to its answer instead of starting over")
-        }
+        } else { check(false, "Shorten gets an answer a second time") }
 
         // Try Again asks about the same text.
         let quote = SelectedQuote(SelectedText(app: editor, element: SelectionHandle("field"), text: sentence, range: nil, placing: .notAllowed), task: .shorten)
@@ -277,12 +280,11 @@ enum IslandFlowChecks {
     // MARK: Apps Pippa doesn't know
 
     private static func unknownApps(_ check: (Bool, String) -> Void) async {
-        let model = IslandSelection.shared, saved = (model.access, model.store), suite = "test.pippa.selection.\(getpid())"
-        guard let store = UserDefaults(suiteName: suite) else { return check(false, "a store for the answers") }
+        let model = IslandSelection.shared, saved = (model.access, model.store)
+        guard let store = CheckHome.defaults("selection-apps") else { return check(false, "a store for the answers") }
         model.store = store
         defer {
             (model.access, model.store) = saved
-            store.removePersistentDomain(forName: suite)
             model.show(.nothing)
         }
         let field = Field(page, selecting: sentence)

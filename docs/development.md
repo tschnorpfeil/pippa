@@ -619,8 +619,9 @@ scripts/check-selection.sh                           # through macOS itself, in 
 screen and Accessibility for the app it runs in; it exits with 2 when it could not run.
 
 What the closed island tells is decided in one place, `IslandActivity` (`PippaCore`): what wins, when it appears and when
-it goes. Events come through `IslandEventSource`, so another reader of the day can take its place. The apps whose
-selections are never read are in `SelectionRules`.
+it goes. Events come through `IslandEventSource`; which of them count and what is a link to a meeting is decided in
+`IslandEventReader.swift` alone, so another reader of the day can take its place. The apps whose selections are read at
+once, and those where they never are, are in `SelectionRules`.
 
 ### Mac app window checks
 
