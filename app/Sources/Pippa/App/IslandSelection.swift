@@ -193,7 +193,13 @@ final class IslandSelection: ObservableObject {
 
     func dismissNote() { note = nil }
 
-    private func say(_ note: Note) { self.note = note; noted = Date() }
+    /// Also aloud with VoiceOver: after Replace the other app has the keyboard again.
+    private func say(_ note: Note) {
+        self.note = note
+        noted = Date()
+        NSAccessibility.post(element: NSApplication.shared, notification: .announcementRequested,
+                             userInfo: [.announcement: IslandSelectionWords.sentence(note), .priority: NSAccessibilityPriorityLevel.high.rawValue])
+    }
 
     // MARK: The permission
 

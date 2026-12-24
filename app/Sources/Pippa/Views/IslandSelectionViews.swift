@@ -181,6 +181,14 @@ struct IslandSelectionResult: View {
 }
 
 enum IslandSelectionWords {
+    static func sentence(_ note: IslandSelection.Note) -> String {
+        switch note {
+        case .placed(let placed): T("Replaced in %@", table: "Island", placed.app.name)
+        case .undone(let app): T("The old text is back in %@", table: "Island", app)
+        case .problem(let problem): sentence(problem)
+        }
+    }
+
     static func sentence(_ problem: IslandSelection.Problem) -> String {
         switch problem {
         case .changed: T("The selection is no longer the same, so nothing was changed. Select the text again, or copy the new one.", table: "Island")
@@ -201,14 +209,14 @@ struct IslandSelectionNote: View {
 
     var body: some View {
         switch note {
-        case .placed(let placed):
-            row("checkmark.circle.fill", IslandStyle.ok, T("Replaced in %@", table: "Island", placed.app.name)) {
+        case .placed:
+            row("checkmark.circle.fill", IslandStyle.ok, IslandSelectionWords.sentence(note)) {
                 Button(T("Undo", table: "Island")) { model.undo() }
                     .buttonStyle(IslandButtonStyle()).disabled(model.isBusy)
                     .help(T("Put the old text back", table: "Island"))
             }
-        case .undone(let app):
-            row("arrow.uturn.backward.circle.fill", IslandStyle.accent, T("The old text is back in %@", table: "Island", app)) { EmptyView() }
+        case .undone:
+            row("arrow.uturn.backward.circle.fill", IslandStyle.accent, IslandSelectionWords.sentence(note)) { EmptyView() }
         case .problem(let problem):
             VStack(alignment: .leading, spacing: IslandStyle.buttonGap) {
                 row("exclamationmark.circle", IslandStyle.warn, IslandSelectionWords.sentence(problem)) {

@@ -394,7 +394,7 @@ final class Island: ObservableObject {
         if status != self.status { self.status = status }
         watchStage(activity != nil && !isOpen && isShown)
         guard isShown, let presenter else { return }
-        if questionWaits, !covered {
+        if questionWaits, !hides(.question) {
             questionWaits = false
             if facts.questions > 0 { return reveal() }
         }
