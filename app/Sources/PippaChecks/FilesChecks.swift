@@ -33,10 +33,10 @@ func runFilesChecks() async {
         CellValue.parse("1.234,56 €") == .number(Decimal(string: "1234.56")!, .currency("€", decimals: 2, grouped: true))
             && CellValue.parse("-0,5") == .number(Decimal(string: "-0.5")!, .plain(decimals: 1, grouped: false))
             && CellValue.parse("19 %") == .number(Decimal(string: "0.19")!, .percent(decimals: 0))
-            && CellValue.parse("1.234") == .text("1.234")
+            && CellValue.parse("1.234", decimalComma: false) == .number(Decimal(string: "1.234")!, .plain(decimals: 3, grouped: false))
             && CellValue.parse("1.234", decimalComma: true) == .number(1234, .plain(decimals: 0, grouped: true))
             && ["DE89370400440532013000", "01067", "+49 170 1234567", "1,2,3", "1.23.45", "=1+1", "@x", "3/4/2026", "3.4.26", "31.02.2026", "1-2"]
-                .allSatisfy { if case .text = CellValue.parse($0) { true } else { false } }
+                .allSatisfy { if case .text = CellValue.parse($0, decimalComma: true) { true } else { false } }
     }
     check("cells: only unambiguous dates become dates") {
         CellValue.parse("2026-03-31") == .date(46112) && CellValue.parse("31.3.2026") == .date(46112)
@@ -155,19 +155,6 @@ func runFilesChecks() async {
 
     // MARK: Review of 3f8670f
 
-    func sheet(_ rows: [[String]]) -> String {
-        let data = XLSXWriter.data([DocumentTable(header: Array(repeating: "H", count: rows[0].count), rows: rows)])
-        return ZipReader(data)?.read("xl/worksheets/sheet1.xml").map { String(decoding: $0, as: UTF8.self) } ?? ""
-    }
-    check("review 2: digits in other cells never decide a decimal mark; an ambiguous column stays text") {
-        let section = sheet([["Miete (§ 4.2)", "1.234 €"]])
-        let time = sheet([["14.30 Uhr", "1.500 €"]])
-        let mixedKinds = sheet([["14.30"], ["1.500 €"]])
-        let otherColumn = sheet([["3,50 €", "1.234 €"]])
-        let sameColumn = sheet([["3,50 €"], ["1.234 €"]])
-        return [section, time, mixedKinds, otherColumn].allSatisfy { $0.contains("1.") && $0.contains("€</t>") }
-            && sameColumn.contains("<v>1234</v>")
-    }
     check("review 3: month.year, spaced ID numbers and long decimals stay text; amounts stay numbers") {
         ["12.2026", "12,2026", "12 345 678 901", "1 234 567", "12.345.678.901", "4 111"].allSatisfy { if case .text = CellValue.parse($0, decimalComma: true) { true } else { false } }
             && ["1 234,50", "1 234 €", "1.234.567", "0,12345", "12,5"].allSatisfy { CellValue.parse($0, decimalComma: true).isNumber }
@@ -223,5 +210,71 @@ func runFilesChecks() async {
         _ = try DocumentExport.verify(url, data: data, format: .pdf, markdown: ligatures)
         return targets.contains("https://example.org/antrag") && text.contains("Antrag (https://example.org/antrag)") && !text.contains("example.org (https")
             && table.first?.rows == [["x | y", "z"]]
+    }
+
+    // MARK: Second review
+
+    await checkAsync("second review 1: a saved file, then edited in the same answer, goes to the Trash with one Undo") {
+        var host = PippaMCPHost.demo(); host.turns = PippaMCPTurns()
+        host.reminderJournal = try Executor(baseDirectory: dir("files-journal-saved"))
+        let home = dir("files-saved-home"); _ = dir("files-saved-home/Documents")
+        let turn = PippaMCPTurn(); host.turns.begin(turn)
+        let tool = PippaMCPSaveDocument(host: host, turn: turn, scope: turn.writes, home: home, protected: ProtectedPaths(roots: [], open: []))
+        let saved = await tool.call(["name": "Liste.csv", "content": "| A |\n|---|\n| eins |"])
+        guard case .savedDocument(let card)? = saved.card else { return false }
+        // Pi names the file by its real path.
+        let real = realpath(card.path, nil).map { pointer in defer { free(pointer) }; return String(cString: pointer) } ?? card.path
+        let copy = folder.appendingPathComponent("saved-copy")
+        try fm.copyItem(atPath: card.path, toPath: copy.path)
+        let handle = try FileHandle(forWritingTo: card.url); try handle.seekToEnd(); try handle.write(contentsOf: Data("zwei\r\n".utf8)); try handle.close()
+        let entry = String(decoding: try JSONSerialization.data(withJSONObject: ["tool": "edit", "changes": [["kind": "restore", "file": real, "copy": copy.path]]]), as: UTF8.self)
+        try await host.reminderJournal!.recordFileChanges(run: turn.id, entry: entry)
+        let outcome = try await host.reminderJournal!.undoFile(run: turn.id, path: card.path) { RunFileRecipes.recipe($0) }
+        return outcome?.outcome == .undone && outcome?.partly == false && !fm.fileExists(atPath: card.path)
+    }
+
+    // Region (true: decimal comma), the column as written, what is stored: "t" text, a number, or "d:" a day.
+    let columns: [(Bool, [String], [String])] = [
+        (true, ["1.000 €", "99.90 €"], ["t", "t"]), (false, ["1.000 €", "99.90 €"], ["t", "t"]),
+        (true, ["1.500", "9.00", "18.45"], ["t", "t", "t"]), (false, ["1.500", "9.00", "18.45"], ["t", "t", "t"]),
+        (true, ["1.500 €", "2.000 €", "12.000 €"], ["1500", "2000", "12000"]), (false, ["1.500 €", "2.000 €", "12.000 €"], ["1.5", "2", "12"]),
+        (true, ["1.500 €"], ["1500"]), (false, ["1.500 €"], ["1.5"]),
+        (true, ["$1,500"], ["1500"]), (false, ["$1,500"], ["1500"]), (true, ["£2,000", "£3,500"], ["2000", "3500"]),
+        (true, ["$1.500"], ["1.5"]), (true, ["1,500 $"], ["1.5"]),
+        (true, ["1,0856"], ["1.0856"]), (false, ["1.0856"], ["1.0856"]), (true, ["1.0856"], ["t"]), (false, ["1,0856"], ["t"]),
+        (false, ["1.0856", "1.25"], ["1.0856", "1.25"]), (true, ["1.0856", "99.90"], ["1.0856", "99.9"]),
+        (true, ["DE89 3704 0044 0532 0130 00"], ["t"]), (true, ["DE89370400440532013000"], ["t"]),
+        (true, ["007"], ["t"]), (false, ["007", "12"], ["t", "12"]),
+        (true, ["+49 170 1234567"], ["t"]), (false, ["+491701234567"], ["t"]), (true, ["030 123456"], ["t"]),
+        (true, ["12.2026"], ["t"]), (false, ["12.2026"], ["t"]), (true, ["12,2026"], ["t"]),
+        (true, ["12 345 678 901"], ["t"]), (true, ["1 500 €"], ["1500"]), (true, ["1 234 567"], ["t"]),
+        (true, ["(1.234,56 €)"], ["-1234.56"]), (false, ["($1,500.00)"], ["-1500"]), (true, ["(3)"], ["t"]),
+        (true, ["-12,50 €", "1.234,00 €"], ["-12.5", "1234"]), (true, ["12,50-"], ["-12.5"]),
+        (true, ["14.30 Uhr", "1.500 €"], ["t", "1500"]), (true, ["31.03.2026", "1.500"], ["d:46112", "1500"]),
+        (true, ["2026-03-31"], ["d:46112"]), (true, ["§ 4.2", "1.234 €"], ["t", "1234"]),
+        (false, ["1,234.56", "7.00"], ["1234.56", "7"]), (true, ["1.234,56", "7"], ["1234.56", "7"]),
+        (true, ["1.234.567", "99.90"], ["t", "t"]), (false, ["1,234,567", "2,000"], ["1234567", "2000"]),
+        (true, ["12,5 %", "19 %"], ["0.125", "0.19"]), (false, ["12.5%"], ["0.125"]),
+        (true, ["0,125", "0,5"], ["0.125", "0.5"]), (true, ["1.500", "0.5"], ["t", "t"]),
+        (true, ["4711", "12"], ["4711", "12"]), (true, ["1234567890123456"], ["t"]), (true, ["12.345.678.901"], ["t"]),
+        (true, ["CHF 1'500.50"], ["1500.5"]),
+    ]
+    func describe(_ value: CellValue) -> String {
+        switch value {
+        case .text: "t"
+        case .number(let number, _): "\(number)"
+        case .date(let day): "d:\(day)"
+        }
+    }
+    func stored(_ comma: Bool, _ cells: [String]) -> [String] {
+        return CellValue.column(cells, decimalComma: comma).map(describe)
+    }
+    check("second review 2: one convention per column, \(columns.count) columns") {
+        var wrong = 0
+        for (comma, cells, expected) in columns {
+            let found = stored(comma, cells)
+            if found != expected { wrong += 1; print("  \(comma ? "de" : "en") \(cells): \(found), expected \(expected)") }
+        }
+        return columns.count >= 40 && wrong == 0
     }
 }
