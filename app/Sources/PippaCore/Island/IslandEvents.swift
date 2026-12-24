@@ -1,13 +1,5 @@
 import Foundation
 
-/// Where the island's next event comes from. It reads only what macOS already allows and has no way to ask for more.
-/// Which events count and where Join leads is decided behind it (`IslandEventReader.swift`), so that another reader of the
-/// day can take its place as a whole.
-public protocol IslandEventSource: Sendable {
-    /// Events to be on time for that touch `interval`; empty without the permission or when nothing can be read.
-    func events(in interval: DateInterval) async -> [IslandEvent]
-}
-
 /// An event as the island shows it. Title and place come from other people: one line, nothing invisible.
 public struct IslandEvent: Sendable, Equatable, Identifiable {
     /// One occurrence of a series.
@@ -16,12 +8,25 @@ public struct IslandEvent: Sendable, Equatable, Identifiable {
     public let start: Date
     public let end: Date
     public let place: String?
-    /// Only a link to a known meeting service; anyone can write into an invitation.
-    public let join: URL?
+    /// Where its one button leads, by the start page's rules.
+    public let link: MeetingLink?
+    /// Can be joined: the link is one of a meeting service Pippa knows.
+    public var isCall: Bool { link?.isKnownService == true }
 
-    public init(id: String, title: String, start: Date, end: Date, place: String? = nil, join: URL? = nil) {
-        self.id = id; self.title = RoutineText.cleanLine(title, fallback: "", limit: 120); self.start = start; self.end = end
-        self.place = place.map { RoutineText.cleanLine($0, fallback: "", limit: 80) }.flatMap { $0.isEmpty || $0.contains("://") ? nil : $0 }
-        self.join = join
+    public init(_ event: CalendarEvent) {
+        id = "\(event.id) \(event.start.timeIntervalSinceReferenceDate)"
+        title = RoutineText.cleanLine(event.title, fallback: "", limit: 120)
+        start = event.start; end = event.end
+        place = DayWords.place(event)
+        link = MeetingLink.find(in: event)
+    }
+
+    /// The events to be on time for, today and tomorrow: read as the start page reads them and only after the person said
+    /// yes to `showsDay` there. An invitation they have not answered is nothing to be on time for.
+    public static func next(from source: any DaySource, showsDay: Bool?, now: Date, calendar: Calendar) async -> [IslandEvent] {
+        guard showsDay == true, case .events(let read) = await DayFacts.ask(.calendar, of: source, now: now, calendar: calendar) else { return [] }
+        let today = calendar.startOfDay(for: now)
+        let agenda = Agenda(read.items, now: now, today: today, tomorrow: calendar.date(byAdding: .day, value: 1, to: today) ?? today.addingTimeInterval(86_400))
+        return (agenda.now + agenda.later + agenda.tomorrow).filter { !$0.isUnanswered }.map(IslandEvent.init)
     }
 }

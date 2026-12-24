@@ -11,6 +11,9 @@ public enum CheckHome {
             || (arguments.first ?? "").split(separator: "/").last?.hasPrefix("PippaChecks") == true
     }
 
+    /// This process is such a run, whether or not `enter` was reached.
+    public static let isActive = ProcessInfo.processInfo.environment[marker] != nil || isNeeded(CommandLine.arguments)
+
     /// Asked before Pippa's folder is used at all: a check or picture run that did not `enter` ends here instead of opening
     /// the person's folder.
     static let isSafe: Void = {

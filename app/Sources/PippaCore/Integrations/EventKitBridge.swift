@@ -5,21 +5,29 @@ import Foundation
 final class EventKitBridge: @unchecked Sendable {
     private let lock = NSLock()
     private var cached: EKEventStore?
+    /// Checks only: makes a store used instead of the person's calendars, and allowed without asking macOS.
+    private let standIn: (() -> EKEventStore)?
+
+    init(standIn: (() -> EKEventStore)? = nil) { self.standIn = standIn }
 
     /// Create fresh after a new permission (otherwise the old store sees nothing).
     var store: EKEventStore {
         lock.withLock {
             if let cached { return cached }
-            let s = EKEventStore()
+            let s = standIn?() ?? EKEventStore()
             cached = s
             return s
         }
     }
 
+    /// The next read opens a new store.
+    func renew() { lock.withLock { cached = nil } }
+
     private static func type(_ i: Integration) -> EKEntityType { i == .reminders ? .reminder : .event }
 
     func access(_ i: Integration) -> IntegrationAccess {
-        switch EKEventStore.authorizationStatus(for: Self.type(i)) {
+        if standIn != nil { return .granted }
+        return switch EKEventStore.authorizationStatus(for: Self.type(i)) {
         case .fullAccess: .granted
         // "Add only" is not enough for undo: ask again.
         case .notDetermined, .writeOnly: .notDetermined
@@ -54,11 +62,12 @@ final class EventKitBridge: @unchecked Sendable {
     }
 
     /// Read only. All calendars for events, occurrences of recurring series as EventKit expands them, with organizer,
-    /// attendees, link and notes (`CalendarDigest` clips them). Never asks for permissions.
-    func read(_ interval: DateInterval, limit: Int) throws -> CalendarFetch {
+    /// attendees, link and notes (`CalendarDigest` clips them). Never asks for permissions. `refreshing`: macOS may ask the
+    /// calendar accounts for news first; without, it reads only what this Mac holds.
+    func read(_ interval: DateInterval, limit: Int, refreshing: Bool = true) throws -> CalendarFetch {
         guard access(.calendar) == .granted else { throw PippaError.accessDenied(Integration.calendar.appName) }
         let s = store
-        s.refreshSourcesIfNecessary()
+        if refreshing { s.refreshSourcesIfNecessary() }
         let calendars = s.calendars(for: .event)
         guard !calendars.isEmpty else { return CalendarFetch(events: [], total: 0, calendars: []) }
         let predicate = s.predicateForEvents(withStart: interval.start, end: interval.end, calendars: calendars)
@@ -83,6 +92,24 @@ final class EventKitBridge: @unchecked Sendable {
                                  selfStatus: selfStatus, attendees: attendees, url: ev.url?.absoluteString, notes: ev.notes)
         }
         return CalendarFetch(events: Array(events), total: found.count, calendars: calendars.map(\.title).sorted())
+    }
+
+    /// Reminders not done, soonest first; with `dueBefore` only those due by then. Never asks for permissions.
+    func openReminders(dueBefore: Date?, limit: Int) async throws -> HostFetch<ReminderItem> {
+        guard access(.reminders) == .granted else { throw PippaError.accessDenied(Integration.reminders.appName) }
+        let s = store
+        let predicate = s.predicateForIncompleteReminders(withDueDateStarting: nil, ending: dueBefore, calendars: nil)
+        let all: [ReminderItem] = await withCheckedContinuation { done in
+            s.fetchReminders(matching: predicate) { found in
+                done.resume(returning: (found ?? []).map { r in
+                    let parts = r.dueDateComponents
+                    let due = parts.flatMap { Calendar.autoupdatingCurrent.date(from: $0) }
+                    return ReminderItem(id: r.calendarItemIdentifier, title: r.title ?? "", list: r.calendar?.title ?? "", due: due, dueHasTime: parts?.hour != nil,
+                                        notes: r.notes.map { String($0.prefix(400)) }, priority: ReminderItem.priority(r.priority))
+                })
+            }
+        }
+        return HostFetch(items: Array(HostOrder.reminders(all).prefix(limit)), total: all.count)
     }
 
     static func status(_ s: EKParticipantStatus) -> CalendarEvent.ParticipantStatus? {

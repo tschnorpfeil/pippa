@@ -94,7 +94,7 @@ struct GeneralSettings: View {
                 if island.isShown {
                     SettingsDivider()
                     SettingsRow(title: T("Next event in Pippa Island", table: "Settings"),
-                                detail: T("From ten minutes before it starts, with a button to join. Only if Pippa may read your calendar.", table: "Settings")) {
+                                detail: T("From ten minutes before it starts, with a button to join. Only if you show your day on the start page.", table: "Settings")) {
                         Toggle(T("Next event in Pippa Island", table: "Settings"), isOn: $activities.showsEvents)
                             .labelsHidden()
                             .toggleStyle(.switch)
@@ -108,6 +108,7 @@ struct GeneralSettings: View {
                     }
                 }
             }
+            StartPageSettings()
             CalmNoticeSettings()
         }
         .onAppear { loginStatus = SMAppService.mainApp.status }

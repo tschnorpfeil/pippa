@@ -57,7 +57,7 @@ public enum IslandActivity: Sendable, Equatable {
     public static let lead: TimeInterval = 10 * 60
     /// This close to its start it comes before a running answer: that one waits, the event does not.
     static let urgent: TimeInterval = 2 * 60
-    /// With a link to join it stays a little after the start, for whoever is late; otherwise it goes when it begins.
+    /// One that can be joined stays a little after the start, for whoever is late; otherwise it goes when it begins.
     static let late: TimeInterval = 5 * 60
     /// The wing offers a finished file this long. In the open island it stays until it was seen.
     public static let fileStays: TimeInterval = 2 * 60
@@ -89,7 +89,7 @@ public enum IslandActivity: Sendable, Equatable {
     }
 
     private static func leaves(_ event: IslandEvent) -> Date {
-        event.join == nil ? event.start : min(max(event.start, event.end), event.start.addingTimeInterval(late))
+        !event.isCall ? event.start : min(max(event.start, event.end), event.start.addingTimeInterval(late))
     }
 
     /// Full minutes until it starts, counted up: "in 1 minute" until it does. 0: it has started.

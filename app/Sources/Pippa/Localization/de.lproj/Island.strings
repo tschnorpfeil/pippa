@@ -111,7 +111,6 @@
 "Event in %lld min" = "Termin in %lld Min.";
 "Event" = "Termin";
 "Put this event away" = "Diesen Termin ausblenden";
-"Join" = "Teilnehmen";
 "Continuing in %lld s" = "Weiter in %lld s";
 "Trying again in %lld s" = "Neuer Versuch in %lld s";
 "Working on it…" = "Bin dran …";

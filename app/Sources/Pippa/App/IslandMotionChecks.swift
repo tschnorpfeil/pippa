@@ -7,7 +7,17 @@ import PippaCore
 /// numbers beside it. Reads no calendar, opens no conversation of the person and asks no AI.
 @MainActor
 enum IslandMotionChecks {
-    private struct NoEvents: IslandEventSource { func events(in interval: DateInterval) async -> [IslandEvent] { [] } }
+    /// Stands in for the person's calendar, which no check reads, and counts how often it was asked.
+    final class InventedDay: DaySource, @unchecked Sendable {
+        private let lock = NSLock()
+        private var count = 0
+        private let made: [CalendarEvent]
+        init(_ events: [CalendarEvent] = []) { made = events }
+        var reads: Int { lock.withLock { count } }
+        func allows(_ integration: Integration) -> Bool { true }
+        func events(in interval: DateInterval) async throws -> [CalendarEvent] { lock.withLock { count += 1 }; return made }
+        func reminders(dueBefore: Date) async throws -> [ReminderItem] { [] }
+    }
 
     private struct Frame { var height, compact, content, drop: CGFloat, oneMark: Bool, picture: NSBitmapImageRep? }
 
@@ -18,9 +28,10 @@ enum IslandMotionChecks {
             if !ok { failures += 1 }
         }
         NSApp.setActivationPolicy(.accessory)
-        // For this process only, and before the island exists: a developer may have switched it off.
-        UserDefaults.standard.setVolatileDomain(["showsPill": true, "islandNamesWhenClosed": false], forName: UserDefaults.argumentDomain)
-        IslandActivities.shared.source = NoEvents()
+        let soon = Date().addingTimeInterval(90)
+        let made = CalendarEvent(id: "e", title: "A made-up event", start: soon, end: soon.addingTimeInterval(1_800), calendar: "", url: "https://zoom.us/j/1")
+        let calendar = InventedDay([made])
+        IslandActivities.shared.source = calendar
         SetupModel.shared.showForSnapshot(.ready(adoptedFrom: nil))
         SettingsModel.shared.showForSnapshot(InferenceSettings())
         ProactivityCoordinator.shared.configureForSnapshot(enabled: false)
@@ -152,10 +163,17 @@ enum IslandMotionChecks {
             await settle()
             for _ in 0..<240 where !presenter.isStill { presenter.advance(by: 1.0 / 60) }
         }
-        let soon = Date().addingTimeInterval(90)
-        let event = IslandEvent(id: "e", title: "A made-up event", start: soon, end: soon.addingTimeInterval(1_800), join: URL(string: "https://meet.example.org/x"))
         chat.showSample([], current: nil, answering: false)
-        activities.show(events: [event])
+        func answered(_ showsDay: Bool?, _ shown: Bool) async -> Bool {
+            let before = calendar.reads
+            if let showsDay { TodayModel.shared.setShowsDay(showsDay) }
+            let gone = activities.events.isEmpty
+            for _ in 0..<(shown ? 200 : 20) where !shown || activities.events.isEmpty { try? await Task.sleep(for: .milliseconds(10)) }
+            return gone && activities.events == (shown ? [IslandEvent(made)] : []) && calendar.reads == before + (shown ? 1 : 0)
+        }
+        let undecided = await answered(nil, false), yes = await answered(true, true), no = await answered(false, false)
+        check(undecided && yes && no, "the island reads the calendar only after a yes to showing the day, and a no takes the event away at once: \((undecided, yes, no))")
+        activities.show(events: [IslandEvent(made)])
         activities.stageForCheck = .film
         island.refresh()
         let covered = island.status
@@ -199,7 +217,7 @@ enum IslandMotionChecks {
         if let selection = selected(in: access) {
             var heights: [String: [CGFloat]] = [:]
             for (name, show) in [("nothing", { model.show(.nothing) }), ("a selection", { model.show(.text(selection)) }), ("its result", { result("Short.", for: selection) })] as [(String, () -> Void)] {
-                for events in [[], [event]] {
+                for events in [[], [IslandEvent(made)]] {
                     chat.showSample([], current: nil, answering: false)
                     activities.show(events: events)
                     island.toggle()

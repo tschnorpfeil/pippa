@@ -375,6 +375,18 @@ final class ChatModel: ObservableObject {
         submit(input, front: front)
     }
 
+    /// Told about every message the person sends: its words, whether files go with it, whether it opens the conversation, and which.
+    var onSend: ((String, _ hasFiles: Bool, _ opensConversation: Bool, _ conversation: String) -> Void)?
+
+    /// Told about words of Pippa's own, from one of her buttons or For You: sending them is no habit of the person's.
+    var onOwnWords: ((String) -> Void)?
+
+    /// Puts words of Pippa's own into the field.
+    func suggest(_ prompt: String) {
+        onOwnWords?(prompt)
+        draft = prompt
+    }
+
     /// Only a send from this conversation consumes its composer. Retries and Island follow-ups
     /// have their own input but use the same sharing and queue checks.
     func submit(_ input: ShareComposer, front: String? = nil, clearComposer: Bool = false) {
@@ -392,6 +404,7 @@ final class ChatModel: ObservableObject {
             }
             return
         }
+        onSend?(text, !files.isEmpty, current?.messages.isEmpty != false, id)
         if clearComposer { composer = ShareComposer(); frontApp = nil; problem = nil }
         if isAnswering {
             ensureConversation(id, text: text, files: files)

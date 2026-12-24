@@ -19,9 +19,9 @@ final class Island: ObservableObject {
     static let shared = Island()
 
     /// On unless the person switched it off; the pill's saved choice ("showsPill") still counts.
-    @Published var isShown = UserDefaults.standard.object(forKey: "showsPill") as? Bool ?? true {
+    @Published var isShown = Pippa.defaults.object(forKey: "showsPill") as? Bool ?? true {
         didSet {
-            UserDefaults.standard.set(isShown, forKey: "showsPill")
+            Pippa.defaults.set(isShown, forKey: "showsPill")
             apply()
         }
     }
@@ -595,12 +595,12 @@ final class Island: ObservableObject {
         }
     }
 
-    /// The person joined the event or put it away.
-    func settle(_ event: IslandEvent, join: Bool) {
+    /// The person joined the event, opened its link or put it away.
+    func settle(_ event: IslandEvent, opensLink: Bool) {
         IslandActivities.shared.settle(event)
-        guard join, let link = event.join else { return }
+        guard opensLink, let link = event.link else { return }
         close()
-        NSWorkspace.shared.open(link)
+        NSWorkspace.shared.open(link.url)
     }
 
     /// "Open Pippa" (⌘↩), "Set up my AI", or a click on "Your answer is ready".
@@ -654,7 +654,7 @@ final class Island: ObservableObject {
         guard !trimmed.isEmpty, SetupModel.shared.canAnswer else { return }
         let chat = ChatModel.shared
         guard !chat.isAnswering else { return }
-        chat.draft = trimmed
+        chat.suggest(trimmed)
         send()
     }
 

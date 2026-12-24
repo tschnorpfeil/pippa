@@ -43,6 +43,8 @@ final class ProactivityCoordinator: ObservableObject {
     @Published private(set) var openMatters: [ProactiveMatter] = []
     /// Currently snoozed matters (`snoozedUntil > now`), soonest first.
     @Published private(set) var snoozedMatters: [ProactiveMatter] = []
+    /// What Pippa prepared could not be read: the desk says so instead of "all caught up".
+    @Published private(set) var couldNotRead = false
     /// All persisted routines from `ProactiveRoutineStore`.
     @Published private(set) var routines: [ProactiveRoutine] = []
     /// Newest 30 routine runs for the transparent Activity drawer.
@@ -122,15 +124,19 @@ final class ProactivityCoordinator: ObservableObject {
     private var backgroundTasks: [UUID: Task<Void, Never>] = [:]
 
     private var isWatching = false
-    private var isSnapshotMode = false
+    private(set) var isSnapshotMode = false
     private var hasSeededRoutines = false
     private var seedingTask: Task<Void, Never>?
     private var nextUpcomingMeetingLead: (date: Date, title: String)?
     private let focusReader = SystemFocusStatusReader()
 
-    private init() {
-        settings = PippaSettings.load(from: PiSession.settingsDirectory).effectiveProactivity
-        hasSavedRoutines = Self.routinesDatabaseExists()
+    /// Settings and stores live here; checks bring a folder of their own.
+    private let directory: URL
+
+    init(directory: URL = PiSession.settingsDirectory) {
+        self.directory = directory
+        settings = PippaSettings.load(from: directory).effectiveProactivity
+        hasSavedRoutines = Self.routinesDatabaseExists(in: directory)
         suggestedTemplates = computeSuggestedTemplates()
     }
 
@@ -174,9 +180,11 @@ final class ProactivityCoordinator: ObservableObject {
         isFocusActiveNow: Bool = false,
         nextScheduledSummary: String? = nil,
         suggestedTemplates: [ProactiveRoutineTemplate]? = nil,
-        hasSavedRoutines: Bool = false
+        hasSavedRoutines: Bool = false,
+        couldNotRead: Bool = false
     ) {
         isSnapshotMode = true
+        self.couldNotRead = couldNotRead
         stopWatching()
         var snapshotSettings = settings
         snapshotSettings.enabled = enabled
@@ -345,7 +353,7 @@ final class ProactivityCoordinator: ObservableObject {
     }
 
     /// Changes, saves and applies the settings: watchers follow `enabled`, folder changes and unmuting.
-    private func update(_ change: (inout ProactivitySettings) -> Void) {
+    func update(_ change: (inout ProactivitySettings) -> Void) {
         var next = settings
         change(&next)
         guard next != settings else { return }
@@ -382,7 +390,7 @@ final class ProactivityCoordinator: ObservableObject {
             isFocusActiveNow = false
             nextScheduledSummary = nil
             nextUpcomingMeetingLead = nil
-            hasSavedRoutines = Self.routinesDatabaseExists()
+            hasSavedRoutines = Self.routinesDatabaseExists(in: directory)
             suggestedTemplates = computeSuggestedTemplates()
             return
         }
@@ -403,9 +411,9 @@ final class ProactivityCoordinator: ObservableObject {
 
     private func save() {
         guard !isSnapshotMode else { return }
-        var file = PippaSettings.load(from: PiSession.settingsDirectory)
+        var file = PippaSettings.load(from: directory)
         file.proactivity = settings
-        do { try file.save(to: PiSession.settingsDirectory) }
+        do { try file.save(to: directory) }
         catch { DiagnosticsLog.shared.event("proaktiv-speichern-fehler", [:]) }
     }
 
@@ -913,7 +921,7 @@ final class ProactivityCoordinator: ObservableObject {
         nextScheduledSummary = computeNextScheduledSummary(now: Date())
     }
 
-    private func scheduleNextRoutineTimer() {
+    func scheduleNextRoutineTimer() {
         nextRoutineTimer?.invalidate()
         nextRoutineTimer = nil
         guard settings.enabled, isWatching, !isSnapshotMode else { return }
@@ -1948,114 +1956,33 @@ final class ProactivityCoordinator: ObservableObject {
         }
     }
 
-    // MARK: The person's answers
+    // MARK: State Refresh, Pulse & Suggestions
 
-    /// "Open in Chat": starts a clean conversation with the prepared question and files, marks the notice
-    /// resolved via `PersonAction`, and optionally auto-sends if requested and Pippa is ready.
-    func openInChat(_ matter: ProactiveMatter, autoSend: Bool = false, surface: PersonAction.Surface = .island) {
-        openInChat(matter, promptOverride: matter.preparedPrompt, autoSend: autoSend, surface: surface)
+    /// Puts these on the desk: what is open, and what sleeps until its time.
+    func show(_ matters: [ProactiveMatter], now: Date = Date()) {
+        (openMatters, snoozedMatters) = MorningPage.sort(matters, muted: settings.mutedKinds, now: now)
     }
 
-    /// Opens `matter` in Chat with a focused prompt (e.g. "Explain simply" or "Find deadlines" on a watched file).
-    func openInChat(_ matter: ProactiveMatter, promptOverride: String, autoSend: Bool = true, surface: PersonAction.Surface = .panel) {
-        Island.shared.close()
-        dismissDesk()
-        let chat = ChatModel.shared
-        chat.newConversation()
-        ChatWindow.shared.show()
-        let files = matter.preparedFiles.map { URL(fileURLWithPath: $0) }
-            .filter { FileManager.default.fileExists(atPath: $0.path) }
-        chat.attachments = files
-        chat.frontApp = nil
-        chat.draft = promptOverride
-        apply(.resolve(surface: surface), to: matter)
-        if autoSend && SetupModel.shared.canAnswer && !chat.isAnswering {
-            chat.send()
-        }
-    }
-
-    /// Returns the owning routine for `matter`, if one exists in the loaded routine list.
-    func ownerRoutine(for matter: ProactiveMatter) -> ProactiveRoutine? {
-        resolveOwner(for: matter, in: routines)
-    }
-
-    func markDone(_ matter: ProactiveMatter, surface: PersonAction.Surface = .island) {
-        apply(.resolve(surface: surface), to: matter)
-    }
-
-    func dismissMatter(_ matter: ProactiveMatter, surface: PersonAction.Surface = .panel) {
-        apply(.dismiss(surface: surface), to: matter)
-    }
-
-    func snooze(_ matter: ProactiveMatter, hours: Int = 3, surface: PersonAction.Surface = .island) {
-        let until = Date().addingTimeInterval(TimeInterval(max(1, hours)) * 3600)
-        apply(.snooze(until: until, surface: surface), to: matter)
-    }
-
-    func snoozeUntilTomorrowMorning(_ matter: ProactiveMatter, surface: PersonAction.Surface = .panel) {
-        let cal = Calendar.autoupdatingCurrent
-        let today = cal.startOfDay(for: Date())
-        let tomorrow = cal.date(byAdding: .day, value: 1, to: today) ?? today.addingTimeInterval(86_400)
-        let until = cal.date(bySettingHour: 8, minute: 0, second: 0, of: tomorrow) ?? tomorrow.addingTimeInterval(8 * 3600)
-        apply(.snooze(until: until, surface: surface), to: matter)
-    }
-
-    func muteKind(_ kind: ProactiveMatterKind, dismissing matter: ProactiveMatter, surface: PersonAction.Surface = .island) {
-        update { $0.mute(kind) }
-        apply(.dismiss(surface: surface), to: matter)
-    }
-
-    private func apply(_ action: PersonAction, to matter: ProactiveMatter) {
-        clear(matter)
-        openMatters.removeAll { $0.id == matter.id }
-        snoozedMatters.removeAll { $0.id == matter.id }
-        if case .snooze(let until) = action.intent, until > Date() {
-            var updated = matter
-            updated.state = .snoozed
-            updated.snoozedUntil = until
-            updated.updatedAt = action.actedAt
-            snoozedMatters.append(updated)
-            snoozedMatters.sort { ($0.snoozedUntil ?? .distantFuture) < ($1.snoozedUntil ?? .distantFuture) }
-        }
-        guard !isSnapshotMode else { return }
-        trackTask { [weak self] in
-            guard let self, let store = await self.ensureMatterStore() else { return }
-            do { _ = try await store.apply(action, to: matter.id) }
-            catch { DiagnosticsLog.shared.event("proaktiv-aktion-fehler", [:]) }
-            await self.refreshPublishedState()
-            self.scheduleNextRoutineTimer()
-        }
-    }
-
-    private func clear(_ matter: ProactiveMatter) {
+    func clearNudge(_ matter: ProactiveMatter) {
         if activeNudge?.id == matter.id { activeNudge = nil }
     }
 
-    // MARK: State Refresh, Pulse & Suggestions
-
-    private func refreshPublishedState() async {
+    func refreshPublishedState() async {
         guard settings.enabled, !isSnapshotMode else { return }
         let now = Date()
         let dayKey = ProactiveMatterStore.dayKey(for: now)
 
         if let mStore = await ensureMatterStore() {
-            let active = (try? await mStore.matters(states: [.open, .offered])) ?? []
-            openMatters = active
-                .filter { !settings.isMuted($0.kind) }
-                .sorted { ($0.updatedAt, $0.createdAt) > ($1.updatedAt, $1.createdAt) }
-
-            let snoozed = (try? await mStore.matters(states: [.snoozed])) ?? []
-            snoozedMatters = snoozed
-                .filter { !settings.isMuted($0.kind) && ($0.snoozedUntil.map { $0 > now } ?? false) }
-                .sorted { ($0.snoozedUntil ?? .distantFuture) < ($1.snoozedUntil ?? .distantFuture) }
-
+            let matters = try? await mStore.matters(states: [.open, .offered, .snoozed])
+            if let matters { show(matters, now: now) }
+            couldNotRead = matters == nil
             deliveredTodayCount = (try? await mStore.deliveredCount(forDayKey: dayKey)) ?? 0
         }
 
         if let rStore = await ensureRoutineStore() {
             routines = (try? await rStore.allRoutines()) ?? []
             recentRuns = (try? await rStore.recentRuns(limit: Self.recentRunsLimit)) ?? []
-            hasSavedRoutines = !routines.isEmpty || Self.routinesDatabaseExists()
+            hasSavedRoutines = !routines.isEmpty || Self.routinesDatabaseExists(in: directory)
         }
 
         isFocusActiveNow = focusReader.currentStatus().isFocusActive
@@ -2124,7 +2051,7 @@ final class ProactivityCoordinator: ObservableObject {
         return "\(earliest.title) · \(dayLabel) \(timeStr)"
     }
 
-    private func resolveOwner(for matter: ProactiveMatter, in list: [ProactiveRoutine]) -> ProactiveRoutine? {
+    func resolveOwner(for matter: ProactiveMatter, in list: [ProactiveRoutine]) -> ProactiveRoutine? {
         if matter.sourceRef.hasPrefix("routine:") {
             let suffix = String(matter.sourceRef.dropFirst("routine:".count))
             if let uuid = UUID(uuidString: suffix), let match = list.first(where: { $0.id == uuid }) {
@@ -2230,10 +2157,10 @@ final class ProactivityCoordinator: ObservableObject {
     }
 
     /// Opened off MainActor on first use while enabled, so a switched-off Pippa never touches SQLite and launch never stalls.
-    private func ensureMatterStore() async -> ProactiveMatterStore? {
+    func ensureMatterStore() async -> ProactiveMatterStore? {
         guard settings.enabled, !isSnapshotMode else { return nil }
         if let matterStore { return matterStore }
-        let base = PiSession.settingsDirectory
+        let base = directory
         let opened: ProactiveMatterStore? = await Task.detached(priority: .utility) {
             try? ProactiveMatterStore(baseDirectory: base)
         }.value
@@ -2243,13 +2170,14 @@ final class ProactivityCoordinator: ObservableObject {
             return matterStore
         }
         DiagnosticsLog.shared.event("proaktiv-speicher-fehler", [:])
+        couldNotRead = true
         return nil
     }
 
     private func ensureRoutineStore() async -> ProactiveRoutineStore? {
         guard settings.enabled, !isSnapshotMode else { return nil }
         if let routineStore { return routineStore }
-        let base = PiSession.settingsDirectory
+        let base = directory
         let opened: ProactiveRoutineStore? = await Task.detached(priority: .utility) {
             try? ProactiveRoutineStore(baseDirectory: base)
         }.value
@@ -2265,7 +2193,7 @@ final class ProactivityCoordinator: ObservableObject {
     private func ensureJobStore() async -> DurableJobStore? {
         guard settings.enabled, !isSnapshotMode else { return nil }
         if let jobStore { return jobStore }
-        let base = PiSession.settingsDirectory
+        let base = directory
         let opened: DurableJobStore? = await Task.detached(priority: .utility) {
             try? DurableJobStore(baseDirectory: base)
         }.value
@@ -2280,7 +2208,7 @@ final class ProactivityCoordinator: ObservableObject {
 
     // MARK: Helpers
 
-    private func trackTask(_ operation: @escaping @MainActor () async -> Void) {
+    func trackTask(_ operation: @escaping @MainActor () async -> Void) {
         let id = UUID()
         backgroundTasks[id] = Task { [weak self] in
             defer { self?.backgroundTasks.removeValue(forKey: id) }
@@ -2305,8 +2233,8 @@ final class ProactivityCoordinator: ObservableObject {
         SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
-    private static func routinesDatabaseExists() -> Bool {
-        let url = PiSession.settingsDirectory
+    private static func routinesDatabaseExists(in directory: URL) -> Bool {
+        let url = directory
             .appendingPathComponent("Proactivity", isDirectory: true)
             .appendingPathComponent("routines.sqlite")
         return FileManager.default.fileExists(atPath: url.path)

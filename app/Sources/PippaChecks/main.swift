@@ -70,7 +70,7 @@ await focused("PIPPA_ISLAND_CHECKS", "Island") {
     runIslandChecks()
     runSelectionChecks()
     runIslandActivityChecks()
-    await runIslandEventSourceChecks()
+    await runIslandEventChecks()
 }
 // Mail identity, readback and insertion decisions; no native app actions.
 await focused("PIPPA_LETTER_CHECKS", "Letter") { await runLetterChecks() }
@@ -94,6 +94,7 @@ await focused("PIPPA_MCP_CHECKS", "MCP") {
 await focused("PIPPA_MEMORY_PROBE_CHECKS", "Memory probe") { await runMemoryProbeChecks() }
 await focused("PIPPA_UPDATE_CHECKS", "Update action") { runUpdateActionChecks() }
 await focused("PIPPA_PROACTIVITY_CHECKS", "Proactivity") { await runProactivityChecks(); await runRoutineChecks() }
+await focused("PIPPA_TODAY_CHECKS", "Today") { await runTodayChecks() }
 await focused("PIPPA_VOICE_CHECKS", "Voice") { await runVoiceDictationChecks() }
 
 func dir(_ name: String) -> URL {
@@ -482,7 +483,7 @@ await runResultCardChecks()
 runIslandChecks()
 runSelectionChecks()
 runIslandActivityChecks()
-await runIslandEventSourceChecks()
+await runIslandEventChecks()
 await runSetupChecks()
 await runMCPActionClassChecks()
 await runMCPMailSendChecks()
@@ -504,6 +505,7 @@ await runLocalReflexChecks()
 runUpdateActionChecks()
 await runProactivityChecks()
 await runRoutineChecks()
+await runTodayChecks()
 await runVoiceDictationChecks()
 
 print(failures == 0 ? "All checks passed." : "\(failures) check(s) failed.")

@@ -527,7 +527,7 @@ struct IslandPanelView: View {
             if let upcoming = island.upcoming {
                 VStack(alignment: .leading, spacing: IslandStyle.gap) {
                     selectionLine
-                    IslandEventCard(upcoming: upcoming) { island.settle(upcoming.event, join: $0) }
+                    IslandEventCard(upcoming: upcoming) { island.settle(upcoming.event, opensLink: $0) }
                 }
             }
         case .proactive:
@@ -645,7 +645,7 @@ struct IslandPanelView: View {
         } else {
             VStack(alignment: .leading, spacing: IslandStyle.gap) {
                 if let upcoming = island.upcoming, phase != .event(upcoming.event.id), !isAboutSelection {
-                    IslandEventCard(upcoming: upcoming, slim: true) { island.settle(upcoming.event, join: $0) }
+                    IslandEventCard(upcoming: upcoming, slim: true) { island.settle(upcoming.event, opensLink: $0) }
                 }
                 if let text = selection.offered, phase != .selected { IslandSelectionCard(selection: text, model: selection) }
                 if !chat.attachments.isEmpty { filesShelf }

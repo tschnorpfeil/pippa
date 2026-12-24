@@ -5,8 +5,6 @@ import PippaCore
 /// through macOS itself, in two invented apps (scripts/selection-test/). It knows those two processes and asks no other.
 @MainActor
 enum SelectionRealChecks {
-    private struct NoEvents: IslandEventSource { func events(in interval: DateInterval) async -> [IslandEvent] { [] } }
-
     /// One of the invented apps, driven over its standard input.
     private final class Testapp {
         private let process = Process(), commands = Pipe(), answers = Pipe()
@@ -54,8 +52,7 @@ enum SelectionRealChecks {
         defer { test.quit(); other.quit() }
 
         NSApp.setActivationPolicy(.accessory)
-        UserDefaults.standard.setVolatileDomain(["showsPill": true], forName: UserDefaults.argumentDomain)
-        IslandActivities.shared.source = NoEvents()
+        IslandActivities.shared.source = IslandMotionChecks.InventedDay()
         SetupModel.shared.showForSnapshot(.ready(adoptedFrom: nil))
         SettingsModel.shared.showForSnapshot(InferenceSettings())
         ProactivityCoordinator.shared.configureForSnapshot(enabled: false)

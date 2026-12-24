@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import IOKit.pwr_mgt
 import PippaCore
 
@@ -14,8 +15,8 @@ extension ResultCard {
     }
 }
 
-/// Gathers what `IslandActivity` chooses from: the next events, a finished file, and what fills the display. Reading the
-/// calendar needs a permission the person gave for something else; this never asks for it.
+/// Gathers what `IslandActivity` chooses from: the next events, a finished file, and what fills the display. It reads the
+/// calendar only for a person who shows their day on the start page, and never asks macOS for it.
 @MainActor
 final class IslandActivities: ObservableObject {
     static let shared = IslandActivities()
@@ -26,16 +27,19 @@ final class IslandActivities: ObservableObject {
     private(set) var file: IslandActivity.Facts.File?
 
     /// Off: no event from the calendar shows in the island.
-    @Published var showsEvents = UserDefaults.standard.object(forKey: "islandShowsEvents") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(showsEvents, forKey: "islandShowsEvents"); readEvents(); changed() }
+    @Published var showsEvents = Pippa.defaults.object(forKey: "islandShowsEvents") as? Bool ?? true {
+        didSet { Pippa.defaults.set(showsEvents, forKey: "islandShowsEvents"); readEvents(); changed() }
     }
     /// Whether the closed island may name events, files and searches. macOS has no way to tell an app that the screen is
     /// being shared or recorded, so it is off: closed, the island says what happens, and names come when it is opened.
-    @Published var namesWhenClosed = UserDefaults.standard.bool(forKey: "islandNamesWhenClosed") {
-        didSet { UserDefaults.standard.set(namesWhenClosed, forKey: "islandNamesWhenClosed"); changed() }
+    @Published var namesWhenClosed = Pippa.defaults.bool(forKey: "islandNamesWhenClosed") {
+        didSet { Pippa.defaults.set(namesWhenClosed, forKey: "islandNamesWhenClosed"); changed() }
     }
 
-    var source: any IslandEventSource = SystemIslandEvents()
+    var source: any DaySource = SystemDaySource()
+    /// The person's answer on the start page, `nil` before it.
+    private var showsDay: Bool?
+    private var choice: AnyCancellable?
     /// Something the island tells may have changed.
     var onChange: @MainActor () -> Void = {}
     private var observers: [NSObjectProtocol] = []
@@ -44,8 +48,8 @@ final class IslandActivities: ObservableObject {
     private var lastRead = Date.distantPast
     private var reading: Task<Void, Never>?
 
-    /// How far ahead one read looks, and how often it is repeated although nothing said that the calendar changed.
-    private static let ahead: TimeInterval = 60 * 60, every: TimeInterval = 30 * 60
+    /// How often a read is repeated although nothing said that the calendar changed.
+    private static let every: TimeInterval = 30 * 60
 
     func start() {
         guard observers.isEmpty else { return }
@@ -56,7 +60,8 @@ final class IslandActivities: ObservableObject {
         observers.append(NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.readEvents() }
         })
-        readEvents()
+        // The answer there is, at once, then every new one.
+        choice = TodayModel.shared.$settings.map(\.showsDay).removeDuplicates().sink { [weak self] in self?.showsDay = $0; self?.readEvents() }
     }
 
     private func readSoon() {
@@ -73,12 +78,14 @@ final class IslandActivities: ObservableObject {
     private func readEvents() {
         lastRead = Date()
         reading?.cancel()
+        guard showsEvents, showsDay == true else {
+            if !events.isEmpty { events = []; changed() }
+            return
+        }
         schedule(in: Self.every)
-        guard showsEvents else { events = []; return }
-        let source = source, now = Date()
-        reading = Task {
-            let found = await source.events(in: DateInterval(start: now.addingTimeInterval(-600), duration: 600 + Self.ahead))
-            guard !Task.isCancelled, showsEvents, found != events else { return }
+        reading = Task { [source, showsDay] in
+            let found = await IslandEvent.next(from: source, showsDay: showsDay, now: Date(), calendar: .autoupdatingCurrent)
+            guard !Task.isCancelled, found != events else { return }
             events = found
             settledEvents.formIntersection(found.map(\.id))
             changed()

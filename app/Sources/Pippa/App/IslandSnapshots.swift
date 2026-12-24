@@ -272,10 +272,10 @@ enum IslandSnapshots {
             model.show(.nothing, app: text.app.name, job: .init(selection: text, task: task, conversation: "selection"), note: note)
             island.showForSnapshot(status(.answer), fresh: answer.id)
         }
-        func event(_ minutes: Int, link: Bool = true, title: String? = nil) -> Island.Upcoming {
+        func event(_ minutes: Int, link: String? = "https://meet.google.com/abc-defg-hij", title: String? = nil) -> Island.Upcoming {
             let start = Date().addingTimeInterval(Double(minutes) * 60)
-            return .init(event: IslandEvent(id: "e", title: title ?? (german ? "Abstimmung Regale" : "Shelves: next steps"), start: start, end: start.addingTimeInterval(1800),
-                                            place: german ? "Besprechungsraum 3" : "Meeting room 3", join: link ? URL(string: "https://meet.example.org/x") : nil), minutes: minutes)
+            return .init(event: IslandEvent(CalendarEvent(id: "e", title: title ?? (german ? "Abstimmung Regale" : "Shelves: next steps"), start: start, end: start.addingTimeInterval(1800),
+                                                          calendar: "", location: german ? "Besprechungsraum 3" : "Meeting room 3", url: link)), minutes: minutes)
         }
         func closed(_ activity: IslandActivity, names: Bool = false) {
             clean()
@@ -313,7 +313,9 @@ enum IslandSnapshots {
             ("event-closed-now", false, { closed(.event(event(0).event, minutes: 0)) }),
             ("event-closed-names", false, { closed(.event(event(8, title: "Quarterly planning with the whole team and guests").event, minutes: 8), names: true) }),
             ("event", true, { clean(); island.showForSnapshot(status(nil), upcoming: event(8)) }),
-            ("event-no-link", true, { clean(); island.showForSnapshot(status(nil), upcoming: event(4, link: false)) }),
+            ("event-no-link", true, { clean(); island.showForSnapshot(status(nil), upcoming: event(4, link: nil)) }),
+            ("event-own-link", true, { clean(); island.showForSnapshot(status(nil), upcoming: event(6, link: "https://accounts.google.com.termine.praxis.example/t/1")) }),
+            ("event-own-link-while-working", true, { clean(); chat.showSample(sample(.working), current: "s1", answering: true); island.showForSnapshot(status(nil), upcoming: event(3, link: "https://accounts.google.com.termine-und-anmeldung.example/t/1", title: "Quarterly planning with the whole team and guests")) }),
             ("event-while-working", true, { clean(); chat.showSample(sample(.working), current: "s1", answering: true); island.showForSnapshot(status(nil), upcoming: event(3)) }),
             ("event-and-selection", true, { reading(.text(selected())); island.showForSnapshot(status(nil), upcoming: event(9, title: "Quarterly planning with the whole team and guests")) }),
             ("file-closed", false, { closed(.file(file)) }),

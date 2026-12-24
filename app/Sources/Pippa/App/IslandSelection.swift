@@ -127,7 +127,7 @@ final class IslandSelection: ObservableObject {
     }
     @Published private(set) var apps = remembered(in: .standard)
     /// Checks use a store of their own.
-    var store = UserDefaults.standard { didSet { apps = Self.remembered(in: store) } }
+    var store = Pippa.defaults { didSet { apps = Self.remembered(in: store) } }
     private var asked: (app: FrontApp, focused: SelectionHandle?)?
     private static let appsKey = "islandSelectionApps"
 
@@ -164,6 +164,8 @@ final class IslandSelection: ObservableObject {
         let typed = input.text.trimmingCharacters(in: .whitespacesAndNewlines)
         let words = [Self.words(task), typed].filter { !$0.isEmpty }.joined(separator: "\n\n")
         guard !words.isEmpty else { return }
+        // A button's words are Pippa's, so asking them often is no habit to make a routine of.
+        if task != .own { chat.onOwnWords?(words) }
         chat.composer = ShareComposer()
         guard let id = chat.ask(words, about: SelectedQuote(selection, task: task), files: input.files) else { chat.composer = input; return }
         note = nil
@@ -292,8 +294,8 @@ final class IslandSelection: ObservableObject {
     // MARK: The permission
 
     /// The line that offers the permission was put away for good.
-    @Published var offerHidden = UserDefaults.standard.bool(forKey: "islandSelectionOfferHidden") {
-        didSet { UserDefaults.standard.set(offerHidden, forKey: "islandSelectionOfferHidden") }
+    @Published var offerHidden = Pippa.defaults.bool(forKey: "islandSelectionOfferHidden") {
+        didSet { Pippa.defaults.set(offerHidden, forKey: "islandSelectionOfferHidden") }
     }
 
     /// Only from its button: macOS asks once; after a no it can only be changed in System Settings.

@@ -125,7 +125,12 @@ enum IslandFlowChecks {
         await until { model.offered != nil }
         check(model.offered?.text == sentence && model.appName == editor.name && started.isEmpty, "⌥Space offers the selected text, and nothing goes to an AI yet")
         chat.draft = "und freundlicher"
+        var habits: [String] = [], own: [String] = []
+        let told = (chat.onSend, chat.onOwnWords)
+        (chat.onSend, chat.onOwnWords) = ({ text, _, _, _ in habits.append(text) }, { own.append($0) })
         model.run(.shorten)
+        (chat.onSend, chat.onOwnWords) = told
+        check(habits.isEmpty && own.count == 1 && own.first?.hasPrefix(IslandSelection.words(.shorten)) == true, "a button for a selection asks in Pippa's words, which count as no habit")
         let sent = started.first.map { if case .local(let prompt) = $0.outgoing { prompt } else { "" } } ?? ""
         check(started.count == 1 && sent.hasPrefix(IslandSelection.words(.shorten) + "\n\nund freundlicher") && sent.contains(">>>\n" + sentence + "\n<<<end")
               && sent.contains(editor.name) && !sent.contains("Guten Tag") && started.first?.text.contains(sentence) == false && chat.composer.isEmpty && model.reading == .nothing,
@@ -443,7 +448,7 @@ enum IslandFlowChecks {
 
     private static func words(_ check: (Bool, String) -> Void) {
         let chat = ChatModel.shared
-        let event = IslandEvent(id: "e", title: titles[0], start: Date().addingTimeInterval(600), end: Date().addingTimeInterval(4_000), place: titles[0])
+        let event = IslandEvent(CalendarEvent(id: "e", title: titles[0], start: Date().addingTimeInterval(600), end: Date().addingTimeInterval(4_000), calendar: titles[0], location: titles[0]))
         let activities: [IslandActivity] = [.dragged, .question, .listening, .event(event, minutes: 10), .event(event, minutes: 0), .answer, .ended(failed: true), .ended(failed: false),
                                             .conversion, .download(1), .preparing, .setup, .file(URL(fileURLWithPath: "/tmp/" + titles[1])), .ready]
         var answer = ChatMessage(role: .assistant, text: "")
@@ -457,8 +462,6 @@ enum IslandFlowChecks {
         let running = Bundle.module.preferredLocalizations.first ?? "en"
         let known = Set(labels(running))
         check(closed.allSatisfy(known.contains), "every label of the closed island is measured below: \(closed.filter { !known.contains($0) })")
-        let german = Bundle.module.path(forResource: "de", ofType: "lproj").flatMap(Bundle.init(path:))?.localizedString(forKey: "Join", value: "", table: "Island")
-        check(german == "Teilnehmen", "the button for an event is called as in Apple's Calendar")
         for language in ["en", "de"] {
             let all = labels(language)
             let wide = all.filter { label in

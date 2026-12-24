@@ -258,7 +258,7 @@
 "Remove the password for %@" = "Passwort für %@ entfernen";
 "The password couldn’t be removed. Please try again." = "Das Passwort ließ sich nicht entfernen. Versuch es bitte noch einmal.";
 "Next event in Pippa Island" = "Nächster Termin in Pippa Island";
-"From ten minutes before it starts, with a button to join. Only if Pippa may read your calendar." = "Ab zehn Minuten vor Beginn, mit einem Knopf zum Teilnehmen. Nur wenn Pippa deinen Kalender lesen darf.";
+"From ten minutes before it starts, with a button to join. Only if you show your day on the start page." = "Ab zehn Minuten vor Beginn, mit einem Knopf zum Teilnehmen. Nur wenn du deinen Tag auf der Startseite zeigst.";
 "Names in the closed island" = "Namen in der geschlossenen Island";
 "Selected text" = "Markierter Text";
 "Apps Pippa asked you about. In common apps such as Mail, Notes and Word she reads selected text without asking; in password managers, terminals and remote desktops never." = "Apps, nach denen Pippa dich gefragt hat. In verbreiteten Apps wie Mail, Notizen und Word liest sie markierten Text ohne Nachfrage, in Passwort-Managern, Terminals und Fernsteuerungen nie.";

@@ -258,7 +258,7 @@
 "Remove the password for %@" = "Remove the password for %@";
 "The password couldn’t be removed. Please try again." = "The password couldn’t be removed. Please try again.";
 "Next event in Pippa Island" = "Next event in Pippa Island";
-"From ten minutes before it starts, with a button to join. Only if Pippa may read your calendar." = "From ten minutes before it starts, with a button to join. Only if Pippa may read your calendar.";
+"From ten minutes before it starts, with a button to join. Only if you show your day on the start page." = "From ten minutes before it starts, with a button to join. Only if you show your day on the start page.";
 "Names in the closed island" = "Names in the closed island";
 "Selected text" = "Selected text";
 "Apps Pippa asked you about. In common apps such as Mail, Notes and Word she reads selected text without asking; in password managers, terminals and remote desktops never." = "Apps Pippa asked you about. In common apps such as Mail, Notes and Word she reads selected text without asking; in password managers, terminals and remote desktops never.";
