@@ -127,4 +127,42 @@ func runShareDeskChecks() {
             && review?.plan.pieces.first?.text == "DOC-MARKER-8 EDITED-EXCERPT"
             && desk.open == nil && desk.parked.isEmpty
     }
+    // A deleted conversation and Undo. The read that ran meanwhile may end while it is gone, after Undo, or after the
+    // same file is being read again.
+    for (name, ends) in [("while it was deleted", 0), ("after Undo", 1), ("after the file is read again", 2)] {
+        check("Review lifecycle: after Delete and Undo Send works again, with the person's edits and each file once, when the read ended \(name)") {
+            var desk = edited()
+            guard let id = desk.open?.id else { return false }
+            let photo = SharePiece(sources: [.documents], title: "Scan.jpg", text: "SCAN-MARKER-9")
+            let words = desk.cancel(current: "a", composer: typed)?.text ?? "", both = ShareComposer(text: words, files: [lease, scan])
+            guard desk.open(in: "a", destination: openai, handoff: false, composer: both, fresh: [], rules: rules) == [scan] else { return false }
+            func ended() { desk.add([photo], files: [scan], to: id, rules: rules) }
+            let taken = desk.take("a")
+            if ends == 0 { ended() }
+            desk.put(back: taken)
+            if ends == 1 { ended() }
+            let again = desk.open(in: "a", destination: openai, handoff: false, composer: both, fresh: [], rules: rules, explicit: true)
+            if ends == 2 { ended() }
+            let waits = desk.open?.loading == true
+            // The new read finds the same file: a copy of its own.
+            if !again.isEmpty { desk.add([SharePiece(sources: [.documents], title: "Scan.jpg", text: "SCAN-MARKER-9")], files: again, to: id, rules: rules) }
+            let texts = desk.open?.plan.pieces.map(\.text) ?? []
+            guard case .send(let approval, _, _) = desk.approve(current: "a", destination: openai, composer: both, rules: rules) else {
+                print("    Send does nothing; loading \(desk.open?.loading ?? false), read again \(again.count)")
+                return false
+            }
+            return texts == ["DOC-MARKER-8 EDITED-EXCERPT", "SCAN-MARKER-9"] && approval.question.hasSuffix("EDITED-Q") && waits == (ends == 0) && again == (ends == 1 ? [] : [scan])
+        }
+    }
+    check("Review lifecycle: a file that is read again after Undo holds Send back until its own part is there") {
+        var desk = ShareDesk()
+        let one = ShareComposer(text: "Q", files: [lease]), two = ShareComposer(text: "Q", files: [lease, scan])
+        guard desk.open(in: "a", destination: openai, handoff: false, composer: one, fresh: [], rules: rules) == [lease], let id = desk.open?.id else { return false }
+        desk.put(back: desk.take("a"))
+        guard desk.open(in: "a", destination: openai, handoff: false, composer: two, fresh: [], rules: rules) == [lease, scan] else { return false }
+        desk.add([doc], files: [lease], to: id, rules: rules) // the read from before
+        guard desk.open?.loading == true, desk.approve(current: "a", destination: openai, composer: two, rules: rules) == .nothing else { return false }
+        desk.add([SharePiece(sources: [.documents], title: "Lease.pdf", text: "DOC-MARKER-8 notice period"), SharePiece(sources: [.documents], title: "Scan.jpg", text: "S")], files: [lease, scan], to: id, rules: rules)
+        return desk.open?.loading == false && desk.open?.plan.pieces.map(\.title) == ["Lease.pdf", "Scan.jpg"]
+    }
 }

@@ -33,10 +33,10 @@ public struct ShareDraft: Identifiable, Sendable, Equatable {
     /// What the composer held when it opened: cleared on Send only if it still holds exactly this, put back after a
     /// failure only into an empty composer. A draft typed meanwhile is never overwritten or cleared.
     public var composer: ShareComposer
-    /// Reads on this Mac still running; Send waits for them.
+    /// Reads on this Mac still running: attached files, and how many others. Send waits for them.
     var readingFiles: Set<URL> = []
     public var pending: Int
-    public var loading: Bool { pending > 0 }
+    public var loading: Bool { pending > 0 || !readingFiles.isEmpty }
     /// Why it can't be sent, or why it was not answered last time.
     public var problem: String?
 
@@ -75,8 +75,7 @@ public struct ShareDesk: Sendable, Equatable {
         guard let old = parked.removeValue(forKey: key) else {
             let question = composer.text.trimmingCharacters(in: .whitespacesAndNewlines)
             open = ShareDraft(plan: SharePlan(destination: destination, question: question, candidates: candidates, rules: rules),
-                              handoff: handoff, files: composer.files, conversation: conversation, composer: composer,
-                              pending: composer.files.isEmpty ? 0 : 1)
+                              handoff: handoff, files: composer.files, conversation: conversation, composer: composer)
             open?.readingFiles = Set(composer.files)
             open?.contextOf = context
             return composer.files
@@ -103,7 +102,7 @@ public struct ShareDesk: Sendable, Equatable {
         plan.withheld += withheld
         open = ShareDraft(plan: plan, handoff: handoff, files: files, conversation: conversation,
                           fileOf: old.fileOf.filter { files.contains($0.value) }, composer: explicit ? old.composer : composer,
-                          pending: old.pending + (unread.isEmpty ? 0 : 1), problem: nil, id: old.id)
+                          pending: old.pending, problem: nil, id: old.id)
         open?.readingFiles = old.readingFiles.union(unread)
         open?.contextOf = contextOf
         return unread
@@ -117,22 +116,25 @@ public struct ShareDesk: Sendable, Equatable {
     }
 
     /// Parts read on this Mac for review `id`, open or parked meanwhile: they are never lost, and never join another one.
-    /// `files`: the attached files they were read from, in order. Ends one pending read.
+    /// `files`: the attached files they were read from, in order; a file that has its part by now keeps that one, with the
+    /// person's edits. Ends the read of these files, or without them one other read.
     public mutating func add(_ pieces: [SharePiece], files: [URL]? = nil, problem: String? = nil, to id: UUID, rules: SourceSharing) {
         func apply(_ draft: inout ShareDraft) {
             var candidates = pieces
             if let files {
                 draft.readingFiles.subtract(files)
+                draft.plan.withheld.removeAll { draft.fileOf[$0.id].map(files.contains) ?? false }
                 candidates = zip(pieces, files).compactMap { piece, file in
-                    guard draft.files.contains(file) else { return nil }
+                    guard draft.files.contains(file), !draft.plan.pieces.contains(where: { draft.fileOf[$0.id] == file }) else { return nil }
                     draft.fileOf[piece.id] = file
                     return piece
                 }
+            } else {
+                draft.pending = max(0, draft.pending - 1)
             }
             let added = SharePlan(destination: draft.plan.destination, question: draft.plan.question, candidates: candidates, rules: rules)
             draft.plan.pieces += added.pieces
             draft.plan.withheld += added.withheld
-            draft.pending = max(0, draft.pending - 1)
             if let problem { draft.problem = problem }
         }
         if var current = open, current.id == id { apply(&current); open = current; return }
@@ -214,7 +216,14 @@ public struct ShareDesk: Sendable, Equatable {
         return taken
     }
 
-    public mutating func put(back drafts: [ShareDraft]) { for draft in drafts { park(draft) } }
+    /// Undo. What was being read when it was deleted may have ended meanwhile, and its parts found no review: opening it
+    /// again reads the files that have none.
+    public mutating func put(back drafts: [ShareDraft]) {
+        for var draft in drafts {
+            draft.readingFiles = []; draft.pending = 0
+            park(draft)
+        }
+    }
 
     private mutating func park(_ draft: ShareDraft) { parked[Self.key(draft.conversation, handoff: draft.handoff)] = draft }
 }
