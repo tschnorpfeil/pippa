@@ -212,9 +212,11 @@ public enum AnswerNextSteps {
         let blocks = MarkdownBlock.parse(answer.text)
         guard !blocks.contains(where: { if case .artifact = $0 { true } else { false } }) else { return nil }
         for case .table(let header, let rows) in blocks where (3...30).contains(rows.count) && header.count >= 2 {
-            // Something to name the bars by, and a column that is all numbers.
+            // Something to name the bars by, and a column that is all numbers of one kind.
             let columns = header.indices.map { column in rows.map { column < $0.count ? InlineText.plain($0[column]).trimmingCharacters(in: .whitespaces) : "" } }
-            let numbers = columns.dropFirst().filter { cells in cells.allSatisfy { ColumnReader.isNumber($0) } && Set(cells).count > 1 }
+            let numbers = columns.dropFirst().filter { cells in
+                !cells.contains(where: ColumnReader.isBlank) && Set(cells).count > 1 && ColumnReader(cells, decimalComma: NumberConvention.decimalComma(in: blocks)).isNumeric
+            }
             guard !numbers.isEmpty, columns[0].allSatisfy({ !$0.isEmpty }), Set(columns[0]).count == rows.count else { continue }
             return NextStep(kind: .chart, title: L("Show as a chart", table: "Core"),
                             action: .send(L("Show me this table as a chart.", table: "Core", language: language)))

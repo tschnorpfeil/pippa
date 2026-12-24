@@ -373,7 +373,7 @@ node --test runtime/pippa-auth/*.test.mjs                               # Provid
 node --experimental-strip-types --test runtime/pippa-local-server/test/autostart.test.mjs   # terminal autostart, fake server
 scripts/check-downloads.sh                                              # downloader fixtures; build PippaChecks first
 scripts/while-locked.sh app/.build/debug/Pippa --check-approvals        # questions, conversation files, the side panel, the keyboard, answers, the start page and For You, no window on screen
-scripts/while-locked.sh app/.build/debug/Pippa --check-answers          # the part of it about answers: words arriving, selection, next steps, editing
+scripts/while-locked.sh app/.build/debug/Pippa --check-answers [turns|window]    # the part of it about answers: words arriving, selection, next steps, editing; turns: what an edit, a quit, another AI or a correction must not lose
 scripts/while-locked.sh app/.build/debug/Pippa --bench-answer           # main-thread time and lag of an arriving answer, three recorded patterns
 PIPPA_KEYBOARD_CHECKS=1 scripts/while-locked.sh app/.build/debug/Pippa --check-approvals        # only ⌘K, @, /, what may leave the Mac, deleting with Undo
 scripts/while-locked.sh app/.build/debug/Pippa --check-artifacts [files|guards|dark|work|panel|answers|speed|reading|list|reminders]    # its artifact part alone (list: beside a wide conversation list); PIPPA_ARTIFACT_PICTURES=<folder> keeps the pictures
@@ -398,8 +398,16 @@ builds running, the same build measured two to three times as much.
 
 `AnswerNextSteps` turns cards, receipts and checked dates into at most three steps; `FollowUpQuestions` checks what
 Apple's on-device model proposes on top. Neither adds a word to Pi's prompt. A step that changes something goes into the
-message field, never out by itself. Editing a question takes the old one and all below it out of the conversation and, by
-its time, out of Pi's session file (`PiSessionFiles.rewind`); both come back when no new answer begins.
+message field, never out by itself. A reminder needs a future day that Pippa read, right behind words for the person's own
+deadline (`AnswerNextSteps.deadlines`), and none for that day in the conversation; in doubt there is none. Steps are judged
+again at the click (`ChatModel.stillOffers`), by the AI chosen then: one without Mac access gets nothing made from an
+answer it does not have. A selected passage goes along as a chip, like every quote.
+
+Editing a question takes the old one and all below it out of the window, not off the disk. Until the new answer has a word
+or a step, `save` writes the conversation with the old turn, and Pi's sessions that know the old question wait in
+`deleted-conversations/<new question>/edited`, with what stood before it in their place (`ConversationStore.holdSessions`).
+Then the new conversation is saved and the folder goes. When nothing comes, or Pippa ends before, the old turn is back:
+at the next launch the conversation on disk says which of the two it was.
 
 ### Sample windows
 
@@ -613,7 +621,7 @@ defaults domain, so back up that preferences file first.
 
 | What | Where |
 |---|---|
-| Conversations (`conversations/`), deleted ones while Undo works, then in the Trash (`deleted-conversations/`), Pi sessions (`pi-sessions/`), Pi's working folder (`pi-work/`), `memory.md`, `Backups/`, web settings (`pi-web/`), `journal.sqlite`, oMLX and its model (`omlx/`), the Python runtime (`mlx-runtime/`), `settings.json` | `~/Library/Application Support/Pippa/` |
+| Conversations (`conversations/`), deleted ones while Undo works, then in the Trash, and Pi's sessions from before an edited question until its answer begins (`deleted-conversations/`), Pi sessions (`pi-sessions/`), Pi's working folder (`pi-work/`), `memory.md`, `Backups/`, web settings (`pi-web/`), `journal.sqlite`, oMLX and its model (`omlx/`), the Python runtime (`mlx-runtime/`), `settings.json` | `~/Library/Application Support/Pippa/` |
 | Tool results (`Results/`), read mails and their attachments (`Inbox/`), `pippa.lock` | `~/Library/Caches/Pippa/` |
 | Preferences | `~/Library/Preferences/io.github.tschnorpfeil.pippa.plist` |
 | Log `pippa.log` (version and events, no file contents; `PIPPA_LOG_DIR` overrides) | `~/Library/Logs/Pippa/` |
