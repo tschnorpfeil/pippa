@@ -131,6 +131,20 @@ extension BrowserChecks {
             }
         }
         group {
+            // The person's own load, and their stop button before it has begun.
+            let w = world("stop-button"), page = site + "/trap/plain?button"
+            await w.open(page)
+            w.turns.end(w.turn); w.pool.endWork()
+            await types(w)
+            await w.pool.navigateManually(site + "/slow?button")
+            let isEarly = w.tab.arriving.isEmpty
+            for _ in 0..<200 where w.tab.awaitingViews.isEmpty && w.tab.arriving.isEmpty { await pause(2) }
+            w.pool.stop()
+            await pause(2600)
+            let typed = await note(w)
+            return [said(isEarly && typed == "Von Hand" && w.pool.currentURL?.absoluteString == page && !w.pool.isLoading && w.tab.ending.isEmpty && w.tab.awaitingViews.isEmpty, "the person's stop button ends a load that has hardly begun, and the bar shows the page that is there", "\(isEarly) \(typed) \(w.pool.currentURL?.absoluteString ?? "") \(w.pool.isLoading) \(w.tab.ending.count) \(w.tab.awaitingViews.count)")]
+        }
+        group {
             let w = await held("load-held")
             let open = Task { @MainActor in await w.browse(["action": "open", "url": site + "/slow?held"]) }
             _ = await until { lab.got("GET shop.example.org/slow?held") == 1 }

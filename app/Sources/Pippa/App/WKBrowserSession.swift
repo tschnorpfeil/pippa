@@ -997,7 +997,10 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
         }
         let isPopup = navigationAction.targetFrame == nil
         let mainFrame = navigationAction.targetFrame?.isMainFrame ?? true
-        if mainFrame, !isPopup, tab.ending.remove(viewID) != nil, [.other, .backForward, .reload].contains(navigationAction.navigationType) { return .cancel }
+        if mainFrame, !isPopup, tab.ending.remove(viewID) != nil, [.other, .backForward, .reload].contains(navigationAction.navigationType) {
+            tab.awaitingViews.remove(viewID); tab.leaves = nil
+            return .cancel
+        }
         guard holds(navigationAction, to: url, in: tab, view: webView) else {
             if !hasActiveForView { tab.awaitingViews.remove(viewID) }
             return .cancel
