@@ -43,7 +43,7 @@
 "Load it again to go on." = "Load it again to go on.";
 
 /* What Pippa does in the page, and who has it */
-"Pippa needs your answer in the chat" = "Pippa needs your answer in the chat";
+"Pippa asks you in the chat" = "Pippa asks you in the chat";
 "Pippa is using this page" = "Pippa is using this page";
 "Pippa opens %@" = "Pippa opens %@";
 "Pippa reads the page" = "Pippa reads the page";
@@ -58,7 +58,8 @@
 "Pippa scrolls" = "Pippa scrolls";
 "Pippa waits for the page" = "Pippa waits for the page";
 "Pippa goes back a page" = "Pippa goes back a page";
-"You’re using the page, so Pippa waits" = "You’re using the page, so Pippa waits";
+"Pippa waits for you" = "Pippa waits for you";
+"Pippa waits while you use the page" = "Pippa waits while you use the page";
 "Take Over" = "Take Over";
 "Continue" = "Continue";
 "Stop" = "Stop";

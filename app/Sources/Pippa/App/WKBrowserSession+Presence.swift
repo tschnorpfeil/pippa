@@ -135,7 +135,7 @@ extension WKBrowserSession {
             tab.hand = .persons
             clearFrame(of: tab)
             tab.shownView?.evaluateJavaScript("window.__pippaHalt = true", in: nil, in: world) { _ in }
-            Self.announce(T("You’re using the page, so Pippa waits", table: "Browser"))
+            Self.announce(T("Pippa waits while you use the page", table: "Browser"))
         }
         if tab.modelActions == 0 {
             // Their own browsing needs no card, as with a typed address, and nothing of her last step is left to hold back.

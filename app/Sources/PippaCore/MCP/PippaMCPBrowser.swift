@@ -767,9 +767,9 @@ public struct PippaMCPBrowserTool: Sendable {
 
     /// The card for a step. `offersClicksOn`: it also offers the yes for the clicks on that page's site.
     private func confirm(_ action: String, _ title: String, _ message: String, offersClicksOn page: URL?) async -> (refusal: PippaMCPToolResult?, allowsClicks: Bool) {
-        guard let page, let name = Self.normalizedHost(page), let ask = host.confirmBrowserClicks else { return (await confirm(action, title, message), false) }
-        let covers = L("Allowing clicks on this site covers links, tabs, menus and further pages on %@, and refusing cookies. Everything else still asks.", table: "Tools", Self.shortHost(name))
-        switch await ask(title, message + "\n\n" + covers, L("Allow clicks on this site for this answer", table: "Tools")) {
+        guard page != nil, let ask = host.confirmBrowserClicks else { return (await confirm(action, title, message), false) }
+        let covers = L("Allowing clicks on this site covers links, tabs, menus, further pages and refusing cookies. Everything else still asks.", table: "Tools")
+        switch await ask(title, message + "\n" + covers, L("Allow clicks on this site for this answer", table: "Tools")) {
         case .once: return (nil, false)
         case .forThisAnswer: return (nil, true)
         case .no: return (declined, false)

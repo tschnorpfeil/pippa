@@ -36,7 +36,7 @@ struct BrowserPanelView: View {
             if let trouble = overPage { notice(trouble) }
             ZStack {
                 BrowserWebView(webView: browser.shownWebView)
-                if let still = browser.still { Image(nsImage: still).resizable() }
+                if let still = browser.still { Image(nsImage: still).frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading) }
                 BrowserFrame(model: browser.placeModel)
                 if let state { BrowserStateView(state: state).background(Theme.chatInset) }
                 if let article = browser.article, browser.hasPage { BrowserReaderView(article: article) }
@@ -46,9 +46,14 @@ struct BrowserPanelView: View {
             BrowserLine(browser: browser, ask: ask)
         }
         .animation(Theme.press, value: browser.file)
-        .onAppear { enteredAddress = browser.currentURL?.absoluteString ?? "" }
+        .onAppear { enteredAddress = Self.short(browser.currentURL) }
         .onChange(of: browser.currentURL) { _, url in
-            if !editingAddress { enteredAddress = url?.absoluteString ?? "" }
+            if !editingAddress { enteredAddress = Self.short(url) }
+        }
+        // The whole address while the person edits or copies it.
+        .onChange(of: editingAddress) { _, isEditing in
+            let whole = browser.currentURL?.absoluteString ?? "", short = Self.short(browser.currentURL)
+            if isEditing, enteredAddress == short { enteredAddress = whole } else if !isEditing, enteredAddress == whole { enteredAddress = short }
         }
         .onChange(of: browser.displayedKey) { findState.wrappedValue = false }
     }
@@ -94,6 +99,15 @@ struct BrowserPanelView: View {
         .background(Theme.fill2, in: Capsule())
         .overlay { Capsule().strokeBorder(editingAddress ? Theme.accent : .clear, lineWidth: 1.5) }
         .help(browser.currentURL?.absoluteString ?? "")
+    }
+
+    /// Where the page comes from first: in a narrow field the site must not be cut away. An unencrypted page keeps its `http`.
+    static func short(_ url: URL?) -> String {
+        guard let url else { return "" }
+        let text = url.absoluteString
+        guard url.scheme == "https" else { return text }
+        let rest = text.dropFirst("https://".count)
+        return String(rest.hasPrefix("www.") ? rest.dropFirst(4) : rest).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
     }
 
     private var menu: some View {

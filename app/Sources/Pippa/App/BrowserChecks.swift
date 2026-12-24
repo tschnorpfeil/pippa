@@ -280,9 +280,9 @@ enum BrowserChecks {
         add(result.done && w.asked == ["open", "site", "save"] && w.cards.last?.message.contains("Rechnung.pdf") == true && w.cards.last?.message.contains("shop.example.org") == true
             && kept(w.files) == ["Rechnung.pdf"] && BrowserDownloads.isMarked(URL(fileURLWithPath: path)), "a file from her click is asked about by name, saved with the quarantine mark and named in the result", result.text + "\(w.cards.last ?? ("", "", "")) \(kept(w.files))")
         let evil = await w.click("Bild")
-        let warned = w.cards.last?.message.contains(L("This kind of file can start something on your Mac. Only save it if you trust the website.", table: "Tools")) == true
+        let wanted = BrowserDownloads.prompt(name: "_.._Bild.app", bytes: 8, site: "shop.example.org", folder: w.pool.filesFolderName).message
         // WebKit already turns the folders into "_"; the hidden turn before ".app" is ours to take out.
-        add(evil.done && kept(w.files) == ["Rechnung.pdf", "_.._Bild.app"] && w.cards.last?.message.contains("_.._Bild.app") == true && warned,
+        add(evil.done && kept(w.files) == ["Rechnung.pdf", "_.._Bild.app"] && w.cards.last?.message == wanted && BrowserDownloads.isProgram("_.._Bild.app"),
             "a name with folders and hidden turns is shown and kept as the plain name it is, with a warning for programs", evil.text + "\(kept(w.files)) \(w.cards.last?.message ?? "")")
 
         // No to the file: nothing is kept, and the page gets no second question.

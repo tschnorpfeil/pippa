@@ -69,7 +69,7 @@
 "Left Arrow" = "Left Arrow";
 "Right Arrow" = "Right Arrow";
 "Allow clicks on this site for this answer" = "Allow clicks on this site for this answer";
-"Allowing clicks on this site covers links, tabs, menus and further pages on %@, and refusing cookies. Everything else still asks." = "Allowing clicks on this site covers links, tabs, menus and further pages on %@, and refusing cookies. Everything else still asks.";
+"Allowing clicks on this site covers links, tabs, menus, further pages and refusing cookies. Everything else still asks." = "Allowing clicks on this site covers links, tabs, menus, further pages and refusing cookies. Everything else still asks.";
 "You have the page. Tell me when I should go on." = "You have the page. Tell me when I should go on.";
 "the page you’re using" = "the page you’re using";
 "May Pippa press this key?" = "May Pippa press this key?";

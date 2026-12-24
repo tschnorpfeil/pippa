@@ -39,10 +39,23 @@ struct BrowserLine: View {
 
     private var isAsking: Bool { browser.moment?.phase == .asking }
     private var text: String {
-        browser.isPaused ? T("You’re using the page, so Pippa waits", table: "Browser") : browser.moment?.text ?? T("Pippa is using this page", table: "Browser")
+        browser.isPaused ? T("Pippa waits for you", table: "Browser") : browser.moment?.text ?? T("Pippa is using this page", table: "Browser")
     }
 
     var body: some View {
+        // By the panel's width only, never by the words: the buttons stay where they are from step to step.
+        ViewThatFits(in: .horizontal) {
+            strip(isNarrow: false).frame(minWidth: 380)
+            strip(isNarrow: true)
+        }
+        .frame(height: Self.height)
+        .frame(maxWidth: .infinity)
+        .background(Theme.sideTint)
+        .overlay(alignment: .top) { Rectangle().fill(Theme.hairline).frame(height: 1) }
+        .accessibilityElement(children: .contain)
+    }
+
+    private func strip(isNarrow: Bool) -> some View {
         HStack(spacing: Space.m) {
             if browser.isWorking || browser.isPaused {
                 Image(systemName: browser.isPaused ? "pause.fill" : isAsking ? "hand.raised.fill" : "cursorarrow.motionlines")
@@ -53,13 +66,17 @@ struct BrowserLine: View {
                 Text(text)
                     .font(Typo.footnote.weight(.medium)).foregroundStyle(Theme.ink)
                     .lineLimit(1).truncationMode(.tail)
-                    .help(text)
+                    .frame(minWidth: 60, idealWidth: 100, alignment: .leading)
+                    .help(browser.isPaused ? T("Pippa waits while you use the page", table: "Browser") : text)
                     .accessibilityAddTraits(.updatesFrequently)
                 Spacer(minLength: Space.xs)
                 if browser.isPaused { ActionPill(title: T("Continue", table: "Browser"), primary: true, action: browser.giveBack) }
                 else {
-                    ActionPill(title: T("Take Over", table: "Browser"), action: browser.takeOver)
-                        .help(T("Use the page yourself. Pippa waits until you choose Continue.", table: "Browser"))
+                    Group {
+                        if isNarrow { GhostButton(title: T("Take Over", table: "Browser"), symbol: "hand.point.up.left", compact: true, action: browser.takeOver) }
+                        else { ActionPill(title: T("Take Over", table: "Browser"), action: browser.takeOver) }
+                    }
+                    .help(T("Use the page yourself. Pippa waits until you choose Continue.", table: "Browser"))
                 }
                 ActionPill(title: T("Stop", table: "Browser")) { browser.onStop() }
                     .help(T("Stop the answer", table: "Browser"))
@@ -76,11 +93,6 @@ struct BrowserLine: View {
             }
         }
         .padding(.leading, Space.l).padding(.trailing, Space.m)
-        .frame(height: Self.height)
-        .frame(maxWidth: .infinity)
-        .background(Theme.sideTint)
-        .overlay(alignment: .top) { Rectangle().fill(Theme.hairline).frame(height: 1) }
-        .accessibilityElement(children: .contain)
     }
 }
 
@@ -95,15 +107,15 @@ struct BrowserFileBar: View {
     var body: some View {
         // Hers are asked about in the chat; until a name is known there is nothing to say.
         if !file.name.isEmpty {
-            HStack(alignment: .center, spacing: Space.m) {
+            HStack(alignment: .firstTextBaseline, spacing: Space.m) {
                 Image(systemName: symbol).foregroundStyle(tint).frame(width: 18).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: Space.xxs) {
                     Text(title).font(Typo.footnote.weight(.medium)).foregroundStyle(Theme.ink).lineLimit(2).truncationMode(.middle)
                         .fixedSize(horizontal: false, vertical: true)
                     if let detail { Text(detail).font(Typo.caption).foregroundStyle(Theme.ink2).fixedSize(horizontal: false, vertical: true) }
+                    // Below the words: a name and what it may do need the panel's whole width.
+                    HStack(spacing: Space.m) { Spacer(minLength: 0); buttons }.padding(.top, Space.xs)
                 }
-                Spacer(minLength: Space.xs)
-                buttons
             }
             .padding(.horizontal, Space.l).padding(.vertical, Space.m)
             .background(file.phase == .asking && file.isProgram ? Theme.needTint : Theme.fill)
@@ -157,9 +169,9 @@ struct BrowserFileBar: View {
             ActionPill(title: T("Cancel", table: "Browser"), action: close)
         case .saved(let url):
             ActionPill(title: T("Show in Finder", table: "Browser")) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
-            GhostButton(title: T("Close", table: "Browser"), symbol: "xmark", compact: true, action: close)
+            ActionPill(title: T("Close", table: "Browser"), action: close)
         case .failed:
-            GhostButton(title: T("Close", table: "Browser"), symbol: "xmark", compact: true, action: close)
+            ActionPill(title: T("Close", table: "Browser"), action: close)
         }
     }
 }

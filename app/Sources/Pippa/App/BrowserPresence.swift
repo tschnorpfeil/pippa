@@ -20,7 +20,7 @@ struct BrowserMoment: Equatable {
 
     var text: String {
         switch phase {
-        case .asking: return T("Pippa needs your answer in the chat", table: "Browser")
+        case .asking: return T("Pippa asks you in the chat", table: "Browser")
         case .thinking: return T("Pippa is using this page", table: "Browser")
         case .acting:
             return switch step {

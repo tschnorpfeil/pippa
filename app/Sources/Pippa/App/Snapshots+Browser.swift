@@ -68,7 +68,7 @@ extension Snapshots {
         var scene = SnapshotScene.chat(name, width: width, panel: .browser) {
             ChatModel.shared.showSample(Snapshots.sampleConversations(answering: answering), current: "c1", answering: answering)
         }
-        scene.settle = { await Snapshots.show(Snapshots.shopPage, then: then) }
+        scene.settle = { await show(shopPage, width: min(SidePanelModel.shared.width, SidePanelModel.limit(window: width)), then: then) }
         return scene
     }
     static func state(_ name: String, _ trouble: BrowserTrouble) -> SnapshotScene {
@@ -93,12 +93,12 @@ extension Snapshots {
 
     /// Loads the invented page into the conversation's tab at the panel's width and keeps a picture of it: an offscreen
     /// window cannot draw a web view.
-    static func show(_ page: String, then: @MainActor (WKBrowserSession, WKBrowserSession.Tab) async -> Void) async {
+    static func show(_ page: String, width: CGFloat, then: @MainActor (WKBrowserSession, WKBrowserSession.Tab) async -> Void) async {
         let browser = WKBrowserSession.shared
         browser.resolvesToPrivateAddress = { _ in false }
         browser.selectConversation("c1", autoRestore: false)
         let tab = browser.tab(for: "c1"), view = browser.materialize(tab)
-        view.frame = CGRect(x: 0, y: 0, width: SidePanelModel.shared.width, height: 640)
+        view.frame = CGRect(x: 0, y: 0, width: width, height: 640)
         tab.manualNavigation = true
         view.loadHTMLString(page, baseURL: URL(string: "https://camping-shop.example.org/zelte/nordwind-3"))
         for _ in 0..<80 where !browser.hasPage || browser.isLoading { try? await Task.sleep(for: .milliseconds(25)) }

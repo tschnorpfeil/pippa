@@ -43,7 +43,7 @@
 "Load it again to go on." = "Lade sie neu, um weiterzumachen.";
 
 /* What Pippa does in the page, and who has it */
-"Pippa needs your answer in the chat" = "Pippa braucht deine Antwort im Chat";
+"Pippa asks you in the chat" = "Pippa fragt dich im Chat";
 "Pippa is using this page" = "Pippa benutzt diese Seite";
 "Pippa opens %@" = "Pippa öffnet %@";
 "Pippa reads the page" = "Pippa liest die Seite";
@@ -58,7 +58,8 @@
 "Pippa scrolls" = "Pippa scrollt";
 "Pippa waits for the page" = "Pippa wartet auf die Seite";
 "Pippa goes back a page" = "Pippa geht eine Seite zurück";
-"You’re using the page, so Pippa waits" = "Du benutzt die Seite, also wartet Pippa";
+"Pippa waits for you" = "Pippa wartet auf dich";
+"Pippa waits while you use the page" = "Pippa wartet, während du die Seite benutzt";
 "Take Over" = "Übernehmen";
 "Continue" = "Weiter";
 "Stop" = "Stopp";
