@@ -33,7 +33,7 @@ extension SnapshotArea {
             .chat("mention-online", modes: [.light]) { show(); Snapshots.showRestrictedOnline(); typing("@") },
             .chat("mention-start") { show(nil); typing("@") },
             .chat("slash") { show(); typing("/") },
-            .chat("slash-narrow-640", width: 640, height: 460) { show(nil); typing("/sum") },
+            .chat("slash-narrow-640", width: 640, height: 460) { show(nil); typing(PippaSkill.prefersGerman ? "/zus" : "/sum") },
             .chat("along", panel: .details) {
                 show()
                 chat.draft = "Passt das zusammen?"
@@ -65,6 +65,17 @@ extension SnapshotArea {
             .chat("long-draft", modes: [.light]) {
                 show()
                 chat.draft = (1...30).map { "Zeile \($0): Bitte prüf diesen Absatz und sag mir, was fehlt." }.joined(separator: "\n")
+            },
+            // Opened from a search: the long answer stands at the found place, marked for a moment.
+            .chat("passage", modes: [.light]) {
+                var all = Snapshots.sampleConversations()
+                all[1].messages = (1...12).flatMap { number in
+                    [ChatMessage(role: .user, text: "Frage \(number)"),
+                     ChatMessage(role: .assistant, text: (1...6).map { "Absatz \($0) der Antwort \(number). Der Bescheid nennt eine Frist und einen Betrag, beide stehen auf der zweiten Seite." }.joined(separator: "\n\n") + (number == 5 ? "\n\nDie Kaution bekommst du nach sechs Monaten zurück." : ""))]
+                }
+                chat.showSample(all, current: "c1", answering: false)
+                sidebar.search = "kaution"
+                chat.open(all[1].id, at: 9, words: "kaution")
             },
             .chat("sidebar-search") { show(); sidebar.search = "15. november" },
             .chat("sidebar-nothing", modes: [.light]) { show(); sidebar.search = "Kreta" },

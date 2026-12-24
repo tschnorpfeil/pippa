@@ -322,7 +322,8 @@ PIPPA_PI_CLI=<pi>/dist/bundle/cli.js node --experimental-strip-types --test runt
 node --test runtime/pippa-auth/*.test.mjs                               # Provider/login bridge, turn preparation with the bundled Pi (no network)
 node --experimental-strip-types --test runtime/pippa-local-server/test/autostart.test.mjs   # terminal autostart, fake server
 scripts/check-downloads.sh                                              # downloader fixtures; build PippaChecks first
-app/.build/debug/Pippa --check-approvals                                # questions, conversation files and the side panel, no window on screen
+app/.build/debug/Pippa --check-approvals                                # questions, conversation files, the side panel and the keyboard, no window on screen
+PIPPA_KEYBOARD_CHECKS=1 app/.build/debug/Pippa --check-approvals        # only ⌘K, @, /, what may leave the Mac, deleting with Undo
 app/.build/debug/Pippa --snapshot <folder>                              # sample windows as PNGs, no system glass
 PIPPA_SNAPSHOT_LIVE=1 app/.build/debug/Pippa --snapshot <folder>        # the same, drawn by the window server with Liquid Glass
 PIPPA_SNAPSHOT_ONLY=answers,panel app/.build/debug/Pippa --snapshot <folder>  # only these areas, or scenes whose name starts like this
@@ -541,7 +542,7 @@ defaults domain, so back up that preferences file first.
 
 | What | Where |
 |---|---|
-| Conversations (`conversations/`), Pi sessions (`pi-sessions/`), Pi's working folder (`pi-work/`), `memory.md`, `Backups/`, web settings (`pi-web/`), `journal.sqlite`, oMLX and its model (`omlx/`), the Python runtime (`mlx-runtime/`), `settings.json` | `~/Library/Application Support/Pippa/` |
+| Conversations (`conversations/`), deleted ones while Undo works, then in the Trash (`deleted-conversations/`), Pi sessions (`pi-sessions/`), Pi's working folder (`pi-work/`), `memory.md`, `Backups/`, web settings (`pi-web/`), `journal.sqlite`, oMLX and its model (`omlx/`), the Python runtime (`mlx-runtime/`), `settings.json` | `~/Library/Application Support/Pippa/` |
 | Tool results (`Results/`), read mails and their attachments (`Inbox/`), `pippa.lock` | `~/Library/Caches/Pippa/` |
 | Preferences | `~/Library/Preferences/io.github.tschnorpfeil.pippa.plist` |
 | Log `pippa.log` (version and events, no file contents; `PIPPA_LOG_DIR` overrides) | `~/Library/Logs/Pippa/` |

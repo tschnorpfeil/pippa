@@ -254,11 +254,15 @@ private struct SelectionBar: View {
             Text(T("%lld selected", table: "Composer", model.selection.count)).font(Typo.footnote.weight(.medium)).foregroundStyle(Theme.ink)
                 .monospacedDigit().lineLimit(1)
             Spacer(minLength: Space.xs)
-            Menu(T("Export", table: "Composer")) {
+            Menu {
                 Button(T("Export as PDF…", table: "Composer")) { export(.pdf) }
                 Button(T("Export as Markdown…", table: "Composer")) { export(.markdown) }
+            } label: {
+                Image(systemName: "square.and.arrow.up").font(Typo.footnote.weight(.medium)).foregroundStyle(Theme.ink2)
+                    .frame(width: 26, height: 26).contentShape(Rectangle())
             }
-            .menuStyle(.button).buttonStyle(.plain).font(Typo.footnote.weight(.medium)).foregroundStyle(Theme.ink2).fixedSize()
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .help(T("Export", table: "Composer")).accessibilityLabel(T("Export", table: "Composer"))
             ActionPill(title: T("Delete", table: "App"), action: delete)
         }
         .modifier(SidebarBar())
