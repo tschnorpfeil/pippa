@@ -102,7 +102,7 @@ extension PippaMCPBrowserTool {
 
     /// The one sentence before the yes.
     static func whatTheAIReads(_ entries: [(label: String, isKept: Bool)]) -> String {
-        func names(_ isKept: Bool) -> String { entries.filter { $0.isKept == isKept }.map { "“\($0.label)”" }.joined(separator: ", ") }
+        func names(_ isKept: Bool) -> String { entries.filter { $0.isKept == isKept }.map { L("“%@”", table: "Vault", $0.label) }.joined(separator: ", ") }
         if entries.allSatisfy(\.isKept) { return L("The AI never reads the complete number, only what the website shows of it, such as the last digits.", table: "Vault") }
         if !entries.contains(where: \.isKept) { return L("Once the website shows it, the AI may read it.", table: "Vault") }
         return L("The AI never reads %@ in full. It may read %@ once the website shows it.", table: "Vault", names(true), names(false))

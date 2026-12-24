@@ -81,8 +81,8 @@ extension SnapshotArea {
             card("card-open", [address]),
             card("card-long", host: long, [iban]),
             .chat("vault-offer", height: 560) {
-                var refused = ChatMessage(role: .assistant, text: german ? "Deine IBAN merke ich mir nicht in meinen Notizen. Im Tresor ist sie gut aufgehoben."
-                                          : "I don’t keep your IBAN in my notes. It’s safe in the Vault.")
+                var refused = ChatMessage(role: .assistant, text: german ? "Deine IBAN merke ich mir nicht in meinen Notizen. Dafür gibt es den Tresor."
+                                          : "I don’t keep your IBAN in my notes. The Vault is the place for it.")
                 refused.vaultOffer = VaultKind.iban.rawValue
                 refused.duration = 4
                 ChatModel.shared.showSample([Conversation(id: "offer", title: "IBAN", updated: Date(), messages: [

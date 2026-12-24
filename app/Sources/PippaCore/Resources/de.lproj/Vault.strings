@@ -10,8 +10,8 @@
 "May Pippa fill this in?" = "Darf Pippa das einsetzen?";
 "On %@: %@" = "Auf %@: %@";
 "The AI never reads the complete number, only what the website shows of it, such as the last digits." = "Die KI liest nie die ganze Nummer, nur was die Website davon zeigt, etwa die letzten Ziffern.";
-"Once the website shows it, the AI may read it." = "Sobald die Website es anzeigt, kann die KI es lesen.";
-"The AI never reads %@ in full. It may read %@ once the website shows it." = "Die KI liest %@ nie ganz. %@ kann sie lesen, sobald die Website es anzeigt.";
+"Once the website shows it, the AI may read it." = "Sobald die Website das anzeigt, kann die KI es lesen.";
+"The AI never reads %@ in full. It may read %@ once the website shows it." = "Die KI liest %@ nie ganz. %@ kann sie lesen, sobald die Website das anzeigt.";
 "fill in “%@” from your Vault" = "„%@“ aus deinem Tresor einzusetzen";
 "Nothing filled in: the Vault stayed locked." = "Nichts eingesetzt: Der Tresor blieb gesperrt.";
 "The Vault needs a password for your Mac. You can set one in System Settings." = "Der Tresor braucht ein Passwort für deinen Mac. Du kannst es in den Systemeinstellungen festlegen.";
@@ -45,3 +45,4 @@
 "There’s a typo in this IBAN: its check digits don’t match." = "In dieser IBAN steckt ein Tippfehler: Die Prüfziffern passen nicht.";
 "This entry is no longer there." = "Diesen Eintrag gibt es nicht mehr.";
 "The Keychain didn’t answer. Please try again." = "Der Schlüsselbund hat nicht geantwortet. Bitte versuch es noch einmal.";
+"“%@”" = "„%@“";

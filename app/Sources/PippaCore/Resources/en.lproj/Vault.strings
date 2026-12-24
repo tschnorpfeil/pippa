@@ -45,3 +45,4 @@
 "There’s a typo in this IBAN: its check digits don’t match." = "There’s a typo in this IBAN: its check digits don’t match.";
 "This entry is no longer there." = "This entry is no longer there.";
 "The Keychain didn’t answer. Please try again." = "The Keychain didn’t answer. Please try again.";
+"“%@”" = "“%@”";

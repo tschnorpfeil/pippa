@@ -81,12 +81,18 @@ A few more things she can do when you ask:
   or choice, asks once for a whole form with every value on the card, reads long pages to the end, and leaves sign-ins,
   passwords and codes to you. One yes can allow plain clicks on a site for the answer. You see what she does, and you can
   take over the page at any time.
+- **Filling in private details.** Keep your IBAN, address or customer number in **Settings → Vault** and say “Fill in my IBAN on
+  this page”. A card shows which entry goes into which field on which website. After your yes and Touch ID, or your password,
+  Pippa types it. The AI knows only the entry's name; it never reads a complete IBAN, card or ID number, but it can read what the
+  website shows afterwards, such as your address or the last four digits. More in
+  [Privacy and permissions](privacy-and-permissions.md#the-vault).
 - **Your own page.** The browser panel also works without a question: search in a page, change its size, show only its
   text, save a file, or ask Pippa about it.
 - **The app in front.** Ask about what's open and she reads it; for apps that can't hand over their content, she reads
   the text its window hands to macOS Accessibility, read only, after you allow it.
 - **Remembering.** Tell her a fact about yourself, such as your doctor's name, and she keeps it for later
-  conversations. Ask her to forget it, and it's gone. She never keeps account, card or ID numbers or passwords.
+  conversations. Ask her to forget it, and it's gone. She never keeps account, card or ID numbers
+  or passwords among these facts; for a number she offers the Vault.
 
 ## Good to know
 

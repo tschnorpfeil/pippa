@@ -224,9 +224,38 @@ given. Check results, especially for actions you didn't expect.
 - **PDF passwords stay out of the AI.** When a PDF is locked, Pippa asks for its password in a field of her own. It
   goes straight to macOS to open the file: never to the AI, the conversation or a log. Pippa keeps it in memory until
   she quits. If you tick **Remember in Keychain**, it is saved in your macOS Keychain on this Mac and also tried on
-  other locked PDFs; remove it in Settings → Permissions. The text of the opened PDF is handled like any other
+  other locked PDFs; remove it in Settings → Vault. The text of the opened PDF is handled like any other
   document's, so with an online AI it can go to that service. A PDF Pippa makes from a locked one has no password.
 - **Your originals stay unchanged** when she makes a PDF from your photos or scans. The result is a new file.
+
+## The Vault
+
+In **Settings → Vault** you can keep private details, such as your IBAN, a card number, your address or a customer number.
+Pippa fills them into a field of a website when you ask her to.
+
+- **Where they are.** In your macOS Keychain on this Mac, not in iCloud. Showing, changing and filling in an entry needs
+  Touch ID or your Mac's password. While Pippa answers, macOS asks once per answer.
+- **What the AI gets.** The names of your entries, together with a page that has fields. It never gets the entry itself for
+  filling it in: it writes the name, and the app types the rest. Choose names that give nothing away. A name with a long
+  number in it is refused.
+- **What you see first.** One card shows the entry's name, its last four characters or first letters, the website and the field.
+  Nothing is typed before you say yes. Each yes counts once.
+- **When she refuses.** The field changed, moved out of sight or was covered while you read the card; the form sends to
+  another website; it is a search field. Entries of the Vault go into no address, search, file, mail or other tool.
+- **Numbers no AI reads in full.** IBANs, card, insurance, ID, passport and tax numbers, and every phone number, email address,
+  customer number or other entry with nine or more letters and digits, one of them a digit. Before anything goes to an AI, the
+  one on this Mac included, Pippa replaces such a number with its name. That covers web pages, files, mails, results of her
+  tools, earlier turns and your own question. It works with spaces, dashes, other groups or invisible characters in between.
+  Her log and the short lines in her record of actions are treated the same way. If the Keychain does not answer, longer texts with
+  numbers are held back.
+- **What an AI may read.** Names, addresses, birthdays and short entries, as soon as a website or file shows them. Parts of a
+  long number, too, such as the last four digits many websites show. The card says which of the two applies.
+- **What this can't do.** Pippa finds a number as text. She doesn't find it in a picture that an AI looks at, spelled out in
+  words, backwards, or with other digits mixed in. A command the AI runs could rewrite a file that way. And the website gets the
+  complete entry: what it does with it is up to the website. The conversation on your Mac keeps what you typed yourself, and
+  the copies for Undo stay as your files were.
+- **Online AI without Mac access.** It learns no names of entries and can't have anything filled in. Complete numbers are taken
+  out of what goes to it as well.
 
 ## The start page
 
@@ -254,6 +283,7 @@ given. Check results, especially for actions you didn't expect.
 
 - **Facts you can check.** She keeps the facts you tell her about yourself in `memory.md` in her folder; ask her to
   forget one, or edit the file. She keeps at most 30, and refuses account, card, ID, tax and phone numbers and passwords.
+  For a number she offers to open the [Vault](#the-vault) instead.
   Only the AI on this Mac uses them; an online AI gets them only with **Mac access**.
 - **Stored on your Mac.** Facts, conversations and task records are stored on your Mac.
 - **A log without contents.** The log in `~/Library/Logs/Pippa` records the version and events (such as AI error classes and HTTP status codes), never file or conversation contents.
