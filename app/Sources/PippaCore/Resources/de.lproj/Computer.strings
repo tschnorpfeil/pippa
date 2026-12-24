@@ -91,4 +91,11 @@
 "This is in a dialog and may complete it." = "Das steht in einem Dialog und kann ihn abschließen.";
 "Return can send or confirm something here." = "Die Eingabetaste kann hier etwas senden oder bestätigen.";
 "This replaces text that is already there." = "Das ersetzt Text, der schon dasteht.";
-"If you allow it for this answer, Pippa fills in fields, selects rows, switches tabs and scrolls in %@ without asking. Buttons and choices still ask." = "Wenn du es für diese Antwort erlaubst, füllt Pippa in %@ Felder aus, wählt Zeilen aus, wechselt Tabs und scrollt ohne Nachfrage. Bei Knöpfen und Auswahlmenüs fragt sie weiter.";
+"If you allow it for this answer, Pippa fills in fields, selects rows, switches tabs and scrolls in %@ without asking. Buttons, choices and dialogs still ask." = "Wenn du es für diese Antwort erlaubst, füllt Pippa in %@ Felder aus, wählt Zeilen aus, wechselt Tabs und scrollt ohne Nachfrage. Bei Knöpfen, Auswahlmenüs und in Dialogen fragt sie weiter.";
+"%@ isn’t answering right now. Please check it, then ask again." = "%@ reagiert gerade nicht. Sieh bitte nach und frag dann noch einmal.";
+"Filled in" = "Ausgefüllt";
+"Selected" = "Ausgewählt";
+"Not shown" = "Nicht gezeigt";
+"%lld more" = "%lld weitere";
+"what Pippa couldn’t read" = "was Pippa nicht lesen konnte";
+"and %lld more characters" = "und %lld weitere Zeichen";

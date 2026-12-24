@@ -146,7 +146,7 @@ public struct PippaMCPAppUseTool: Sendable {
             session.forget()
             await stage?.show(AppUseMoment(phase: .done, app: app))
             switch error {
-            case AppUseError.locked, AppUseError.noAccess: return failed(error, "", app)
+            case AppUseError.locked, AppUseError.noAccess, AppUseError.notAnswering: return failed(error, "", app)
             case AppUseError.noWindow: return Self.notDone("not_found", tell: L("%@ has no open window. Please open what you want to work on.", table: "Computer", title))
             default: return Self.notDone("failed", tell: L("Pippa couldn’t look at %@ just now. Please try again.", table: "Computer", title))
             }
@@ -200,7 +200,7 @@ public struct PippaMCPAppUseTool: Sendable {
             if session.grant(app) != .steps || !first.reasons.isEmpty {
                 moment.phase = .asking
                 await stage.show(moment)
-                let card = Self.stepCard(step, on: element, path: path, window: view.title, app: title, reasons: first.reasons, standing: context.turn != nil && first.reasons.isEmpty)
+                let card = Self.stepCard(step, on: element, path: path, window: view.title, app: title, inside: first.inside, reasons: first.reasons, standing: context.turn != nil && first.reasons.isEmpty)
                 let answer = await ask(card)
                 moment.phase = .done
                 switch answer {
@@ -285,8 +285,9 @@ public struct PippaMCPAppUseTool: Sendable {
         }
     }
 
-    /// What a check found: the element as it is now, the menu item, and why the step asks.
-    private struct Checked { var element: AppElement; var menu: AppMenuItem?; var reasons: Set<AppUseRules.Reason> }
+    /// What a check found: the element as it is now, the menu item, what a step that completes a dialog takes along, and why
+    /// the step asks.
+    private struct Checked { var element: AppElement; var menu: AppMenuItem?; var inside: DialogContent?; var reasons: Set<AppUseRules.Reason> }
 
     /// App, window and element are the ones that were seen, and the menu item exists. `after`: the check before the card;
     /// then the menu item is the very same one under its whole path. The reasons to ask come from what is compared here alone,
@@ -306,8 +307,16 @@ public struct PippaMCPAppUseTool: Sendable {
                 guard menu?.enabled == true else { throw Unavailable() }
             }
         }
+        var inside: DialogContent?
+        if AppUseRules.completes(step, on: now) {
+            // The person may have typed or selected something since the look, and after the yes it has to be what the card said.
+            let view = try await apps.look(at: seen.view.app)
+            guard view.window == seen.view.window, view.front == seen.view.front else { throw AppUseError.stale }
+            inside = DialogContent(view)
+            if let first, first.inside != inside { throw AppUseError.stale }
+        }
         let reasons = AppUseRules.reasons(step, on: now, menu: menu, asked: asked)
-        return Checked(element: now, menu: menu, reasons: reasons)
+        return Checked(element: now, menu: menu, inside: inside, reasons: reasons)
     }
 
     /// The element or menu item is greyed out.
@@ -324,10 +333,10 @@ public struct PippaMCPAppUseTool: Sendable {
                         _ stage: any AppUseStaging) async -> (PippaMCPToolResult, unclear: Bool) {
         let before = seen.view, element = seen.element
         func isSame(_ after: AppWindowView) -> Bool { after.items == before.items && after.window == before.window }
-        var after: AppWindowView?
+        var after: AppWindowView?, hangs = false
         for wait in host.appUseWaits {
             try? await Task.sleep(for: wait)
-            after = try? await apps.look(at: before.app)
+            do { after = try await apps.look(at: before.app); hangs = false } catch { after = nil; hangs = error as? AppUseError == .notAnswering }
             if let after, !isSame(after) { break }
         }
         let now = after?.elements.first { $0.handle == element.handle }
@@ -339,6 +348,7 @@ public struct PippaMCPAppUseTool: Sendable {
         case .unknown: true
         }
         if case .confirmed(false) = answer, after == nil { unclear = true }
+        if hangs { unclear = true }
         var done = moment
         done.phase = .done
         done.frame = now?.frame ?? (element.handle == AppUseSession.menuBar ? moment.frame : nil)
@@ -373,6 +383,8 @@ public struct PippaMCPAppUseTool: Sendable {
             session.forget()
             return Self.notDone("not_found", tell: L("%@ is no longer open.", table: "Computer", app))
         case AppUseError.noAccess: return noAccess(app)
+        case AppUseError.notAnswering:
+            return Self.notDone("failed", tell: L("%@ isn’t answering right now. Please check it, then ask again.", table: "Computer", app))
         case AppUseError.locked:
             return Self.notDone("unavailable", tell: L("Your Mac is locked, so you couldn’t see what Pippa does in %@. Unlock it and ask again.", table: "Computer", app))
         case AppUseError.noSuchItem(let options):

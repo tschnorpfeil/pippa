@@ -28,6 +28,8 @@ public final class DemoAppOperator: AppOperating, @unchecked Sendable {
     private var beforeStep: (@Sendable (DemoAppOperator) -> Void)?
     private var afterStep: (@Sendable (DemoAppOperator, AppStep, Int) -> Void)?
     private var windowID = 1
+    private var covered = false
+    private var hangs = false
 
     public static let numbers = AppUseApp(name: "Numbers", bundleID: "com.apple.iWork.Numbers", pid: 4242)
 
@@ -50,6 +52,10 @@ public final class DemoAppOperator: AppOperating, @unchecked Sendable {
         lock.withLock { self.root = root; if let window { windowID = window } }
     }
     public func quit() { lock.withLock { dead = true } }
+    /// The app opens another window in front of the one that was seen. As in macOS the keyboard stays with the old one.
+    public func cover(_ on: Bool = true) { lock.withLock { covered = on } }
+    /// The app no longer answers.
+    public func hang(_ on: Bool = true) { lock.withLock { hangs = on } }
     public func setAccess(_ access: IntegrationAccess) { lock.withLock { granted = access } }
     /// Runs when a step has passed its last question and before it is checked again.
     public func onRecheck(_ body: (@Sendable (DemoAppOperator) -> Void)?) { lock.withLock { beforeStep = body } }
@@ -78,14 +84,18 @@ public final class DemoAppOperator: AppOperating, @unchecked Sendable {
         try lock.withLock {
             guard granted == .granted else { throw AppUseError.noAccess }
             guard !dead else { throw AppUseError.notOpen }
+            guard !hangs else { throw AppUseError.notAnswering }
             return view(app)
         }
     }
 
+    private var takesCommands: Bool { AppUseMenu.goes(to: windowID, focused: windowID, main: covered ? windowID + 1 : windowID) }
+
     private func view(_ app: AppUseApp) -> AppWindowView {
         let result = AppUseWalk.collect(root, facts: \.fact, children: \.children, handle: { AppHandle($0.id) })
-        return AppWindowView(app: app, window: AppHandle("window \(windowID)"), title: AppUseText.line(root.fact.name), items: result.items,
-                             menus: menus.keys.filter { !$0.contains(">") }.sorted(), clipped: result.clipped)
+        let sheet = root.children.first { $0.fact.role == "AXSheet" }.map { "sheet \($0.id)" } ?? "window \(windowID)"
+        return AppWindowView(app: app, window: AppHandle("window \(windowID)"), front: AppHandle(sheet), title: AppUseText.line(root.fact.name), items: result.items,
+                             menus: takesCommands ? menus.keys.filter { !$0.contains(">") }.sorted() : [], clipped: result.clipped)
     }
 
     public func recheck(_ element: AppElement, in view: AppWindowView) async throws -> AppElement {
@@ -93,9 +103,13 @@ public final class DemoAppOperator: AppOperating, @unchecked Sendable {
         return try lock.withLock {
             guard granted == .granted else { throw AppUseError.noAccess }
             guard !dead, apps.contains(view.app) else { throw AppUseError.notOpen }
+            guard !hangs else { throw AppUseError.notAnswering }
             let now = self.view(view.app)
             guard now.window == view.window, now.title == view.title else { throw AppUseError.stale }
-            if element.handle == AppUseSession.menuBar { return element }
+            if element.handle == AppUseSession.menuBar {
+                guard takesCommands, now.front == view.front else { throw AppUseError.stale }
+                return element
+            }
             guard let found = now.elements.first(where: { $0.handle == element.handle }) else { throw AppUseError.stale }
             return found
         }
@@ -122,6 +136,7 @@ public final class DemoAppOperator: AppOperating, @unchecked Sendable {
         let id = element.handle.base.base as? Int ?? 0
         if let menu, try await !menuItem(menu.path, exact: true, in: view.app).isSame(menu) { throw AppUseError.stale }
         lock.withLock { beforeAction }?(self)
+        if menu != nil, lock.withLock({ !takesCommands || self.view(view.app).front != view.front }) { throw AppUseError.stale }
         guard go() else { throw AppUseError.interrupted }
         if case .pick(let path) = step, let options = lock.withLock({ options[id] }), AppUseMenu.exact(path.last ?? "", in: options) == nil { throw AppUseError.noSuchItem(options) }
         let verified: Bool? = lock.withLock {

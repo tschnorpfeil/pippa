@@ -29,4 +29,11 @@ enum AppUseMenu {
         let near = options.filter { key($0).hasPrefix(wanted) }
         return near.count == 1 ? near[0] : nil
     }
+
+    /// A menu command goes to the window with the keyboard or to the main one. An app in the background may name two
+    /// different ones: a window it opens itself becomes the main one, and the keyboard stays with the old one. Only where
+    /// every window it names is the one that was seen does the card say where the command goes.
+    static func goes<Window: Equatable>(to seen: Window, focused: Window?, main: Window?) -> Bool {
+        [focused, main].allSatisfy { $0 == nil || $0 == seen }
+    }
 }

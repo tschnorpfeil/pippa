@@ -166,13 +166,24 @@ enum AppUseUIChecks {
         let waiting = overlay.moment != nil && overlay.paused
         overlay.proceed()
         let looks = await look.value
+        check(during && same && away && quiet && waiting && looks == .go, "the line stands while she uses the app, goes with another tool, and a pause outlives it")
         overlay.show(AppUseMoment(phase: .done, app: app))
         chat.apply(.textDelta("Ich"), in: "s")
-        let working = overlay.moment != nil
-        overlay.personUsesApp()
-        chat.apply(.textDelta(" schreibe"), in: "s")
-        check(during && same && away && quiet && waiting && looks == .go && working && overlay.moment == nil && overlay.paused,
-              "the line stands while she uses the app, goes with another tool or when she writes instead of waiting, and a pause outlives it")
+        check(overlay.moment == nil, "the line goes as soon as she writes")
+
+        // Esc is hers only in the app she uses, and only while the line stands there. Elsewhere it belongs to that app.
+        var ended: [Bool] = []
+        for (front, phase) in [(app.pid + 1, .acting), (app.pid, .acting), (app.pid, nil)] as [(pid_t, AppUseMoment.Phase?)] {
+            overlay.end()
+            overlay.frontmost = { front }
+            overlay.show(AppUseMoment(phase: phase ?? .done, app: app))
+            if phase == nil { overlay.rest() }
+            _ = await overlay.admit(app, answered: true)
+            overlay.observed(escape: true, key: true)
+            ended.append(gate.standing == .stopped)
+        }
+        overlay.frontmost = { NSWorkspace.shared.frontmostApplication?.processIdentifier }
+        check(ended == [false, true, false], "Esc stops her only in the app she uses, and only while the line says so (\(ended))")
         overlay.end()
 
         // Replacing an answer with steps in other apps: said before, for an edit and for Ask Again.

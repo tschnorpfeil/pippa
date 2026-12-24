@@ -38,7 +38,8 @@ extension AppUseRules {
     }
 
     /// On top of the apps whose text Pippa never reads either (`SelectionRules.blocked`: passwords, commands, other computers).
-    /// Lower case. An entry that ends in a dot stands for everything below it.
+    /// Lower case. An entry stands for itself and everything below it ("com.rambox", "com.rambox.helper"), one that ends in *
+    /// for every identifier that begins like it.
     static let blocked: [(Block, [String])] = [
         // The Mac itself: settings, disks, processes, installing, moving in, cleaning up.
         (.settings, ["com.apple.systempreferences", "com.apple.systemsettings", "com.apple.installer", "com.apple.diskutility", "com.apple.migrateassistant",
@@ -53,13 +54,22 @@ extension AppUseRules {
                   "dev.aerolite.applite"]),
         (.finder, ["com.apple.finder"]),
         // A message there would go out past the card of `mail_send`, which shows recipients and text. Before the browsers: Thunderbird.
-        (.messages, ["com.apple.mail", "com.microsoft.outlook", "com.readdle.", "it.bloop.", "org.mozilla.thunderbird", "org.mozilla.betterbird", "com.mimestream.", "com.freron.mailmate",
-                     "com.canarymail.", "io.canarymail.", "com.postbox-inc.", "com.superhuman.", "ch.protonmail.", "com.apple.mobilesms", "com.apple.facetime", "com.apple.mobilephone",
-                     "net.whatsapp.", "org.whispersystems.", "ru.keepcoder.telegram", "org.telegram.", "com.tdesktop.telegram", "com.tinyspeck.", "com.microsoft.teams", "com.microsoft.teams2",
-                     "com.hnc.discord", "com.hnc.discord.", "com.facebook.", "com.viber.", "com.skype.", "us.zoom.", "com.cisco.webex", "cisco-systems.spark", "ch.threema.", "com.wire", "com.wearezeta.",
-                     "im.riot.", "io.element.", "chat.rocket", "com.mattermost.", "mattermost.", "com.automattic.beeper.", "com.tencent.xinwechat", "jp.naver.line.mac"]),
-        (.browser, ["com.apple.safari", "com.apple.safaritechnologypreview", "com.apple.safari.", "com.google.chrome", "com.google.chrome.", "org.mozilla.",
-                    "com.microsoft.edgemac", "com.microsoft.edgemac.", "com.brave.browser", "com.brave.browser.", "company.thebrowser.", "com.operasoftware.",
+        // Most identifiers are the ones Homebrew's casks name. Mail first, then messages and calls, then apps that show several of them.
+        (.messages, ["com.apple.mail", "com.microsoft.outlook*", "com.readdle.smartemail*", "com.readdle.spark*", "it.bloop.", "org.mozilla.thunderbird*", "org.mozilla.betterbird*", "com.mimestream.", "com.freron.",
+                     "com.canarymail.", "io.canarymail.", "com.postbox-inc.", "com.superhuman.", "ch.protonmail.", "com.protonmail.", "de.tutao.", "com.hey.", "notion.mail.", "com.mailspring.", "com.mailplaneapp.",
+                     "com.zive.kiwi", "com.electron.shortwave", "io.polymail.", "com.missiveapp.", "com.frontapp.", "com.tencent.foxmail", "com.netease.macmail", "com.emclient.",
+                     "com.apple.mobilesms", "com.apple.facetime", "com.apple.mobilephone", "net.whatsapp.", "org.whispersystems.", "ru.keepcoder.telegram", "org.telegram.", "com.tdesktop.", "one.ayugram.",
+                     "com.tinyspeck.", "com.microsoft.teams*", "com.hnc.", "com.discord.", "dev.vencord.", "app.legcord.", "com.electron.guilded", "com.facebook.", "com.sindresorhus.caprine", "com.viber.", "com.skype.",
+                     "us.zoom.", "com.cisco.webex*", "com.webex.", "cisco-systems.spark", "com.ringcentral.", "com.amazon.amazon-chime", "com.electron.dialpad", "com.electron.8x8*", "ca.illusive.openphone",
+                     "ch.threema.", "threema-consumer-web", "com.wearezeta.", "im.riot.", "io.element.", "chat.rocket", "com.mattermost.", "mattermost.", "org.zulip.", "com.loki-project.", "chat.simplex.", "chat.delta.",
+                     "keybase.", "com.nheko.", "io.github.nheko-reborn.", "com.adiumx.", "com.codeux.", "net.limechat.", "org.squidowl.", "com.cancelfm.", "cx.ring", "org.jitsi.", "com.belledonnecommunications.",
+                     "com.linphone.", "net.sourceforge.mumble.", "com.teamspeak.", "com.twistapp.", "com.electron.chatwork", "loop.desktop", "ru.loop.", "com.tencent.xinwechat", "com.tencent.qq", "com.tencent.wework*",
+                     "com.tencent.meeting", "com.alibaba.dingtalk*", "com.electron.lark", "com.larksuite.", "com.bytedance.lark", "jp.naver.line.", "com.kakao.kakaotalk*", "com.vng.zalo", "com.atebits.", "maccatalyst.com.atebits.",
+                     "com.burbn.", "com.toyopagroup.",
+                     "com.automattic.beeper", "com.kishanbagaria.jack", "com.meetfranz.", "com.electron.franz", "com.electron.ferdi*", "com.ferdium.", "org.ferdium.", "com.rambox", "com.saenzramiro.rambox", "com.grupovrs.ramboxce",
+                     "com.rdbrck.shift", "com.bookry.", "io.wavebox.", "com.webcatalog.singlebox*", "com.eatbiscuit.", "com.eatbiscult."]),
+        (.browser, ["com.apple.safari", "com.apple.safaritechnologypreview", "com.google.chrome", "org.mozilla.",
+                    "com.microsoft.edgemac", "com.brave.browser", "company.thebrowser.", "com.operasoftware.",
                     "com.vivaldi.", "org.chromium.", "com.duckduckgo.", "app.zen-browser.", "com.kagi.", "org.torproject.", "ai.perplexity.", "com.openai.atlas"]),
     ]
 
@@ -67,8 +77,12 @@ extension AppUseRules {
     public static func block(_ app: AppUseApp) -> Block? {
         if app.pid == getpid() { return .pippa }
         let id = app.bundleID.lowercased()
-        for (block, entries) in blocked where entries.contains(where: { $0.hasSuffix(".") ? id.hasPrefix($0) : id == $0 }) { return block }
+        for (block, entries) in blocked where entries.contains(where: { stands($0, for: id) }) { return block }
         return SelectionRules.block(bundleID: id).map(Block.init) ?? app.declares
+    }
+
+    private static func stands(_ entry: String, for id: String) -> Bool {
+        entry.hasSuffix("*") ? id.hasPrefix(entry.dropLast()) : id == entry || id.hasPrefix(entry.hasSuffix(".") ? entry : entry + ".")
     }
 
     /// What an app no list knows says about itself. `path`: where it lies.

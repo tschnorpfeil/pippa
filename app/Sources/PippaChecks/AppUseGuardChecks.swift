@@ -79,6 +79,108 @@ func runAppUseGuardChecks() async {
         return w.stepCards.count == 1 && (w.stepCards[0].title + w.stepCards[0].message).contains("anna@example.org") && !w.stepCards[0].message.contains(Reason.dialog.sentence!)
             && w.app.steps == ["set 42=12", "set 41=anna@example.org"]
     }
+    await checkAsync("App use guard: only a link to a web page can be pressed, its card shows the real host, and any other link is listed without a ref and called what it is") {
+        func link(_ id: Int, _ name: String, _ url: String?) -> Node { Node(id, AppNode(role: "AXLink", name: name, actions: ["AXPress"], url: url.flatMap(URL.init(string:)))) }
+        let others = ["shortcuts://run-shortcut?name=Haustür", "facetime:anna@example.org", "mailto:anna@example.org", "tel:+4917012345", "file:///Applications/Notes.app", "javascript:alert(1)", "about:blank", "data:text/html,x",
+                      "x-apple.systempreferences:com.apple.preference", "https:", "http:/seite", nil]
+        let w = World(DemoAppOperator(root: World.window(others.enumerated().map { link(40 + $0.offset, "Verweis \($0.offset)", $0.element) })))
+        let r = await w.see()
+        for index in others.indices {
+            guard let line = r.elements.first(where: { $0.contains("“Verweis \(index)”") }), line.hasPrefix("- link"), line.contains("no web page") else { print("  offered: \(others[index] ?? "no address") \(r.elements)"); return false }
+        }
+        let long = String(repeating: "apple.com.", count: 11) + "example.org"
+        for (url, host) in [("https://apple.com@example.org/x", "example.org"), ("HTTP://Example.org", "example.org"), ("https://\(long)/", long), ("https://аррӏе.com/", "xn--80ak6aa92e.com")] {
+            let w = World(DemoAppOperator(root: World.window([link(40, "apple.com", url)]))), r = await w.see()
+            await w.act("press", r.ref("link “apple.com”"))
+            guard w.stepCards.count == 1, w.stepCards[0].message.contains("“\(host)”"), w.stepCards[0].message.contains(Reason.link.sentence!), w.app.steps == ["press 40"] else { print("  \(url): \(w.stepCards) \(r.elements)"); return false }
+        }
+        // The address behind it changed while the card was open.
+        let late = World(DemoAppOperator(root: World.window([link(40, "Mehr", "https://example.org")])), answer: { _ in .once }), l = await late.see()
+        let count = LockedBox(0)
+        late.app.onRecheck { app in count.mutate { $0 += 1 }; if count.value == 2 { app.change(40) { $0.fact.url = URL(string: "shortcuts://run-shortcut?name=x") } } }
+        return await late.act("press", l.ref("“Mehr”")).status == "stale_ref" && late.app.steps.isEmpty
+    }
+    await checkAsync("App use guard: selecting in a dialog asks too, and does not outside of one") {
+        func table(_ id: Int, _ name: String) -> Node { Node(id, AppNode(role: "AXTable", name: "Kontakte"), [Node(id + 1, AppNode(role: "AXRow", settable: ["AXSelected"], index: 0), [World.text(id + 2, name)])]) }
+        let w = World(DemoAppOperator(root: World.window([table(60, "Entwurf")]))), r = await w.see()
+        await w.act("press", r.ref("row “Entwurf”"))
+        guard w.stepCards.isEmpty, w.app.steps.count == 1 else { return false }
+        w.app.replace(World.window([Node(40, AppNode(role: "AXSheet"), [table(70, "Anna Beispiel")]), table(60, "Entwurf")]))
+        await w.act("press", (await w.see()).ref("row “Anna Beispiel”"))
+        return w.stepCards.count == 1 && w.stepCards[0].title.contains("Anna Beispiel") && w.stepCards[0].standing == nil && !w.stepCards[0].message.contains(Reason.dialog.sentence!) && w.app.steps.count == 2
+    }
+    await checkAsync("App use guard: the card of a button in a dialog shows what is filled in and selected there, in a few lines, with a count of the rest and nothing secret") {
+        func field(_ id: Int, _ name: String, _ value: String, subrole: String? = nil) -> Node { Node(id, AppNode(role: "AXTextField", subrole: subrole, name: name, value: value, settable: ["AXValue", "AXFocused"])) }
+        func row(_ index: Int, _ name: String, _ on: Bool) -> Node { Node(60 + index * 2, AppNode(role: "AXRow", selected: on, settable: ["AXSelected"], index: index), [World.text(61 + index * 2, name)]) }
+        func root(_ fields: [Node], _ rows: [Node] = []) -> Node { World.window([field(3, "Draußen", "nicht im Dialog"), Node(40, AppNode(role: "AXSheet"), fields + [Node(59, AppNode(role: "AXTable", name: "Kontakte"), rows), World.button(41, "Senden")])]) }
+        func card(_ root: Node, _ kind: String = "press", _ ref: String = "“Senden”", _ text: String? = nil) async -> (AppUseCard?, World) {
+            let w = World(DemoAppOperator(root: root), answer: { _ in .once }), r = await w.see()
+            await w.act(kind, r.ref(ref), text)
+            return (w.stepCards.first, w)
+        }
+        let few = root([field(42, "An", "anna@example.org"), field(43, "Betreff", ""), field(44, "Kennwort", "geheim4711", subrole: "AXSecureTextField"), field(45, "PIN", "4711")], [row(0, "Anna Beispiel", true), row(1, "Ben Muster", false)])
+        let (one, w) = await card(few)
+        guard let one, w.app.steps == ["press 41"], ["“An”", "“anna@example.org”", "“Anna Beispiel”"].allSatisfy(one.message.contains),
+              !["Ben Muster", "Betreff", "geheim", "4711", "Draußen", "nicht im Dialog"].contains(where: one.message.contains),
+              // Kept with the conversation is only the first paragraph.
+              !one.message.components(separatedBy: "\n\n")[0].contains("anna@") else { print("  \(String(describing: one))"); return false }
+        // Return completes a dialog like its button.
+        guard await card(few, "key", "“An”", "return").0?.message.contains("“Anna Beispiel”") == true else { print("  Return says nothing"); return false }
+        // Many, and a long one: a few lines, and how much is missing.
+        let people = (1...12).map { "person\($0)@example.org" }.joined(separator: ", ")
+        let many = await card(root([field(42, "An", people)] + (0..<5).map { field(43 + $0, "Feld \($0)", "Wert \($0)") }, (0..<6).map { row($0, "Kontakt \($0)", true) })).0?.message ?? ""
+        let lines = many.components(separatedBy: "\n\n").first { $0.contains("person1@") }?.components(separatedBy: "\n") ?? []
+        guard (2...5).contains(lines.count), lines[0].contains("person1@example.org"), !lines[0].contains("person12@"), lines[0].contains("\(people.count - 80)"), lines.last?.contains("8") == true, many.count < 900 else { print("  \(many)"); return false }
+        // What the card said is what is sent: a recipient that changed meanwhile stops the step.
+        for change in [{ $0.change(42) { $0.fact.value = "ben@example.org" } }, { $0.change(62) { $0.fact.selected = true } }] as [@Sendable (DemoAppOperator) -> Void] {
+            let w = World(DemoAppOperator(root: few), change: { _ in }), r = await w.see(), app = w.app, count = LockedBox(0)
+            app.onRecheck { app in count.mutate { $0 += 1 }; if count.value == 2 { change(app) } }
+            let done = await w.act("press", r.ref("“Senden”"))
+            guard w.stepCards.count == 1, done.status == "stale_ref", app.steps.isEmpty else { print("  sent something else: \(done.text)"); return false }
+        }
+        return true
+    }
+    await checkAsync("App use guard: while the app names another window beside the one that is read, no menu is offered, and the look says so") {
+        let w = World(answer: { _ in .once }), old = await w.see()
+        w.app.cover()
+        let r = await w.see(), done = await w.act("pick", old.menuRef, "Ablage > Löschen")
+        w.app.cover(false)
+        let back = await w.see()
+        return !r.isError && r.menuRef.isEmpty && r.text.contains("None to use now") && done.isError && w.app.steps.isEmpty && !back.menuRef.isEmpty
+    }
+    await checkAsync("App use guard: a menu command runs only while the window and the sheet that were seen are in front, before the card and right before the press") {
+        let sheet = Node(50, AppNode(role: "AXSheet"), [World.button(51, "Weiter")])
+        let changes: [@Sendable (DemoAppOperator) -> Void] = [{ $0.cover() }, { $0.change(1) { $0.children.insert(sheet, at: 0) } }]
+        for (index, change) in changes.enumerated() {
+            for moment in 0...2 {
+                let w = World(answer: { _ in .once }), r = await w.see(), count = LockedBox(0)
+                switch moment {
+                case 0: change(w.app)
+                case 1: w.app.onRecheck { app in count.mutate { $0 += 1 }; if count.value == 2 { change(app) } }
+                default: w.app.onAction(change)
+                }
+                let done = await w.act("pick", r.menuRef, "Ablage > Löschen")
+                guard done.status == "stale_ref", w.app.steps.isEmpty, w.stepCards.count == (moment == 0 ? 0 : 1) else { print("  change \(index), moment \(moment): \(done.status), \(w.app.steps)"); return false }
+            }
+        }
+        // Seen with its sheet, the same command runs.
+        let w = World(answer: { _ in .once })
+        w.app.change(1) { $0.children.insert(sheet, at: 0) }
+        return await !w.act("pick", (await w.see()).menuRef, "Ablage > Löschen").isError && w.app.steps.count == 1
+    }
+    await checkAsync("App use guard: an app that does not answer is called that, for a look, for a step and right after one") {
+        func says(_ reply: AppUseReply) -> Bool { reply.isError && reply.tell == L("%@ isn’t answering right now. Please check it, then ask again.", table: "Computer", "Numbers") }
+        let w = World(answer: { _ in .once }), r = await w.see()
+        w.app.hang()
+        let step = await w.act("press", r.ref("Aktualisieren")), look = await w.see()
+        guard says(look), says(step), w.stepCards.isEmpty, w.app.steps.isEmpty else { print("  look: \(look.text)\n  step: \(step.text)"); return false }
+        w.app.hang(false)
+        let again = await w.see()
+        w.app.onStep { app, _, _ in app.hang() }
+        let after = await w.act("press", again.ref("Aktualisieren"))
+        guard after.status == "unclear", after.data["window"] as? String != "gone", w.app.steps.count == 1 else { print("  after: \(after.text)"); return false }
+        return true
+    }
     check("App use guard: a link that leaves the app asks and says that it opens a page") {
         reasons(.press, element(.button, "Next", opens: "example.org")) == [.command, .link] && reasons(.press, element(.link, "Hilfe", opens: "example.org")).contains(.link)
             && reasons(.press, element(.link, "Hilfe")).contains(.command)
@@ -89,7 +191,7 @@ func runAppUseGuardChecks() async {
     check("App use guard: the word list only adds: a stronger warning, and a question for a known command it finds in the path") {
         let words = ["Send", "Delete…", "Pay now", "Reply All", "Don’t Save", "Senden", "Loeschen", "Zahlungspflichtig bestellen", "Sofortüberweisung", "Antworten", "S\u{200B}end", "ＳＥＮＤ", "se\u{0301}nd", "Envoyer"]
         return words.allSatisfy { reasons(.press, element(.button, $0)) == [.command, .commits] } && reasons(.pick(["Alle löschen"]), element(.popUp, "Aktion"), asked: ["Alle löschen"]) == [.command, .commits]
-            && reasons(.pick([]), bar, item(["Senden", "Kopieren"], "copy:")) == [.commits] && reasons(.press, element(.row, "Rechnung senden", selects: true)).isEmpty
+            && reasons(.pick([]), bar, item(["Senden", "Vergrößern"], "zoomIn:")) == [.commits] && reasons(.press, element(.row, "Rechnung senden", selects: true)).isEmpty
     }
     await checkAsync("App use guard: a card gives at most one plain sentence why, the strongest") {
         let w = World(), r = await w.see()
@@ -136,9 +238,9 @@ func runAppUseGuardChecks() async {
             guard named.stepCards.count == index + 1 else { print("  by its title alone: \(path)"); return false }
         }
         // The commands themselves, whatever the language says.
-        let free = [("Copier", "copy:"), ("Tout sélectionner", "selectAll:"), ("Suchen …", "performFindPanelAction:"), ("Find Next", "performTextFinderAction:"), ("Agrandir", "zoomIn:"), ("Kleiner", "zoomOut:")]
+        let free = [("Tout sélectionner", "selectAll:"), ("Suchen …", "performFindPanelAction:"), ("Find Next", "performTextFinderAction:"), ("Agrandir", "zoomIn:"), ("Kleiner", "zoomOut:")]
         // One command of macOS stands for finding and for replacing; the title has to tell. And a warning word always asks.
-        let asks = [("Remplacer tout", "performFindPanelAction:"), ("Alle ersetzen", "performTextFinderAction:"), ("Copy and Send", "copy:"), ("Einsetzen", "paste:"), ("Copy", "copyToServer:")]
+        let asks = [("Remplacer tout", "performFindPanelAction:"), ("Alle ersetzen", "performTextFinderAction:"), ("Zoom In and Send", "zoomIn:"), ("Copier", "copy:"), ("Copy", "copy:"), ("Einsetzen", "paste:"), ("Copy", "copyToServer:")]
         for (list, cards) in [(free, false), (asks, true)] {
             for (title, identity) in list {
                 menus = ["X": [title]]
@@ -401,11 +503,21 @@ func runAppUseGuardChecks() async {
     await checkAsync("App use guard: apps for mail, messages and calls are refused without a card, and what she offers instead is a draft or a text to copy") {
         let apps = ["com.apple.mail", "com.microsoft.Outlook", "com.readdle.SparkDesktop", "com.readdle.smartemail-Mac", "it.bloop.airmail2", "org.mozilla.thunderbird", "com.mimestream.Mimestream", "com.freron.MailMate",
                     "com.apple.MobileSMS", "com.apple.FaceTime", "com.apple.mobilephone", "net.whatsapp.WhatsApp", "org.whispersystems.signal-desktop", "ru.keepcoder.Telegram", "org.telegram.desktop", "com.tinyspeck.slackmacgap",
-                    "com.microsoft.teams2", "com.microsoft.teams", "com.hnc.Discord", "us.zoom.xos", "ch.threema.threema-desktop", "com.facebook.archon"]
+                    "com.microsoft.teams2", "com.microsoft.teams", "com.hnc.Discord", "us.zoom.xos", "ch.threema.threema-desktop", "com.facebook.archon",
+                    // Identifiers as Homebrew's casks name them.
+                    "org.zulip.zulip-electron", "com.larksuite.larkApp", "com.electron.lark", "com.bytedance.lark.helper", "com.alibaba.DingTalkMac", "com.tencent.qq", "com.tencent.xinWeChat", "com.tencent.WeWorkMac", "com.tencent.meeting",
+                    "com.meetfranz.franz", "com.electron.franz", "com.ferdium.ferdium-app", "org.ferdium.ferdium-app", "com.saenzramiro.rambox", "com.grupovrs.ramboxce", "com.rambox", "com.missiveapp.osx", "com.hnc.DiscordPTB",
+                    "com.hnc.DiscordCanary", "com.hnc.DiscordDevelopment", "com.discord.discord", "dev.vencord.vesktop", "app.legcord.Legcord", "org.whispersystems.signal-desktop-beta", "com.tdesktop.Telegram", "one.ayugram.AyuGramDesktop",
+                    "im.riot.nightly", "com.loki-project.messenger-desktop", "chat.simplex.app", "chat.delta.desktop.electron", "keybase.Electron", "Mattermost.Desktop", "chat.rocket", "com.wearezeta.zclient.mac", "com.vng.zalo", "com.viber.osx",
+                    "com.kakao.KakaoTalkMac", "jp.naver.line.mac", "com.ringcentral.glip", "com.adiumX.adiumX", "com.codeux.apps.textual", "com.sindresorhus.caprine", "com.amazon.Amazon-Chime", "com.electron.chatwork", "cx.ring", "org.jitsi.jitsi-meet",
+                    "com.electron.guilded", "com.teamspeak.TeamSpeak3", "net.sourceforge.mumble.Mumble", "com.frontapp.Front", "com.superhuman.electron", "ch.protonmail.desktop", "de.tutao.tutanota", "com.hey.app.desktop", "notion.mail.id",
+                    "com.electron.shortwave", "com.mailspring.mailspring", "com.zive.kiwi", "org.mozilla.thunderbird-daily", "org.mozilla.thunderbirdbeta", "com.tencent.Foxmail", "com.netease.macmail", "com.rdbrck.shift", "com.bookry.wavebox"]
         for id in apps {
             let w = World(DemoAppOperator(apps: [AppUseApp(name: "Post", bundleID: id, pid: 5)], access: .notDetermined)), r = await w.use(["action": "see", "app": "Post"])
             guard r.status == "blocked", r.tell.contains("Post"), (r.json["next"] as? String)?.contains("mail_draft") == true, w.cards.value.isEmpty, w.app.prompted == 0 else { print("  \(id): \(r.text)"); return false }
         }
+        // Another app by the same maker stays usable.
+        for id in ["com.readdle.PDFExpert-Mac", "com.tencent.QQMusicMac", "com.apple.mailbox-notes"] where AppUseRules.block(AppUseApp(name: "X", bundleID: id, pid: 5)) != nil { print("  refused: \(id)"); return false }
         return true
     }
     check("App use guard: an app no list knows is told by what its bundle says it is") {

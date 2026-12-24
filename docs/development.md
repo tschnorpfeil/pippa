@@ -92,8 +92,10 @@ whose route may use Mac tools; without it the tool is neither listed nor known. 
 rules are pure code in `app/Sources/PippaCore/ComputerUse/`: `AppUseWalk` (the bounded element list), `AppUseRules` (what
 a yes for the answer covers, everything else asks), `AppUseRules+Apps` (apps she never uses, by bundle ID and by what the
 bundle declares), `AppUseSession` (refs and what was allowed in this answer). The yes for the answer is an allow list
-(`AppUseRules.covers`). Menu commands are told by the action behind them (`AXIdentifier`, such as `copy:`), never by their
-title. Undo always asks: the app's last step may be the person's. Tabs and disclosure triangles with a word
+(`AppUseRules.covers`). Menu commands are told by the action behind them (`AXIdentifier`, such as `selectAll:`), never by their
+title, and run only while the window and sheet that were seen are in front (`AppWindowView.front`). Undo and Copy always ask:
+the app's last step and the clipboard may be the person's. A button in a dialog, or Return there, asks with what is filled in
+and selected (`DialogContent`), read anew and compared after the yes. Tabs and disclosure triangles with a word
 from the word list ask too; elsewhere that list only makes the warning on a card stronger. Only `SystemAppOperator` talks to macOS,
 behind `AppOperating`, and inside it only `Hand` acts: it asks right before every action whether Stop or a pause came in
 between. Checks use `DemoAppOperator`. The tool (`PippaMCPAppUse.swift`) compares app, window, element, row, value and menu
@@ -104,6 +106,11 @@ other tools; then the chat says so and offers **Continue**. Limits and loop brak
 message of the person: Pi sends `agent_start` again inside one answer after a rate limit or a compaction. The declaration costs
 610 bytes and only while the switch is on. A `tell` names at most the app; what the app wrote stands on a card between
 quotation marks (`AppUseText.cited`).
+
+A menu command goes to the window with the keyboard or to the main window, and an app in the background may name two
+different ones: a window it opens itself becomes `AXMainWindow` while `AXFocusedWindow` stays with the old one. The menu
+bar is therefore offered, and a command run, only while every window the app names is the one that was seen
+(`AppUseMenu.goes`).
 
 `scripts/check-app-use.sh` proves the guards in a real window, in a test app of its own (`scripts/app-use-test/`). It needs an
 unlocked screen and hands off the keyboard: [check-app-use.md](check-app-use.md). `PippaChecks` runs the same guards

@@ -57,21 +57,22 @@ public enum AppUseRules {
 
     /// The whole list of what a yes for the answer covers: text in a plain field, selecting a row or cell in a list or
     /// table, a tab, a disclosure triangle, scrolling, and a few menu commands macOS knows. Everything else asks, whatever
-    /// it is called. A pop-up often acts at once, so its choices ask too; so does a field that is half a pop-up, and one in a
-    /// dialog: an app that shares something asks there for the recipient.
+    /// it is called. A pop-up often acts at once, so its choices ask too; so does a field that is half a pop-up, and
+    /// filling in and selecting in a dialog: an app that shares something asks there for the recipient.
     static func covers(_ step: AppStep, on element: AppElement, menu: AppMenuItem?) -> Bool {
         switch step {
         case .set: !element.inDialog && [.textField, .searchField, .textArea, .cell].contains(element.role)
         case .pick: menu.map(isHarmless) ?? false
-        case .press: element.selects || element.role == .tab || element.role == .disclosure
+        case .press: element.selects && !element.inDialog || element.role == .tab || element.role == .disclosure
         case .scroll: true
         case .key: false
         }
     }
 
     /// Commands of macOS itself, by the name of the action behind the menu item. The title is the app's own words: in a menu
-    /// of mailboxes "Next" is a mailbox. Undo is not among them: the app's last step may be the person's own.
-    private static let harmless: Set<String> = ["copy:", "selectAll:", "zoomIn:", "zoomOut:", "zoomImageToActualSize:", "zoomImageToFit:", "makeTextLarger:", "makeTextSmaller:",
+    /// of mailboxes "Next" is a mailbox. Undo is not among them: the app's last step may be the person's own. Neither is
+    /// Copy: it replaces what the person has on their clipboard.
+    private static let harmless: Set<String> = ["selectAll:", "zoomIn:", "zoomOut:", "zoomImageToActualSize:", "zoomImageToFit:", "makeTextLarger:", "makeTextSmaller:",
                                                 "makeTextStandardSize:", "performZoom:"]
     /// One action of macOS finds and replaces, so here the title has to say which.
     private static let finders: Set<String> = ["performFindPanelAction:", "performTextFinderAction:"]
@@ -79,6 +80,16 @@ public enum AppUseRules {
 
     static func isHarmless(_ item: AppMenuItem) -> Bool {
         harmless.contains(item.identity) || finders.contains(item.identity) && finds.contains(AppUseMenu.key(item.path.last ?? ""))
+    }
+
+    /// May send, save or share what stands in its dialog, so the card shows that.
+    static func completes(_ step: AppStep, on element: AppElement) -> Bool {
+        guard element.inDialog else { return false }
+        return switch step {
+        case .press: !element.selects && [.button, .link, .control].contains(element.role)
+        case .key(let key): key == .return
+        default: false
+        }
     }
 
     /// Whether a spreadsheet would calculate this text. A formula can fetch an address with the content of other cells in it.
@@ -104,8 +115,8 @@ public enum AppUseRules {
         if !covers(step, on: element, menu: menu) { reasons.insert(.command) }
         // Scroll areas have no name in any app, and scrolling does nothing a name could tell.
         if menu == nil, element.called.isEmpty, step.kind != .scroll { reasons.insert(.unnamed) }
-        // Filling in takes effect only with the dialog's button; whatever else can be pressed there may be it.
-        if element.inDialog, step.kind != .set, reasons.contains(.command) { reasons.insert(.dialog) }
+        // Filling in and selecting take effect only with the dialog's button; whatever else can be pressed there may be it.
+        if element.inDialog, step.kind != .set, !element.selects || step.kind != .press, reasons.contains(.command) { reasons.insert(.dialog) }
         switch step {
         case .press where !element.selects:
             if commits(element.name) { reasons.insert(.commits) }

@@ -148,7 +148,7 @@ public enum AppUseWalk {
                 let selected = below.compactMap { if case .element(let row) = $0, row.role == .row, row.selected { row.name } else { nil } }
                 if !selected.isEmpty { made.value = AppUseText.line(selected.joined(separator: " · "), 200) }
             }
-            guard !made.can.isEmpty || made.role == .passwordField else { return (below, wide) }
+            guard !made.can.isEmpty || made.role == .passwordField || made.role == .link else { return (below, wide) }
             // A row's texts are its name; a control's captions too. What can be used inside a row stays.
             if made.role == .row || made.role == .cell || leaves.contains(made.role) {
                 below = leaves.contains(made.role) ? [] : below.filter { if case .text = $0 { false } else { true } }
@@ -201,6 +201,13 @@ public enum AppUseWalk {
         case .slider: if fact.settable.contains("AXValue") { element.can.insert(.set) }
         case .scrollArea: if !fact.actions.isDisjoint(with: ["AXScrollDownByPage", "AXScrollUpByPage"]) { element.can.insert(.scroll) }
         case .table, .list: break
+        // Only a web page is what the card says. Any other address starts a shortcut, a call, a mail or another app.
+        case .link:
+            guard presses else { return nil }
+            if let url = fact.url, ["http", "https"].contains(url.scheme?.lowercased()), let host = url.host(percentEncoded: false), !host.isEmpty {
+                element.can = [.press]
+                element.opens = AppUseText.line(host.lowercased())
+            }
         case .row, .cell:
             if presses { element.can.insert(.press) }
             else if fact.settable.contains("AXSelected") { element.can.insert(.press); element.selects = true }
@@ -214,9 +221,6 @@ public enum AppUseWalk {
             element.value = AppUseText.line(value, maxValue)
         }
         if element.can.contains(.set) { element.fingerprint = (fact.value ?? "").hashValue }
-        if role == .link, let url = fact.url, let scheme = url.scheme?.lowercased(), scheme != "about", scheme != "javascript" {
-            element.opens = AppUseText.line(url.host(percentEncoded: false) ?? scheme, AppUseText.nameLimit)
-        }
         return element
     }
 

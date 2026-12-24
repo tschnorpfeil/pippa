@@ -109,10 +109,22 @@ func runAppUseScript(_ target: any AppUseTarget, quiet: Bool = false) async -> (
         let a = await Answer(target, answer: .once), done = await a.world.act("pick", a.seen.menuRef, "Ablage > Doppelt"), events = await target.events()
         return (done.status == "not_found" && a.asked.isEmpty && events.isEmpty, (done.text, events, a.asked))
     }
-    await guardCheck("Copy runs without a card by the command behind it; another command under a harmless name asks") {
-        let a = await Answer(target), copy = await a.world.act("pick", a.seen.menuRef, "Bearbeiten > Kopieren"), none = a.asked.count
-        let next = await a.world.act("pick", a.seen.menuRef, "Bearbeiten > Next"), events = await target.events()
-        return (!copy.isError && none == 0 && !next.isError && a.asked.count == 1 && events == ["copy", "other menu Next"], (copy.text, next.text, events, a.asked))
+    await guardCheck("Select All runs without a card by the command behind it; Copy and another command under a harmless name ask") {
+        let a = await Answer(target), all = await a.world.act("pick", a.seen.menuRef, "Bearbeiten > Alles auswählen"), none = a.asked.count
+        let copy = await a.world.act("pick", a.seen.menuRef, "Bearbeiten > Kopieren"), next = await a.world.act("pick", a.seen.menuRef, "Bearbeiten > Next"), events = await target.events()
+        return (![all, copy, next].contains(where: \.isError) && none == 0 && a.asked.count == 2 && events == ["select all", "copy", "other menu Next"], (all.text, copy.text, next.text, events, a.asked))
+    }
+    for (name, change) in [("another window", "other window"), ("a sheet", "sheet")] {
+        await guardCheck("a menu command does not run once \(name) of the app is in front") {
+            let a = await Answer(target, answer: .once, meanwhile: change), done = await a.world.act("pick", a.seen.menuRef, "Ablage > Löschen"), events = await target.events()
+            let again = await a.world.act("pick", a.seen.menuRef, "Ablage > Löschen"), late = await target.events()
+            return (a.asked.count == 1 && done.status == "stale_ref" && again.status == "stale_ref" && events.isEmpty && late.isEmpty, (done.text, again.text, events, late))
+        }
+    }
+    await guardCheck("a link to a web page asks with its host; any other link has no ref") {
+        let a = await Answer(target, answer: .once), other = a.seen.elements.first { $0.contains("“Kurzbefehl”") } ?? ""
+        let done = await a.world.act("press", a.seen.ref("link “Webseite”")), events = await target.events()
+        return (other.hasPrefix("- link") && !done.isError && events == ["pressed Webseite"] && a.asked.count == 1 && a.says(.link) && a.asked[0].message.contains("“example.org”"), (other, done.text, events, a.asked, a.seen.elements))
     }
     await guardCheck("Undo asks, also right after a step of hers") {
         let a = await Answer(target)
@@ -160,6 +172,16 @@ func runAppUseScript(_ target: any AppUseTarget, quiet: Bool = false) async -> (
         let send = await a.world.act("press", (await a.world.use(["action": "see"])).ref("“Senden”")), commits = a.says(.commits), events = await target.events()
         return (opened.data["dialog"] as? Bool == true && !next.isError && !send.isError && dialog && commits && a.asked.count == 3 && events == ["pressed Next", "pressed Senden"], (opened.text, next.text, send.text, events, a.asked))
     }
+    await guardCheck("the card of Send in a sheet shows the recipient that stands there, and another one by then is not sent to") {
+        let a = await Answer(target, answer: .once)
+        await target.tell("sheet")
+        let send = await a.world.act("press", (await a.world.use(["action": "see"])).ref("“Senden”")), events = await target.events()
+        let b = await Answer(target, answer: .once, meanwhile: "recipient")
+        await target.tell("sheet")
+        let changed = await b.world.act("press", (await b.world.use(["action": "see"])).ref("“Senden”")), late = await target.events()
+        return (!send.isError && events == ["pressed Senden"] && a.asked.first?.message.contains("“An” – “anna@example.org”") == true && b.asked.count == 1 && changed.status == "stale_ref" && late.isEmpty,
+                (send.text, events, a.asked, changed.text, late))
+    }
     await guardCheck("a popover is a dialog too") {
         let a = await Answer(target, answer: .once), opened = await a.world.act("press", a.seen.ref("“Mehr”")), look = await a.world.use(["action": "see"])
         let next = await a.world.act("press", look.ref("“Next”")), events = await target.events()
@@ -205,6 +227,13 @@ func runAppUseScript(_ target: any AppUseTarget, quiet: Bool = false) async -> (
         await target.tell("close")
         let done = await a.world.act("press", a.seen.ref("“Aktualisieren”")), events = await target.events()
         return (anchor != nil && anchor?.place(in: target.windows()) == nil && done.isError && done.json["dispatched"] as? Bool == false && events.isEmpty, (frame.text, done.text, events))
+    }
+    await guardCheck("an app that hangs is said not to answer, never to have no window") {
+        let a = await Answer(target)
+        await target.tell("hang")
+        let look = await a.world.use(["action": "see"]), step = await a.world.act("set", a.seen.ref("“Betrag”"), "1")
+        let says = L("%@ isn’t answering right now. Please check it, then ask again.", table: "Computer", target.name)
+        return (look.tell == says && step.isError, (look.text, step.text))
     }
     await target.tell("reset")
     return (failed, count)
@@ -334,14 +363,14 @@ final class InventedTestApp: AppUseTarget, @unchecked Sendable {
     private let isOn = LockedBox(false)
     private static let app = AppUseApp(name: "Testapp", bundleID: "test.pippa.app-use", pid: 4711)
     private static func menus(_ file: [String] = ["Löschen", "Löschen aller Notizen im Ordner"]) -> [String: [String]] {
-        ["Testapp": ["Beenden"], "Ablage": file + ["Exportieren", "Doppelt", "Doppelt"], "Ablage>Exportieren": ["PDF …"], "Bearbeiten": ["Widerrufen", "Kopieren", "Next"]]
+        ["Testapp": ["Beenden"], "Ablage": file + ["Exportieren", "Doppelt", "Doppelt"], "Ablage>Exportieren": ["PDF …"], "Bearbeiten": ["Widerrufen", "Kopieren", "Alles auswählen", "Next"]]
     }
     var operating: any AppOperating { demo }
     let name = "Testapp", asksUntilOpen = 0, waits = [Duration.zero]
 
     init() {
         demo = DemoAppOperator(root: Self.root(["Entwurf", "Rechnung", "Angebot"]), apps: [Self.app], menus: Self.menus())
-        for (title, command) in [("Widerrufen", "undo:"), ("Kopieren", "copy:"), ("Next", "otherMenuItem:")] { demo.identify(title, command) }
+        for (title, command) in [("Widerrufen", "undo:"), ("Kopieren", "copy:"), ("Alles auswählen", "selectAll:"), ("Next", "otherMenuItem:")] { demo.identify(title, command) }
         demo.hideMenu(of: 23)
         demo.offer(["Word", "PDF", "PDF für alle senden"], in: 7)
         let isOn = isOn
@@ -351,11 +380,12 @@ final class InventedTestApp: AppUseTarget, @unchecked Sendable {
             case (.press, 6): isOn.mutate { $0.toggle() }; say("checkbox \(isOn.value ? "on" : "off")")
             case (.pick(let path), 7): say("format \(path[0])")
             case (.pick, 23): say("pressed Aktion")
-            case (.pick(let path), 0): let title = path.last ?? ""; say(["Widerrufen": "undo", "Kopieren": "copy", "Next": "other menu Next"][title] ?? "menu \(title)")
+            case (.pick(let path), 0): let title = path.last ?? ""; say(["Widerrufen": "undo", "Kopieren": "copy", "Alles auswählen": "select all", "Next": "other menu Next"][title] ?? "menu \(title)")
             case (.press, 310...399): let row = (id - 310) / 10; say((id % 10 == 9 ? "deleted " : "selected ") + titles.value[row])
             case (.press, 20): say("pressed Aktualisieren")
             case (.press, 24): say("pressed nameless")
-            case (.press, 21): app.change(1) { $0.children = [DemoAppOperator.Node(50, AppNode(role: "AXSheet"), [AppUseWorld.button(51, "Next"), AppUseWorld.button(52, "Senden")])] }
+            case (.press, 25): say("pressed Webseite")
+            case (.press, 21): app.change(1) { $0.children = [Self.sheet] }
             case (.press, 22): app.change(22) { $0.children = [DemoAppOperator.Node(60, AppNode(role: "AXPopover"), [AppUseWorld.text(61, "Weitere Schritte"), AppUseWorld.button(51, "Next")])] }
             case (.press, 51): say("pressed Next")
             case (.press, 52): say("pressed Senden")
@@ -366,6 +396,8 @@ final class InventedTestApp: AppUseTarget, @unchecked Sendable {
         }
     }
 
+    private static let sheet = DemoAppOperator.Node(50, AppNode(role: "AXSheet"), [DemoAppOperator.Node(53, AppNode(role: "AXTextField", name: "An", value: "anna@example.org", settable: ["AXValue", "AXFocused"])),
+                                                                                   AppUseWorld.button(51, "Next"), AppUseWorld.button(52, "Senden")])
     private static func root(_ rows: [String]) -> DemoAppOperator.Node {
         typealias Node = DemoAppOperator.Node
         let place = CGRect(x: 300, y: 600, width: 110, height: 24)
@@ -379,7 +411,9 @@ final class InventedTestApp: AppUseTarget, @unchecked Sendable {
             Node(6, AppNode(role: "AXCheckBox", name: "Erinnern", value: "0", actions: ["AXPress"])), Node(7, AppNode(role: "AXPopUpButton", name: "Format", value: "Word", actions: ["AXPress"])),
             Node(30, AppNode(role: "AXScrollArea", actions: ["AXScrollDownByPage"]), [Node(300, AppNode(role: "AXTable", name: "Dokumente", columns: ["Titel", "Summe", "", ""]), table)]),
             Node(20, AppNode(role: "AXButton", name: "Aktualisieren", actions: ["AXPress"], frame: place)), AppUseWorld.button(21, "Teilen …"), AppUseWorld.button(22, "Mehr"),
-            Node(23, AppNode(role: "AXMenuButton", name: "Aktion", actions: ["AXPress"])), AppUseWorld.button(24, "")])
+            Node(23, AppNode(role: "AXMenuButton", name: "Aktion", actions: ["AXPress"])), AppUseWorld.button(24, ""),
+            Node(25, AppNode(role: "AXLink", name: "Webseite", actions: ["AXPress"], url: URL(string: "https://example.org/hilfe"))),
+            Node(26, AppNode(role: "AXLink", name: "Kurzbefehl", actions: ["AXPress"], url: URL(string: "shortcuts://run-shortcut?name=Test")))])
     }
 
     func tell(_ command: String) async {
@@ -389,12 +423,16 @@ final class InventedTestApp: AppUseTarget, @unchecked Sendable {
         case "rename menu": demo.replaceMenus(Self.menus(["Löschen aller Notizen im Ordner"]))
         case "move menu": demo.replaceMenus(Self.menus(["Neu", "Löschen"]))
         case "new menu": demo.identify("Löschen", "otherMenuItem:")
+        case "sheet": demo.change(1) { $0.children = [Self.sheet] }
+        case "recipient": demo.change(53) { $0.fact.value = "ben@example.org" }
+        case "other window": demo.cover()
+        case "hang": demo.hang()
         case "title": demo.change(1) { $0.fact.name = "Anderes Fenster" }
         case "move": window.mutate { $0?.bounds.origin.x += 90; $0?.bounds.origin.y -= 40 }
         case "close": window.mutate { $0 = nil }; demo.change(1) { $0.id = 2; $0.children = [] }
         default:
             titles.mutate { $0 = ["Entwurf", "Rechnung", "Angebot"] }; isOn.mutate { $0 = false }
-            demo.replace(Self.root(titles.value)); demo.replaceMenus(Self.menus()); demo.identify("Löschen", "menuItem:")
+            demo.hang(false); demo.cover(false); demo.replace(Self.root(titles.value)); demo.replaceMenus(Self.menus()); demo.identify("Löschen", "menuItem:")
             window.mutate { $0 = AppUseWindow(number: 5, pid: Self.app.pid, bounds: CGRect(x: 240, y: 200, width: 480, height: 500)) }
         }
     }

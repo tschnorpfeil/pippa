@@ -21,13 +21,14 @@ extension PippaMCPAppUseTool {
     static func standing(_ app: String) -> String { L("Allow in %@ for This Answer", table: "Computer", app) }
 
     private static func standingNote(_ app: String) -> String {
-        L("If you allow it for this answer, Pippa fills in fields, selects rows, switches tabs and scrolls in %@ without asking. Buttons and choices still ask.", table: "Computer", app)
+        L("If you allow it for this answer, Pippa fills in fields, selects rows, switches tabs and scrolls in %@ without asking. Buttons, choices and dialogs still ask.", table: "Computer", app)
     }
 
     /// The step in Pippa's words: the title says what happens, below it stands where. What the app wrote stands in quotes,
     /// so a label cannot pass for Pippa's words. Title and first paragraph are kept with the conversation; the text to type
     /// stands below them. `path`: the menu item's, as the app has it.
-    static func stepCard(_ step: AppStep, on element: AppElement, path: [String] = [], window: String, app: String, reasons: Set<AppUseRules.Reason>, standing: Bool) -> AppUseCard {
+    static func stepCard(_ step: AppStep, on element: AppElement, path: [String] = [], window: String, app: String, inside: DialogContent? = nil,
+                         reasons: Set<AppUseRules.Reason>, standing: Bool) -> AppUseCard {
         func quoted(_ text: String) -> String { L("“%@”", table: "Computer", AppUseText.cited(text)) }
         func named(_ text: String) -> String { text.isEmpty ? L("no name", table: "Computer") : quoted(text) }
         let name = element.called, short = titled(name)
@@ -62,9 +63,11 @@ extension PippaMCPAppUseTool {
             if !tellsState, let state = state(element) { facts.append("\(L("Now", table: "Computer")): \(state)") }
         }
         facts.append("\(L("Window", table: "Computer")): \(named(window))")
-        if let host = element.opens { facts.append("\(L("Opens", table: "Computer")): \(quoted(host))") }
+        // Whole: where a long host really leads stands at its end.
+        if let host = element.opens { facts.append("\(L("Opens", table: "Computer")): \(L("“%@”", table: "Computer", AppUseText.cited(host, .max)))") }
         var details: [String] = []
         if case .set(let text) = step { details.append("\(L("Text", table: "Computer")): \(text.isEmpty ? L("empty", table: "Computer") : L("“%@”", table: "Computer", AppUseText.shown(text)))") }
+        if let lines = inside?.lines, !lines.isEmpty { details.append(lines.joined(separator: "\n")) }
         // One sentence: the first that applies says the most.
         details += AppUseRules.Reason.allCases.filter(reasons.contains).compactMap(\.sentence).prefix(1)
         if standing { details.append(standingNote(app)) }
@@ -73,7 +76,7 @@ extension PippaMCPAppUseTool {
     }
 
     /// Short enough for a title.
-    private static func titled(_ text: String) -> String { AppUseText.cited(text, 40) }
+    fileprivate static func titled(_ text: String) -> String { AppUseText.cited(text, 40) }
 
     /// On or off, the chosen option, the selected rows. A field's text stands in its own window and not on the card.
     private static func state(_ element: AppElement) -> String? {
@@ -140,6 +143,7 @@ extension PippaMCPAppUseTool {
             if element.selected { marks.append("selected") }
             if element.focused, element.role.isText { marks.append("focused") }
             if let host = element.opens { marks.append("opens \(host)") }
+            else if element.role == .link { marks.append("no web page: Pippa never opens it, the person can") }
             if element.role == .passwordField { marks.append("the person fills this in") }
             if !marks.isEmpty { parts.append("(\(marks.joined(separator: ", ")))") }
             return parts.filter { !$0.isEmpty }.joined(separator: " ")
@@ -153,7 +157,8 @@ extension PippaMCPAppUseTool {
             .filter { line in words.isEmpty || { let text = AppUseText.folded(line); return words.allSatisfy(text.contains) }() }
         var data = head(view)
         if view.isDialog { data["dialog"] = true }
-        if let menu = session.ref(AppUseSession.menuBar) { data["menus"] = "\(menu) menu bar: \(view.menus.prefix(20).joined(separator: ", "))" }
+        data["menus"] = session.ref(AppUseSession.menuBar).map { "\($0) menu bar: \(view.menus.prefix(20).joined(separator: ", "))" }
+            ?? "None to use now: the app has none, or another of its windows is in front."
         let empty = lines.isEmpty ? (words.isEmpty ? "The app shows nothing Pippa can use here. Say so." : "Nothing fits the filter; see without text shows everything.") : nil
         return bounded(["done": true, "data": data], key: "elements", lines, clipped: view.clipped, bytes: maxLookBytes,
                        next: empty ?? "Use a ref with act. A ref ends when it is gone from the window.",
@@ -169,8 +174,10 @@ extension PippaMCPAppUseTool {
         var value: [String: Any] = ["done": !unclear, "dispatched": true]
         if unclear { value["status"] = "unclear" }
         guard let after else {
-            value["data"] = ["window": "gone"]
-            return bounded(value, key: "changed", [], clipped: false, bytes: maxChangeBytes, next: "The window is no longer there. Look again with see if there is more to do.", more: "")
+            value["data"] = ["window": unclear ? "unknown" : "gone"]
+            let next = unclear ? "Not confirmed: the app did not answer. Do not repeat the step. Look with see, and tell the person if it is still unclear."
+                : "The window is no longer there. Look again with see if there is more to do."
+            return bounded(value, key: "changed", [], clipped: false, bytes: maxChangeBytes, next: next, more: "")
         }
         // The app may show the same thing with other digits: compared as the AI saw it, without refs.
         func plain(_ view: AppWindowView) -> [AppHandle: String] {
@@ -209,6 +216,51 @@ extension PippaMCPAppUseTool {
             if text.utf8.count <= bytes || kept.isEmpty { return PippaMCPToolResult(text: text, isError: false) }
             kept = kept.prefix(min(kept.count - 1, kept.count * bytes / text.utf8.count))
         }
+    }
+}
+
+/// What is filled in and selected in a dialog, for the card of the button that takes it along. A secret field has no value here.
+struct DialogContent: Equatable {
+    /// `value` is `nil` where the name says it all: a selected row, a box that is ticked.
+    struct Entry: Equatable { var name: String; var value: String?; var isField = false }
+    static let shown = 4, valueLimit = 80
+    var entries: [Entry]
+    var clipped: Bool
+
+    init(_ view: AppWindowView) {
+        let inside = view.elements.filter(\.inDialog)
+        func name(_ element: AppElement) -> String { element.called.isEmpty ? element.role.title : element.called }
+        let fields = inside.filter { $0.role.isText && $0.can.contains(.set) && $0.value?.isEmpty == false }.map { Entry(name: name($0), value: $0.value, isField: true) }
+        let rows = inside.filter { $0.role == .row && $0.selected }, places = Set(rows.map { $0.place?.row })
+        // A cell of a selected row says it once more.
+        let selected = (rows + inside.filter { $0.role == .cell && $0.selected && !places.contains($0.place?.row) }).map { Entry(name: $0.name.isEmpty ? $0.place?.title ?? name($0) : $0.name) }
+        let choices = inside.compactMap { element -> Entry? in
+            switch element.role {
+            case .popUp: element.value.flatMap { $0.isEmpty ? nil : Entry(name: name(element), value: $0) }
+            case .checkBox, .radioButton: element.value == "1" ? Entry(name: name(element)) : nil
+            default: nil
+            }
+        }
+        // Whom it goes to may be typed or selected: both come before the rest.
+        entries = fields.prefix(2) + selected.prefix(2) + fields.dropFirst(2) + selected.dropFirst(2) + choices
+        clipped = view.clipped
+    }
+
+    /// A few lines, and how much they leave out. The app's words stand between quotation marks.
+    var lines: [String] {
+        func quoted(_ text: String) -> String { L("“%@”", table: "Computer", text) }
+        var lines = entries.prefix(Self.shown).map { entry in
+            var line = quoted(PippaMCPAppUseTool.titled(entry.name))
+            if let value = entry.value {
+                let rest = value.count - Self.valueLimit
+                line += " – " + quoted(AppUseText.cited(String(value.prefix(Self.valueLimit))) + (rest > 0 ? "…" : ""))
+                if rest > 0 { line += " " + L("and %lld more characters", table: "Computer", rest) }
+            }
+            return "\(entry.isField ? L("Filled in", table: "Computer") : L("Selected", table: "Computer")): \(line)"
+        }
+        let left = [entries.count > Self.shown ? L("%lld more", table: "Computer", entries.count - Self.shown) : nil, clipped ? L("what Pippa couldn’t read", table: "Computer") : nil].compactMap { $0 }
+        if !left.isEmpty { lines.append("\(L("Not shown", table: "Computer")): \(left.joined(separator: ", "))") }
+        return lines
     }
 }
 
