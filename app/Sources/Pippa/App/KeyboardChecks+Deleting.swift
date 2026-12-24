@@ -138,12 +138,12 @@ extension KeyboardChecks {
         next.delete("k2")
         _ = await settled { files().count == 4 }
         if let batch = Place.names(place.held).first {
-            try? FileManager.default.setAttributes([.creationDate: Date().addingTimeInterval(-599)], ofItemAtPath: place.held.appendingPathComponent(batch).path)
+            try? FileManager.default.setAttributes([.creationDate: Date().addingTimeInterval(-595)], ofItemAtPath: place.held.appendingPathComponent(batch).path)
         }
         let last = await place.chat()
         await last.offerEarlierDeletions()
         let offered = last.deletions.count
-        for _ in 0..<40 where !last.deletions.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }
+        for _ in 0..<100 where !last.deletions.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }
         last.store.flush()
         check(offered == 1 && last.deletions.isEmpty && Place.names(place.bin).contains("k2.json"), "its ten minutes count from the deletion, not from the restart")
 

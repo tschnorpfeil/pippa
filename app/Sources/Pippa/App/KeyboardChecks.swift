@@ -295,7 +295,10 @@ enum KeyboardChecks {
             press()
             check(await stage.holds { sent.isEmpty && !menu.isOpen && chat.along.mentions.count == 1 && chat.draft == "Wann ist zahn" } && opened, "\(name) in the open list chooses, and sends nothing: \(sent) “\(chat.draft)”")
             await empty()
-            type("Wann ist @zahn"); press()
+            type("Wann ist @zahn")
+            // ⌘Return belongs to a button, which comes on with the first letter: one frame.
+            if name == "⌘Return" { try? await Task.sleep(for: .milliseconds(17)) }
+            press()
             check(await stage.holds { sent.isEmpty && chat.along.mentions.count == 1 && chat.draft == "Wann ist zahn" }, "\(name) before the list is there waits for it: \(sent) “\(chat.draft)”")
         }
         await empty()

@@ -22,6 +22,8 @@ final class ComposerMenu: ObservableObject {
     private var updating: Task<Void, Never>?
     /// What the list shown answers. Until it is what is typed, Return waits.
     private var answered: ComposerTrigger?
+    /// The text `trigger` was found in.
+    private var text = ""
     /// The person chose the line about what macOS has not allowed: the sources one by one.
     private var choosing = false
     /// Collected once per opening, not for every key.
@@ -40,6 +42,9 @@ final class ComposerMenu: ObservableObject {
     /// After every change of the question. `cursor`: where it is typed, in UTF-16.
     func update(_ text: String, cursor: Int?) {
         guard !isSample else { return }
+        // The same words again: Return selects them all, and the cursor at their start says nothing about the "@".
+        if trigger != nil, text == self.text, !chat.isAnsweringHere { return }
+        self.text = text
         let found = chat.isAnsweringHere ? nil : ComposerTrigger.find(in: text, cursor: cursor)
         if found?.range.lowerBound != dismissed { dismissed = nil }
         guard let found, dismissed == nil else { close(); return }
@@ -69,16 +74,18 @@ final class ComposerMenu: ObservableObject {
         row.run()
     }
 
-    /// Return, whichever key and whichever way it came (`ReturnKey`).
+    /// Return, whichever key and whichever way it came (`ReturnKey`). While the list or what belongs in it is still on its
+    /// way, Return waits, but not so long that it would surprise: then the words simply stay.
     func submit(otherwise send: @escaping () -> Void) {
         switch ReturnKey.meaning(asked: trigger, answered: answered, hasList: isOpen) {
-        case .choose: run()
+        case .choose where chosen != nil || !loading: run()
         case .send: send()
-        case .wait:
+        case .choose, .wait:
             let asked = trigger
             Task {
-                while trigger == asked, answered != asked, let updating { await updating.value }
-                guard trigger == asked else { return }
+                let end = ContinuousClock.now + .seconds(2)
+                while trigger == asked, answered != asked || loading && chosen == nil, .now < end { try? await Task.sleep(for: .milliseconds(20)) }
+                guard trigger == asked, answered == asked else { return }
                 if isOpen { run() } else { send() }
             }
         }
