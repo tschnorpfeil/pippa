@@ -80,9 +80,10 @@ struct AppUseSettings: View {
         let on = settings.inferenceSettings.appUse
         SettingsSection(title: T("Other apps", table: "Computer"),
                         footer: failureState.wrappedValue
-                            ?? T("Never in password fields, password managers, browsers, Terminal, the Finder or System Settings. Esc stops her. She can’t undo what she does in other apps.", table: "Computer")) {
+                            ?? T("Never in password fields, password managers, browsers, Terminal, the Finder or System Settings. She can’t undo what she does in other apps.", table: "Computer")) {
             SettingsRow(title: T("Let Pippa use other apps", table: "Computer"),
-                        detail: T("In apps you ask her to use, she reads the window, fills in fields and presses buttons. She asks before she starts, and you see every step.", table: "Computer")) {
+                        detail: T("Reads the window, fills in fields and clicks buttons in apps you ask her to use.", table: "Computer"),
+                        info: T("She asks before she starts, and you see every step. Esc stops her.", table: "Computer")) {
                 Toggle(T("Let Pippa use other apps", table: "Computer"), isOn: binding).labelsHidden().toggleStyle(.switch)
             }
             if on, access != .granted {
@@ -118,17 +119,17 @@ enum AppUseWords {
     /// The line beside the frame. Names the element, never the text that is typed.
     static func sentence(_ moment: AppUseMoment, paused: Bool) -> String {
         let app = AppUseText.line(moment.app.name, 40), label = moment.label
-        if paused { return T("You’re using %@, so Pippa waits", table: "Computer", app) }
+        if paused { return T("Pippa waits while you use %@", table: "Computer", app) }
         switch moment.phase {
         case .looking: return T("Pippa looks at %@", table: "Computer", app)
-        case .asking: return T("Pippa needs your answer", table: "Computer")
+        case .asking: return T("Pippa has a question", table: "Computer")
         case .done: return T("Pippa is working in %@", table: "Computer", app)
         case .acting:
             return switch moment.kind {
-            case .press: T("Pippa presses “%@”", table: "Computer", label)
+            case .press: T("Pippa clicks “%@”", table: "Computer", label)
             case .set: T("Pippa fills in “%@”", table: "Computer", label)
             case .pick: T("Pippa chooses “%@”", table: "Computer", label)
-            case .key: T("Pippa presses the key %@", table: "Computer", label)
+            case .key: T("Pippa presses %@", table: "Computer", label)
             case .scroll: T("Pippa scrolls in %@", table: "Computer", app)
             case nil: T("Pippa is working in %@", table: "Computer", app)
             }
@@ -143,7 +144,7 @@ enum AppUseWords {
         }
         guard let app else { return T("Working in another app", table: "Computer") }
         return switch (arguments["do"] as? String).flatMap(AppStepKind.init) {
-        case .press: T("Pressing a button in %@", table: "Computer", app)
+        case .press: T("Clicking in %@", table: "Computer", app)
         case .set: T("Filling in a field in %@", table: "Computer", app)
         case .pick: T("Choosing something in %@", table: "Computer", app)
         case .scroll: T("Scrolling in %@", table: "Computer", app)

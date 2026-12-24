@@ -266,18 +266,8 @@ enum AppUseWiring {
         host.confirmAppUse = { card in await confirm(card, asksForAccess: asksForAccess) }
     }
 
-    /// The question card in the chat or the island. `Pippa --ask` never shows it: the question counts as declined.
+    /// The question card in the chat or the island, with the browser's three answers.
     static func confirm(_ card: AppUseCard, asksForAccess: Bool) async -> AppUseAnswer {
-        let request = PiUIRequest(id: UUID().uuidString, method: "confirm", title: card.title, message: card.message,
-                                  options: [card.decline, card.allow] + (card.standing.map { [$0] } ?? []))
-        guard asksForAccess else {
-            if case .headless(let declined) = PiSession.shared.interaction { declined(request) }
-            return .no
-        }
-        return switch await Confirmations.ask(request) {
-        case .confirmed(true): .once
-        case .value(let chosen) where chosen == card.standing: .forThisAnswer
-        default: .no
-        }
+        await PippaMCPService.confirmClicks(title: card.title, message: card.message, allow: card.allow, standing: card.standing, asksForAccess: asksForAccess)
     }
 }

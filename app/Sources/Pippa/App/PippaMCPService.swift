@@ -246,9 +246,10 @@ enum PippaMCPService {
         return await Confirmations.ask(request) == .confirmed(true)
     }
 
-    /// The same card with a third button: the yes that lasts for the answer. Only a click on it says so.
-    static func confirmClicks(title: String, message: String, standing: String, asksForAccess: Bool) async -> BrowserClickAnswer {
-        let options = [T("Don’t Allow", table: "App"), T("Allow", table: "App"), standing]
+    /// The same card with a third button, `standing`: the yes that lasts for the answer. Only a click on it says so.
+    /// `allow`: the yes for this once in other words.
+    static func confirmClicks(title: String, message: String, allow: String? = nil, standing: String?, asksForAccess: Bool) async -> BrowserClickAnswer {
+        let options = [T("Don’t Allow", table: "App"), allow ?? T("Allow", table: "App")] + (standing.map { [$0] } ?? [])
         let request = PiUIRequest(id: UUID().uuidString, method: "confirm", title: title, message: message,
                                   options: options, placeholder: nil, prefill: nil, timeout: nil)
         guard asksForAccess else {
@@ -257,7 +258,7 @@ enum PippaMCPService {
         }
         return switch await Confirmations.ask(request) {
         case .confirmed(true): .once
-        case .value(standing): .forThisAnswer
+        case .value(let chosen) where chosen == standing: .forThisAnswer
         default: .no
         }
     }

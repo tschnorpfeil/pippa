@@ -86,7 +86,7 @@ A few more things she can do when you ask:
 - **The app in front.** Ask about what's open and she reads it; for apps that can't hand over their content, she reads
   the text its window hands to macOS Accessibility, read only, after you allow it.
 - **Working in other apps.** Off by default, under Settings → Permissions. "Put these three numbers into the open Numbers
-  table": she fills in fields, presses buttons and chooses menu items, one visible step at a time. She asks before she
+  table": she fills in fields, clicks buttons and chooses menu items, one visible step at a time. She asks before she
   starts. If you allow the app for the answer, filling in fields and selecting rows need no further question. Buttons,
   pop-up menus and other commands still do. She never touches passwords and stops when you press Esc.
 - **Remembering.** Tell her a fact about yourself, such as your doctor's name, and she keeps it for later

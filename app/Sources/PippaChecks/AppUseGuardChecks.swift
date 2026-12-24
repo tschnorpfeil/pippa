@@ -242,7 +242,7 @@ func runAppUseGuardChecks() async {
         for name in ["Töne abspielen", "Seitenzahlen"] { await w.act("press", r.ref(name)) }
         await w.act("pick", r.ref("Format"), "PDF"); await w.act("press", r.ref("Aktualisieren")); await w.act("press", r.ref("Senden")); await w.act("press", r.elements.first { $0.hasSuffix(" button") }.map { String($0.prefix { $0 != " " }) } ?? "")
         let cards = w.stepCards, wanted = [L("Turn on “%@” in %@?", table: "Computer", "Töne abspielen", "Numbers"), L("Turn off “%@” in %@?", table: "Computer", "Seitenzahlen", "Numbers"), L("Set “%@” to “%@” in %@?", table: "Computer", "Format", "PDF", "Numbers"),
-                                           L("Press “%@” in %@?", table: "Computer", "Aktualisieren", "Numbers"), L("Press “%@” in %@?", table: "Computer", "Senden", "Numbers"), L("Press this in %@?", table: "Computer", "Numbers")]
+                                           L("Click “%@” in %@?", table: "Computer", "Aktualisieren", "Numbers"), L("Click “%@” in %@?", table: "Computer", "Senden", "Numbers"), L("Click this in %@?", table: "Computer", "Numbers")]
         guard cards.map(\.title) == wanted else { print("  \(cards.map(\.title))"); return false }
         // Below an ordinary step stands only where it is.
         let window = "\(L("Window", table: "Computer")): “Dokumente”"

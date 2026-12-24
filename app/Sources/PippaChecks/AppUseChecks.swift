@@ -382,6 +382,20 @@ func runAppUseChecks() async {
         return hidden.isError && w.app.steps.isEmpty && w.cards.value.count == 1
     }
 
+    await checkAsync("App use: no yes for the answer covers the Vault: it asks for every field, and its own yes opens nothing else") {
+        let vault = AppUseTestVault(value: "DE89370400440532013000")
+        // The longer yes covers a typed text. Two fields from the Vault are still two questions of the Vault.
+        let w = AppUseWorld(text: vault), first = await w.see()
+        await w.act("set", first.ref("Strom"), "990")
+        for _ in 0..<2 { await w.act("set", (await w.see()).ref("Strom"), "{{vault:IBAN}}") }
+        guard w.stepCards.isEmpty, w.app.steps.count == 3, vault.asked.value.count == 2 else { return false }
+        // Only a look allowed: the Vault's yes is none for the next typed text.
+        let look = AppUseWorld(answer: { _ in .once }, text: vault)
+        await look.act("set", (await look.see()).ref("Strom"), "{{vault:IBAN}}")
+        let before = look.stepCards.count
+        await look.act("set", (await look.see()).ref("Strom"), "18")
+        return vault.asked.value.count == 3 && before == 0 && look.stepCards.count == 1
+    }
     await checkAsync("App use: a saved detail is asked for by the Vault's own card, typed as its value, and never comes back anywhere") {
         let secret = "DE89370400440532013000", vault = AppUseTestVault(value: secret), session = AppUseSession()
         let directory = root.appendingPathComponent("app-use-vault", isDirectory: true)

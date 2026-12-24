@@ -49,7 +49,7 @@ enum AppUseUIChecks {
         approvals.cancelAll()
         approvals.present(presenter)
         defer { approvals.dismiss(presenter) }
-        let card = AppUseCard(title: "Fill in?", message: "Text field: “Strom”\n\nText: 64,20", decline: "No", allow: "Once", standing: "Allow in Numbers for this answer")
+        let card = AppUseCard(title: "Fill in?", message: "Text field: “Strom”\n\nText: 64,20", allow: "Only Look", standing: "Allow in Numbers for This Answer")
         var single = card
         single.standing = nil
         func answer(_ card: AppUseCard, _ response: PiUIResponse) async -> (AppUseAnswer, PiUIRequest?) {
@@ -59,8 +59,8 @@ enum AppUseUIChecks {
             if let id = approvals.questions.first?.id { approvals.answer(id, response) }
             return (await asked.value, request)
         }
-        let yes = await answer(card, .confirmed(true)), no = await answer(card, .confirmed(false)), long = await answer(card, .value("Allow in Numbers for this answer"))
-        let gone = await answer(card, .cancelled), forged = await answer(single, .value("Allow in Numbers for this answer"))
+        let yes = await answer(card, .confirmed(true)), no = await answer(card, .confirmed(false)), long = await answer(card, .value("Allow in Numbers for This Answer"))
+        let gone = await answer(card, .cancelled), forged = await answer(single, .value("Allow in Numbers for This Answer"))
         let given: [AppUseAnswer] = [yes.0, no.0, long.0, gone.0, forged.0]
         let offered = [yes.1, forged.1].map { $0.flatMap(Confirmations.standingLabel) }
         check(given == [.once, .no, .forThisAnswer, .no, .no] && offered == [card.standing, nil],
@@ -68,7 +68,7 @@ enum AppUseUIChecks {
         let alert = NSAlert()
         if let request = yes.1 {
             _ = Confirmations.addConfirmButtons(alert, request)
-            check(alert.buttons.first?.title == "No" && alert.buttons.first?.keyEquivalent == "\r" && alert.buttons.dropFirst().allSatisfy { $0.keyEquivalent.isEmpty },
+            check(alert.buttons.map(\.title).prefix(2) == [T("Don’t Allow", table: "App"), "Only Look"] && alert.buttons.first?.keyEquivalent == "\r" && alert.buttons.dropFirst().allSatisfy { $0.keyEquivalent.isEmpty },
                   "Return never allows a step, also in the alert")
             let record = AnsweredQuestion.from(.init(id: "q", request: request, conversationID: nil, asked: Date()), response: .value(card.standing ?? ""))
             check(record.detail == "Text field: “Strom”" && !(record.detail ?? "").contains("64,20"), "the conversation keeps which field was asked about, not the typed text")

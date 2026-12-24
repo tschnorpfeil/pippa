@@ -23,8 +23,6 @@ public enum AppUseRules {
 
     /// Why a step asks although the person allowed the app for this answer. In the order the card picks its one sentence.
     public enum Reason: String, Sendable, CaseIterable {
-        /// The text stands for something the AI must not see.
-        case secret
         /// The control has no name, so the card cannot say what it does.
         case unnamed
         /// A cell would calculate the text instead of keeping it.
@@ -45,7 +43,6 @@ public enum AppUseRules {
         /// The sentence on the card. None for an ordinary step: the title already says what happens.
         public var sentence: String? {
             switch self {
-            case .secret: L("This fills in something you saved.", table: "Computer")
             case .unnamed: L("It has no name in the app, so Pippa can’t say what it does.", table: "Computer")
             case .formula: L("This is a formula. It can fetch or send data.", table: "Computer")
             case .commits: L("The name sounds like sending, deleting, paying, sharing or signing out.", table: "Computer")
@@ -110,8 +107,8 @@ public enum AppUseRules {
     }
 
     /// `menu`: the item a `pick` in the menu bar runs. `asked`: its path or option as the AI wrote it.
-    public static func reasons(_ step: AppStep, on element: AppElement, menu: AppMenuItem? = nil, asked: [String] = [], secret: Bool = false, undos: Int = 0) -> Set<Reason> {
-        var reasons: Set<Reason> = secret ? [.secret] : []
+    public static func reasons(_ step: AppStep, on element: AppElement, menu: AppMenuItem? = nil, asked: [String] = [], undos: Int = 0) -> Set<Reason> {
+        var reasons: Set<Reason> = []
         if !covers(step, on: element, menu: menu, undos: undos) { reasons.insert(.command) }
         // Scroll areas have no name in any app, and scrolling does nothing a name could tell.
         if menu == nil, element.called.isEmpty, step.kind != .scroll { reasons.insert(.unnamed) }

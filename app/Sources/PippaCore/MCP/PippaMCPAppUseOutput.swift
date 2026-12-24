@@ -15,13 +15,13 @@ extension PippaMCPAppUseTool {
     static func lookCard(_ app: String) -> AppUseCard {
         AppUseCard(title: lookTitle(app),
                    message: [L("She reads what is in its front window, passwords excluded.", table: "Computer"), standingNote(app)].joined(separator: "\n\n"),
-                   decline: L("Don’t Allow", table: "Computer"), allow: L("Only Look", table: "Computer"), standing: standing(app))
+                   allow: L("Only Look", table: "Computer"), standing: standing(app))
     }
 
-    static func standing(_ app: String) -> String { L("Allow in %@ for this answer", table: "Computer", app) }
+    static func standing(_ app: String) -> String { L("Allow in %@ for This Answer", table: "Computer", app) }
 
     private static func standingNote(_ app: String) -> String {
-        L("“For this answer” covers filling in fields, selecting rows and scrolling in %@. For anything else she still asks.", table: "Computer", app)
+        L("For this answer: Pippa fills in fields, selects rows, switches tabs and scrolls in %@ without asking. Buttons and choices still ask.", table: "Computer", app)
     }
 
     /// The step in Pippa's words: the title says what happens, below it stands where. What the app wrote stands in quotes,
@@ -38,12 +38,12 @@ extension PippaMCPAppUseTool {
         switch step {
         case _ where name.isEmpty && ![.pick, .scroll, .key].contains(step.kind):
             title = element.selects ? L("Select this in %@?", table: "Computer", app)
-                : step.kind == .set ? L("Fill in this field in %@?", table: "Computer", app) : L("Press this in %@?", table: "Computer", app)
+                : step.kind == .set ? L("Fill in this field in %@?", table: "Computer", app) : L("Click this in %@?", table: "Computer", app)
         case .press where element.selects: title = L("Select “%@” in %@?", table: "Computer", short, app)
         case .press where element.role == .checkBox && ["0", "1"].contains(element.value):
             title = element.value == "0" ? L("Turn on “%@” in %@?", table: "Computer", short, app) : L("Turn off “%@” in %@?", table: "Computer", short, app)
             tellsState = true
-        case .press: title = L("Press “%@” in %@?", table: "Computer", short, app)
+        case .press: title = L("Click “%@” in %@?", table: "Computer", short, app)
         case .set: title = L("Fill in “%@” in %@?", table: "Computer", short, app)
         case .pick(let option):
             let choice = (path.isEmpty ? option : path).last ?? ""
@@ -69,7 +69,7 @@ extension PippaMCPAppUseTool {
         details += AppUseRules.Reason.allCases.filter(reasons.contains).compactMap(\.sentence).prefix(1)
         if standing { details.append(standingNote(app)) }
         return AppUseCard(title: title, message: ([facts.joined(separator: "\n")] + details).joined(separator: "\n\n"),
-                          decline: L("Don’t Allow", table: "Computer"), allow: L("Allow Once", table: "Computer"), standing: standing ? self.standing(app) : nil)
+                          standing: standing ? self.standing(app) : nil)
     }
 
     /// Short enough for a title.
@@ -106,7 +106,7 @@ extension PippaMCPAppUseTool {
         let label = label(step, element, path)
         return switch step {
         case .press where element.selects: L("%@: selected “%@”", table: "Computer", app, label)
-        case .press: L("%@: pressed “%@”", table: "Computer", app, label)
+        case .press: L("%@: clicked “%@”", table: "Computer", app, label)
         case .set: L("%@: filled in “%@”", table: "Computer", app, label)
         case .pick: L("%@: chose “%@”", table: "Computer", app, label)
         case .scroll: L("%@: scrolled", table: "Computer", app)

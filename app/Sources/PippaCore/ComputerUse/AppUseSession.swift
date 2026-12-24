@@ -154,14 +154,15 @@ public struct AppUseMoment: Sendable, Equatable {
 public struct AppUseCard: Sendable, Equatable {
     public var title: String
     public var message: String
-    public var decline: String
-    public var allow: String
-    /// "Allow in Numbers for this answer". `nil`: this step asks every time.
+    /// The yes for this once, where it is not "Allow".
+    public var allow: String?
+    /// "Allow in Numbers for This Answer". `nil`: this step asks every time.
     public var standing: String?
 
-    public init(title: String, message: String, decline: String, allow: String, standing: String?) {
-        self.title = title; self.message = message; self.decline = decline; self.allow = allow; self.standing = standing
+    public init(title: String, message: String, allow: String? = nil, standing: String?) {
+        self.title = title; self.message = message; self.allow = allow; self.standing = standing
     }
 }
 
-public enum AppUseAnswer: Sendable, Equatable { case no, once, forThisAnswer }
+/// The same three answers as on a card of the browser.
+public typealias AppUseAnswer = BrowserClickAnswer

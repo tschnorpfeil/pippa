@@ -226,7 +226,7 @@ public struct PippaMCPAppUseTool: Sendable {
         }
 
         do {
-            let first = try await check(seen, step, secret: secret, apps)
+            let first = try await check(seen, step, apps)
             // What a person or a record gets to see of it: never the raw texts, which a Vault value may be part of.
             guard let shown = await shown(first, seen) else {
                 return refused(title, "unavailable", tell: L("%@ shows something private, so Pippa doesn’t read it.", table: "Computer", title))
@@ -234,7 +234,8 @@ public struct PippaMCPAppUseTool: Sendable {
             var moment = AppUseMoment(phase: .acting, app: app, kind: kind, role: element.role, label: Self.label(step, shown.element, shown.path), frame: first.element.frame)
             var typed = step
             if secret, case .set(let text) = step {
-                // The Vault asks itself, with its own card, and knows the value before it is typed.
+                // The Vault asks itself, with its own card, each time: no yes for the answer covers it, and none comes from it. It
+                // knows the value before it is typed.
                 moment.phase = .asking
                 await stage.show(moment)
                 let place = AppUseDestination(app: app, window: seen.shownView.title, field: Self.fieldName(shown.element), isSearch: element.role == .searchField, isSingleLine: element.role != .textArea)
@@ -270,7 +271,7 @@ public struct PippaMCPAppUseTool: Sendable {
             case .paused: return paused(title)
             }
             // The card or a pause may have taken minutes: everything once more, and nothing new to ask about.
-            let second = try await check(seen, step, secret: secret, after: first, apps)
+            let second = try await check(seen, step, after: first, apps)
 
             let line = Self.doneLine(step, shown.element, shown.path, app: title)
             let row: PippaMCPRunRow?
@@ -343,7 +344,7 @@ public struct PippaMCPAppUseTool: Sendable {
     /// App, window and element are the ones that were seen, and the menu item exists. `after`: the check before the card;
     /// then the menu item is the very same one under its whole path. The reasons to ask come from what is compared here alone,
     /// so none can come up that the card did not have.
-    private func check(_ seen: AppUseSession.Seen, _ step: AppStep, secret: Bool, after first: Checked? = nil, _ apps: any AppOperating) async throws -> Checked {
+    private func check(_ seen: AppUseSession.Seen, _ step: AppStep, after first: Checked? = nil, _ apps: any AppOperating) async throws -> Checked {
         let now = try await apps.recheck(seen.element, in: seen.view)
         guard AppUseRules.same(seen.element, now, for: step), now.can.contains(step.kind) else { throw AppUseError.stale }
         guard now.enabled else { throw Unavailable() }
@@ -358,7 +359,7 @@ public struct PippaMCPAppUseTool: Sendable {
                 guard menu?.enabled == true else { throw Unavailable() }
             }
         }
-        let reasons = AppUseRules.reasons(step, on: now, menu: menu, asked: asked, secret: secret, undos: session.undos(seen.view.app))
+        let reasons = AppUseRules.reasons(step, on: now, menu: menu, asked: asked, undos: session.undos(seen.view.app))
         return Checked(element: now, menu: menu, reasons: reasons)
     }
 
@@ -421,7 +422,7 @@ public struct PippaMCPAppUseTool: Sendable {
     private func stopped(_ app: String) -> Outcome { refused(app, "cancelled", tell: PippaMCPWriteTools.stoppedText) }
 
     private func paused(_ app: String) -> Outcome {
-        refused(app, "paused", tell: L("You’re using %@ yourself, so Pippa stopped there. Tell her when she can go on.", table: "Computer", app),
+        refused(app, "paused", tell: L("You’re using %@ yourself. Tell me when I should go on.", table: "Computer", app),
                 next: "Nothing was done. The person is using the app. Say the sentence in tell and end your answer.")
     }
 

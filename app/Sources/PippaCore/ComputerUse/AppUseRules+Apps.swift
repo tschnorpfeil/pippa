@@ -17,7 +17,7 @@ extension AppUseRules {
             case .settings: L("Pippa never changes system settings or installs anything. Please do that yourself.", table: "Computer")
             case .passwords: L("Pippa never uses %@, because it keeps passwords.", table: "Computer", app)
             case .automation: L("Pippa never uses %@, because it can control the whole Mac.", table: "Computer", app)
-            case .remote: L("Pippa never uses %@, because it shows another computer or phone, and she can’t tell what she would press there.", table: "Computer", app)
+            case .remote: L("Pippa never uses %@, because it shows another computer or phone, and she can’t tell what she would click there.", table: "Computer", app)
             case .store: L("Pippa never uses %@, because things are bought and installed there.", table: "Computer", app)
             case .finder: L("Pippa doesn’t use the Finder. She works with files directly, so she can undo it.", table: "Computer")
             case .browser: L("Pippa doesn’t use %@. She opens web pages in her own browser.", table: "Computer", app)

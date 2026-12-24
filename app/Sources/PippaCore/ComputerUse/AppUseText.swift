@@ -139,7 +139,7 @@ public struct PlainAppUseText: AppUseTextResolving {
         AppUseText.folded(text).range(of: #"\{\s*\{\s*vault\b|vault\s*:[^{}]*\}\s*\}"#, options: .regularExpression) != nil
     }
     public func inspect(_ text: String) -> AppUseTextKind {
-        Self.namesVault(text) ? .refused(tell: L("Pippa can’t fill in saved details in other apps yet. Please fill in this field yourself.", table: "Computer")) : .plain
+        Self.namesVault(text) ? .refused(tell: L("Pippa can’t fill in anything from your Vault in other apps yet. Please fill in this field yourself.", table: "Computer")) : .plain
     }
     public func resolve(_ text: String, for destination: AppUseDestination, turn: UUID?, isLive: @escaping @Sendable () -> Bool) async -> Result<String, AppUseRefusal> {
         .failure(AppUseRefusal(status: "blocked"))
