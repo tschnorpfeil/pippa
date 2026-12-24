@@ -38,7 +38,7 @@ func runTableSumChecks() {
         (de, "Preis", ["**1.200 €**", "[80 €](https://example.org)"], "1.280 €, 2", "1200 80"), (de, "Fläche", ["1.200 m²", "9 m²"], "1.209 m², 2", "1200 9"), (de, "Temperatur", ["20 °C", "-5 °C"], "15 °C, 2", "20 -5"),
     ])
     verify("Sum: read the way the answer's language writes, never 1000 times too much", [
-        (de, "Preis pro Liter", ["1,759 €", "1,799 €"], "3,558 €, 2", "1.759 1.799"), (en, "Price per gallon", ["$3.459", "$3.599"], "$7.058, 2", "3.459 3.599"), (de, "Kurs", ["1,085 $", "1,091 $"], "2,176 $, 2", "1.085 1.091"),
+        (de, "Preis pro Liter", ["1,759 €", "1,799 €"], "–, 2, not “1,759 €”", "text"), (de, "Preis pro Liter", ["1,759 €", "1,80 €"], "3,559 €, 2", "1.759 1.8"), (en, "Price per gallon", ["$3.459", "$3.599"], "–, 2, not “$3.459”", "text"), (en, "Amount", ["1.200 €", "950 €"], "–, 2, not “1.200 €”", "text"), (de, "Kurs", ["1,085 $", "1,091 $"], "–, 2, not “1,085 $”", "text"),
         (de, "Betrag", ["1.200 €", "950 €"], "2.150 €, 2", "1200 950"), (en, "Amount", ["€1,200", "€950"], "€2,150, 2", "1200 950"), (de, "Gewicht", ["1.200 kg", "950 kg"], "2.150 kg, 2", "1200 950"), (en, "Weight", ["1,200 kg", "950 kg"], "2,150 kg, 2", "1200 950"),
         // One convention for the column: the other language's only where every cell is possible in it and one is impossible here.
         (de, "Betrag", ["$1,200.50", "$800.00"], "$2,000.50, 2", "1200.5 800"), (en, "Amount", ["1.200,50 €", "800,00 €"], "2.000,50 €, 2", "1200.5 800"), (en, "Amount", ["1.200 €", "2.500,50 €"], "3.700,50 €, 2", "1200 2500.5"),
@@ -70,8 +70,7 @@ func runTableSumChecks() {
         // Something still follows, it stands on top, it was rounded, or it closes only a part.
         (de, "Betrag", ["100,00 €", "50,00 €", "150,00 €", "50,00 €", "100,00 €"], "–, 5, a total?", "100 50 150 50 100"), (de, "Betrag", ["1.240,00 €", "80,50 €", "1.320,50 €", "40,00 €"], "–, 4, a total?", "1240 80.5 1320.5 40"),
         (de, "Betrag", ["3.000 €", "1.000 €", "450 €", "1.550 €"], "–, 4, a total?", "3000 1000 450 1550"), (de, "Anteil", ["33,33 €", "33,33 €", "33,33 €", "100,00 €"], "–, 4, a total?", "33.33 33.33 33.33 100"), (de, "Betrag", ["3.000 €", "800 €", "400 €", "1.200 €", "1.700 €"], "–, 5, a total?", "3000 800 400 1200 1700"),
-        // Two numbers and their sum are a total, also where they are few and small: the line tells.
-        (de, "Menge", ["1", "2", "3"], "3, 2, without 1", "1 2 3"), (de, "Menge", ["2", "1", "3", "5"], "–, 4, a total?", "2 1 3 5"), (de, "Menge", ["5", "2", "1", "3", "4"], "15, 5", "5 2 1 3 4"),
+        (de, "Menge", ["1", "2", "3"], "–, 3, a total?", "1 2 3"), (de, "Menge", ["2", "1", "3", "5"], "–, 4, a total?", "2 1 3 5"), (de, "Menge", ["5", "2", "1", "3", "4"], "15, 5", "5 2 1 3 4"),
         // Equal rows are rows.
         (de, "Miete", ["800 €", "800 €"], "1.600 €, 2", "800 800"), (de, "Miete", ["800 €", "800 €", "800 €"], "2.400 €, 3", "800 800 800"), (de, "Betrag", ["0 €", "800 €", "800 €"], "1.600 €, 3", "0 800 800"),
         // What it means is not for Pippa to say: every row is in it, and the line tells how many.

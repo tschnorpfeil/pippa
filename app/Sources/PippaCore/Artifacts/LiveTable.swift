@@ -127,6 +127,9 @@ public struct LiveTable: Equatable, Sendable {
         guard summary.count > 1 else { return summary }
         guard column.isNumeric else { summary.note = column.odd.map(Note.unclear); return summary }
         let styles = column.cells.compactMap { if case .number(_, let style) = $0 { style } else { nil } }, digits = styles.map(\.decimals).max() ?? 0
+        // 1, 2, 3 are more likely three amounts than two and their total.
+        let isChance = !sums.isEmpty && amounts.count == 2 && digits == 0 && amounts.allSatisfy { abs($0) < 100 }
+        if isChance { summary.note = .maybeTotal; return summary }
         if !sums.isEmpty { (summary.note, summary.count) = (.withoutTotals(sums.count), amounts.count) }
         else if Self.holdsTotal(amounts, digits: digits) { summary.note = .maybeTotal; return summary }
         let sum = amounts.reduce(0, +)

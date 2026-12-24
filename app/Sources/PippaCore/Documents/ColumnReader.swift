@@ -30,7 +30,13 @@ public struct ColumnReader: Equatable, Sendable {
         case false?: isGerman && !isEnglish
         case nil: isGerman == isEnglish ? nil : isGerman
         }
-        let numbers = switch comma { case true?: german; case false?: english; case nil: zip(german, english).map { $0 == $1 ? $0 : nil } }
+        var numbers = switch comma { case true?: german; case false?: english; case nil: zip(german, english).map { $0 == $1 ? $0 : nil } }
+        // "1.200 €" quoted in an English answer is hardly a little more than one euro. Three digits are decimals only where
+        // another cell of the column shows that this mark is the decimal one.
+        let styles = numbers.compactMap { if case .number(let value, let style)? = $0 { (value: value, style: style) } else { nil } }
+        if !styles.contains(where: { $0.style.grouped || [1, 2].contains($0.style.decimals) || $0.style.decimals > 3 || ($0.style.decimals == 3 && !Self.couldBeThousands($0.value)) }) {
+            numbers = numbers.map { if case .number(let value, let style)? = $0, style.decimals == 3, Self.couldBeThousands(value) { nil } else { $0 } }
+        }
         if !Self.couldBeDates(open.map { raws[$0].trimmingCharacters(in: .whitespaces) }) { for (index, number) in zip(open, numbers) { if let number { cells[index] = number } } }
         let units = Set(filled.map { if case .number(_, let style) = cells[$0] { style.unit } else { nil as String? } })
         isNumeric = units.count == 1 && units.first != .some(nil)
@@ -54,6 +60,8 @@ public struct ColumnReader: Equatable, Sendable {
             return unit != nil && unit != style.unit
         }.map { raws[$0].split(whereSeparator: \.isNewline).joined(separator: " ") }
     }
+
+    private static func couldBeThousands(_ value: Decimal) -> Bool { (1..<1000).contains(abs(value)) }
 
     private static func isClock(_ value: CellValue) -> Bool {
         if case .number(let number, let style) = value { style.decimals == 2 && abs(number) < 100 && !style.isMoney && style.unit != "%" } else { false }
