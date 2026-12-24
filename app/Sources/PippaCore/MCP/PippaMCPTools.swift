@@ -324,7 +324,9 @@ public struct PippaMCPTools: Sendable {
                 // Read like the selected mail: same receipt, same reply identity for a draft.
                 outcome = await scopedMail(name, input, context: context); noted = "mail_selected"
             case "front_read" where input.tabs == true || input.id != nil:
-                let read = await safariTabsRead(id: input.id, capturedApp: context.front)
+                // A small model fills every field: with tabs=true an empty id still asks for the list.
+                let asksForList = input.tabs == true && input.id?.allSatisfy(\.isWhitespace) == true
+                let read = await safariTabsRead(id: asksForList ? nil : input.id, capturedApp: context.front)
                 outcome = read.result; noted = read.noted
             case "front_read" where context.front?.bundleID == Integration.mail.bundleIdentifier:
                 outcome = await scopedMail("mail_selected", input, context: context); noted = "mail_selected"

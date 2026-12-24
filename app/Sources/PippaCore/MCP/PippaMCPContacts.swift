@@ -60,6 +60,8 @@ public struct PippaMCPContactsTool: Sendable {
         guard (1...120).contains(query.count) else {
             return Self.invalid("query must be 1 to 120 characters.")
         }
+        let id = raw["id"] as? String, list = "contacts_search without id"
+        if let id, id.allSatisfy(\.isWhitespace) { return Self.invalid(GivenIDs.unknown(id, list: list)) }
         let limit = parseInt("limit") ?? Self.defaultLimit
         guard (1...Self.maxLimit).contains(limit) else {
             return Self.invalid("limit must be 1 to \(Self.maxLimit).")
@@ -89,8 +91,9 @@ public struct PippaMCPContactsTool: Sendable {
 
         do {
             let matches: [ContactSummary]
-            if let id = raw["id"] as? String {
+            if let id {
                 guard let one = try await store.contact(id: id) else {
+                    guard GivenIDs.gave(id) else { return Self.invalid(GivenIDs.unknown(id, list: list)) }
                     return Self.blocked("not_found", L("This contact is no longer there.", table: "MCP"))
                 }
                 matches = [one]
@@ -102,6 +105,7 @@ public struct PippaMCPContactsTool: Sendable {
             let budget = PippaMCPTools.structuredMaxResultBytes - 1400
             for contact in matches {
                 var entry: [String: Any] = ["name": String(contact.name.prefix(120))]
+                if let id = contact.id, !id.isEmpty { entry["id"] = id; GivenIDs.give(id) }
                 if let org = contact.organization, !org.isEmpty { entry["organization"] = String(org.prefix(120)) }
                 if !contact.emails.isEmpty { entry["emails"] = contact.emails.prefix(5).map { String($0.prefix(120)) } }
                 if !contact.phones.isEmpty { entry["phones"] = contact.phones.prefix(5).map { String($0.prefix(60)) } }

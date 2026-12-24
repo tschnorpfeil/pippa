@@ -80,12 +80,14 @@ public struct SafariTab: Sendable, Equatable {
     public var id: String { Self.id(url: url, title: title) }
 
     /// Safari has no id for a tab, and its place changes with every tab before it. The address and the title together say
-    /// which page it is (an online bank has one address for all of them). The number of new messages in a title ("(3)
-    /// Inbox") may change meanwhile. Short, because the model copies it.
+    /// which page it is (an online bank has one address for all of them). Only the number of new messages at the start of
+    /// a title ("(3) Inbox") may change meanwhile. Short, because the model copies it: half for the address, half for the title.
     public static func id(url: String, title: String) -> String {
-        let steady = title.replacing(/\(\d+\+?\)/, with: "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        return String(SHA256.hash(data: Data((url + "\n" + steady).utf8)).hexString.prefix(16))
+        func short(_ text: String) -> String { String(SHA256.hash(data: Data(text.utf8)).hexString.prefix(8)) }
+        return short(url) + short(title.replacing(/^\s*\(\d+\+?\)/, with: "").split(whereSeparator: \.isWhitespace).joined(separator: " "))
     }
+    /// Whether this tab is at the address `id` was made from, whatever it shows there now.
+    func isAtAddress(of id: String) -> Bool { self.id.prefix(8) == id.prefix(8) }
 
     /// Each tab with the id that opens it. Of several that look alike each says which of how many it is ("…-1of2"):
     /// once one of them is closed nobody can tell which, and none passes for another.

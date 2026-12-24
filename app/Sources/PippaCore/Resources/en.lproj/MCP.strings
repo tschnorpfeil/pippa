@@ -163,4 +163,5 @@
 "This appointment is no longer there: it was deleted or moved to another day." = "This appointment is no longer there: it was deleted or moved to another day.";
 "This reminder is no longer there." = "This reminder is no longer there.";
 "This contact is no longer there." = "This contact is no longer there.";
-"This tab is no longer open in Safari, or it shows another page now." = "This tab is no longer open in Safari, or it shows another page now.";
+"This page is no longer open. Safari shows something else there now: “%@”." = "This page is no longer open. Safari shows something else there now: “%@”.";
+"This page is no longer open in Safari." = "This page is no longer open in Safari.";

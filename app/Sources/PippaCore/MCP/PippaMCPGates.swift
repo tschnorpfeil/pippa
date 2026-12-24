@@ -67,6 +67,11 @@ extension PippaMCPTools {
                            isError: true, permissionRepair: repair)
     }
 
+    /// Nothing was found for this `id`: gone when Pippa gave it out, otherwise the model made it up.
+    func missing(_ id: String, _ gone: String, list: String) -> PippaMCPToolResult {
+        GivenIDs.gave(id) ? blocked("not_found", gone) : invalid(GivenIDs.unknown(id, list: list))
+    }
+
     func invalid(_ why: String) -> PippaMCPToolResult {
         PippaMCPToolResult(text: Self.json(["read": false, "status": "invalid_arguments", "error": why]), isError: true)
     }

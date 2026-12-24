@@ -74,6 +74,8 @@ extension PippaMCPTools {
     /// `id` (`SafariTab.listed`): exactly this page, wherever its tab is now. Never by place: that changes with every tab
     /// opened or closed before it.
     public func safariTabsRead(id: String? = nil, capturedApp: FrontApp? = nil) async -> (result: PippaMCPToolResult, noted: String) {
+        let list = "front_read with only tabs=true"
+        if let id, id.allSatisfy(\.isWhitespace) { return (invalid(GivenIDs.unknown(id, list: list)), "front_read") }
         let safariApp = (capturedApp?.bundleID == FrontApp.safari ? capturedApp : nil)
             ?? FrontApp(name: "Safari", bundleID: FrontApp.safari, pid: 0)
         func tagged(_ result: PippaMCPToolResult) -> PippaMCPToolResult {
@@ -99,12 +101,17 @@ extension PippaMCPTools {
         }
         do {
             if let id {
-                let tab = SafariTab.listed(try await host.front.listSafariTabs()).first { $0.id == id }?.tab
-                // Read again from the page itself: a tab may have moved since the list.
-                guard let tab, let content = try await host.front.readSafariTab(window: tab.windowIndex, tab: tab.tabIndex),
-                      SafariTab.id(url: content.url ?? "", title: content.title) == tab.id else {
-                    return (tagged(blocked("not_found", L("This tab is no longer open in Safari, or it shows another page now.", table: "MCP"))), "front_read")
+                let tabs = try await host.front.listSafariTabs()
+                /// `title`: what is at the page's address instead. Only named; nothing of it is read.
+                func gone(_ title: String?) -> (PippaMCPToolResult, String) {
+                    let tell = title.map { L("This page is no longer open. Safari shows something else there now: “%@”.", table: "MCP", Mention.line($0)) }
+                    return (tagged(missing(id, tell ?? L("This page is no longer open in Safari.", table: "MCP"), list: list)), "front_read")
                 }
+                guard let tab = SafariTab.listed(tabs).first(where: { $0.id == id })?.tab else { return gone(tabs.first { $0.isAtAddress(of: id) }?.title) }
+                guard let content = try await host.front.readSafariTab(window: tab.windowIndex, tab: tab.tabIndex) else { return gone(nil) }
+                // Checked on the page itself: the tab may have moved or gone on since the list.
+                let read = SafariTab(windowIndex: tab.windowIndex, tabIndex: tab.tabIndex, title: content.title, url: content.url ?? "")
+                guard read.id == tab.id else { return gone(read.isAtAddress(of: id) ? read.title : nil) }
                 return (Self.frontResult(safariApp, content, accessibility: false), "front_read")
             }
             let maxTabs = 40
@@ -125,6 +132,7 @@ extension PippaMCPTools {
                 let size = Self.encode(entry).count + 2
                 guard usedBytes + size <= budget else { break }
                 items.append(entry)
+                GivenIDs.give(id)
                 usedBytes += size
             }
             let data: [String: Any] = [
@@ -136,7 +144,7 @@ extension PippaMCPTools {
                 "truncated": allTabs.count > items.count,
             ]
             return (Self.bounded(source: "Safari on this Mac (open tabs)", data: data,
-                                 next: "Use front_read with id to read one tab."), "front_read")
+                                 next: "To read a tab, call front_read with its id, copied from this list. The second tab is the second entry."), "front_read")
         } catch PippaError.accessDenied {
             return (tagged(blocked("denied", Self.deniedAutomation(safariApp.name), repair: .automation)), "front_read")
         } catch PippaError.appNotOpen {

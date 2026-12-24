@@ -34,6 +34,7 @@ public struct Mention: Codable, Hashable, Sendable, Identifiable {
 
     /// One line of JSON: its words stay inside a string, whatever a subject or a page title says.
     var json: String {
+        GivenIDs.give(open["id"])
         var object: [String: Any] = ["kind": kind.rawValue, "title": title, "open": open]
         if !detail.isEmpty { object["detail"] = detail }
         if kind == .tab, !key.isEmpty { object["url"] = key }
