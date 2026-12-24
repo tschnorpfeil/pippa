@@ -167,14 +167,17 @@ enum TodayPageChecks {
         defer { window.orderOut(nil); window.contentView = nil }
         guard await holds({ views(KeyCatcher.Catcher.self, in: window.contentView).first?.handle != nil }),
               let catcher = views(KeyCatcher.Catcher.self, in: window.contentView).first else { return check(false, "For You listens to keys") }
-        func press(_ characters: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = []) -> Bool {
+        func press(_ characters: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = [], held: Bool = false) -> Bool {
             guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: window.windowNumber, context: nil,
-                                               characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code) else { return false }
+                                               characters: characters, charactersIgnoringModifiers: characters, isARepeat: held, keyCode: code) else { return false }
             return catcher.take(event)
         }
         func open() -> Set<String> { Set(coordinator.openMatters.map(\.title)) }
 
         window.makeFirstResponder(nil)
+        for (characters, code) in [("e", UInt16(14)), ("l", 37), ("\u{7F}", 51)] { _ = press(characters, code, held: true) }
+        check(open().count == 3 && coordinator.snoozedMatters.isEmpty, "a key held down answers nothing")
+        coordinator.show(coordinator.openMatters)
         check(press("e", 14) && open() == ["Brief", "Moved"], "E marks the first item done, and what needs the person comes first")
         check(press("l", 37) && open() == ["Brief"] && coordinator.snoozedMatters.map(\.title) == ["Moved"], "L puts the next one off")
         check((coordinator.snoozedMatters.first?.snoozedUntil ?? .distantPast) > Date(), "until a moment that lies ahead")
@@ -273,16 +276,15 @@ enum TodayPageChecks {
     private static func offer(_ check: Check, _ folder: URL) async {
         let base = folder.appendingPathComponent("offer", isDirectory: true)
         try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
-        let chat = ChatModel.shared, question = "Weather in Cologne tomorrow?"
+        let chat = ChatModel.shared, question = "Weather in Cologne tomorrow?", key = NoKeychain()
         final class Stand { var now = Date(), isInFront = false }
         let stand = Stand()
         let monday = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 7, hour: 8, minute: 10)) ?? Date()
         func day(_ index: Int) -> Date { Calendar.current.date(byAdding: .day, value: index, to: monday) ?? monday }
-        let today = TodayModel(day: DayModel(source: FullCalendar(events: 0, reminders: 0)), directory: base, key: NoKeychain(),
+        let today = TodayModel(day: DayModel(source: FullCalendar(events: 0, reminders: 0)), directory: base, key: key,
                                isInFront: { stand.isInFront }, now: { stand.now })
-        func conversation(_ id: String) {
-            chat.showSample([Conversation(id: id, title: id, updated: Date(), messages: [ChatMessage(role: .user, text: question), ChatMessage(role: .assistant, text: "Dry.")])],
-                            current: id, answering: false)
+        func conversation(_ id: String, _ answer: ChatMessage = ChatMessage(role: .assistant, text: "Dry.")) {
+            chat.showSample([Conversation(id: id, title: id, updated: Date(), messages: [ChatMessage(role: .user, text: question), answer])], current: id, answering: false)
         }
         func ask(_ text: String, on index: Int, files: Bool = false, opens: Bool = true, in id: String = "a") async {
             stand.now = day(index)
@@ -315,6 +317,13 @@ enum TodayPageChecks {
         conversation("b")
         try? await Task.sleep(for: .milliseconds(60))
         check(today.offer == nil, "or while another conversation is open")
+        var failed = ChatMessage(role: .assistant, text: ""), stopped = ChatMessage(role: .assistant, text: "Dr")
+        failed.error = "No connection"; stopped.stopped = true
+        for answer in [failed, stopped] {
+            conversation("a", answer)
+            try? await Task.sleep(for: .milliseconds(60))
+            check(today.offer == nil, "or under an answer that failed or was stopped")
+        }
         conversation("a")
         check(await holds { today.offer != nil }, "the third day offers in the conversation it was asked in")
         check(today.offer?.question == question && today.offer?.schedule == .weekdays(hour: 8, minute: 15), "with the usual time filled in")
@@ -328,9 +337,16 @@ enum TodayPageChecks {
         check(today.offer == nil, "and never comes back for this question")
 
         await ask("Emails to answer today", on: 7)
+        func counts() -> Bool { ((try? String(contentsOf: file, encoding: .utf8)) ?? "").contains("2026-12") }
+        let counted = counts()
+        // Four weeks later nothing countable was asked: the next launch forgets the days all the same.
+        let later = TodayModel(day: DayModel(source: FullCalendar(events: 0, reminders: 0)), directory: base, key: key, isInFront: { false }, now: { day(40) })
+        later.start()
+        check(await holds { !counts() } && counted, "counts are gone after four weeks, whether or not anything is asked")
+
+        await ask("Emails to answer today", on: 8)
+        let again = counts()
         today.setLearnsRoutines(false)
-        try? await Task.sleep(for: .milliseconds(60))
-        let left = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
-        check(!left.contains("2026-12") && PippaSettings.load(from: base).today?.learnsRoutines == false, "the switch deletes the counts and is remembered")
+        check(again && !counts() && PippaSettings.load(from: base).today?.learnsRoutines == false, "the switch deletes the counts before it returns and is remembered")
     }
 }

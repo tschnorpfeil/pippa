@@ -54,7 +54,7 @@ private final class StubDay: DaySource, @unchecked Sendable {
     private var _allowed: Set<Integration>
     private var _events: [CalendarEvent] = []
     private var _reminders: [ReminderItem] = []
-    private var _reads = 0, _onMain = 0, _fails = false, _hangs = false
+    private var _reads = 0, _onMain = 0, _fails = false, _hangs = false, _sticks = false
 
     init(allowed: Set<Integration> = [.calendar, .reminders], events: [CalendarEvent] = [], reminders: [ReminderItem] = []) {
         _allowed = allowed; _events = events; _reminders = reminders
@@ -65,6 +65,10 @@ private final class StubDay: DaySource, @unchecked Sendable {
     var reminders: [ReminderItem] { get { lock.withLock { _reminders } } set { lock.withLock { _reminders = newValue } } }
     var fails: Bool { get { lock.withLock { _fails } } set { lock.withLock { _fails = newValue } } }
     var hangs: Bool { get { lock.withLock { _hangs } } set { lock.withLock { _hangs = newValue } } }
+    /// Reads begun while this is on answer only once it is off, however often somebody cancels them; later ones answer at once.
+    var sticks: Bool { get { lock.withLock { _sticks } } set { lock.withLock { _sticks = newValue } } }
+    private var _letGo = false
+    func letGo() { lock.withLock { _letGo = true } }
     var reads: Int { lock.withLock { _reads } }
     var readsOnMain: Int { lock.withLock { _onMain } }
 
@@ -74,6 +78,7 @@ private final class StubDay: DaySource, @unchecked Sendable {
         lock.withLock { _reads += 1; if pthread_main_np() != 0 { _onMain += 1 } }
         guard allows(integration) else { throw PippaError.accessDenied(integration.rawValue) }
         while hangs { try? await Task.sleep(for: .milliseconds(2)) }
+        if sticks { while !lock.withLock({ _letGo }) { await Task.detached { try? await Task.sleep(for: .milliseconds(5)) }.value } }
         if fails { throw PippaError.notAvailable }
     }
 
@@ -226,9 +231,47 @@ private func runDayLineChecks() {
         let made = day([call, next], at: at(10))
         return made.lines.map(\.title) == ["Call", "Lunch"] && !made.lines[0].isPressing && day([call, next], at: at(11)).lines.map(\.title) == ["Lunch"]
     }
-    check("Today: the same event in two calendars is one line, a trip that began before today none") {
-        var twin = event("Dentist", at(16)); twin.id = "other"
-        return day([event("Dentist", at(16)), twin, event("Fair", at(9, day: 22), minutes: 4 * 1440)], at: at(9)).lines.map(\.title) == ["Dentist"]
+    check("Today: a stranger's invitation gets nothing from its link, and the end of its host always shows") {
+        func invitation(_ url: String?, status: CalendarEvent.ParticipantStatus? = .pending, notes: String? = nil, minutes: Double = 60) -> CalendarEvent {
+            var made = event("Security check", at(9), minutes: minutes, url: url, notes: notes)
+            made.selfStatus = status
+            return made
+        }
+        let host = "accounts.google.com.secure-login-session-4711-verify-your-identity.evil.example"
+        let hostile = day([invitation("https://\(host)/x")], at: at(8, 55)).lines[0]
+        guard !hostile.isPressing, hostile.detail.hasSuffix("evil.example"), !hostile.detail.contains("google"), hostile.detail.count <= 48 else { return false }
+        // Not answered: a known service changes nothing. Answered: an unknown link doesn't either.
+        guard !day([invitation(nil, notes: "https://zoom.us/j/1")], at: at(8, 55)).lines[0].isPressing,
+              !day([invitation("https://praxis.example/t", status: .accepted)], at: at(8, 55)).lines[0].isPressing,
+              day([invitation("https://zoom.us/j/1", status: .accepted)], at: at(8, 55)).lines[0].isPressing,
+              day([invitation(nil, status: .accepted)], at: at(8, 55)).lines[0].isPressing else { return false }
+        // Under way for an hour: only a call the person agreed to stays above what comes next.
+        let next = event("Lunch", at(12))
+        func first(_ running: CalendarEvent) -> String { day([running, next], at: at(10)).lines[0].title }
+        return first(invitation("https://\(host)/x", minutes: 150)) == "Lunch" && first(invitation("https://zoom.us/j/1", minutes: 150)) == "Lunch"
+            && first(invitation("https://praxis.example/t", status: .accepted, minutes: 150)) == "Lunch"
+            && first(invitation("https://zoom.us/j/1", status: .accepted, minutes: 150)) == "Security check"
+    }
+    check("Today: what is on counts wherever it began, and its call can be joined until it ends") {
+        let night = event("Night shift call", at(23, day: 23), minutes: 120, url: "https://zoom.us/j/1")
+        let fair = event("Conference", at(9, day: 23), minutes: 2 * 1440 + 480)
+        let late = day([night], at: at(0, 5)), second = day([fair], at: at(10))
+        guard case .join? = late.lines.first?.action else { return false }
+        return late.quiet == nil && late.lines[0].detail == "Until 01:00 · zoom.us" && second.quiet == nil && second.lines.map(\.detail) == ["Until 25 December"]
+            && day([fair], at: at(10, day: 25)).lines.map(\.detail) == ["Until 17:00"] && day([night], at: at(1)).quiet != nil
+    }
+    check("Today: the same event in two calendars is one line that keeps the link, whichever copy comes first") {
+        var bare = event("Team meeting", at(14)), linked = event("Team meeting", at(14), location: "Room 2", url: "https://zoom.us/j/1")
+        bare.id = "a"; linked.id = "b"
+        let made = [[bare, linked], [linked, bare]].map { day($0, at: at(9)).lines }
+        guard made.allSatisfy({ $0.count == 1 && $0[0].detail == "14:00–15:00 · zoom.us" }) else { return false }
+        // A second invitation of the same name hangs no link on an appointment the person has agreed to.
+        bare.selfStatus = .accepted; linked.selfStatus = .pending
+        return day([linked, bare], at: at(13, 55)).lines.map(\.action) == [nil] && day([linked, bare], at: at(13, 55)).lines[0].isPressing
+    }
+    check("Today: two meetings at once give one accent") {
+        let both = day([event("Team", at(14), url: "https://zoom.us/j/1"), event("Client", at(14), url: "https://zoom.us/j/2")], at: at(13, 55))
+        return both.lines.count == 2 && both.lines.filter(\.isPressing).count == 1 && both.lines[0].isPressing
     }
     check("Today: tomorrow shows only once today is over; a whole day fills a gap and never displaces a time") {
         let tomorrow = event("Dentist", at(9, 30, day: 25)), birthday = event("Anna's birthday", at(0), minutes: 1439, allDay: true)
@@ -339,11 +382,14 @@ private func runDaySuggestionChecks() {
         try? await Task.sleep(for: .milliseconds(20))
         return none.model.presence == .off && none.source.reads == 0
     }
-    await checkDay("Today: whoever switched calm notices on sees the day without another question") {
-        let desk = Desk(StubDay(allowed: []), choice: nil)
+    await checkDay("Today: everybody is asked once, also whoever has calm notices or a routine on") {
+        let desk = Desk(StubDay(events: [event("Team", at(14))]), choice: nil)
         desk.model.update(choice: nil, calmNotices: true, matters: [matter("Bill", .watchedFile)])
         desk.model.appear()
-        return await soon { desk.model.presence == .on && desk.titles == ["Bill"] }
+        try? await Task.sleep(for: .milliseconds(30))
+        guard desk.model.presence == .asks, desk.model.day == nil, desk.source.reads == 0 else { return false }
+        desk.model.update(choice: true, calmNotices: true, matters: [matter("Bill", .watchedFile)])
+        return await soon { desk.titles == ["Team", "Bill"] }
     }
     await checkDay("Today: reading happens off the main thread, only while the page is on screen") {
         let desk = Desk(StubDay(events: [event("Team", at(14))]))
@@ -424,6 +470,35 @@ private func runDaySuggestionChecks() {
         desk.model.retry()
         return await soon { desk.titles == ["Team"] }
     }
+    await checkDay("Today: Try Again gives up a look that hangs and starts a new one; the old answer comes too late") {
+        let source = StubDay(events: [event("Old", at(14))])
+        source.sticks = true
+        let desk = Desk(source)
+        defer { source.letGo() }
+        desk.model.appear()
+        guard await soon({ desk.clock.pending.count == 2 }) else { return false }
+        desk.clock.set(at(9).addingTimeInterval(11))
+        guard await soon({ desk.model.day?.lines.map(\.kind) == [.problem, .problem] }) else { return false }
+        let reads = source.reads
+        source.sticks = false
+        source.events = [event("New", at(15))]
+        desk.model.retry()
+        guard await soon({ desk.titles == ["New"] }), source.reads == reads + 2 else { return false }
+        source.events = [event("Late", at(16))]
+        source.letGo()
+        try? await Task.sleep(for: .milliseconds(60))
+        return desk.titles == ["New"]
+    }
+    await checkDay("Today: at midnight yesterday's lines go, also when the new day takes long to come") {
+        let desk = Desk(StubDay(events: [event("Team", at(14)), event("Dentist", at(9, 30, day: 25))]))
+        desk.model.appear()
+        guard await soon({ desk.titles == ["Team"] && desk.clock.pending.contains(at(0, day: 25)) }) else { return false }
+        desk.source.hangs = true
+        desk.clock.set(at(0, day: 25))
+        guard await soon({ desk.model.day == nil }) else { desk.source.hangs = false; return false }
+        desk.source.hangs = false
+        return await soon { desk.titles == ["Dentist"] }
+    }
     await checkDay("Today: allowed in System Settings shows after coming back, taken away hides the lines") {
         let desk = Desk(StubDay(allowed: [.reminders], events: [event("Team", at(14))]))
         desk.model.appear()
@@ -443,7 +518,6 @@ private func runDaySuggestionChecks() {
         try TodaySettings(showsDay: true, learnsRoutines: false).save(to: base)
         let kept = PippaSettings.load(from: base)
         return odd.today == TodaySettings() && odd.serverPort == 4711 && kept.serverPort == 4711 && kept.today == TodaySettings(showsDay: true, learnsRoutines: false)
-            && !TodaySettings().showsDay(calmNotices: false) && TodaySettings().showsDay(calmNotices: true) && !TodaySettings(showsDay: false).showsDay(calmNotices: true)
     }
 }
 
@@ -526,20 +600,24 @@ private func runMatterUndoChecks() async {
 private func runQuestionDigestChecks() {
     func same(_ a: String, _ b: String) -> Bool { QuestionDigest.normalize(a) == QuestionDigest.normalize(b) }
     check("Routines: the same question in another dress is the same question") {
-        same("Weather tomorrow", "  weather   tomorrow? ") && same("What’s on my calendar?", "what's on my calendar") && same("Hey Pippa, weather tomorrow please!", "Weather tomorrow")
-            && same("Wetter\u{00A0}morgen", "Bitte Wetter morgen") && same("Wetter in Ko\u{0308}ln", "wetter in köln") && same("Weather, tomorrow", "weather tomorrow")
+        same("Weather tomorrow", "  weather   tomorrow? ") && same("What’s on my calendar?", "what's on my calendar") && same("Hey Pippa, weather tomorrow, please!", "Weather tomorrow")
+            && same("Hallo Pippa Wetter morgen", "Wetter\u{00A0}morgen, danke") && same("Wetter in Ko\u{0308}ln", "wetter in köln") && same("Weather, tomorrow", "weather tomorrow")
     }
     check("Routines: questions that mean something else stay apart") {
         let pairs = [("Weather tomorrow", "Weather in Cologne tomorrow"), ("Trains from Berlin to Cologne", "Trains from Cologne to Berlin"), ("Invoice 12 paid", "Invoice 13 paid"),
                      ("What is due", "What is not due"), ("Was kostet 1,5 Liter", "Was kostet 15 Liter"), ("Kann ich das drucken", "Kann ich das drücken"), ("News about C", "News about C++"),
                      ("Area 10² metres", "Area 102 metres"), ("Mail from Anna", "Mail to Anna"), ("Weather today", "Weather tomorrow"), ("Train at 8:30", "Train at 8:20"),
-                     ("Temperature under -5", "Temperature under 5")]
+                     ("Temperature under -5", "Temperature under 5"), ("Was heißt danke", "Was heißt bitte"), ("Danke auf Spanisch", "Bitte auf Spanisch"),
+                     ("What is hello in Greek", "What is thanks in Greek"), ("Pippa Middleton news", "Middleton news")]
         return pairs.allSatisfy { !same($0.0, $0.1) }
     }
     check("Routines: greetings, single words, pasted texts and questions about “this” are not counted") {
-        let no = ["yes", "Danke!", "Hallo Pippa", "Good morning", "Guten Morgen, Pippa", "ok", "Summarize this email", "Was steht in diesem Brief?", "What does this mean?",
+        let no = ["yes", "Danke!", "Hallo Pippa", "Good morning", "Guten Morgen, Pippa", "ok", "ok danke", "Summarize this email", "Was steht in diesem Brief?", "What does this mean?",
+                  "Fass das zusammen", "What does it say?", "Try again", "Explain that to me", "Und nochmal bitte", "Was steht da drin?", "Translate the letter", "Fass die Mail zusammen",
+                  "Was meint er damit?", "Is that right?", "Go on", "Mach weiter", "The second one please", "Übersetz das Dokument", "Schreib ihm eine Antwort",
                   String(repeating: "long text ", count: 40), "12 34", ""]
-        let yes = ["Weather tomorrow", "What's on my calendar this week?", "Was steht diese Woche an?", "Wetter morgen"]
+        let yes = ["Weather tomorrow", "What's on my calendar this week?", "Was steht diese Woche an?", "Wetter morgen", "Gibt es neue Mails?", "Are there new emails?",
+                   "Will it rain tomorrow?", "Wird es morgen regnen?", "Wie wird das Wetter morgen?", "Which emails are there that need a reply?", "Which trains go to the airport"]
         return no.allSatisfy { QuestionDigest.countable($0) == nil } && yes.allSatisfy { QuestionDigest.countable($0) != nil }
     }
 }
@@ -600,6 +678,20 @@ private func runLearnedQuestionChecks() async {
             if await book.reopened().asked("Please, weather tomorrow?", at: date, calendar: cal) != nil { return false }
         }
         return true
+    }
+    await checkAsync("Routines: a file that can't be read once doesn't forget a no") {
+        let book = Notebook("unreadable")
+        for date in [at(8, day: 1), at(8, day: 2), at(8, day: 3)] {
+            if let offer = await book.learned.asked("Weather tomorrow", at: date, calendar: cal) { _ = await book.learned.settle(offer) }
+        }
+        try fm.setAttributes([.posixPermissions: 0], ofItemAtPath: book.file.path)
+        let blind = book.reopened()
+        _ = await blind.asked("Emails to answer", at: at(8, day: 4), calendar: cal)
+        if fm.fileExists(atPath: book.file.path) { try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: book.file.path) }
+        for date in [at(8, day: 5), at(8, day: 6), at(8, day: 7), at(8, day: 8)] {
+            if await book.reopened().asked("Weather tomorrow", at: date, calendar: cal) != nil { return false }
+        }
+        return book.text.contains("settled")
     }
     await checkAsync("Routines: off counts nothing and deletes the counts; a no stays a no when it is switched on again") {
         let book = Notebook("off")
