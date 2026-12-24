@@ -19,9 +19,9 @@ final class Island: ObservableObject {
     static let shared = Island()
 
     /// On unless the person switched it off; the pill's saved choice ("showsPill") still counts.
-    @Published var isShown = UserDefaults.standard.object(forKey: "showsPill") as? Bool ?? true {
+    @Published var isShown = Pippa.defaults.object(forKey: "showsPill") as? Bool ?? true {
         didSet {
-            UserDefaults.standard.set(isShown, forKey: "showsPill")
+            Pippa.defaults.set(isShown, forKey: "showsPill")
             apply()
         }
     }
