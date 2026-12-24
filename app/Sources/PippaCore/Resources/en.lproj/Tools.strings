@@ -60,3 +60,26 @@
 "(empty)" = "(empty)";
 "Then: %@" = "Then: %@";
 "Filled in the browser: %@" = "Filled in the browser: %@";
+
+/* browse: the yes for a site, keys, the person's turn and files (PippaMCPBrowser.swift, BrowserSteps.swift, BrowserDownloads.swift) */
+"Return" = "Return";
+"Esc" = "Esc";
+"Up Arrow" = "Up Arrow";
+"Down Arrow" = "Down Arrow";
+"Left Arrow" = "Left Arrow";
+"Right Arrow" = "Right Arrow";
+"Allow clicks on this site for this answer" = "Allow clicks on this site for this answer";
+"Allowing clicks on this site covers links, tabs, menus and further pages on %@, and refusing cookies. Everything else still asks." = "Allowing clicks on this site covers links, tabs, menus and further pages on %@, and refusing cookies. Everything else still asks.";
+"You have the page. Tell me when I should go on." = "You have the page. Tell me when I should go on.";
+"the page you’re using" = "the page you’re using";
+"May Pippa press this key?" = "May Pippa press this key?";
+"On %@, Pippa wants to press %@." = "On %@, Pippa wants to press %@.";
+"On %@, Pippa wants to press %@ in “%@”." = "On %@, Pippa wants to press %@ in “%@”.";
+"On %@, Pippa wants to press %@ in “%@”. That sends this form." = "On %@, Pippa wants to press %@ in “%@”. That sends this form.";
+"On %@, Pippa wants to press %@ in “%@”. That sends this form to %@." = "On %@, Pippa wants to press %@ in “%@”. That sends this form to %@.";
+"Pressed %@ in the browser" = "Pressed %@ in the browser";
+"File: %@" = "File: %@";
+"Size: %@" = "Size: %@";
+"Pippa wants to save a file from %@ in %@." = "Pippa wants to save a file from %@ in %@.";
+"This kind of file can start something on your Mac. Only save it if you trust the website." = "This kind of file can start something on your Mac. Only save it if you trust the website.";
+"May Pippa save this file?" = "May Pippa save this file?";
