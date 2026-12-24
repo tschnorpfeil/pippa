@@ -84,7 +84,7 @@ final class PaletteModel: ObservableObject {
             if let first = best.first { ranked.append((first.score, PickSection(title: title, rows: best.map(\.row)))) }
         }
         add(T("Actions", table: "Composer"), AppCommands.all(chat).filter { $0.enabled() && $0.id != "palette" }.compactMap { command in
-            SearchEntry(id: command.id, title: command.title, more: command.words).score(query).map { ($0, row(command)) }
+            SearchEntry(id: command.id, title: command.title, names: command.words).score(query).map { ($0, row(command)) }
         }, limit: 5)
         add(T("Routines", table: "Composer"), ProactivityCoordinator.shared.routines.compactMap { routine in
             SearchEntry(id: routine.id.uuidString, title: routine.title, more: routine.instruction).score(query).map { ($0, row(routine)) }
@@ -182,10 +182,10 @@ private extension SettingsTab {
     /// What is on the page, in the words people use for it.
     var searchWords: String {
         switch self {
-        case .general: T("settings island shortcut hotkey dock login start notices remember facts memory", table: "Composer")
-        case .ai: T("settings model online provider key sign in chatgpt claude gemini download web search sharing", table: "Composer")
-        case .permissions: T("settings allow access privacy mail calendar reminders photos contacts microphone files", table: "Composer")
-        case .updates: T("settings version new release", table: "Composer")
+        case .general: T("settings island shortcut hotkey dock login start notices remember facts memory", table: "Composer", everyLanguage: true)
+        case .ai: T("settings model online provider key sign in chatgpt claude gemini download web search sharing", table: "Composer", everyLanguage: true)
+        case .permissions: T("settings allow access privacy mail calendar reminders photos contacts microphone files", table: "Composer", everyLanguage: true)
+        case .updates: T("settings version new release", table: "Composer", everyLanguage: true)
         }
     }
 }

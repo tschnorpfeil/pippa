@@ -39,20 +39,26 @@
 "Details of This Conversation" = "Details of This Conversation";
 "Pippa’s Browser" = "Pippa’s Browser";
 
-/* Other words an action or a settings page is found by; never shown. */
-"chat start ask" = "chat start ask";
-"attach document photo open" = "attach document photo open";
-"save share conversation" = "save share conversation";
-"title name" = "title name";
-"keep top favorite" = "keep top favorite";
-"remove" = "remove";
-"undo restore" = "undo restore";
-"find text" = "find text";
-"write type composer" = "write type composer";
-"prepared routines desk" = "prepared routines desk";
-"sources facts read context" = "sources facts read context";
-"web page internet" = "web page internet";
-"cancel answer" = "cancel answer";
+/* Words an action or a settings page is found by, in every language at once; never shown. */
+"new chat conversation start ask" = "new chat conversation start ask";
+"add files attach document photo open" = "add files attach document photo open";
+"export pdf save share conversation" = "export pdf save share conversation";
+"export markdown save share conversation" = "export markdown save share conversation";
+"rename conversation title name" = "rename conversation title name";
+"pin unpin conversation keep top favorite" = "pin unpin conversation keep top favorite";
+"delete remove conversation trash" = "delete remove conversation trash";
+"undo restore bring back deleted" = "undo restore bring back deleted";
+"search find text conversations" = "search find text conversations";
+"question field write type composer" = "question field write type composer";
+"for you prepared routines desk" = "for you prepared routines desk";
+"previous conversation back" = "previous conversation back";
+"next conversation forward" = "next conversation forward";
+"side panel sidebar show hide" = "side panel sidebar show hide";
+"details sources facts read context info" = "details sources facts read context info";
+"browser web page internet" = "browser web page internet";
+"stop cancel end answer" = "stop cancel end answer";
+"settings preferences options" = "settings preferences options";
+"check updates new version" = "check updates new version";
 "settings island shortcut hotkey dock login start notices remember facts memory" = "settings island shortcut hotkey dock login start notices remember facts memory";
 "settings model online provider key sign in chatgpt claude gemini download web search sharing" = "settings model online provider key sign in chatgpt claude gemini download web search sharing";
 "settings allow access privacy mail calendar reminders photos contacts microphone files" = "settings allow access privacy mail calendar reminders photos contacts microphone files";
@@ -73,6 +79,12 @@
 "Safari Tabs" = "Safari Tabs";
 "No subject" = "No subject";
 "Not Available Yet" = "Not Available Yet";
+"%@ is not allowed yet" = "%@ is not allowed yet";
+"%@ are not allowed yet" = "%@ are not allowed yet";
+"%@ is not available yet" = "%@ is not available yet";
+"%@ are not available yet" = "%@ are not available yet";
+"%@ and %@" = "%@ and %@";
+"%lld more" = "%lld more";
 "Not allowed yet. Choose it and macOS asks you." = "Not allowed yet. Choose it and macOS asks you.";
 "Switched off. Choose it to open System Settings." = "Switched off. Choose it to open System Settings.";
 "Mail isn’t open. Choose it to open Mail." = "Mail isn’t open. Choose it to open Mail.";
@@ -84,21 +96,8 @@
 /* /: what Pippa can do. */
 "What Pippa Can Do" = "What Pippa Can Do";
 "What Pippa Can Do…" = "What Pippa Can Do…";
-"Every Day" = "Every Day";
 "Skill" = "Skill";
 "The web search is switched off in Settings." = "The web search is switched off in Settings.";
-"Reads Calendar and Reminders" = "Reads Calendar and Reminders";
-"Reads Mail" = "Reads Mail";
-"Set a Reminder" = "Set a Reminder";
-"Adds it to Reminders, with Undo" = "Adds it to Reminders, with Undo";
-"Remind me to" = "Remind me to";
-"Add an Appointment" = "Add an Appointment";
-"Adds it to Calendar, with Undo" = "Adds it to Calendar, with Undo";
-"Add to my calendar:" = "Add to my calendar:";
-"Write an Email" = "Write an Email";
-"Saves a draft in Mail, nothing is sent" = "Saves a draft in Mail, nothing is sent";
-"Write an email to" = "Write an email to";
-"Needs photos or PDFs, works without AI" = "Needs photos or PDFs, works without AI";
 
 /* The conversation list. */
 "%lld selected" = "%lld selected";
@@ -106,6 +105,8 @@
 "Delete %lld Conversations" = "Delete %lld Conversations";
 "Conversation deleted" = "Conversation deleted";
 "%lld conversations deleted" = "%lld conversations deleted";
+"The conversation couldn’t be deleted. Check that this Mac has free space, then try again." = "The conversation couldn’t be deleted. Check that this Mac has free space, then try again.";
+"%lld conversations couldn’t be deleted. Check that this Mac has free space, then try again." = "%lld conversations couldn’t be deleted. Check that this Mac has free space, then try again.";
 "%lld more. Type another word to narrow it down." = "%lld more. Type another word to narrow it down.";
 
 /* A conversation as a document. */
@@ -133,7 +134,7 @@
 "Saved facts stay on this Mac: this online AI never gets them." = "Saved facts stay on this Mac: this online AI never gets them.";
 "Switched off in Settings, so no saved fact goes along." = "Switched off in Settings, so no saved fact goes along.";
 "Went along with this answer" = "Went along with this answer";
-"Saved since, goes along later" = "Saved since, goes along later";
+"Not with this answer, goes along later" = "Not with this answer, goes along later";
 "Left out here, still saved" = "Left out here, still saved";
 "Leave out of this conversation" = "Leave out of this conversation";
 "Take along again" = "Take along again";

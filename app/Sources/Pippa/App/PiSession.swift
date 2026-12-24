@@ -74,9 +74,18 @@ final class PiSession {
     private var preloadTask: Task<Void, Never>?
     private var prewarmGate = OMLXPrewarmGate()
     private var sessionID: String?
-    private var launchKey: String?
-    /// The facts left out of the running Pi (`ready`).
-    private var launchedWithout: [String] = []
+    /// What a running Pi was started for. It is kept only while all of it is the same (`ready`).
+    struct Launch: Equatable {
+        var session: String
+        var key: String
+        /// Saved facts left out, by digest: Pi reads the facts once, when it starts.
+        var without: [String]
+    }
+    private var launched: Launch?
+
+    static func launch(_ conversation: String, _ route: LaunchRoute, without: [String]) -> Launch {
+        Launch(session: PippaPiLaunch.sessionID(conversation: conversation, scope: route.sessionScope), key: route.key, without: without)
+    }
     private var needsFreshClient = false
     private var localServer: OMLXServer?
     private var localPlan: PiLocalServer.Plan?
@@ -90,6 +99,9 @@ final class PiSession {
     private(set) var settingsRevision = 0
     /// The Pi session scope of the running answer when Continue may pick it up later (`resumeScope(_:)`), else `nil`.
     var answerScope: String?
+    /// The Pi session of the running or last answer (`ChatMessage.session`), also on this Mac; `nil` until it is known.
+    var answerSession: String?
+    static let macSession = "mac"
     /// The running answer takes a follow-up from the person (`steer`): a typed conversation turn admitted under
     /// `turnSettingsRevision`. Never a single question, an approved message, or a turn after the settings changed.
     private var turnSteerable = false {
@@ -127,6 +139,7 @@ final class PiSession {
         defer { if !settled { needsFreshClient = true; PippaMCPService.invalidateEndpoint() } }
         defer { onStarting(false) }
         answerScope = nil
+        answerSession = nil
         steeredInTurn = false
         endSteering()
         defer { steeredInTurn = false; endSteering() }
@@ -143,6 +156,7 @@ final class PiSession {
         startupTask = nil
         onStarting(false)
         answerScope = Self.resumeScope(route)
+        answerSession = route.destination == nil ? Self.macSession : route.sessionScope
         // An online AI with the tools of the AI on this Mac sorts a whole inbox: a larger Mail budget for this answer.
         turn.setExtendedBudget(route.hasMacAccess)
         try Task.checkCancellation()
@@ -457,8 +471,8 @@ final class PiSession {
     /// `pinned`: the online turn's prepared folder (`pinRecipient`). A running Pi for the same session and recipient takes
     /// its credential and keeps going; otherwise Pi starts afresh in it.
     private func ready(conversation: String, route: LaunchRoute, pinned: PiRecipientSnapshot?, without: [String]) async throws -> PiRPCClient {
-        let session = PippaPiLaunch.sessionID(conversation: conversation, scope: route.sessionScope)
-        if !needsFreshClient, let client, sessionID == session, launchKey == route.key, launchedWithout == without,
+        let launch = Self.launch(conversation, route, without: without), session = launch.session
+        if !needsFreshClient, let client, launched == launch,
            await client.isRunning, await client.isAnswering == false {
             if let pinned {
                 if let snapshot, (try? snapshot.adopt(pinned)) != nil { return client }
@@ -525,7 +539,7 @@ final class PiSession {
             await fresh.shutdown()
             throw error
         }
-        client = fresh; sessionID = session; launchKey = route.key; launchedWithout = without; needsFreshClient = false
+        client = fresh; sessionID = session; launched = launch; needsFreshClient = false
         return fresh
     }
 

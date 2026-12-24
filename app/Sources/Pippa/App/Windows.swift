@@ -39,8 +39,9 @@ final class ChatWindow: NSObject, NSWindowDelegate {
     }
 
     var isKey: Bool { window?.isKeyWindow == true }
-    /// ⌘Z after deleting conversations.
-    var undoManager: UndoManager? { window?.undoManager }
+    /// ⌘Z in the window. It is there before the window: what an earlier run deleted is offered again at launch.
+    let undoManager = UndoManager()
+    func windowWillReturnUndoManager(_ window: NSWindow) -> UndoManager? { undoManager }
     func hide() {
         stopDictationIfWindowOwned()
         window?.orderOut(nil)

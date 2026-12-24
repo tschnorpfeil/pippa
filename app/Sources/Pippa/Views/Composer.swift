@@ -21,6 +21,7 @@ struct Composer: View {
     private let fieldHeightState = State<CGFloat?>(initialValue: nil)
     @FocusState private var focused: Bool
     @Environment(\.openRoutineEditor) private var openRoutineEditor
+    @Environment(\.underPalette) private var underPalette
     /// The Photos picker for one picture (attached locally in local/Mac-access mode, or OCR-reviewed in restricted online mode).
     private let pickingPhoto = State(initialValue: false)
     private let pickedPhoto = State<PhotosPickerItem?>(initialValue: nil)
@@ -179,7 +180,7 @@ struct Composer: View {
                       text: $chat.draft, axis: .vertical)
                 .textFieldStyle(.plain).font(Typo.body).lineSpacing(4).lineLimit(1...10)
                 .focused($focused)
-                .pickKeys(active: menu.isOpen, step: menu.step, run: { _ in menu.run() }, close: menu.dismiss)
+                .pickKeys(active: menu.isOpen, step: menu.step, run: { _ in chooseOrSend() }, close: menu.dismiss)
                 .onKeyPress(.upArrow) { recallLastQuestion() }
                 .fixedSize(horizontal: false, vertical: true)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
@@ -196,7 +197,7 @@ struct Composer: View {
                     }
                     updateOffersRoutine()
                 }
-                .onSubmit { if canSend || canQueue { chat.send() } else if canSteer { chat.steer() } }
+                .onSubmit(submit)
                 .padding(.horizontal, Space.xs)
             if let problem = chat.problem {
                 Text(problem).font(Typo.footnote).foregroundStyle(Theme.need).fixedSize(horizontal: false, vertical: true)
@@ -243,9 +244,21 @@ struct Composer: View {
         }
     }
 
+    /// Return in the field.
+    private func submit() { if canSend || canQueue { chat.send() } else if canSteer { chat.steer() } }
+
+    /// Return while the list is open: for what stands in the field now, not for the list of a moment ago.
+    private func chooseOrSend() -> Bool {
+        menu.update(chat.draft, cursor: Self.typing(in: chat.draft))
+        return menu.submit(otherwise: submit)
+    }
+
+    /// ⌘Return and ⌘. of the buttons; none while a list is open, whose keys these are then.
+    private func shortcut(_ key: KeyEquivalent) -> KeyboardShortcut? { underPalette || menu.isOpen ? nil : KeyboardShortcut(key, modifiers: .command) }
+
     /// The field's text view while it has the keyboard: it knows where in the text the person types.
     private static func typing(in text: String) -> Int? {
-        guard let view = NSApp.keyWindow?.firstResponder as? NSTextView, view.string == text else { return nil }
+        guard let view = NSTextView.typing, view.string == text else { return nil }
         return view.selectedRange().location
     }
 
@@ -254,7 +267,7 @@ struct Composer: View {
         Task {
             // The field has the new text after this update.
             try? await Task.sleep(for: .milliseconds(30))
-            guard let view = NSApp.keyWindow?.firstResponder as? NSTextView, view.string == chat.draft else { return }
+            guard let view = NSTextView.typing, view.string == chat.draft else { return }
             view.setSelectedRange(NSRange(location: min(cursor, view.string.utf16.count), length: 0))
         }
     }
@@ -500,7 +513,7 @@ struct Composer: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .keyboardShortcut(stops ? KeyboardShortcut(".", modifiers: .command) : KeyboardShortcut(.return, modifiers: .command))
+        .keyboardShortcut(shortcut(stops ? "." : .return))
         .disabled(!stops && !sends)
         .animation(Theme.quick, value: sends)
         .animation(Theme.quick, value: stops)
@@ -521,7 +534,7 @@ struct Composer: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .keyboardShortcut(.return, modifiers: .command)
+        .keyboardShortcut(shortcut(.return))
         .help(T("Send while Pippa works", table: "App") + " (⌘↩)")
         .accessibilityLabel(T("Send while Pippa works", table: "App"))
     }

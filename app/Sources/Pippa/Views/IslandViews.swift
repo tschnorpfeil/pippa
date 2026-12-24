@@ -554,7 +554,7 @@ struct IslandPanelView: View {
     private var showsStopInIsland: Bool { chat.isAnswering || chat.isMakingPDF }
 
     private var showsSendInIsland: Bool {
-        !showsStopInIsland && setup.canAnswer && !chat.composer.isEmpty
+        !showsStopInIsland && setup.canAnswer && chat.hasIslandQuestion
     }
 
     /// Under what she says: the answers to a question, or any dropped files and the field beside "Open Pippa".

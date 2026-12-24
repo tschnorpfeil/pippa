@@ -21,12 +21,15 @@ struct PickRow: Identifiable {
     var keys: String?
     /// Something the person has to allow or open first.
     var locked = false
+    /// Says something about the list instead of offering a thing.
+    var quiet = false
     /// ⌘Return does this instead, and what it is called.
     var other: (title: String, run: @MainActor () -> Void)?
     var run: @MainActor () -> Void
 }
 
 struct PickSection: Identifiable {
+    /// Without one the rows stand under a line.
     var title: String
     var rows: [PickRow]
     var id: String { title }
@@ -57,10 +60,14 @@ struct PickList: View {
                 // Not lazy: at most a few dozen rows, and the panel takes its height from them.
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(sections) { section in
-                        Text(section.title)
-                            .font(Typo.caption.weight(.semibold)).foregroundStyle(Theme.ink3)
-                            .padding(.horizontal, Space.ml).padding(.top, Space.m).padding(.bottom, Space.xs)
-                            .accessibilityAddTraits(.isHeader)
+                        if !section.title.isEmpty {
+                            Text(section.title)
+                                .font(Typo.caption.weight(.semibold)).foregroundStyle(Theme.ink3)
+                                .padding(.horizontal, Space.ml).padding(.top, Space.m).padding(.bottom, Space.xs)
+                                .accessibilityAddTraits(.isHeader)
+                        } else if section.id != sections.first?.id {
+                            Rectangle().fill(Theme.hairline).frame(height: 1).padding(.horizontal, Space.ml).padding(.vertical, Space.xs)
+                        }
                         ForEach(section.rows) { row in
                             PickRowView(row: row, chosen: row.id == chosen)
                                 .id(row.id)
@@ -101,7 +108,7 @@ private struct PickRowView: View {
             icon.frame(width: 20)
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: Space.m) {
-                    Text(row.title).font(Typo.callout).foregroundStyle(row.locked ? Theme.ink2 : Theme.ink)
+                    Text(row.title).font(row.quiet ? Typo.footnote : Typo.callout).foregroundStyle(row.locked ? Theme.ink2 : Theme.ink)
                         .lineLimit(1).truncationMode(.middle).layoutPriority(1)
                     if !row.detail.isEmpty {
                         Text(row.detail).font(Typo.footnote).foregroundStyle(Theme.ink3).lineLimit(1).truncationMode(.tail)

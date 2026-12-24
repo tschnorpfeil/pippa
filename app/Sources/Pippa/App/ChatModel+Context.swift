@@ -42,6 +42,13 @@ extension ChatModel {
         passage = PassageTarget(conversation: id, message: found.id, position: SearchPassage.find(words, in: found.text)?.position ?? 0)
     }
 
+    /// The Pi session the next question goes to (`ChatMessage.session`); `nil`: not known, or a new one each time.
+    var nextSession: String? {
+        let settings = SettingsModel.shared
+        guard settings.inferenceSettings.usesOnlineAI else { return PiSession.macSession }
+        return PiSession.typedScope(settings.inferenceSettings, settings.activeDestination)
+    }
+
     // MARK: Saved facts
 
     static var memoryFile: URL { PiConversationDefault.memoryFile(support: Pippa.supportDirectory) }

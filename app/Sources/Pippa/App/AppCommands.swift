@@ -9,7 +9,7 @@ struct AppCommand: Identifiable {
     let id: String
     var title: String
     var symbol: String
-    /// Other words it is found by.
+    /// What people call it, in every language (`T(_:table:everyLanguage:)`).
     var words = ""
     var key = ""
     var modifiers: NSEvent.ModifierFlags = [.command]
@@ -39,42 +39,54 @@ enum AppCommands {
         func shown() { ProactivityCoordinator.shared.dismissDesk(); ChatWindow.shared.show() }
         let hasAnswer: @MainActor @Sendable () -> Bool = { chat.current?.messages.isEmpty == false }
         return [
-            AppCommand(id: "new", title: T("New Conversation", table: "App"), symbol: "square.and.pencil", words: T("chat start ask", table: "Composer"),
+            AppCommand(id: "new", title: T("New Conversation", table: "App"), symbol: "square.and.pencil",
+                       words: T("new chat conversation start ask", table: "Composer", everyLanguage: true),
                        key: "n", place: .file) { chat.newConversation(); shown(); chat.composerFocus += 1 },
-            AppCommand(id: "files", title: T("Add Files…", table: "Composer"), symbol: "paperclip", words: T("attach document photo open", table: "Composer"),
+            AppCommand(id: "files", title: T("Add Files…", table: "Composer"), symbol: "paperclip",
+                       words: T("add files attach document photo open", table: "Composer", everyLanguage: true),
                        key: "o", place: .file, enabled: { !chat.isAnswering }) { shown(); addFiles(to: chat) },
-            AppCommand(id: "pdf", title: T("Export as PDF…", table: "Composer"), symbol: "arrow.up.doc", words: T("save share conversation", table: "Composer"),
+            AppCommand(id: "pdf", title: T("Export as PDF…", table: "Composer"), symbol: "arrow.up.doc",
+                       words: T("export pdf save share conversation", table: "Composer", everyLanguage: true),
                        key: "e", modifiers: [.command, .shift], place: .file, begins: true, enabled: hasAnswer) { ConversationExport.save(chat.current.map { [$0] } ?? [], as: .pdf) },
             AppCommand(id: "markdown", title: T("Export as Markdown…", table: "Composer"), symbol: "doc.plaintext",
-                       words: T("save share conversation", table: "Composer"), place: .file, enabled: hasAnswer) {
+                       words: T("export markdown save share conversation", table: "Composer", everyLanguage: true), place: .file, enabled: hasAnswer) {
                 ConversationExport.save(chat.current.map { [$0] } ?? [], as: .markdown)
             },
-            AppCommand(id: "rename", title: T("Rename Conversation…", table: "Composer"), symbol: "pencil", words: T("title name", table: "Composer"),
+            AppCommand(id: "rename", title: T("Rename Conversation…", table: "Composer"), symbol: "pencil",
+                       words: T("rename conversation title name", table: "Composer", everyLanguage: true),
                        key: "r", modifiers: [.command, .shift], place: .file, begins: true, enabled: { chat.current != nil }) {
                 shown(); sidebar.reveal(); sidebar.renaming = chat.currentID
             },
             AppCommand(id: "pin", title: chat.current?.pinned == true ? T("Unpin Conversation", table: "Composer") : T("Pin Conversation", table: "Composer"),
-                       symbol: "pin", words: T("keep top favorite", table: "Composer"), key: "p", modifiers: [.command, .shift], place: .file,
+                       symbol: "pin",
+                       words: T("pin unpin conversation keep top favorite", table: "Composer", everyLanguage: true), key: "p", modifiers: [.command, .shift], place: .file,
                        enabled: { chat.current != nil }) { if let id = chat.currentID { chat.togglePin(id) } },
-            AppCommand(id: "delete", title: T("Delete Conversation", table: "Composer"), symbol: "trash", words: T("remove", table: "Composer"), place: .file,
+            AppCommand(id: "delete", title: T("Delete Conversation", table: "Composer"), symbol: "trash",
+                       words: T("delete remove conversation trash", table: "Composer", everyLanguage: true), place: .file,
                        enabled: { chat.currentID.map(chat.canDelete) == true && chat.current != nil }) { if let id = chat.currentID { chat.delete(id) } },
             AppCommand(id: "undelete", title: T("Bring Back Deleted Conversations", table: "Composer"), symbol: "arrow.uturn.backward",
-                       words: T("undo restore", table: "Composer"), place: .file, enabled: { !chat.deletions.isEmpty }) { shown(); chat.undoDeletion() },
+                       words: T("undo restore bring back deleted", table: "Composer", everyLanguage: true), place: .file, enabled: { !chat.deletions.isEmpty }) { shown(); chat.undoDeletion() },
             AppCommand(id: "palette", title: T("Go to Anything…", table: "Composer"), symbol: "command", key: "k", place: .edit, begins: true) {
                 shown(); PaletteModel.shared.toggle()
             },
-            AppCommand(id: "search", title: T("Search Conversations", table: "Composer"), symbol: "magnifyingglass", words: T("find text", table: "Composer"),
+            AppCommand(id: "search", title: T("Search Conversations", table: "Composer"), symbol: "magnifyingglass",
+                       words: T("search find text conversations", table: "Composer", everyLanguage: true),
                        key: "f", modifiers: [.command, .shift], place: .edit) { shown(); sidebar.reveal(); sidebar.searchFocus += 1 },
-            AppCommand(id: "ask", title: T("Go to the Question Field", table: "Composer"), symbol: "text.cursor", words: T("write type composer", table: "Composer"),
+            AppCommand(id: "ask", title: T("Go to the Question Field", table: "Composer"), symbol: "text.cursor",
+                       words: T("question field write type composer", table: "Composer", everyLanguage: true),
                        key: "l", place: .view) { shown(); chat.composerFocus += 1 },
-            AppCommand(id: "today", title: T("For You", table: "App"), symbol: "tray", words: T("prepared routines desk", table: "Composer"), place: .view) {
+            AppCommand(id: "today", title: T("For You", table: "App"), symbol: "tray",
+                       words: T("for you prepared routines desk", table: "Composer", everyLanguage: true), place: .view) {
                 ChatWindow.shared.show(); ProactivityCoordinator.shared.openDesk()
             },
-            AppCommand(id: "previous", title: T("Previous Conversation", table: "Composer"), symbol: "chevron.up", key: AppCommand.up,
+            AppCommand(id: "previous", title: T("Previous Conversation", table: "Composer"), symbol: "chevron.up",
+                       words: T("previous conversation back", table: "Composer", everyLanguage: true), key: AppCommand.up,
                        modifiers: [.command, .option], place: .view, begins: true, enabled: { chat.conversations.count > 1 }) { shown(); step(chat, -1) },
-            AppCommand(id: "next", title: T("Next Conversation", table: "Composer"), symbol: "chevron.down", key: AppCommand.down,
+            AppCommand(id: "next", title: T("Next Conversation", table: "Composer"), symbol: "chevron.down",
+                       words: T("next conversation forward", table: "Composer", everyLanguage: true), key: AppCommand.down,
                        modifiers: [.command, .option], place: .view, enabled: { chat.conversations.count > 1 }) { shown(); step(chat, 1) },
-            AppCommand(id: "panel", title: T("Show or Hide the Side Panel", table: "Composer"), symbol: "sidebar.right", key: "p", modifiers: [.command, .option],
+            AppCommand(id: "panel", title: T("Show or Hide the Side Panel", table: "Composer"), symbol: "sidebar.right",
+                       words: T("side panel sidebar show hide", table: "Composer", everyLanguage: true), key: "p", modifiers: [.command, .option],
                        place: .view, begins: true) {
                 ChatWindow.shared.show()
                 let transcript = hasAnswer()
@@ -82,14 +94,18 @@ enum AppCommands {
                              offered: panel.offered(conversation: chat.currentID, showsTranscript: transcript))
             },
             AppCommand(id: "details", title: T("Details of This Conversation", table: "Composer"), symbol: "info.circle",
-                       words: T("sources facts read context", table: "Composer"), key: "i", modifiers: [.command, .shift], place: .view,
+                       words: T("details sources facts read context info", table: "Composer", everyLanguage: true), key: "i", modifiers: [.command, .shift], place: .view,
                        enabled: hasAnswer) { shown(); panel.show(.details) },
-            AppCommand(id: "browser", title: T("Pippa’s Browser", table: "Composer"), symbol: "globe", words: T("web page internet", table: "Composer"),
+            AppCommand(id: "browser", title: T("Pippa’s Browser", table: "Composer"), symbol: "globe",
+                       words: T("browser web page internet", table: "Composer", everyLanguage: true),
                        key: "b", modifiers: [.command, .shift], place: .view) { shown(); panel.show(.browser) },
-            AppCommand(id: "stop", title: T("Stop", table: "App"), symbol: "stop.fill", words: T("cancel answer", table: "Composer"), key: ".",
+            AppCommand(id: "stop", title: T("Stop", table: "App"), symbol: "stop.fill",
+                       words: T("stop cancel end answer", table: "Composer", everyLanguage: true), key: ".",
                        enabled: { chat.isAnsweringHere || chat.isMakingPDFHere }) { chat.stop() },
-            AppCommand(id: "settings", title: T("Settings…", table: "App"), symbol: "gearshape", key: ",") { SettingsWindow.shared.show() },
-            AppCommand(id: "updates", title: T("Check for Updates…", table: "App"), symbol: "arrow.down.circle") { Updates.shared.checkNow() },
+            AppCommand(id: "settings", title: T("Settings…", table: "App"), symbol: "gearshape",
+                       words: T("settings preferences options", table: "Composer", everyLanguage: true), key: ",") { SettingsWindow.shared.show() },
+            AppCommand(id: "updates", title: T("Check for Updates…", table: "App"), symbol: "arrow.down.circle",
+                       words: T("check updates new version", table: "Composer", everyLanguage: true)) { Updates.shared.checkNow() },
         ]
     }
 

@@ -574,7 +574,7 @@ final class Island: ObservableObject {
             return
         }
         // Like the composer: until the AI can answer, the question stays in the field (the island shows the setup above it).
-        guard SetupModel.shared.canAnswer, !chat.composer.isEmpty else { return }
+        guard SetupModel.shared.canAnswer, chat.hasIslandQuestion else { return }
         let target = followUp?.id
         if chat.hasReviewHere, target != chat.currentID {
             openChat(in: chat.currentID)

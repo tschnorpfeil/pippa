@@ -22,7 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         SingleInstance.listen { ChatWindow.shared.show() }
         DiagnosticsLog.shared.event("start", ["version": AppVersion.label, "macos": ProcessInfo.processInfo.operatingSystemVersionString])
-        ChatModel.shared.store.discardEarlier()
+        Task { await ChatModel.shared.offerEarlierDeletions() }
         NSApp.mainMenu = mainMenu()
         statusItem = makeStatusItem()
         unreadWatch = Publishers.CombineLatest3(ChatModel.shared.$unseen, ChatModel.shared.$unseenIDs,

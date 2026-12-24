@@ -34,7 +34,7 @@ struct PaletteView: View {
                 TextField(T("Conversations, actions, files, settings…", table: "Composer"), text: $model.query)
                     .textFieldStyle(.plain).font(.system(size: 16)).foregroundStyle(Theme.ink)
                     .focused($focused)
-                    .pickKeys(step: model.step, run: model.submit, close: { model.close() })
+                    .pickKeys(step: model.step, run: { model.submit(other: $0); return true }, close: { model.close() })
             }
             .padding(.horizontal, Space.xl).frame(height: 52)
             Rectangle().fill(Theme.hairline).frame(height: 1)
@@ -84,18 +84,33 @@ struct PaletteView: View {
 
 extension View {
     /// Arrows, Return, ⌘Return and Escape for a field with a list under it. While an input method composes a letter,
-    /// the keys are its own.
-    func pickKeys(active: Bool = true, step: @escaping (Int) -> Void, run: @escaping (_ other: Bool) -> Void, close: @escaping () -> Void) -> some View {
+    /// the keys are its own. `run`: `false` leaves Return to the field.
+    func pickKeys(active: Bool = true, step: @escaping (Int) -> Void, run: @escaping (_ other: Bool) -> Bool, close: @escaping () -> Void) -> some View {
         onKeyPress(phases: [.down, .repeat]) { press in
-            guard active, (NSApp.keyWindow?.firstResponder as? NSTextView)?.hasMarkedText() != true else { return .ignored }
+            guard active, NSTextView.typing?.hasMarkedText() != true else { return .ignored }
             switch press.key {
             case .upArrow where press.modifiers.isDisjoint(with: [.command, .option, .shift]): step(-1)
             case .downArrow where press.modifiers.isDisjoint(with: [.command, .option, .shift]): step(1)
-            case .return where press.modifiers.isDisjoint(with: [.option, .shift]): run(press.modifiers.contains(.command))
+            case .return where press.modifiers.isDisjoint(with: [.option, .shift]): return run(press.modifiers.contains(.command)) ? .handled : .ignored
             case .escape: close()
             default: return .ignored
             }
             return .handled
         }
+    }
+}
+
+extension NSTextView {
+    /// The text the person types in now.
+    static var typing: NSTextView? { (NSApp.keyWindow ?? NSApp.windows.first(where: \.isKeyWindow))?.firstResponder as? NSTextView }
+}
+
+/// ⌘K lies over the window: what is under it has no shortcuts, or ⌘Return would send a half-written question.
+private struct UnderPaletteKey: EnvironmentKey { static let defaultValue = false }
+
+extension EnvironmentValues {
+    var underPalette: Bool {
+        get { self[UnderPaletteKey.self] }
+        set { self[UnderPaletteKey.self] = newValue }
     }
 }

@@ -134,6 +134,7 @@ struct ChatView: View {
         .onChange(of: sidebar.revealed) { _, _ in
             if columnVisibilityState.wrappedValue == .detailOnly { withAnimation(Theme.arrive) { columnVisibilityState.wrappedValue = .automatic } }
         }
+        .environment(\.underPalette, palette.isOpen)
         .overlay {
             if palette.isOpen { PaletteView(model: palette).transition(.opacity) }
         }

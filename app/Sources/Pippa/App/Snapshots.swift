@@ -136,6 +136,7 @@ enum Snapshots {
         SidebarModel.shared.renaming = nil
         SavedFacts.shared.showForSnapshot([])
         chat.deletions = []
+        chat.deletionProblem = nil
     }
 
     /// A made-up file for a scene: `IMG-2041.png` or `Rechnung-Oktober.pdf`.
@@ -404,11 +405,13 @@ enum Snapshots {
         undone.undo = "removed"
         letter.receipts = [PippaMCPWriteReceipt(action: "reminderAdd", outcome: "done", name: "Nachzahlung überweisen · Fr., 14. Nov.", created: sample), undone]
         letter.context = ContextUsage(tokens: 12_431, window: 32_768)
+        letter.session = PiSession.macSession
         letter.duration = 6
         if !answering && !failed && !limited {
             answer.sources = [ChatSource(kind: .file, name: "ETF-Portfolio.md", location: "/Users/me/Documents/ETF-Portfolio.md", detail: nil),
                               ChatSource(kind: .file, name: "ETF-Ideen.md", location: "/Users/me/Documents/ETF-Ideen.md", detail: nil)]
             answer.checkedDates = ["1. November 2026"]
+            answer.session = PiSession.macSession
         }
         var messages = [ChatMessage(role: .user, text: "Wo ist meine aktuelle ETF-Übersicht und was steht drin?"), answer]
         if !answering && !failed && !limited {

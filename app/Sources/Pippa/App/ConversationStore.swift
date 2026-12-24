@@ -6,7 +6,7 @@ import PippaCore
 /// and saves land on disk in the order they were made (a later save of a conversation never loses to an earlier one).
 ///
 /// Deleting moves a conversation and its Pi sessions into a folder of their own, one per deletion, and Undo moves them
-/// back. From there they go to the Trash: once Undo has passed, or at the next launch when Pippa quit before that.
+/// back, also after Pippa was quit or crashed. From there they go to the Trash once Undo has passed.
 final class ConversationStore: Sendable {
     private let folder: URL
     private let sessions: URL
@@ -51,15 +51,15 @@ final class ConversationStore: Sendable {
         }
     }
 
-    /// Takes the conversations out of the history, after any save still waiting, so a late write never brings one back.
-    func hold(_ ids: [String], as batch: UUID) {
-        queue.async { [self] in
+    /// Takes the conversations out of the history and says which ones could not be moved: they are still there, so they
+    /// are not deleted. It waits for the saves so far, so a late write never brings one back; moving is only a rename.
+    func hold(_ ids: [String], as batch: UUID) -> Set<String> {
+        queue.sync {
             let place = held.appendingPathComponent(batch.uuidString, isDirectory: true)
-            for id in ids {
+            return Set(ids.filter { id in
                 let file = folder.appendingPathComponent("\(id).json")
-                guard FileManager.default.fileExists(atPath: file.path) else { continue }
-                move(file, into: place)
-            }
+                return FileManager.default.fileExists(atPath: file.path) && !move(file, into: place)
+            })
         }
     }
 
@@ -95,21 +95,39 @@ final class ConversationStore: Sendable {
         queue.async { [self] in empty(held.appendingPathComponent(batch.uuidString, isDirectory: true)) }
     }
 
-    /// At launch: what the last run deleted and could still have undone. Only the app itself calls this; another process
-    /// (a check, `Pippa --ask`) must never end the window's Undo.
-    func discardEarlier() {
-        queue.async { [self] in
-            for batch in (try? FileManager.default.contentsOfDirectory(at: held, includingPropertiesForKeys: nil)) ?? [] { empty(batch) }
+    struct Held: Sendable {
+        var batch: UUID
+        var age: TimeInterval
+        var conversations: [Conversation]
+    }
+
+    /// At launch: what earlier runs deleted less than `limit` seconds ago, for its Undo, the latest last. What is older
+    /// goes to the Trash. What an Undo brought back only in part is in the history again, and not deleted. Only the app
+    /// itself calls this; another process (a check, `Pippa --ask`) must never end the window's Undo.
+    func heldEarlier(limit: TimeInterval, now: Date = Date()) -> [Held] {
+        queue.sync {
+            var found: [Held] = []
+            for place in (try? FileManager.default.contentsOfDirectory(at: held, includingPropertiesForKeys: [.creationDateKey])) ?? [] {
+                // The folder was made for this one deletion.
+                let made = (try? place.resourceValues(forKeys: [.creationDateKey]))?.creationDate
+                guard let batch = UUID(uuidString: place.lastPathComponent) else { continue }
+                guard let made, now.timeIntervalSince(made) < limit else { empty(place); continue }
+                let conversations = Self.files(in: place).filter { $0.pathExtension == "json" && !inHistory($0) }.compactMap { try? JSONDecoder().decode(Conversation.self, from: Data(contentsOf: $0)) }
+                if !conversations.isEmpty { found.append(Held(batch: batch, age: max(0, now.timeIntervalSince(made)), conversations: conversations)) }
+            }
+            return found.sorted { $0.age > $1.age }
         }
     }
 
     /// Waits until every save and move so far is on disk (when Pippa quits).
     func flush() { queue.sync {} }
 
+    private func inHistory(_ file: URL) -> Bool { FileManager.default.fileExists(atPath: folder.appendingPathComponent(file.lastPathComponent).path) }
+
     /// On the queue. What cannot go to the Trash stays where it is and is tried again at the next launch.
     private func empty(_ place: URL) {
         let conversations = Self.files(in: place).filter { $0.pathExtension == "json" }
-        for file in conversations {
+        for file in conversations where !inHistory(file) {
             // A quit right after deleting can leave the Pi sessions in their folder.
             PiSessionFiles.trash(conversation: PippaPiLaunch.piSessionID(file.deletingPathExtension().lastPathComponent), in: sessions, trash: toTrash)
         }

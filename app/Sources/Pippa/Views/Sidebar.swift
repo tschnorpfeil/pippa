@@ -100,10 +100,13 @@ struct Sidebar: View {
         .task(id: Asked(words: query, conversations: chat.conversations.count, answering: chat.isAnswering)) { await search() }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
+                if let problem = chat.deletionProblem {
+                    ProblemBar(text: problem) { withAnimation(Theme.leave) { chat.deletionProblem = nil } }
+                }
                 if model.selection.count > 1 {
                     SelectionBar(chat: chat, model: model, delete: delete)
                 } else if let deletion = chat.deletions.last, deletion.id == undoState.wrappedValue {
-                    UndoBar(deletion: deletion) { withAnimation(Theme.arrive) { chat.undoDeletion() } }
+                    UndoBar(deletion: deletion) { withAnimation(Theme.arrive) { chat.undoDeletion(deletion.id) } }
                 }
                 SidebarFooter(setup: setup)
             }
@@ -287,6 +290,28 @@ private struct UndoBar: View {
         }
         .modifier(SidebarBar())
         .onAppear { AccessibilityNotification.Announcement(T("Conversation deleted", table: "Composer")).post() }
+    }
+}
+
+/// Something was not deleted, and why it may be.
+private struct ProblemBar: View {
+    var text: String
+    var close: () -> Void
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+            Text(text).font(Typo.footnote).foregroundStyle(Theme.need).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: Space.xs)
+            Button(action: close) {
+                Image(systemName: "xmark").font(Typo.caption.weight(.semibold)).imageScale(.small).foregroundStyle(Theme.ink3)
+                    .frame(width: 24, height: 24).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(T("Close", table: "App"))
+            .accessibilityLabel(T("Close", table: "App"))
+        }
+        .modifier(SidebarBar())
+        .onAppear { AccessibilityNotification.Announcement(text).post() }
     }
 }
 

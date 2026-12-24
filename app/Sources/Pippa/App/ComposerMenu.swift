@@ -20,6 +20,10 @@ final class ComposerMenu: ObservableObject {
     /// Escape: this "@" stays a sign. Another one opens the list again.
     private var dismissed: Int?
     private var updating: Task<Void, Never>?
+    /// What the list shown answers. Until it is what is typed, Return waits.
+    private var answered: ComposerTrigger?
+    /// The person chose the line about what macOS has not allowed: the sources one by one.
+    private var choosing = false
     /// Collected once per opening, not for every key.
     private var files: [RecentFile]?
     /// Snapshots: the list stays, wherever the picture's field has its cursor.
@@ -42,6 +46,7 @@ final class ComposerMenu: ObservableObject {
         guard found != trigger else { return }
         if found.kind == .mention, trigger?.kind != .mention, !limited { sources.load() }
         trigger = found
+        choosing = false
         refresh()
     }
 
@@ -54,7 +59,7 @@ final class ComposerMenu: ObservableObject {
         guard !isSample else { return }
         updating?.cancel()
         guard trigger != nil else { return }
-        trigger = nil; files = nil; sections = []; chosen = nil; note = nil; loading = false
+        trigger = nil; answered = nil; choosing = false; files = nil; sections = []; chosen = nil; note = nil; loading = false
     }
 
     func step(_ by: Int) { chosen = sections.step(from: chosen, by) }
@@ -64,16 +69,35 @@ final class ComposerMenu: ObservableObject {
         row.run()
     }
 
+    /// Return. What was typed in the last moment counts: a list still on its way is waited for. With nothing chosen it is
+    /// the question's own Return: `false`, or `send` once that is known.
+    func submit(otherwise send: @escaping () -> Void) -> Bool {
+        guard let asked = trigger else { return false }
+        if answered == asked {
+            guard chosen != nil else { return false }
+            run()
+            return true
+        }
+        Task {
+            while trigger == asked, answered != asked, let updating { await updating.value }
+            guard trigger == asked else { return }
+            if chosen != nil { run() } else { send() }
+        }
+        return true
+    }
+
     private func refresh() {
         guard let trigger else { return }
         updating?.cancel()
         updating = Task {
             let found = trigger.kind == .skill ? skillSections(trigger.query) : await mentionSections(trigger.query)
             guard !Task.isCancelled, self.trigger == trigger else { return }
-            let kept = found.rows.contains { $0.id == chosen } ? chosen : nil
-            sections = found
             // A source that arrives late does not move the choice.
-            chosen = kept ?? found.rows.first?.id
+            let kept = answered == trigger && found.rows.contains { $0.id == chosen } ? chosen : nil
+            sections = found
+            // What macOS has not allowed is never chosen by itself: Return would make it ask.
+            chosen = kept ?? found.rows.first { trigger.kind == .skill || !$0.locked }?.id
+            answered = trigger
             loading = trigger.kind == .mention && sources.states.values.contains { if case .loading = $0 { true } else { false } }
             note = trigger.kind == .mention && limited ? T("With this online AI only files go along, after your check. Everything else stays on this Mac.", table: "Composer") : nil
         }
@@ -94,7 +118,8 @@ final class ComposerMenu: ObservableObject {
     // MARK: @
 
     private func mentionSections(_ text: String) async -> [PickSection] {
-        let query = SearchQuery(text), typed = !query.isEmpty, limited = limited
+        let query = SearchQuery(text), typed = !query.isEmpty, limited = limited, missing = limited ? [] : missing
+        if choosing { return [PickSection(title: T("Not Available Yet", table: "Composer"), rows: missing.map(gate))].filter { !$0.rows.isEmpty } }
         var ranked: [(score: Double, section: PickSection)] = []
         func add(_ title: String, _ rows: [(score: Double, row: PickRow)], order: Double, limit: Int) {
             let best = typed ? rows.sorted { $0.score > $1.score } : rows
@@ -121,25 +146,18 @@ final class ComposerMenu: ObservableObject {
         }, order: 0, limit: 4)
         guard !limited else { return ranked.map(\.section) }
         add(MentionSources.Source.people.section, await people.map { (SearchEntry(id: "", title: $0.title, more: $0.detail).score(query) ?? 0.1, row($0)) }, order: 1, limit: 4)
-        var locked: [PickRow] = []
         for (index, source) in MentionSources.Source.allCases.enumerated() {
             switch sources.states[source] {
             case .ready(let mentions) where source != .people:
                 add(source.section, mentions.compactMap { mention in
                     typed ? SearchEntry(id: mention.id, title: mention.title, more: mention.detail).score(query).map { ($0, row(mention)) } : (0, row(mention))
                 }, order: Double(index + 1), limit: typed ? 4 : 3)
-            case .locked(let denied):
-                locked.append(gate(source, detail: denied ? T("Switched off. Choose it to open System Settings.", table: "Composer")
-                                   : T("Not allowed yet. Choose it and macOS asks you.", table: "Composer")))
-            // Safari without a window has no tabs to offer.
-            case .closed where source == .mail: locked.append(gate(source, detail: T("Mail isn’t open. Choose it to open Mail.", table: "Composer")))
-            case .failed: locked.append(gate(source, detail: T("Couldn’t be read. Choose it to try again.", table: "Composer")))
             default: break
             }
         }
         var sections = ranked.sorted { $0.score > $1.score }.map(\.section)
-        // While something is found, what is missing would only be in the way.
-        if !locked.isEmpty, !typed || sections.isEmpty { sections.append(PickSection(title: T("Not Available Yet", table: "Composer"), rows: locked)) }
+        // Last, and never alone under typed words: where nothing matches the list closes.
+        if !missing.isEmpty, !typed || !sections.isEmpty { sections.append(PickSection(title: "", rows: [line(missing)])) }
         return sections
     }
 
@@ -147,8 +165,39 @@ final class ComposerMenu: ObservableObject {
         PickRow(id: mention.id, icon: .symbol(mention.kind.symbol), title: mention.title, detail: mention.detail) { [self] in accept(); chat.pick(mention) }
     }
 
-    private func gate(_ source: MentionSources.Source, detail: String) -> PickRow {
-        PickRow(id: "allow|" + source.rawValue, icon: .symbol("lock"), title: source.title, detail: detail, locked: true) { [sources] in sources.allow(source) }
+    /// What cannot be searched, and why. Safari without a window has no tabs to offer.
+    private var missing: [(source: MentionSources.Source, why: String, locked: Bool)] {
+        MentionSources.Source.allCases.compactMap { source in
+            switch sources.states[source] {
+            case .locked(denied: true): (source, T("Switched off. Choose it to open System Settings.", table: "Composer"), true)
+            case .locked: (source, T("Not allowed yet. Choose it and macOS asks you.", table: "Composer"), true)
+            case .closed where source == .mail: (source, T("Mail isn’t open. Choose it to open Mail.", table: "Composer"), false)
+            case .failed: (source, T("Couldn’t be read. Choose it to try again.", table: "Composer"), false)
+            default: nil
+            }
+        }
+    }
+
+    /// All of them in one line, which leads to the choice.
+    private func line(_ missing: [(source: MentionSources.Source, why: String, locked: Bool)]) -> PickRow {
+        let names = missing.map(\.source.title), many = names.count > 3
+        let first = names.prefix(many ? 2 : max(1, names.count - 1)).joined(separator: ", ")
+        let all = names.count == 1 ? first : T("%@ and %@", table: "Composer", first, many ? T("%lld more", table: "Composer", names.count - 2) : names[names.count - 1])
+        let title = switch (missing.allSatisfy(\.locked), names.count == 1) {
+        case (true, true): T("%@ is not allowed yet", table: "Composer", all)
+        case (true, false): T("%@ are not allowed yet", table: "Composer", all)
+        case (false, true): T("%@ is not available yet", table: "Composer", all)
+        case (false, false): T("%@ are not available yet", table: "Composer", all)
+        }
+        return PickRow(id: "allow", icon: .symbol("lock"), title: title, locked: true, quiet: true) { [self] in choosing = true; refresh() }
+    }
+
+    private func gate(_ missing: (source: MentionSources.Source, why: String, locked: Bool)) -> PickRow {
+        PickRow(id: "allow|" + missing.source.rawValue, icon: .symbol("lock"), title: missing.source.title, detail: missing.why, locked: true) { [self] in
+            choosing = false
+            sources.allow(missing.source)
+            refresh()
+        }
     }
 
     // MARK: /
@@ -174,24 +223,7 @@ final class ComposerMenu: ObservableObject {
                 if !limited { withAnimation(Theme.arrive) { chat.along.skill = SkillUse(name: skill.name, title: skill.title ?? skill.name) } }
             })
         }
-        func everyday(_ id: String, _ symbol: String, _ title: String, _ needs: String, _ prompt: String) -> (String, PickRow) {
-            (needs, PickRow(id: "do|" + id, icon: .symbol(symbol), title: title, detail: needs) { [self] in accept { prompt + $0 } })
-        }
-        var actions: [(String, PickRow)] = []
-        if !limited {
-            actions = [
-                everyday("week", "calendar", T("My week ahead", table: "App"), T("Reads Calendar and Reminders", table: "Composer"), T("What’s on my calendar and reminders this week?", table: "App")),
-                everyday("answer", "envelope", T("Emails to answer", table: "App"), T("Reads Mail", table: "Composer"), T("Which emails still need a reply from me?", table: "App")),
-                everyday("remind", "checklist", T("Set a Reminder", table: "Composer"), T("Adds it to Reminders, with Undo", table: "Composer"), T("Remind me to", table: "Composer") + " "),
-                everyday("event", "calendar.badge.plus", T("Add an Appointment", table: "Composer"), T("Adds it to Calendar, with Undo", table: "Composer"), T("Add to my calendar:", table: "Composer") + " "),
-                everyday("mail", "square.and.pencil", T("Write an Email", table: "Composer"), T("Saves a draft in Mail, nothing is sent", table: "Composer"), T("Write an email to", table: "Composer") + " "),
-            ]
-        }
-        actions.append((T("Needs photos or PDFs, works without AI", table: "Composer"),
-                        PickRow(id: "do|pdf", icon: .symbol("doc.richtext"), title: T("Photos into 1 PDF…", table: "App"),
-                                detail: T("Needs photos or PDFs, works without AI", table: "Composer")) { [self] in accept(); AppCommands.addFiles(to: chat) }))
-        return [PickSection(title: T("What Pippa Can Do", table: "Composer"), rows: matching(known)),
-                PickSection(title: T("Every Day", table: "Composer"), rows: matching(actions))].filter { !$0.rows.isEmpty }
+        return [PickSection(title: T("What Pippa Can Do", table: "Composer"), rows: matching(known))].filter { !$0.rows.isEmpty }
     }
 
     private static func symbol(_ skill: PippaSkill) -> String {

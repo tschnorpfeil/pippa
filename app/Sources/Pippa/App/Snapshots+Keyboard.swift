@@ -25,9 +25,15 @@ extension SnapshotArea {
             .chat("palette-narrow-640", width: 640, height: 460) { show(nil); searching("frist") },
             .chat("mention-empty") { show(); typing("@") },
             .chat("mention-typed") { show(); typing("Was schreibt @haus") },
-            .chat("mention-locked", modes: [.light]) {
+            // What macOS has not allowed: one line, and behind it the choice.
+            .chat("mention-locked") {
                 show()
-                typing("@", [.events: .locked(denied: false), .reminders: .locked(denied: true), .people: .locked(denied: false), .mail: .closed, .tabs: .ready([])])
+                typing("@", [.events: .locked(denied: false), .reminders: .locked(denied: true), .people: .locked(denied: false), .mail: .ready([Snapshots.sampleMentions[0]]), .tabs: .locked(denied: false)])
+            },
+            .chat("mention-choice", modes: [.light]) {
+                show()
+                menu.sources.showForSnapshot([.events: .locked(denied: false), .reminders: .locked(denied: true), .people: .locked(denied: false), .mail: .closed])
+                Task { await menu.showForSnapshot("@"); if let line = menu.sections.rows.last { menu.run(line) } }
             },
             .chat("mention-loading", modes: [.light]) { chat.showSample([], current: nil, answering: false); typing("@", [.mail: .loading, .events: .loading]) },
             .chat("mention-online", modes: [.light]) { show(); Snapshots.showRestrictedOnline(); typing("@") },
@@ -81,6 +87,7 @@ extension SnapshotArea {
             .chat("sidebar-nothing", modes: [.light]) { show(); sidebar.search = "Kreta" },
             .chat("sidebar-several") { show(); sidebar.selection = ["c1", "c2", "c4"] },
             .chat("sidebar-undo") { show("c2"); chat.delete(["c1", "c2", "c3"]) },
+            .chat("sidebar-not-deleted") { show("c2"); chat.deletionProblem = T("The conversation couldn’t be deleted. Check that this Mac has free space, then try again.", table: "Composer") },
         ]
     }
 }

@@ -79,8 +79,8 @@ struct ContextPanel: View {
 
     @ViewBuilder private var conversation: some View {
         if let current = chat.current {
-            let earlier = Self.earlier(current)
-            let usage = current.messages.last { $0.context != nil }?.context
+            let earlier = Self.earlier(current, in: chat.nextSession)
+            let usage = Self.usage(current, in: chat.nextSession)
             if !earlier.isEmpty || usage != nil || showsFacts(current) {
                 headline(T("In this conversation", table: "Composer"))
                     .padding(.top, Space.xs)
@@ -104,17 +104,28 @@ struct ContextPanel: View {
     }
 
     /// Files, picked things and sources of the conversation, the latest first, without those the latest answer lists itself.
-    static func earlier(_ conversation: Conversation) -> [Basis] {
+    /// The AI on this Mac and each online AI have a Pi session of their own here, and only what `session` holds is part of
+    /// what comes next. What went out with one checked question is in none, and shows as that.
+    /// How full `session` was after its latest answer here.
+    static func usage(_ conversation: Conversation, in session: String?) -> ContextUsage? {
+        session.flatMap { session in conversation.messages.last { $0.session == session && $0.context != nil }?.context }
+    }
+
+    static func earlier(_ conversation: Conversation, in session: String?) -> [Basis] {
         let latest = conversation.messages.last { $0.role == .assistant }
         var seen = Set((latest?.sources ?? []).map { $0.location.isEmpty ? $0.name : $0.location }), found: [Basis] = []
         func add(_ key: String, _ basis: @autoclosure () -> Basis) { if seen.insert(key).inserted { found.append(basis()) } }
+        var answered: String?
         for message in conversation.messages.reversed() {
+            // A question belongs to the session that answered it.
+            if message.role == .assistant { answered = message.session }
             if let shared = message.shared, let recipient = message.destination {
                 for title in shared {
                     add("shared|" + recipient + title, Basis(id: "shared|" + recipient + title, symbol: "cloud", title: title, detail: T("Sent to %@ with one question", table: "Composer", recipient), once: true))
                 }
                 continue
             }
+            guard let session, answered == session else { continue }
             for source in message.id == latest?.id ? [] : (message.sources ?? []).reversed() {
                 let key = source.location.isEmpty ? source.name : source.location
                 add(key, Basis(id: key, symbol: SourceChips.symbol(source.kind), title: source.name, detail: source.detail,
@@ -162,7 +173,7 @@ struct ContextPanel: View {
                     let without = Set(conversation.withoutFacts ?? [])
                     ForEach(saved.facts, id: \.self) { fact in
                         let out = without.contains(PersonalMemoryStore.digest(fact))
-                        PanelRow(symbol: out ? "circle.dashed" : "person.text.rectangle", title: fact, detail: state(of: fact, out: out), quiet: out,
+                        PanelRow(symbol: out ? "circle.dashed" : "person.text.rectangle", title: fact, detail: Self.state(of: fact, out: out, went: answer?.facts), quiet: out,
                                  side: out ? .add(T("Take along again", table: "Composer")) { chat.leaveOut(fact, false, in: conversation.id) }
                                      : .remove(T("Leave out of this conversation", table: "Composer")) { chat.leaveOut(fact, true, in: conversation.id) })
                             .contextMenu {
@@ -178,11 +189,11 @@ struct ContextPanel: View {
         }
     }
 
-    private func state(of fact: String, out: Bool) -> String? {
+    static func state(of fact: String, out: Bool, went: [String]?) -> String? {
         if out { return T("Left out here, still saved", table: "Composer") }
-        guard let went = answer?.facts else { return nil }
-        // Pi reads the facts once when it starts.
-        return went.contains(PersonalMemoryStore.digest(fact)) ? T("Went along with this answer", table: "Composer") : T("Saved since, goes along later", table: "Composer")
+        guard let went else { return nil }
+        // Saved since then, or left out then and taken along again.
+        return went.contains(PersonalMemoryStore.digest(fact)) ? T("Went along with this answer", table: "Composer") : T("Not with this answer, goes along later", table: "Composer")
     }
 
     // MARK: How full

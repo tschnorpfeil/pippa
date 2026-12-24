@@ -1,6 +1,7 @@
 import AppKit
 import PDFKit
 import PippaCore
+import PiRPC
 import SwiftUI
 
 /// Also run by `Pippa --check-approvals`: ⌘K, "@", "/", what goes along with a question and where it may go, deleting
@@ -23,16 +24,23 @@ enum KeyboardChecks {
         await review(check, root)
         await references(check)
         await asksNothing(check, root)
+        await island(check, root)
         await deleting(check, root)
+        await undoing(check, root)
+        await cannotHold(check, root)
         export(check, root)
         pasting(check)
+        names(check)
         facts(check, root)
+        await sessions(check, root)
+        await guards(check, root)
+        await words(check, root)
         await speed(check, root)
         await window(check)
         return failures == 0 ? 0 : 1
     }
 
-    private static var sample: [Conversation] {
+    static var sample: [Conversation] {
         func conversation(_ id: String, _ title: String, _ days: Double, _ messages: [ChatMessage]) -> Conversation {
             Conversation(id: id, title: title, updated: Date().addingTimeInterval(-days * 86_400 - 60), messages: messages)
         }
@@ -44,14 +52,14 @@ enum KeyboardChecks {
         ]
     }
 
-    private static let mail = Mention(kind: .mail, title: "Nebenkostenabrechnung 2025", detail: "Hausverwaltung Berger",
+    static let mail = Mention(kind: .mail, title: "Nebenkostenabrechnung 2025", detail: "Hausverwaltung Berger",
                                       open: ["tool": "mcp__pippa__mail_read", "message_id": "SECRET-ID@example.test"])
     /// An online AI without Mac access; its address leads nowhere, and there is no key for it.
-    private static let online = InferenceSettings(policy: .customAlways, connection: ModelConnection(
+    static let online = InferenceSettings(policy: .customAlways, connection: ModelConnection(
         provider: .compatible, endpoint: URL(string: "https://llm.example.invalid/v1"), modelID: "m-fixture"))
 
     /// A chat of its own in a folder of its own. Nothing it sends reaches Pi.
-    private static func chat(_ root: URL, _ name: String, trash: @escaping @Sendable (URL) throws -> Void = { _ in }) async -> ChatModel {
+    static func chat(_ root: URL, _ name: String, trash: @escaping @Sendable (URL) throws -> Void = { _ in }) async -> ChatModel {
         let folder = root.appendingPathComponent(name, isDirectory: true)
         let chat = ChatModel(store: ConversationStore(folder: folder.appendingPathComponent("conversations", isDirectory: true),
                                                       sessions: folder.appendingPathComponent("pi-sessions", isDirectory: true), trash: trash))
@@ -131,130 +139,7 @@ enum KeyboardChecks {
         menu.close()
     }
 
-    // MARK: "@"
-
-    /// Every reference opened with the tool and arguments it names, by the same server Pi talks to.
-    private static func references(_ check: (Bool, String) -> Void) async {
-        let now = Date(), demo = DemoIntegrations(granted: true)
-        demo.calendarEvents = (1...3).map { CalendarEvent(id: "event-\($0)", title: "Zahnarzt", start: now.addingTimeInterval(Double($0) * 90_000), end: now.addingTimeInterval(Double($0) * 90_000 + 1800), allDay: false, calendar: "Privat") }
-        let mails = (1...3).map { MailMessage(subject: "Elternabend", sender: "Schule <\($0)@example.test>", date: now, body: "Text \($0)", attachmentNames: [], messageID: "mail-\($0)@example.test") }
-        demo.inboxMails = mails
-        var host = PippaMCPHost(integrations: demo, sheets: DemoSheetReader(granted: true),
-                                hostData: DemoHostData(integrations: demo, mails: mails.map { MailHeader(subject: $0.subject, sender: $0.sender, date: now, mailbox: "Eingang", preview: "", messageID: $0.messageID) }, reminders: [ReminderItem(id: "reminder-1", title: "Miete", list: "Privat"), ReminderItem(id: "reminder-2", title: "Miete", list: "Arbeit")], now: now))
-        host.front = DemoFrontApp(); host.contacts = DemoContactsStore()
-        let sources = MentionSources(host: { host }, files: { _ in [] })
-        sources.load()
-        for _ in 0..<200 where sources.states.values.contains(where: { if case .loading = $0 { true } else { false } }) { try? await Task.sleep(for: .milliseconds(10)) }
-        var all: [Mention] = await sources.people("berger")
-        for state in sources.states.values { if case .ready(let mentions) = state { all += mentions } }
-        check(Set(all.map(\.kind)) == Set(Mention.Kind.allCases), "\"@\" has people, events, reminders, mails and tabs: \(all.count)")
-        check(Set(all.map(\.id)).count == all.count, "two with the same title stay two")
-        let tools = PippaMCPTools(host: host)
-        for kind in Mention.Kind.allCases {
-            var missed: [String] = []
-            for mention in all where mention.kind == kind {
-                // As the model reads it: from the line in the prompt.
-                let line = (QuestionContext.prompt(mentions: [mention]) ?? "").split(separator: "\n").last ?? ""
-                guard let data = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any], var open = data["open"] as? [String: Any],
-                      let tool = open.removeValue(forKey: "tool") as? String else { missed.append(mention.title); continue }
-                let request: [String: Any] = ["jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": ["name": tool.replacingOccurrences(of: "mcp__pippa__", with: ""), "arguments": open]]
-                let reply = await tools.handle((try? JSONSerialization.data(withJSONObject: request)) ?? Data()).map { String(decoding: $0, as: UTF8.self) } ?? ""
-                let wanted = (data["id"] ?? data["url"] ?? open["message_id"] ?? open["query"]) as? String ?? "-"
-                let plain = reply.replacingOccurrences(of: "\\", with: "")
-                if !plain.contains(wanted) || plain.contains("\"isError\":true") { missed.append(mention.title + " " + String(plain.prefix(300))) }
-            }
-            check(missed.isEmpty, "Pippa's own reader opens exactly the \(kind.rawValue) picked\(missed.first.map { ": " + $0 } ?? "")")
-        }
-    }
-
-    /// The stand-ins grant access the moment they are asked: what is still "not determined" was never asked.
-    private static func asksNothing(_ check: (Bool, String) -> Void, _ root: URL) async {
-        let demo = DemoIntegrations(granted: false), front = DemoFrontApp(access: .notDetermined), contacts = DemoContactsStore(access: .notDetermined)
-        var host = PippaMCPHost(integrations: demo, sheets: DemoSheetReader(granted: false), hostData: DemoHostData(integrations: demo))
-        host.front = front; host.contacts = contacts
-        let chat = await chat(root, "asks"), sources = MentionSources(host: { host }, files: { _ in [] })
-        chat.replaceForSnapshot(sample, current: "k1", answering: false)
-        let menu = ComposerMenu(chat: chat, sources: sources)
-        func untouched() async -> [MentionSources.Source] {
-            var left: [MentionSources.Source] = []
-            if await contacts.access(ask: false) == .notDetermined { left.append(.people) }
-            for (source, integration) in [(MentionSources.Source.events, Integration.calendar), (.reminders, .reminders), (.mail, .mail)] where await demo.access(integration) == .notDetermined { left.append(source) }
-            if await front.frontAccess(FrontApp(name: "Safari", bundleID: FrontApp.safari, pid: 0), ask: false) == .notDetermined { left.append(.tabs) }
-            return left
-        }
-        func locked() -> [String] { menu.sections.rows.filter(\.locked).map(\.id) }
-        func waits(_ until: () -> Bool) async -> Bool {
-            for _ in 0..<200 { if until() { return true }; try? await Task.sleep(for: .milliseconds(10)) }
-            return false
-        }
-        for text in ["@", "@a", "@an", "@ann"] { menu.update(text, cursor: text.count); try? await Task.sleep(for: .milliseconds(30)) }
-        menu.close()
-        menu.update("@", cursor: 1)
-        check(await waits { locked().count == 5 }, "\"@\" says for each of the five what is not allowed yet: \(locked().count)")
-        check(await untouched() == MentionSources.Source.allCases, "and by itself never makes macOS ask")
-        menu.step(1); menu.step(1); menu.step(-1)
-        check(await untouched() == MentionSources.Source.allCases, "moving through the list asks nothing either")
-        if let row = menu.sections.rows.first(where: { $0.id == "allow|events" }) { menu.run(row) }
-        check(await waits { locked().count == 4 }, "choosing Calendar opens it")
-        check(await untouched() == [.people, .reminders, .mail, .tabs], "and only that one was asked for")
-        menu.close()
-    }
-
-    // MARK: Deleting and Undo
-
-    private static func deleting(_ check: (Bool, String) -> Void, _ root: URL) async {
-        let place = root.appendingPathComponent("deleting", isDirectory: true), folder = place.appendingPathComponent("conversations"), sessions = place.appendingPathComponent("pi-sessions")
-        let bin = root.appendingPathComponent("trash", isDirectory: true), fm = FileManager.default
-        for url in [folder, sessions, bin] { try? fm.createDirectory(at: url, withIntermediateDirectories: true) }
-        for conversation in sample { try? JSONEncoder().encode(conversation).write(to: folder.appendingPathComponent("\(conversation.id).json")) }
-        // Pi's own session and the one an online AI had, for each.
-        for id in sample.map(\.id) { for name in [id, id + "_online-abc"] {
-            try? Data("{\"type\":\"session\",\"id\":\"\(name)\",\"cwd\":\"/tmp\"}\n{\"text\":\"kept \(name)\"}\n".utf8).write(to: sessions.appendingPathComponent("2026_\(name).jsonl"))
-        } }
-        func files() -> [String: Data] {
-            var found: [String: Data] = [:]
-            for directory in [folder, sessions] { for name in (try? fm.contentsOfDirectory(atPath: directory.path)) ?? [] { found[name] = try? Data(contentsOf: directory.appendingPathComponent(name)) } }
-            return found
-        }
-        func settled(_ until: () -> Bool) async -> Bool {
-            for _ in 0..<200 { if until() { return true }; try? await Task.sleep(for: .milliseconds(10)) }
-            return false
-        }
-        let before = files()
-        let chat = await chat(root, "deleting", trash: { url in try FileManager.default.moveItem(at: url, to: bin.appendingPathComponent(url.lastPathComponent)) })
-        check(chat.conversations.map(\.id) == ["k1", "k2", "k3", "k4"] && before.count == 12, "four conversations with their Pi sessions")
-        chat.select("k2"); chat.draft = "Noch eine Frage"; chat.along.quotes = ["Am Donnerstag"]
-        chat.undoneNotes["k1"] = ["Termin"]
-        let shown = chat.conversations
-        chat.delete(["k1", "k2"])
-        check(chat.conversations.map(\.id) == ["k3", "k4"] && chat.currentID == nil && chat.composer.isEmpty, "both are gone from the list, and the question field is empty")
-        check(await settled { files().count == 6 }, "and from both folders: \(files().count)")
-        check((try? fm.contentsOfDirectory(atPath: bin.path))?.isEmpty == true, "nothing is in the Trash while Undo works")
-        chat.undoDeletion()
-        await chat.restoring?.value
-        check(files() == before, "Undo brings every file back as it was, Pi's sessions too")
-        check(chat.conversations == shown && chat.currentID == "k2" && chat.draft == "Noch eine Frage" && chat.along.quotes == ["Am Donnerstag"] && chat.undoneNotes["k1"] == ["Termin"],
-              "and the list, the open conversation, its draft with the quote and the notes for Pi")
-        check((try? fm.contentsOfDirectory(atPath: place.appendingPathComponent("deleted-conversations").path))?.isEmpty != false, "nothing is left behind where they waited")
-        chat.delete("k1"); chat.delete("k3")
-        let first = chat.deletions.first?.id
-        chat.undoDeletion(first)
-        await chat.restoring?.value
-        check(chat.conversations.map(\.id) == ["k1", "k2", "k4"] && chat.deletions.count == 1, "Undo of an earlier deletion leaves the later one")
-        _ = await settled { files().count == 9 }
-        // Pippa quit before Undo had passed: the next launch puts the rest into the Trash.
-        let next = ConversationStore(folder: folder, sessions: sessions, trash: { url in try FileManager.default.moveItem(at: url, to: bin.appendingPathComponent(url.lastPathComponent)) })
-        _ = next.load()
-        check((try? fm.contentsOfDirectory(atPath: bin.path))?.isEmpty == true, "another process reading the conversations ends no Undo")
-        next.discardEarlier(); next.flush()
-        check(Set((try? fm.contentsOfDirectory(atPath: bin.path)) ?? []) == ["k3.json", "2026_k3.jsonl", "2026_k3_online-abc.jsonl"], "at the next launch it goes to the Trash, whole")
-        chat.replaceForSnapshot(sample, current: "k1", answering: true)
-        check(!chat.canDelete("k1") && chat.canDelete("k2"), "the conversation being answered cannot be deleted")
-        chat.delete(["k1", "k2"])
-        check(chat.conversations.contains { $0.id == "k1" } && !chat.conversations.contains { $0.id == "k2" }, "deleting several leaves it in the list")
-    }
-
-    // MARK: Export, paste, facts
+    // MARK: Export, paste
 
     private static func export(_ check: (Bool, String) -> Void, _ root: URL) {
         let answer = "# Fällig\n\n| Was | Wann |\n|---|---|\n| Nachzahlung | 31. Oktober |\n\n```\n# kein Titel\n```"
@@ -287,23 +172,6 @@ enum KeyboardChecks {
         check(PasteAction.content(board) == .files([URL(fileURLWithPath: "/tmp/a.pdf"), URL(fileURLWithPath: "/tmp/b.pdf")]), "files copied in the Finder become attachments")
         board.clearContents(); board.writeObjects([URL(string: "https://example.test/")! as NSURL])
         check(PasteAction.content(board) == .text, "a web address is no file")
-    }
-
-    private static func facts(_ check: (Bool, String) -> Void, _ root: URL) {
-        let chat = ChatModel(store: ConversationStore(folder: root.appendingPathComponent("facts/conversations"), sessions: root.appendingPathComponent("facts/pi-sessions")))
-        chat.replaceForSnapshot(sample, current: "k1", answering: true)
-        chat.apply(.notice(#"{"v":1,"facts":["0479aa0fd6711f40"]}"#, kind: "pippa-memory"), in: "k1")
-        check(chat.current?.messages.last?.facts == [PersonalMemoryStore.digest("Wohnt in Köln")], "which saved facts went along is kept with the answer, by name only")
-        chat.leaveOut("Wohnt in Köln", true, in: "k1")
-        let out = chat.current?.withoutFacts
-        chat.leaveOut("Wohnt in Köln", false, in: "k1")
-        check(out == ["0479aa0fd6711f40"] && chat.current?.withoutFacts == nil && chat.conversations[1].withoutFacts == nil, "a fact is left out of this conversation only, and comes back")
-        chat.replaceForSnapshot(sample, current: "k1", answering: false)
-        chat.open("k3", at: 1, words: "überweisung")
-        check(chat.currentID == "k3" && chat.passage?.message == chat.current?.messages[1].id && (chat.passage?.position ?? 0) > 0.3, "a found place opens its conversation at the message and where in it")
-        let long = String(repeating: "a", count: QuestionContext.maxQuote + 50)
-        chat.quote("  Erste Stelle \n"); chat.quote("Erste Stelle"); chat.quote("  \n"); chat.quote(long)
-        check(chat.along.quotes.first == "Erste Stelle" && chat.along.quotes.count == 2 && chat.along.quotes[1].count == QuestionContext.maxQuote + 1, "a quote goes along once, trimmed and cut")
     }
 
     // MARK: Speed
@@ -358,14 +226,20 @@ enum KeyboardChecks {
         menu.sources.showForSnapshot([.events: .ready([Mention(kind: .event, title: "Zahnarzt", detail: "Morgen", open: ["tool": "mcp__pippa__calendar_read"], key: "e1"),
                                                        Mention(kind: .event, title: "Elternabend", detail: "Do.", open: ["tool": "mcp__pippa__calendar_read"], key: "e2")]),
                                       .mail: .ready([mail])])
-        chat.showSample(sample, current: "k1", answering: false)
+        var shown = sample
+        shown[1].messages[0].files = ["/x/Rechnung.pdf"]
+        chat.showSample(shown, current: "k1", answering: false)
+        var sent: [String] = []
+        chat.startForCheck = { _, text, _ in sent.append(text) }
         let stage = SidePanelChecks.Stage(keyboard: true)
-        defer { stage.close(); palette.close(focus: false); menu.closeForSnapshot(); sidebar.selection = []; chat.showSample([], current: nil, answering: false) }
+        defer { stage.close(); chat.startForCheck = nil; palette.close(focus: false); menu.closeForSnapshot(); sidebar.selection = []; chat.showSample([], current: nil, answering: false) }
         func key(_ characters: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = []) {
             for type in [NSEvent.EventType.keyDown, .keyUp] {
                 guard let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
                                                    windowNumber: stage.window.windowNumber, context: nil, characters: characters,
                                                    charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code) else { continue }
+                // As the app does it: a shortcut in the window comes before the field.
+                if type == .keyDown, flags.contains(.command), stage.window.performKeyEquivalent(with: event) { continue }
                 stage.window.sendEvent(event)
             }
         }
@@ -377,6 +251,15 @@ enum KeyboardChecks {
         func escape() { key("\u{1B}", 53) }
 
         let typing = { stage.window.firstResponder is NSTextView }
+        /// ⌘K is open and its field, not the question's further down, has the keyboard.
+        func searching() -> Bool {
+            guard palette.isOpen, let view = stage.window.firstResponder as? NSTextView else { return false }
+            return view.convert(view.bounds, to: nil).midY > stage.window.frame.height / 2
+        }
+        func openPalette() async {
+            palette.open()
+            if !(await stage.holds(searching)) { check(false, "⌘K has the keyboard: \(palette.isOpen) \(typing())") }
+        }
         check(await stage.holds(typing), "the question field has the keyboard at first")
         up()
         check(await stage.holds { chat.draft == "Wann ist die Nachzahlung fällig?" }, "↑ in the empty field brings back the last question: \(chat.draft)")
@@ -398,12 +281,46 @@ enum KeyboardChecks {
         enter()
         check(await stage.holds { !menu.isOpen && chat.draft.isEmpty && chat.along.mentions.count == 1 && !chat.isAnswering }, "Return puts it into the question as a chip and sends nothing: \(chat.along.mentions.map(\.title))")
         check(await stage.holds(typing), "and the person goes on typing")
+        chat.composer = ShareComposer()
+        _ = await stage.holds { chat.composer.isEmpty }
+        type("Wann ist @zahn")
+        _ = await stage.holds { menu.isOpen && menu.chosen != nil }
+        enter(.command)
+        check(await stage.holds { sent.isEmpty && !menu.isOpen && chat.along.mentions.count == 1 && chat.draft == "Wann ist zahn" }, "⌘↩ in the open list chooses too, and sends nothing: \(sent) \(chat.draft)")
+        chat.composer = ShareComposer()
+        _ = await stage.holds { chat.composer.isEmpty }
+        // Nothing matches, and sources macOS has not allowed: Return belongs to the question.
+        menu.sources.showForSnapshot([.people: .locked(denied: false), .events: .locked(denied: true)])
+        type("Wir sind @home")
+        let quiet = await stage.holds { !menu.isOpen }
+        check(quiet, "\"@home\" is no reason for a list: \(menu.chosen ?? "-")")
+        if quiet { enter() }
+        check(await stage.holds { sent == ["Wir sind @home"] && chat.composer.isEmpty }, "and Return sends the question: \(sent)")
+        // Return right after the last letter, before the list is there.
+        sent = []
+        chat.composer = ShareComposer()
+        menu.sources.showForSnapshot([.events: .ready([Mention(kind: .event, title: "Zahnarzt", detail: "Morgen", open: ["tool": "mcp__pippa__calendar_read"], key: "e1")]), .people: .locked(denied: false)])
+        _ = await stage.holds { chat.composer.isEmpty && !menu.isOpen }
+        type("@"); _ = await stage.holds { menu.isOpen }
+        type("zahn"); enter()
+        check(await stage.holds { !menu.isOpen && chat.along.mentions.map(\.title) == ["Zahnarzt"] && sent.isEmpty }, "Return waits for the list of what was just typed: \(chat.along.mentions.map(\.title)) \(sent)")
+        chat.composer = ShareComposer()
+        _ = await stage.holds { chat.composer.isEmpty && !menu.isOpen }
+        type("@"); _ = await stage.holds { menu.isOpen }
+        type("home"); enter()
+        check(await stage.holds { sent == ["@home"] && chat.composer.isEmpty && !menu.isOpen }, "and sends the question when nothing matches: \(sent)")
+        sent = []
+        chat.composer = ShareComposer()
+        menu.dismiss()
+        menu.sources.showForSnapshot([.mail: .ready([mail])])
+        _ = await stage.holds { chat.composer.isEmpty && !menu.isOpen }
         type("?")
         check(await stage.holds { chat.draft == "?" }, "in the same field: \(chat.draft)")
         chat.composer = ShareComposer()
         _ = await stage.holds { chat.composer.isEmpty }
         type("/")
-        check(await stage.holds { menu.sections.rows.count >= 10 }, "\"/\" lists what Pippa can do: \(menu.sections.rows.count)")
+        check(await stage.holds { menu.sections.count == 1 && menu.sections.rows.count >= 10 && menu.sections.rows.allSatisfy { $0.id.hasPrefix("skill|") } },
+              "\"/\" lists her skills and nothing else: \(menu.sections.map(\.title)) \(menu.sections.rows.count)")
         enter()
         check(await stage.holds { chat.along.skill != nil && !chat.draft.isEmpty && !chat.draft.hasPrefix("/") }, "Return takes the skill with its question: \(chat.draft)")
         chat.composer = ShareComposer()
@@ -426,8 +343,55 @@ enum KeyboardChecks {
         let second = palette.chosen
         enter()
         check(await stage.holds { !palette.isOpen && chat.currentID.map { "conversation|" + $0 } == second }, "Return opens the chosen conversation: \(chat.currentID ?? "-")")
-        palette.open()
-        _ = await stage.holds { palette.isOpen && typing() }
+        // While an input method composes a letter, Return and the arrows are its own.
+        await openPalette()
+        let field = stage.window.firstResponder as? NSTextView
+        func compose() { field?.setMarkedText("e", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0)) }
+        /// Open, with the first row of whatever is listed: no key has moved the choice or run it.
+        func untouched() -> Bool { palette.isOpen && palette.sections.rows.count > 1 && palette.chosen == palette.sections.rows.first?.id }
+        compose()
+        let composing = field?.hasMarkedText() == true
+        down()
+        let stayed = await stage.holds(untouched)
+        compose()
+        enter()
+        check(await stage.holds(untouched) && composing && stayed, "while a letter is being composed, ↓ and Return choose nothing in ⌘K: \(composing) \(stayed) \(palette.isOpen)")
+        field?.unmarkText()
+        palette.close()
+        _ = await stage.holds { !palette.isOpen }
+        // A half-written question waits while something else is looked for.
+        chat.showSample(shown, current: "k1", answering: false)
+        sent = []
+        chat.draft = "Halb geschr"
+        await openPalette()
+        palette.chosen = "file|/x/Rechnung.pdf"
+        _ = await stage.holds { palette.chosen == "file|/x/Rechnung.pdf" }
+        enter(.command)
+        check(await stage.holds { !palette.isOpen && chat.attachments.map(\.path) == ["/x/Rechnung.pdf"] && chat.draft == "Halb geschr" && sent.isEmpty },
+              "⌘↩ in ⌘K puts the file to the half-written question and sends nothing: \(chat.attachments.map(\.lastPathComponent)) \(sent)")
+        enter(.command)
+        check(await stage.holds { sent == ["Halb geschr"] }, "with ⌘K closed ⌘↩ sends again: \(sent)")
+        chat.showSample(shown, current: "k1", answering: false)
+        chat.composer = ShareComposer()
+        // A question from Pippa waits under ⌘K: Escape closes ⌘K, and is no answer. It must not bring up the real window.
+        Approvals.shared.present("chat") {}
+        defer { Approvals.shared.dismiss("chat") }
+        chat.showSample(shown, current: "k1", answering: true)
+        let question = Task { await Approvals.shared.ask(PiUIRequest(id: "under-palette", method: "confirm", title: "Send this mail?", message: "To: anna@example.test", options: ["Don’t Send", "Send"])) }
+        _ = await stage.holds { Approvals.shared.questions.count == 1 }
+        await openPalette()
+        if let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: stage.window.windowNumber,
+                                        context: nil, characters: "\u{1B}", charactersIgnoringModifiers: "\u{1B}", isARepeat: false, keyCode: 53) {
+            _ = stage.window.performKeyEquivalent(with: event)
+        }
+        check(await stage.holds { Approvals.shared.questions.count == 1 }, "Escape in ⌘K is no answer to a question under it")
+        if palette.isOpen { escape() }
+        check(await stage.holds { !palette.isOpen && Approvals.shared.questions.count == 1 }, "it closes ⌘K, and the question still waits: \(palette.isOpen) \(Approvals.shared.questions.count)")
+        Approvals.shared.answer("under-palette", .cancelled)
+        _ = await question.value
+        chat.showSample(shown, current: "k1", answering: false)
+        chat.composer = ShareComposer()
+        await openPalette()
         type("xyzzyq")
         check(await stage.holds { palette.nothingFound }, "nothing found is said as such")
         escape()
@@ -450,6 +414,19 @@ enum KeyboardChecks {
         check(await stage.holds { chat.conversations.map(\.id) == ["k1"] && sidebar.selection.isEmpty }, "⌫ deletes them: \(chat.conversations.map(\.id))")
         chat.undoDeletion()
         check(await stage.holds { chat.conversations.map(\.id) == ["k1", "k2", "k3", "k4"] && chat.currentID == "k2" }, "Undo brings them back, and the open one opens again: \(chat.currentID ?? "-")")
+        // ⌘Z in the window: one step for each deletion. An event ends what was typed before.
+        if let event = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0) { NSApp.postEvent(event, atStart: false) }
+        _ = await stage.holds { stage.window.undoManager?.groupingLevel == 0 }
+        let ownUndo = chat.undoManager, undo = stage.window.undoManager
+        chat.undoManager = { undo }
+        defer { chat.undoManager = ownUndo }
+        func shows(_ ids: [String]) async -> Bool { await stage.holds { chat.conversations.map(\.id) == ids } }
+        chat.delete("k3"); chat.delete("k4")
+        _ = await shows(["k1", "k2"])
+        undo?.undo()
+        check(await shows(["k1", "k2", "k4"]), "⌘Z in the window brings back the last deletion alone: \(chat.conversations.map(\.id))")
+        undo?.undo()
+        check(await shows(["k1", "k2", "k3", "k4"]), "the second ⌘Z the one before: \(chat.conversations.map(\.id))")
         sidebar.search = "sonnencreme"
         check(await stage.holds { table.numberOfRows < 5 }, "search leaves what matches: \(table.numberOfRows) rows")
         sidebar.search = ""
