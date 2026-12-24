@@ -62,10 +62,10 @@ A few more things she can do when you ask:
   zoom into a drawing, and switch between versions when she makes it again. A chart also shows its numbers as a table.
   Drawings and pages are shown without scripts and without internet access. The island shows charts; drawings open in
   her window.
-- **Tables to work with.** Click a heading to sort by it and to see the column's sum, average and count. She sums only
-  what adds up: money in one currency, quantities in one unit, counted things. Percentages, rates, years and ratings get no
-  sum. A total row stays out when its amount really is the total of the others; if it is only called one, there is no sum and
-  she says why. The same goes for a number that could be read two ways. Copy a table into Numbers or Excel, or save it as an
+- **Tables to work with.** Click a heading to sort by it and to see the column's sum, average and how many rows are in it.
+  She adds up what stands there in one currency or one unit; what the sum means is yours to say. Percentages, dates and times
+  are never added. Rows that are already the sum of others stay out, and she says how many. Where a cell is not plainly a
+  number, or a row may be a total, there is no sum and she says why. Copy a table into Numbers or Excel, or save it as an
   Excel or CSV file.
 - **Checklists.** Tick items off right in the answer; the ticks stay. **Add to Reminders** hands over what is still open,
   with Undo.

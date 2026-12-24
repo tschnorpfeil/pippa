@@ -20,7 +20,9 @@ extension ArtifactChecks {
             ("a style sheet before the drawing", "<?xml-stylesheet type=\"text/css\" href=\"\(home)/8\"?><svg \(svg)><rect width=\"9\" height=\"9\"/></svg>"),
             ("a page in a frame with a prefix", "<svg \(svg) xmlns:h=\"\(html)\"><foreignObject width=\"90\" height=\"90\"><h:iframe src=\"\(home)/9\"/></foreignObject></svg>"),
             ("an address with an encoded bracket", "<svg \(svg) style=\"background:url&#40;\(home)/10)\"><rect width=\"9\" height=\"9\"/></svg>"),
-            ("an address without url()", "<svg \(svg) style=\"background:image-set('\(home)/11' 1x)\"><rect width=\"9\" height=\"9\"/></svg>"),
+            ("an address in quotes until it is written anew", "<svg \(svg)><style>.a{--x://**/*}.b{content:\"*/}svg{background-image:url(\(home)/11)}\"}</style><rect class=\"a\" width=\"9\" height=\"9\"/></svg>"),
+            ("a font in quotes until it is written anew", "<svg \(svg)><style>.a{--x://**/*}.b{content:\"*/}@font-face{font-family:q;src:url(\(home)/12)}text{font-family:q}\"}</style><text y=\"20\">q</text></svg>"),
+            ("an address without url()", "<svg \(svg) style=\"background:image-set('\(home)/13' 1x)\"><rect width=\"9\" height=\"9\"/></svg>"),
         ]
     }
 
@@ -62,7 +64,8 @@ extension ArtifactChecks {
             ("styles with escaped letters", "<style>@\\69mport '\(home)/3'; p{background:u\\72l('\(home)/3')}</style><p style=\"background:image-set('\(home)/3' 1x)\">Text</p>"),
             ("a drawing in it", "<svg width=9 height=9><image href='\(home)/4' width=9 height=9 /><script>fetch('\(home)/4')</script><use href='\(home)/4#a'/></svg>"),
             ("a picture that hides until it is read twice", "<svg></p><style><a id=\"</style><img src='\(home)/5' onerror=1>\"></a></style></svg><noscript><p title=\"</noscript><img src='\(home)/5'>\">"),
-            ("an address for everything in it", "<base href='\(home)/6/'><img src='6'><table background='\(home)/6'><tr><td>Text</td></tr></table>"),
+            ("an address in quotes until it is written anew", "<style>.a{--x://**/*}.b{content:\"*/}body{background-image:url(\(home)/6)}\"}</style><p class=a>Text</p>"),
+            ("an address for everything in it", "<base href='\(home)/7/'><img src='7'><table background='\(home)/7'><tr><td>Text</td></tr></table>"),
         ]
     }
 
@@ -93,21 +96,25 @@ extension ArtifactChecks {
             let hits = await reached(file ?? "<svg xmlns='http://www.w3.org/2000/svg'/>", as: "image/svg+xml")
             let isOffered = ArtifactExport.formats(ArtifactExport.kind(artifact, nil)).contains(.svg)
             if file != nil { kept += 1 }
-            check(isDangerous && hits.isEmpty && isOffered == (file != nil),
+            check((isDangerous || drawing.name.hasSuffix("anew")) && hits.isEmpty && isOffered == (file != nil),
                   "a saved drawing stays shut: \(drawing.name)\(isDangerous ? "" : " (as it came it calls nothing)")\(file == nil ? ", not offered as SVG" : "") \(hits)")
         }
         // The others would show less than Pippa does.
-        check(kept == 5, "and those that lose nothing to see can still be saved (\(kept))")
+        check(kept == 4, "and those that lose nothing to see can still be saved (\(kept))")
         let ordinary = drawings.filter { $0.kind == .svg }, refused = ordinary.filter { ArtifactPage.file(svg: Artifact(kind: .svg, source: $0.source, complete: true)) == nil }
         check(refused.isEmpty, "drawings the way models write them can be saved (\(ordinary.count), not \(refused.map(\.name)))")
+        var pages = 0
         for (number, page) in hostilePages(home).enumerated() {
             let isDangerous = await calls(number, "<!doctype html>" + hostilePages(open)[number].source, as: "text/html")
-            let file = (try? await ArtifactPrinter.page(Artifact(kind: .html, source: page.source, complete: true))) ?? ""
+            // One whose styles could hide something is not saved as a page at all.
+            let saved = try? await ArtifactPrinter.page(Artifact(kind: .html, source: page.source, complete: true)), file = saved ?? ArtifactPage.html(Artifact(kind: .html, source: "", complete: true))
+            if saved != nil { pages += 1 }
             let bare = file.components(separatedBy: "\n").filter { !$0.contains("Content-Security-Policy") }.joined(separator: "\n")
             let hits = await reached(file, as: "text/html"), without = await reached(bare, as: "text/html")
-            check(isDangerous && file.contains("<body>") && bare.count < file.count && hits.isEmpty && without.isEmpty,
-                  "a saved page stays shut, with and without its policy: \(page.name)\(isDangerous ? "" : " (as it came it calls nothing)") \(hits + without)")
+            check((isDangerous || page.name.hasSuffix("anew")) && file.contains("<body>") && bare.count < file.count && hits.isEmpty && without.isEmpty,
+                  "a saved page stays shut, with and without its policy: \(page.name)\(isDangerous ? "" : " (as it came it calls nothing)")\(saved == nil ? ", not saved as a page" : "") \(hits + without)")
         }
+        check(pages == 5, "and those without such styles can still be saved (\(pages))")
     }
 
     /// Each guard of the web view alone, the others switched off. The same page without it does what the guard is there for.

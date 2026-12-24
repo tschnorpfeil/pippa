@@ -22,7 +22,7 @@ public enum CSVWriter {
     static func isFormula(_ value: String) -> Bool {
         let value = value.drop { " \u{00A0}\"\t\r\n\r\n".contains($0) }
         guard let first = value.unicodeScalars.first, "=+-@".unicodeScalars.contains(first) else { return false }
-        return !CellValue.isNumber(String(value)) && (value.count > 1 || first != "-")
+        return !CellValue.isAmount(String(value)) && (value.count > 1 || first != "-")
     }
 
     /// The app that reads the file may take another mark for the next cell, whatever the quotes say: then a formula starts
@@ -31,7 +31,7 @@ public enum CSVWriter {
 
     static func field(_ raw: String, separator: String) -> String {
         var value = isFormula(raw) ? "'" + raw : raw
-        if !CellValue.isNumber(raw) { value = inside.stringByReplacingMatches(in: value, range: NSRange(value.startIndex..., in: value), withTemplate: "$1'$2") }
+        if !CellValue.isAmount(raw) { value = inside.stringByReplacingMatches(in: value, range: NSRange(value.startIndex..., in: value), withTemplate: "$1'$2") }
         if value.contains(separator) || value.contains("\"") || value.contains("\n") || value.contains("\r") {
             value = "\"" + value.replacingOccurrences(of: "\"", with: "\"\"") + "\""
         }
