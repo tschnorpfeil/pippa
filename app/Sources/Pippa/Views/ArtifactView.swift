@@ -43,7 +43,7 @@ struct ArtifactView: View {
         return VStack(alignment: .leading, spacing: 0) {
             if let chart {
                 VStack(alignment: .leading, spacing: Space.l) {
-                    if !chart.title.isEmpty { Text(chart.title).font(style.island ? style.heading(3) : Typo.headline).padding(.trailing, 110) }
+                    if !chart.title.isEmpty { Text(chart.title).font(style.island ? style.heading(3) : Typo.headline) }
                     if let drawing = chart.drawing, !sourceState.wrappedValue {
                         ArtifactChart(spec: chart, drawing: drawing, island: style.island)
                     } else {
@@ -80,7 +80,7 @@ struct ArtifactView: View {
                 }
             }
             ArtifactCopyButton(artifact: artifact, chart: chart, copiedState: copiedState)
-            ArtifactExportButton(kind: chart.map { $0.drawing == nil ? .numbers : .chart } ?? (artifact.kind == .svg ? .svg : .html)) {
+            ArtifactExportButton(kind: ArtifactExport.kind(artifact, chart)) {
                 ArtifactExport(picture: artifact, chart: chart, title: AnswerArtifact.all(in: [.artifact(artifact)]).first.map(ArtifactLibrary.title) ?? "")
             }
             if let enlarge { GhostButton(title: T("Enlarge", table: "Artifacts"), symbol: "arrow.up.left.and.arrow.down.right", compact: true, action: enlarge) }

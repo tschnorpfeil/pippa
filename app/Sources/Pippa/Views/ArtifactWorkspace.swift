@@ -101,7 +101,7 @@ struct ArtifactWorkspace: View {
                     }
                 }
                 ArtifactCopyButton(artifact: artifact, chart: chart, copiedState: copiedState)
-                ArtifactExportButton(kind: chart.map { $0.drawing == nil ? .numbers : .chart } ?? (artifact.kind == .svg ? .svg : .html)) {
+                ArtifactExportButton(kind: ArtifactExport.kind(artifact, chart)) {
                     ArtifactExport(picture: artifact, chart: chart, title: entry.title)
                 }
             case .table(let table):
@@ -193,7 +193,7 @@ private struct PanelTable: View {
             .scrollBounceBehavior(.basedOnSize)
             Rectangle().fill(Theme.hairline).frame(height: 1)
             HStack(spacing: Space.l) {
-                let rows = table.rows.count - table.live.totals
+                let rows = table.rows.count - (live ? 0 : table.live.totals)
                 Text(rows == 1 ? T("1 row", table: "Artifacts") : T("%lld rows", table: "Artifacts", rows))
                     .font(Typo.footnote).foregroundStyle(Theme.ink3).monospacedDigit().lineLimit(1)
                 Spacer(minLength: 0)

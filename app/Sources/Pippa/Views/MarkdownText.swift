@@ -94,6 +94,8 @@ final class MarkdownRender {
     private var highlights: [String] = []
     private var live = false
     private var closed: [RenderedBlock] = []
+    private var closedSource: [MarkdownBlock] = []
+    private var decimalComma: Bool? = CellValue.regionUsesDecimalComma
     private var openSource: [MarkdownBlock] = []
     private var open: [RenderedBlock] = []
     private var nextStamp = 0
@@ -103,25 +105,52 @@ final class MarkdownRender {
     func blocks(for text: String, highlights: [String], style: MarkdownStyle, live: Bool) -> [RenderedBlock] {
         self.style = style
         stream.update(text)
+        // A tick or a corrected draft changes one block of a finished answer: the others keep what they have.
+        var before: [(source: MarkdownBlock, block: RenderedBlock)] = []
         if highlights != self.highlights || stream.restarts != restarts {
+            if highlights == self.highlights { before = Array(zip(closedSource + openSource, closed + open)) }
             self.highlights = highlights
             restarts = stream.restarts
-            closed = []
+            closed = []; closedSource = []
             openSource = []
             open = []
         }
+        func make(_ block: MarkdownBlock, id: Int, growing: Bool = false) -> RenderedBlock {
+            before.indices.contains(id) && before[id].source == block ? before[id].block : render(block, id: id, growing: growing)
+        }
         for index in closed.count..<stream.closed.count {
-            closed.append(render(stream.closed[index], id: index))
+            closed.append(make(stream.closed[index], id: index))
+            closedSource.append(stream.closed[index])
         }
         if stream.open != openSource || live != self.live || open.first.map({ $0.id != closed.count }) == true {
+            if live != self.live { before = [] }
             openSource = stream.open
             self.live = live
-            open = stream.open.enumerated().map { render($1, id: closed.count + $0) }
+            open = stream.open.enumerated().map { make($1, id: closed.count + $0, growing: live) }
         }
+        if !live { readNumbers() }
         return closed + open
     }
 
-    private func render(_ block: MarkdownBlock, id: Int) -> RenderedBlock {
+    /// The finished answer says how it writes its numbers: every table in it is read that way.
+    private func readNumbers() {
+        let tables = (closed + open).compactMap { block -> RenderedTable? in if case .table(let table) = block.content { table } else { nil } }
+        guard !tables.isEmpty else { return }
+        let comma = NumberConvention.decimalComma(in: stream.blocks)
+        guard comma != decimalComma || tables.contains(where: { $0.decimalComma != comma }) else { return }
+        decimalComma = comma
+        for table in tables { table.decimalComma = comma }
+        func again(_ blocks: [RenderedBlock]) -> [RenderedBlock] {
+            blocks.map { block in
+                guard case .table = block.content else { return block }
+                nextStamp += 1
+                return RenderedBlock(id: block.id, stamp: nextStamp, content: block.content)
+            }
+        }
+        closed = again(closed); open = again(open)
+    }
+
+    private func render(_ block: MarkdownBlock, id: Int, growing: Bool) -> RenderedBlock {
         nextStamp += 1
         let content: RenderedBlock.Content
         let body = style?.body.weight(.medium)
@@ -142,7 +171,7 @@ final class MarkdownRender {
             // A growing table keeps the rows it has.
             var before: RenderedTable?
             if case .table(let table) = open.first(where: { $0.id == id })?.content { before = table }
-            content = .table(RenderedTable(header: header, rows: rows, island: style?.island == true, reusing: before))
+            content = .table(RenderedTable(header: header, rows: rows, island: style?.island == true, reusing: before, isGrowing: growing))
         case .rule: content = .rule
         }
         return RenderedBlock(id: id, stamp: nextStamp, content: content)

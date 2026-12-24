@@ -2,63 +2,124 @@ import AppKit
 import PippaCore
 import SwiftUI
 
-/// A table with its cells styled and measured once: while an answer streams in, only new rows cost anything.
+/// A table with its cells styled and measured once. While an answer streams in, one more word costs the cell it is in and
+/// not the table, whatever its size.
 @MainActor
 final class RenderedTable {
-    struct Cell {
+    struct Cell: Sendable {
         var text: AttributedString
         var plain: String
         /// On one line, and its longest word: between the two a column may shrink.
         var width: CGFloat, word: CGFloat
     }
 
-    let header: [Cell]
-    let rows: [[Cell]]
-    /// As written, with inline Markdown.
-    let source: (header: [String], rows: [[String]])
-    private(set) lazy var live = LiveTable(DocumentTable(header: header.map(\.plain), rows: rows.map { $0.map(\.plain) }))
-    var columns: Int { header.count }
-
-    /// What the rows before the last one say about each column. The last one is still being written while an answer comes
-    /// in: until the next begins this holds, so a word costs a word and not the whole table.
-    private struct Column { var width: CGFloat = 0, word: CGFloat = 0, isNumeric = false }
-    private var settled: [Column]?
-
-    private func settledColumns() -> [Column] {
-        if let settled { return settled }
-        let done = rows.dropLast(), read = LiveTable(DocumentTable(header: header.map(\.plain), rows: done.map { $0.map(\.plain) }))
-        let columns = (0..<columns).map { column in
-            Column(width: done.map { $0[column].width }.max() ?? 0, word: done.map { $0[column].word }.max() ?? 0,
-                   isNumeric: read.isNumeric.indices.contains(column) && read.isNumeric[column])
-        }
-        settled = columns
-        return columns
+    /// Never changes: the same row is the same picture.
+    final class Row: Sendable {
+        let cells: [Cell]
+        private let hasBreaks: Bool
+        init(_ cells: [Cell]) { self.cells = cells; hasBreaks = cells.contains { $0.plain.contains(where: \.isNewline) } }
+        subscript(column: Int) -> Cell { cells[column] }
+        /// Every cell fits on one line in columns this wide.
+        func isOneLine(in widths: [CGFloat]) -> Bool { !hasBreaks && zip(cells, widths).allSatisfy { $0.width + 2 * RenderedTable.padding <= $1 } }
     }
 
-    /// Per column: numbers, flush right. `growing`: as far as the finished rows say.
-    func isNumeric(growing: Bool) -> [Bool] { growing && rows.count > 1 ? settledColumns().map(\.isNumeric) : live.isNumeric }
+    let head: Row
+    var header: [Cell] { head.cells }
+    let rows: [Row]
+    /// More of it is still coming.
+    let isGrowing: Bool
+    /// As written, with inline Markdown.
+    let source: (header: [String], rows: [[String]])
+    /// How the answer writes its numbers, for what a column of its leaves open (`NumberConvention`).
+    var decimalComma: Bool? = CellValue.regionUsesDecimalComma { didSet { if decimalComma != oldValue { reading = nil; ordered = nil } } }
+    var columns: Int { header.count }
+
+    private var reading: LiveTable?
+    /// The whole table read, column by column. Not while it grows: then `isNumeric(growing:)` is enough.
+    var live: LiveTable {
+        if let reading { return reading }
+        let table = LiveTable(DocumentTable(header: header.map(\.plain), rows: rows.map { $0.cells.map(\.plain) }), decimalComma: decimalComma)
+        reading = table
+        return table
+    }
+
+    private var ordered: (sort: LiveTable.Sort?, rows: [Int])?
+    func order(_ sort: LiveTable.Sort?) -> [Int] {
+        if let ordered, ordered.sort == sort { return ordered.rows }
+        let rows = live.order(sort)
+        ordered = (sort, rows)
+        return rows
+    }
+
+    /// What the rows before the last one say about a column. Each row is added once, when the next one begins.
+    private struct Column {
+        var width: CGFloat = 0, word: CGFloat = 0, filled = 0, isNumeric = true
+        mutating func add(_ cell: Cell) {
+            width = max(width, cell.width); word = max(word, cell.word)
+            guard isNumeric, !ColumnReader.isBlank(cell.plain) else { return }
+            filled += 1
+            isNumeric = ColumnReader.read([cell.plain], decimalComma: true)[0].isNumber
+        }
+    }
+    private var settled: (rows: Int, columns: [Column]) = (0, [])
+
+    private func settle() {
+        if settled.columns.isEmpty { settled.columns = Array(repeating: Column(), count: columns) }
+        while settled.rows < rows.count - 1 {
+            let row = rows[settled.rows]
+            for column in 0..<columns { settled.columns[column].add(row[column]) }
+            settled.rows += 1
+        }
+    }
+
+    /// Per column: numbers, flush right. `growing`: as far as the finished rows say, each cell for itself.
+    func isNumeric(growing: Bool) -> [Bool] {
+        guard growing, rows.count > 1 else { return live.isNumeric }
+        settle()
+        return settled.columns.map { $0.isNumeric && $0.filled > 0 }
+    }
 
     /// The numbers of a chart: plain text, whatever signs it holds.
     init(numbers table: DocumentTable, island: Bool) {
-        header = table.header.map { Self.measured(AttributedString($0), $0, island: island) }
-        rows = table.rows.map { $0.map { Self.measured(AttributedString($0), $0, island: island) } }
+        head = Row(table.header.map { Self.measured(AttributedString($0), $0, island: island) })
+        rows = table.rows.map { Row($0.map { Self.measured(AttributedString($0), $0, island: island) }) }
         source = (table.header, table.rows)
+        isGrowing = false
+        // Pippa wrote them herself.
+        decimalComma = ArtifactChart.writesDecimalComma
     }
 
-    init(header: [String], rows: [[String]], island: Bool, reusing old: RenderedTable? = nil) {
-        let columns = header.count
-        let kept = old.flatMap { $0.source.header == header ? $0 : nil }
-        self.header = kept?.header ?? header.map { Self.cell($0, island: island) }
-        self.rows = rows.indices.map { index in
-            if let kept, index < kept.rows.count, kept.source.rows[index] == rows[index] { return kept.rows[index] }
-            let row = rows[index]
-            return (0..<columns).map { Self.cell($0 < row.count ? row[$0] : "", island: island) }
+    /// `old` is the same table a moment ago, so only its last row may be different.
+    init(header: [String], rows: [[String]], island: Bool, reusing old: RenderedTable? = nil, isGrowing: Bool = false) {
+        self.isGrowing = isGrowing
+        let columns = header.count, old = old.flatMap { $0.source.header == header ? $0 : nil }
+        head = old?.head ?? Row(header.map { Self.cell($0, island: island) })
+        var made = old?.rows ?? []
+        let known = made.count
+        var start = 0
+        if let old, known > 0, known <= rows.count {
+            start = known - 1
+            settled = old.settled
         }
+        for index in start..<max(start, rows.count) {
+            let row = rows[index]
+            if index < known, old?.source.rows[index] == row { continue }
+            // Of the row that is being written only the last cell is new.
+            let before = index < known ? old?.source.rows[index] : nil, kept = index < known ? made[index] : nil
+            let cells = (0..<columns).map { column -> Cell in
+                let raw = column < row.count ? row[column] : ""
+                if let before, let kept, (column < before.count ? before[column] : "") == raw { return kept[column] }
+                return Self.cell(raw, island: island)
+            }
+            if index < known { made[index] = Row(cells) } else { made.append(Row(cells)) }
+        }
+        if made.count > rows.count { made.removeLast(made.count - rows.count) }
+        self.rows = made
         source = (header, rows)
-        if let kept, kept.rows.count == rows.count { settled = kept.settled }
     }
 
     private static func cell(_ raw: String, island: Bool) -> Cell {
+        if raw.isEmpty { return Cell(text: "", plain: "", width: 1, word: 1) }
         // Most cells are plain words or numbers: only markup needs the parser.
         guard raw.contains(where: { "*_`[<\\&~!".contains($0) }) else { return measured(AttributedString(raw), raw, island: island) }
         let text = raw.replacingOccurrences(of: "<br\\s*/?>", with: "\n", options: [.regularExpression, .caseInsensitive])
@@ -87,7 +148,7 @@ final class RenderedTable {
 
     // MARK: Columns
 
-    static let padding: CGFloat = Space.l
+    nonisolated static let padding: CGFloat = Space.l
     /// Room for the arrow of the sorted column, kept free so sorting moves nothing.
     private static let arrow: CGFloat = 13
     /// Text wider than this wraps rather than pushing the next column out of sight.
@@ -96,7 +157,8 @@ final class RenderedTable {
     /// Column widths that fill `available`; wider than that only where the longest words need it.
     func widths(in available: CGFloat, sortable: Bool, growing: Bool = false) -> [CGFloat] {
         guard columns > 0 else { return [] }
-        let settled = settledColumns(), numeric = isNumeric(growing: growing)
+        settle()
+        let settled = settled.columns, numeric = isNumeric(growing: growing)
         var natural = [CGFloat](), least = [CGFloat]()
         for column in 0..<columns {
             let head = header[column].word + (sortable ? Self.arrow : 0)
@@ -156,6 +218,8 @@ struct TableView: View {
     private let expandedState = State(initialValue: false)
     /// Too wide, and not scrolled to its last column.
     private let hasMoreState = State(initialValue: true)
+    /// How far it is scrolled sideways, in halves of its width.
+    private let placeState = State(initialValue: 0)
 
     static let shownRows = 25
     private var width: CGFloat { widthState.wrappedValue ?? (island ? 340 : large ? 600 : Layout.column) }
@@ -169,6 +233,7 @@ struct TableView: View {
                     ScrollView(.horizontal) { content(widths, width: whole) }.scrollIndicators(.automatic)
                         .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.x + $0.containerSize.width < $0.contentSize.width - 4 }
                             action: { _, more in hasMoreState.wrappedValue = more }
+                        .onScrollGeometryChange(for: Int.self) { [width] in Int($0.contentOffset.x / max(1, width / 2)) } action: { placeState.wrappedValue = $1 }
                         // Fades out where more columns follow: the edge may fall exactly between two of them.
                         .mask {
                             HStack(spacing: 0) {
@@ -202,12 +267,12 @@ struct TableView: View {
         .pointerStyle(.link)
     }
 
-    private static let space = "pippa.table"
+    nonisolated private static let space = "pippa.table"
 
     private func content(_ widths: [CGFloat], width: CGFloat) -> some View {
-        let order = live ? Array(table.rows.indices) : table.live.order(state.sort), totals = live ? 0 : table.live.totals
+        let count = isCut ? Self.shownRows : table.rows.count, totals = live ? 0 : table.live.totals
+        let shown = live ? Array(0..<count) : Array(table.order(state.sort).prefix(count))
         let numeric = table.isNumeric(growing: live)
-        let shown = isCut ? Array(order.prefix(Self.shownRows)) : order
         return VStack(alignment: .leading, spacing: 0) {
             head(widths, numeric)
                 .background(Theme.chatInset)
@@ -238,28 +303,28 @@ struct TableView: View {
         return min(top - place.minY, max(0, table.height - proxy.size.height * 2))
     }
 
-    private func head(_ widths: [CGFloat], _ numeric: [Bool]) -> some View {
+    @ViewBuilder private func head(_ widths: [CGFloat], _ numeric: [Bool]) -> some View {
+        if island || live { TableRow(row: table.head, widths: widths, numeric: numeric, island: island, isHead: true, isLive: live).equatable() } else { buttons(widths, numeric) }
+    }
+
+    private func buttons(_ widths: [CGFloat], _ numeric: [Bool]) -> some View {
         HStack(alignment: .bottom, spacing: 0) {
             ForEach(0..<table.columns, id: \.self) { column in
                 let trailing = numeric[column]
-                if island || live {
-                    cell(table.header[column].text, head: true, trailing: trailing).frame(width: widths[column], alignment: trailing ? .trailing : .leading)
-                } else {
-                    HeadButton(title: table.header[column].text, plain: table.header[column].plain, trailing: trailing,
-                               sort: state.sort?.column == column ? state.sort : nil, selected: state.column == column) { state.click(column) }
-                        .frame(width: widths[column], alignment: trailing ? .trailing : .leading)
-                        .contextMenu {
-                            Button(T("Sort Ascending", table: "Artifacts")) { sort(column, true) }
-                            Button(T("Sort Descending", table: "Artifacts")) { sort(column, false) }
-                            Button(T("Original Order", table: "Artifacts")) { state.sort = nil }
-                            Divider()
-                            // The sum without changing the order.
-                            Button(state.column == column ? T("Deselect Column", table: "Artifacts") : T("Select Column", table: "Artifacts")) {
-                                state.column = state.column == column ? nil : column
-                            }
-                            Button(T("Copy Column", table: "Artifacts")) { TableClipboard.copy(column: column, of: table.live, sort: state.sort) }
+                HeadButton(title: table.header[column].text, plain: table.header[column].plain, trailing: trailing,
+                           sort: state.sort?.column == column ? state.sort : nil, selected: state.column == column) { state.click(column) }
+                    .frame(width: widths[column], alignment: trailing ? .trailing : .leading)
+                    .contextMenu {
+                        Button(T("Sort Ascending", table: "Artifacts")) { sort(column, true) }
+                        Button(T("Sort Descending", table: "Artifacts")) { sort(column, false) }
+                        Button(T("Original Order", table: "Artifacts")) { state.sort = nil }
+                        Divider()
+                        // The sum without changing the order.
+                        Button(state.column == column ? T("Deselect Column", table: "Artifacts") : T("Select Column", table: "Artifacts")) {
+                            state.column = state.column == column ? nil : column
                         }
-                }
+                        Button(T("Copy Column", table: "Artifacts")) { TableClipboard.copy(column: column, of: table.live, sort: state.sort) }
+                    }
             }
         }
     }
@@ -270,29 +335,68 @@ struct TableView: View {
     }
 
     private func rows(_ order: [Int], _ widths: [CGFloat], _ numeric: [Bool], totals: Int) -> some View {
-        ForEach(Array(order.enumerated()), id: \.element) { place, row in
-            let isTotal = row >= table.rows.count - totals
-            HStack(alignment: .firstTextBaseline, spacing: 0) {
-                ForEach(0..<table.columns, id: \.self) { column in
-                    let trailing = numeric[column]
-                    cell(table.rows[row][column].text, head: false, trailing: trailing, strong: isTotal)
-                        .frame(width: widths[column], alignment: trailing ? .trailing : .leading)
-                }
+        let selected = state.column.flatMap { !live && !island && widths.indices.contains($0) ? $0 : nil }
+        // While it grows, only the columns in sight and half a width to each side: each new word lays all of this out again.
+        let half = width / 2, sight = live ? CGFloat(placeState.wrappedValue - 1) * half...CGFloat(placeState.wrappedValue + 3) * half : nil
+        var start: CGFloat = 0, near = 0..<widths.count
+        if let sight {
+            let inside = widths.indices.filter { column in
+                defer { start += widths[column] }
+                return start <= sight.upperBound && start + widths[column] >= sight.lowerBound
             }
-            .background(place % 2 == 1 ? Theme.chatInset.opacity(0.5) : .clear)
-            .background(alignment: .leading) {
-                if let selected = state.column, !live, !island, widths.indices.contains(selected) {
-                    Rectangle().fill(Theme.accentTint.opacity(0.6)).frame(width: widths[selected])
-                        .offset(x: widths[..<selected].reduce(0, +))
-                }
-            }
-            .overlay(alignment: .top) { if place > 0 { Rectangle().fill(isTotal && place == order.count - totals ? Theme.hairlineLifted : Theme.hairline).frame(height: 1) } }
-            .accessibilityElement(children: .combine)
+            near = (inside.first ?? 0)..<((inside.last ?? -1) + 1)
         }
+        return ForEach(Array(order.enumerated()), id: \.element) { [near] place, row in
+            let isTotal = row >= table.rows.count - totals
+            TableRow(row: table.rows[row], widths: widths, numeric: numeric, isOdd: place % 2 == 1, isTotal: isTotal, selected: selected, island: island, isLive: live,
+                     drawn: near.count < widths.count && table.rows[row].isOneLine(in: widths) ? near : nil, line: place == 0 ? .none : isTotal && place == order.count - totals ? .strong : .plain).equatable()
+        }
+    }
+}
+
+/// One row of a table. Drawn again only when something about it changed: a table that grows, or one the pointer moves over,
+/// leaves the others alone.
+private struct TableRow: View, Equatable {
+    enum Line { case none, plain, strong }
+    var row: RenderedTable.Row
+    var widths: [CGFloat]
+    var numeric: [Bool]
+    var isOdd = false, isTotal = false
+    var selected: Int?
+    var island: Bool
+    var isHead = false
+    /// Its text can be selected once the table is finished.
+    var isLive: Bool
+    /// The columns to draw; the others keep their room. `nil`: all.
+    var drawn: Range<Int>?
+    var line = Line.none
+
+    nonisolated static func == (a: TableRow, b: TableRow) -> Bool {
+        a.row === b.row && a.widths == b.widths && a.numeric == b.numeric && a.isOdd == b.isOdd && a.isTotal == b.isTotal && a.selected == b.selected && a.line == b.line
+            && a.island == b.island && a.isHead == b.isHead && a.isLive == b.isLive && a.drawn == b.drawn
+    }
+
+    var body: some View {
+        let columns = drawn ?? 0..<widths.count
+        HStack(alignment: isHead ? .bottom : .firstTextBaseline, spacing: 0) {
+            ForEach(columns, id: \.self) { column in
+                let cell = Self.cell(row[column].text, head: isHead, trailing: numeric[column], strong: isTotal, island: island)
+                    .frame(width: widths[column], alignment: numeric[column] ? .trailing : .leading)
+                if isLive { cell.textSelection(.disabled) } else { cell }
+            }
+        }
+        .padding(.leading, widths[..<columns.lowerBound].reduce(0, +))
+        .frame(width: widths.reduce(0, +), alignment: .leading)
+        .background(isOdd ? Theme.chatInset.opacity(0.5) : .clear)
+        .background(alignment: .leading) {
+            if let selected { Rectangle().fill(Theme.accentTint.opacity(0.6)).frame(width: widths[selected]).offset(x: widths[..<selected].reduce(0, +)) }
+        }
+        .overlay(alignment: .top) { if line != .none { Rectangle().fill(line == .strong ? Theme.hairlineLifted : Theme.hairline).frame(height: 1) } }
+        .accessibilityElement(children: .combine)
     }
 
     /// The head is quieter than the cells: medium weight in the secondary ink.
-    private func cell(_ text: AttributedString, head: Bool, trailing: Bool, strong: Bool = false) -> some View {
+    static func cell(_ text: AttributedString, head: Bool, trailing: Bool, strong: Bool, island: Bool) -> some View {
         Text(text).font(RenderedTable.font(bold: head || strong, island: island))
             .foregroundStyle(head ? Theme.ink2 : Theme.ink)
             .monospacedDigit()
@@ -356,7 +460,7 @@ struct AnswerTable: View {
 
     var body: some View {
         if island {
-            TableView(table: table, state: localState.wrappedValue, island: true)
+            TableView(table: table, state: localState.wrappedValue, island: true, live: table.isGrowing)
         } else {
             let state = answer.map { ArtifactLibrary.shared.table($0.version(block)) } ?? localState.wrappedValue
             VStack(alignment: .leading, spacing: Space.xxs) {
@@ -415,8 +519,11 @@ struct TableSummary: View {
                 if let sum = summary.sum { fact(T("Sum", table: "Artifacts"), sum, strong: true) }
                 if let average = summary.average { fact(T("Average", table: "Artifacts"), average) }
                 fact(T("Count", table: "Artifacts"), "\(summary.count)")
+                if let missing = summary.missing {
+                    Text(Self.reason(missing)).font(Typo.footnote).foregroundStyle(Theme.ink3).lineLimit(1).truncationMode(.middle).help(Self.reason(missing))
+                }
             }
-            .fixedSize()
+            .fixedSize(horizontal: summary.missing == nil, vertical: true)
             .textSelection(.enabled)
             .transition(.opacity)
             .accessibilityElement(children: .combine)
@@ -427,6 +534,16 @@ struct TableSummary: View {
         HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
             Text(name).font(Typo.footnote).foregroundStyle(Theme.ink3)
             Text(value).font(Typo.footnote.weight(strong ? .semibold : .medium)).foregroundStyle(Theme.ink).monospacedDigit()
+        }
+        .fixedSize()
+    }
+
+    /// Why there is no sum.
+    static func reason(_ missing: LiveTable.Missing) -> String {
+        switch missing {
+        case .total(let name) where name.isEmpty: T("No sum: a row already adds up others", table: "Artifacts")
+        case .total(let name): T("No sum: “%@” already adds up other rows", table: "Artifacts", name)
+        case .unclear(let number): T("No sum: “%@” can be read as two different numbers", table: "Artifacts", number)
         }
     }
 }

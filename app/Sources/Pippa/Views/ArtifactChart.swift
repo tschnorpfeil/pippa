@@ -21,6 +21,7 @@ struct ArtifactChart: View {
     ].map { Theme.dynamic(light: Theme.hex($0.0), dark: Theme.hex($0.1)) }
 
     private static var locale: Locale { Locale(identifier: Bundle.module.preferredLocalizations.first ?? "en") }
+    static var writesDecimalComma: Bool { locale.decimalSeparator == "," }
 
     static func number(_ value: Double, in spec: ChartSpec) -> String {
         let text = value.formatted(.number.precision(.fractionLength(spec.decimals)).locale(locale))
