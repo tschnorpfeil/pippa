@@ -52,9 +52,9 @@ private final class VaultWorld: @unchecked Sendable {
     let cards = LockedBox<[(kind: String, title: String, message: String)]>([]), notes = LockedBox<[String]>([]), wire = LockedBox("")
     let yes = LockedBox(true), whileAsking = LockedBox<(@Sendable () async -> Void)?>(nil)
 
-    init(store: any VaultStoring = MemoryVaultStore(), isFilled: Bool = true, journal: Executor? = nil, egress: PippaMCPEgress? = nil, page: @escaping DemoBrowserOperator.Page) {
+    init(store: any VaultStoring = MemoryVaultStore(), isFilled: Bool = true, journal: Executor? = nil, egress: PippaMCPEgress? = nil, online: DemoBrowserOperator? = nil, page: @escaping DemoBrowserOperator.Page) {
         vault = Vault(store: store, unlock: unlock)
-        browser = DemoBrowserOperator(page: page)
+        browser = online ?? DemoBrowserOperator(page: page)
         var host = PippaMCPHost.demo()
         host.vault = vault
         host.turns = turns
@@ -436,12 +436,18 @@ func runVaultChecks() async {
     }
 
     await checkAsync("Vault fill: an online AI without Mac access gets no names and fills nothing in, and the replacement doesn't name the entry") {
-        let approvals = PippaMCPEgress(rules: SourceSharing(), web: true)
-        let w = VaultWorld(egress: approvals, page: page([field(value: iban)], text: "Konto " + iban))
+        // As the app sets it up: this AI has a browser of its own.
+        let online = DemoBrowserOperator(page: page([field(value: iban)], text: "Konto " + iban))
+        let egress = await MainActor.run {
+            var egress = PippaMCPEgress(rules: SourceSharing(), web: true)
+            egress.onlineBrowser = PippaMCPOnlineBrowser { _ in online }
+            return egress
+        }
+        let w = VaultWorld(egress: egress, online: online, page: page([]))
         let opened = await w.browse(["action": "open", "url": address])
         await w.browse(["action": "fill", "ref": "@e1", "text": useIBAN])
         _ = await w.rpc("pippa/clean", ["texts": [iban]])
-        return opened.json["vault"] == nil && w.typed.isEmpty && w.vaultCards.isEmpty && !holds(w.wire.value) && !w.wire.value.contains("[Vault") && w.wire.value.contains("[private]")
+        return opened.json["done"] as? Bool == true && opened.json["vault"] == nil && w.typed.isEmpty && w.vaultCards.isEmpty && !holds(w.wire.value) && !w.wire.value.contains("[Vault") && w.wire.value.contains("[private]")
     }
 
     await checkAsync("Vault fill: no sentence for the person repeats a word of the page") {
