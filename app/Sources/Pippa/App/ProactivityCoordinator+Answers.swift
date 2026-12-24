@@ -34,8 +34,7 @@ extension ProactivityCoordinator {
         }
         chat.attachments = files
         chat.frontApp = nil
-        chat.draft = promptOverride
-        TodayModel.shared.prepared(promptOverride)
+        chat.suggest(promptOverride)
         apply(.resolve(surface: surface), to: matter)
         if autoSend && SetupModel.shared.canAnswer && !chat.isAnswering {
             chat.send()

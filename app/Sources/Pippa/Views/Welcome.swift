@@ -199,8 +199,7 @@ struct Welcome: View {
 
     private func askNow(_ prompt: String) {
         guard setup.canAnswer, !chat.isAnswering, chat.composer.isEmpty else { return }
-        today.prepared(prompt)
-        chat.draft = prompt
+        chat.suggest(prompt)
         chat.send()
     }
 

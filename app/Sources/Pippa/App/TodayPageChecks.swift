@@ -419,14 +419,19 @@ enum TodayPageChecks {
                 try? await Task.sleep(for: .milliseconds(60))
                 page.orderOut(nil); page.contentView = nil
             }
+            // And one of the island's.
+            chat.showSample([], current: nil, answering: false)
+            Island.shared.sendQuickPrompt(T("Find any deadlines, dates, or action items in this.", table: "Island").replacingOccurrences(of: " in this", with: ""))
+            try? await Task.sleep(for: .milliseconds(60))
         }
         chat.startForCheck = nil
         today.setShowsDay(false)
-        check(asked.count == 2 && !FileManager.default.fileExists(atPath: file.path) && today.offer == nil, "Pippa's own suggestions are no habit (\(asked.count) asked)")
+        check(asked.count == 3 && !FileManager.default.fileExists(atPath: file.path) && today.offer == nil, "Pippa's own suggestions are no habit (\(asked.count) asked)")
         try? FileManager.default.removeItem(at: file)
 
         // None of these is a habit: a file, a later message, a question For You prepared, a routine in the person's own words.
-        today.prepared("What changes for my Friday?")
+        chat.suggest("What changes for my Friday?")
+        chat.composer = ShareComposer()
         for index in 0..<4 {
             await ask("Explain the numbers in here", on: index, files: true)
             await ask("And the day after that", on: index, opens: false)
@@ -486,7 +491,7 @@ enum TodayPageChecks {
         let again = counts()
         today.setLearnsRoutines(false)
         check(again && !counts() && PippaSettings.load(from: base).today?.learnsRoutines == false, "the switch deletes the counts before it returns and is remembered")
-        chat.onSend = nil
+        chat.onSend = nil; chat.onOwnWords = nil
     }
 
     /// An online AI that may not read this Mac can't answer a question about the day, so none is offered.
@@ -507,6 +512,6 @@ enum TodayPageChecks {
         SettingsModel.shared.showForSnapshot(settings, destination: online)
         check(await holds { found("Prepare for “") }, "with Mac access it does")
         window.orderOut(nil); window.contentView = nil
-        ChatModel.shared.onSend = nil
+        ChatModel.shared.onSend = nil; ChatModel.shared.onOwnWords = nil
     }
 }

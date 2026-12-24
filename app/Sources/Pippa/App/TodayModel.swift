@@ -29,7 +29,7 @@ final class TodayModel: ObservableObject {
     private var isStarted = false
     private var waiting: (offer: LearnedQuestions.Offer, conversation: String)?
     /// What For You and Pippa's own buttons asked this session. Those are Pippa's words, not a habit.
-    private var preparedPrompts: Set<String> = []
+    private var ownWords: Set<String> = []
     private var watches: Set<AnyCancellable> = []
 
     init(day: DayModel = DayModel(source: SystemDaySource(), language: RoutineUI.language), directory: URL = PiSession.settingsDirectory,
@@ -53,6 +53,7 @@ final class TodayModel: ObservableObject {
         chat.$isAnswering.map { _ in () }.merge(with: chat.$currentID.map { _ in () }, window)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] in MainActor.assumeIsolated { self?.offerIfSeen() } }.store(in: &watches)
+        chat.onOwnWords = { [weak self] in _ = self?.ownWords.insert(QuestionDigest.normalize($0)) }
         chat.onSend = { [weak self] in self?.sent($0, withFiles: $1, opensConversation: $2, in: $3) }
         NotificationCenter.default.publisher(for: .NSCalendarDayChanged).map { _ in () }.prepend(())
             .sink { [learned, now] in
@@ -80,11 +81,6 @@ final class TodayModel: ObservableObject {
 
     // MARK: A question that comes back
 
-    /// For You or a button of Pippa's puts this question into the field.
-    func prepared(_ prompt: String) {
-        if isStarted { preparedPrompts.insert(QuestionDigest.normalize(prompt)) }
-    }
-
     /// The person sent a message. Only one that opens a conversation counts: later ones lean on what was said before.
     func sent(_ text: String, withFiles: Bool, opensConversation: Bool, in conversation: String) {
         guard isStarted else { return }
@@ -101,7 +97,7 @@ final class TodayModel: ObservableObject {
     private func isNoHabit(_ text: String) -> Bool {
         let normal = QuestionDigest.normalize(text)
         // The last two: in the person's own words already a routine.
-        return preparedPrompts.contains(normal) || RoutineNaturalLanguageParser.looksLikeRoutineRequest(text)
+        return ownWords.contains(normal) || RoutineNaturalLanguageParser.looksLikeRoutineRequest(text)
             || coordinator.routines.contains { QuestionDigest.normalize($0.instruction) == normal }
     }
 
