@@ -166,10 +166,10 @@ public enum PippaPiLaunch {
     }
 
     /// The tools Pi declares to the model, named explicitly so the person's `defaultTools` cannot widen or narrow
-    /// them (cli.md "Tools"). Pi's read/bash/write tools (not `edit`: exact text replacement is a coding tool; `write` and Pippa's document tools cover her tasks), Pippa's file tools (pippa-tools.ts), the web
-    /// (pi-web-access: search, read a page), Pippa's memory (pippa-memory.ts) and Pippa's
-    /// MCP server. Names Pi does not know are ignored.
-    public static let tools = ["read", "bash", "write", "search_files", "list_folder", "move_files", "remember", "ask",
+    /// them (cli.md "Tools"). Pi's read/bash/edit/write tools (edit and write behind Pippa's guard, with a copy of the old
+    /// file, pippa-tools.ts), Pippa's file tools, the web (pi-web-access: search, read a page), Pippa's memory
+    /// (pippa-memory.ts) and Pippa's MCP server. Names Pi does not know are ignored.
+    public static let tools = ["read", "bash", "edit", "write", "search_files", "list_folder", "move_files", "remember", "ask",
                                "web_search", "fetch_content", "mcp__pippa__*"]
     public static let webTools = ["web_search", "fetch_content"]
     public static let memoryTools = ["remember"]

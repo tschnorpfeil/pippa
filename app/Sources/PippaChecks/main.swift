@@ -5,6 +5,9 @@ import Foundation
 import PippaCore
 import SQLite3
 
+// Never the person's own Pippa folder.
+CheckHome.enter()
+
 // Line-buffer stdout, even into a pipe (CI), so output doesn't sit in the buffer.
 setvbuf(stdout, nil, _IOLBF, 0)
 
@@ -484,6 +487,7 @@ await runMailSortProbeChecks()
 runMailScriptVariableChecks()
 await runMCPChecks()
 await runComputeAndBudgetChecks()
+await runFilesChecks()
 await runMCPAppleAppsChecks()
 await runMCPBrowserChecks()
 await runAppUseChecks()

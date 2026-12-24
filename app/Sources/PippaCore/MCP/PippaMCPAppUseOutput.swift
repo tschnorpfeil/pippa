@@ -9,9 +9,11 @@ extension PippaMCPAppUseTool {
 
     // MARK: Cards
 
+    public static func lookTitle(_ app: String) -> String { L("May Pippa use %@?", table: "Computer", app) }
+
     /// Before the first look into an app in an answer.
     static func lookCard(_ app: String) -> AppUseCard {
-        AppUseCard(title: L("May Pippa use %@?", table: "Computer", app),
+        AppUseCard(title: lookTitle(app),
                    message: [L("She reads what is in its front window, passwords excluded.", table: "Computer"), standingNote(app)].joined(separator: "\n\n"),
                    decline: L("Don’t Allow", table: "Computer"), allow: L("Only Look", table: "Computer"), standing: standing(app))
     }

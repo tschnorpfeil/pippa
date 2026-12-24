@@ -1,0 +1,5 @@
+/*
+  Composer.strings (de): German
+  Module Pippa, looked up with T("…", table: "Composer"): the question field, the command palette, @ and /.
+  Key = the English text itself. Format: "English key" = "Translation";
+*/

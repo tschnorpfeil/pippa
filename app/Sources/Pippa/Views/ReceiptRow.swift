@@ -12,35 +12,73 @@ struct ReceiptRow: View {
     private var removed: Bool { receipt.undo == "removed" }
     private var done: Bool { receipt.outcome == "done" && !removed }
 
+    private var canUndo: Bool { undo != nil && receipt.canUndo }
+    private var canOpen: Bool { !removed && Self.openAction(receipt) != nil && Self.openLabel(receipt) != nil }
+
     var body: some View {
-        HStack(spacing: Space.ml) {
-            Image(systemName: removed ? "arrow.uturn.backward" : Self.symbol(receipt))
-                .font(Typo.footnote.weight(.semibold))
-                .foregroundStyle(removed ? Theme.ink2 : done ? Theme.ok : Theme.need)
-                .frame(width: 28, height: 28)
-                .background(removed ? Theme.fill2 : done ? Theme.okTint : Theme.needTint,
-                            in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
-            VStack(alignment: .leading, spacing: 1) {
-                Text(Self.title(receipt)).font(Typo.callout.weight(.semibold)).fontDesign(.rounded).foregroundStyle(Theme.ink)
-                if !receipt.name.isEmpty {
-                    Text(receipt.name).font(Typo.footnote).foregroundStyle(Theme.ink2).lineLimit(2)
-                        .strikethrough(removed, color: Theme.ink3)
-                }
-                if let note = Self.undoNote(receipt) {
-                    Text(note).font(Typo.footnote).foregroundStyle(Theme.need).lineLimit(2)
-                }
+        if canUndo || canOpen { card } else { line }
+    }
+
+    private var card: some View {
+        // Beside a wide panel the buttons go below, so the text keeps its lines.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: Space.ml) {
+                badge
+                // Ideal: what the text needs at least before the buttons may stay beside it.
+                text.frame(minWidth: 0, idealWidth: 170, maxWidth: .infinity, alignment: .leading)
+                buttons
             }
-            Spacer(minLength: Space.m)
-            if let undo, receipt.canUndo {
-                if undoing { ProgressView().controlSize(.small) } else { ActionPill(title: T("Undo", table: "App"), action: undo) }
-            }
-            if !removed, let open = Self.openAction(receipt), let label = Self.openLabel(receipt) {
-                ActionPill(title: label, action: open)
+            VStack(alignment: .leading, spacing: Space.m) {
+                HStack(spacing: Space.ml) { badge; text }
+                HStack(spacing: Space.m) { buttons }
             }
         }
         .padding(.horizontal, Space.card).padding(.vertical, Space.ml)
         .frame(maxWidth: Layout.cardMax, alignment: .leading)
         .raised(Radius.card)
+    }
+
+    /// Nothing to press: what happened, as a line of the answer.
+    private var line: some View {
+        let title = Text(Self.title(receipt)).fontWeight(.medium).foregroundStyle(Theme.ink)
+        let name = Text(receipt.name).foregroundStyle(Theme.ink2).strikethrough(removed, color: Theme.ink3)
+        // A tool without a title of its own is called by its name alone.
+        let titleOnly = receipt.name.isEmpty || receipt.name == Self.title(receipt)
+        return ReceiptLine(symbol: removed ? "arrow.uturn.backward" : Self.symbol(receipt), tint: removed ? Theme.ink2 : done ? Theme.ok : Theme.need) {
+            titleOnly ? title : Text("\(title)\(Text(verbatim: " · ").foregroundStyle(Theme.ink3))\(name)")
+            if let note = Self.undoNote(receipt) { Text(note).foregroundStyle(Theme.need) }
+        }
+    }
+
+    private var badge: some View {
+        Image(systemName: removed ? "arrow.uturn.backward" : Self.symbol(receipt))
+            .font(Typo.footnote.weight(.semibold))
+            .foregroundStyle(removed ? Theme.ink2 : done ? Theme.ok : Theme.need)
+            .frame(width: 28, height: 28)
+            .background(removed ? Theme.fill2 : done ? Theme.okTint : Theme.needTint,
+                        in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+    }
+
+    private var text: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(Self.title(receipt)).font(Typo.callout.weight(.semibold)).fontDesign(.rounded).foregroundStyle(Theme.ink)
+            if !receipt.name.isEmpty {
+                Text(receipt.name).font(Typo.footnote).foregroundStyle(Theme.ink2).lineLimit(2)
+                    .strikethrough(removed, color: Theme.ink3)
+            }
+            if let note = Self.undoNote(receipt) {
+                Text(note).font(Typo.footnote).foregroundStyle(Theme.need).lineLimit(2)
+            }
+        }
+    }
+
+    @ViewBuilder private var buttons: some View {
+        if let undo, receipt.canUndo {
+            if undoing { ProgressView().controlSize(.small) } else { ActionPill(title: T("Undo", table: "App"), action: undo) }
+        }
+        if !removed, let open = Self.openAction(receipt), let label = Self.openLabel(receipt) {
+            ActionPill(title: label, action: open)
+        }
     }
 
     static func symbol(_ receipt: PippaMCPWriteReceipt) -> String {
@@ -118,6 +156,27 @@ struct ReceiptRow: View {
     }
 }
 
+/// A receipt with nothing to press: a symbol and a line of text on the column's left edge, without a card around it.
+private struct ReceiptLine<Content: View>: View {
+    var symbol: String
+    var tint: Color
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+            Image(systemName: symbol).font(Typo.footnote.weight(.semibold)).foregroundStyle(tint)
+                .frame(minWidth: 16, alignment: .leading)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) { content }
+                .font(Typo.callout)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.vertical, Space.xs)
+        .frame(maxWidth: Layout.cardMax, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+}
+
 /// The one receipt for everything an answer changed (the run journal, `RunSummary`): how many changes, how many Pippa
 /// checked against the app or the file afterwards, and one Undo for all of them. After Undo it counts what was undone,
 /// what stayed because it changed since, and what failed.
@@ -129,12 +188,25 @@ struct RunReceiptRow: View {
     private var attention: Bool { summary.unclear > 0 || summary.failed > 0 || summary.left > 0 || summary.appUnclear != nil }
     /// Only steps in other apps: nothing was read back, so no seal says so.
     private var onlySteps: Bool { summary.changes == 0 && summary.appSteps != nil }
+    private var symbol: String {
+        summary.undoFinished ? "arrow.uturn.backward" : attention ? "exclamationmark.triangle" : onlySteps ? "cursorarrow.motionlines" : "checkmark.seal"
+    }
+    private var tint: Color { attention ? Theme.need : summary.undoFinished || onlySteps ? Theme.ink2 : Theme.ok }
 
     var body: some View {
+        // Only rows Pippa can put back count; an answer without any shows no Undo.
+        if let undo, summary.undoable > 0 {
+            card(undo)
+        } else {
+            ReceiptLine(symbol: symbol, tint: tint) { labelText.fontWeight(.medium) }
+        }
+    }
+
+    private func card(_ undo: @escaping () -> Void) -> some View {
         HStack(spacing: Space.ml) {
-            Image(systemName: summary.undoFinished ? "arrow.uturn.backward" : attention ? "exclamationmark.triangle" : onlySteps ? "cursorarrow.motionlines" : "checkmark.seal")
+            Image(systemName: symbol)
                 .font(Typo.footnote.weight(.semibold))
-                .foregroundStyle(attention ? Theme.need : summary.undoFinished || onlySteps ? Theme.ink2 : Theme.ok)
+                .foregroundStyle(tint)
                 .frame(width: 28, height: 28)
                 .background(attention ? Theme.needTint : summary.undoFinished || onlySteps ? Theme.fill2 : Theme.okTint,
                             in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
@@ -142,10 +214,7 @@ struct RunReceiptRow: View {
                 .font(Typo.callout.weight(.semibold)).fontDesign(.rounded)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: Space.m)
-            // Only rows Pippa can put back count; an answer without any shows no Undo.
-            if let undo, summary.undoable > 0 {
-                if undoing { ProgressView().controlSize(.small) } else { ActionPill(title: T("Undo", table: "App"), action: undo) }
-            }
+            if undoing { ProgressView().controlSize(.small) } else { ActionPill(title: T("Undo", table: "App"), action: undo) }
         }
         .padding(.horizontal, Space.card).padding(.vertical, Space.ml)
         .frame(maxWidth: Layout.cardMax, alignment: .leading)

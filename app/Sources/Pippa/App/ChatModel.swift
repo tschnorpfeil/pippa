@@ -163,6 +163,10 @@ final class ChatModel: ObservableObject {
     /// Running steps that reported progress: their label without it. Notes files of running reads, by call.
     private var stepLabels: [String: String] = [:]
     private var pendingNotes: [String: String] = [:]
+    /// Files the answer's searches found, by call (`ChatModel+Files`).
+    var searchResults: [String: FileSearchCard] = [:]
+    /// Counts up when a card asks for the keyboard in the composer ("Ask about this").
+    @Published var composerFocus = 0
     /// When the running answer started, for the live "Thinking … 12 s".
     @Published private(set) var answerStarted: Date?
     /// The AI on this Mac is starting or loading into memory before the question goes out (shown once it takes a moment).
@@ -324,6 +328,7 @@ final class ChatModel: ObservableObject {
         undoneNotes[id] = nil
         desk.forget(id)
         WKBrowserSession.shared.forgetConversation(id)
+        ArtifactRegistry.shared.forgetConversation(id)
         store.trash(id)
         Task { await PiSession.shared.forget(id) }
     }
@@ -566,6 +571,7 @@ final class ChatModel: ObservableObject {
         begin(started, in: id)
         activeReplyID = reply.id
         _ = PippaMCPService.writeNotes.take()
+        searchResults = [:]
         evidence = DateEvidence(); pendingSources = [:]; stepLabels = [:]; pendingNotes = [:]
         switch outgoing {
         case .local(let prompt), .typed(let prompt): evidence.add(prompt: prompt)
@@ -612,13 +618,15 @@ final class ChatModel: ObservableObject {
                let failure = conversations.first(where: { $0.id == id })?.messages.first(where: { $0.id == last })?.error {
                 parkFailed(review, in: id, problem: failure)
             }
-            let cards = PippaMCPService.takeReadCards(turnID: mcpTurnID)
+            var cards = PippaMCPService.takeReadCards(turnID: mcpTurnID)
+            cards += await PippaMCPService.fileChangeCards(mcpTurnID)
+            cards = await fileSearchCards(cards, turn: mcpTurnID)
             let receipts = PippaMCPService.writeNotes.take()
             let run = await PippaMCPService.runSummary(mcpTurnID)
             let stopped = stopRequested
             if refused { end(); save(id); return }
             update(last, in: id) { message in
-                message.cards = MailCard.focused(cards, on: message.text)
+                message.cards = FileSearchCard.focused(MailCard.focused(cards, on: message.text), on: message.text)
                 message.receipts = receipts
                 message.run = run
                 let dates = evidence.unsupported(in: message.text)
@@ -942,6 +950,7 @@ final class ChatModel: ObservableObject {
         case .toolNotes(let call, let path):
             pendingNotes[call] = path
         case .toolEnded(let call, let name, let isError, let result, let outcome, _, _):
+            if name == "search_files", !isError, let card = FileSearchCard(result: result) { searchResults[call] = card }
             // A failed Pi tool leaves a line; Pippa's MCP tools log themselves in the server (`mcp-werkzeug`). Only the
             // kind goes in, never the result text.
             if let fields = PiToolFailure.fields(tool: name, isError: isError, result: result) {

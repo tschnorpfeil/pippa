@@ -1,0 +1,5 @@
+/*
+  Answers.strings (de): German
+  Module Pippa, looked up with T("…", table: "Answers"): answers: streaming, next steps, the work row.
+  Key = the English text itself. Format: "English key" = "Translation";
+*/

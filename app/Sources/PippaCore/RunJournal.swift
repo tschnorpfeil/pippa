@@ -347,9 +347,23 @@ extension Executor {
                     kind = "move.otherVolume"
                 }
             }
+            // Changed again in the same answer (two edits, a new file then edited): the row that is there already says how
+            // to take it all back, to the version before the answer. Only the identity Undo compares against moves on.
+            // Only when the new kept copy is what Pippa wrote before: otherwise the person saved in between, and one row
+            // for both would take their work back too.
+            var expected = identity, fields = extra
+            if current == "restore" || current == "create", let now = expected {
+                let wrote = change["sha256"] as? String ?? now.sha256
+                if current == "restore", matched, let copy = extra["copy"],
+                   let found = try? DurableFileIdentity.capture(URL(fileURLWithPath: copy)).sha256,
+                   try absorbFileChange(run: run, path: file, identity: now, copy: found, wrote: wrote) { continue }
+                fields["wrote"] = wrote
+                // Saved over before Pippa could read it back: Undo then finds it changed.
+                expected = DurableFileIdentity(size: now.size, modified: now.modified, device: now.device, inode: now.inode, sha256: wrote)
+            }
             let name = "file." + (kind ?? current)
-            let object = folder.map { RunObject.folder(kind: name, path: file, entry: $0, extra: extra) }
-                ?? .file(kind: name, path: file, identity: identity, extra: extra)
+            let object = folder.map { RunObject.folder(kind: name, path: file, entry: $0, extra: fields) }
+                ?? .file(kind: name, path: file, identity: expected, extra: fields)
             drafts.append(RunActionDraft(tool: tool, object: object, before: before, after: ["path": file], label: url.lastPathComponent))
             results.append(matched)
         }
@@ -358,6 +372,45 @@ extension Executor {
         try unclearRunActions(Array(failed))
         _ = try completeRunActions(zip(rows, results).filter { !failed.contains($0.0.id) }.map { RunActionResult(id: $0.id, verified: $1) })
         return try runActions(run: run).filter { row in rows.contains { $0.id == row.id } }
+    }
+
+    /// `true`: the run has a done row that restores or removes the file at `path`, and `copy` (the version just kept)
+    /// is what that row wrote, so nobody else saved in between. The row then expects what was written now.
+    private func absorbFileChange(run: UUID, path: String, identity: DurableFileIdentity, copy: String, wrote: String) throws -> Bool {
+        try runTransaction {
+            // By the real path: a saved document's row and Pi's change may spell the same folder differently.
+            func real(_ path: String) -> String { URL(fileURLWithPath: path).resolvingSymlinksInPath().path }
+            let target = real(path)
+            // A row Pippa's own tools added (`save_document`) names what it wrote by the file's hash.
+            guard var row = try rows("WHERE run=? ORDER BY seq DESC", [.text(run.uuidString)]).first(where: { $0.object.fields["path"].map(real) == target }),
+                  row.state == .done, ["file.restore", "file.create"].contains(row.object.kind),
+                  (row.object.fields["wrote"] ?? row.object.fields["sha256"]) == copy, let kept = row.object.fields["path"] else { return false }
+            var extra = ["wrote": wrote]
+            extra["copy"] = row.object.fields["copy"]
+            let expected = DurableFileIdentity(size: identity.size, modified: identity.modified, device: identity.device,
+                                               inode: identity.inode, sha256: wrote)
+            row.object = .file(kind: row.object.kind, path: kept, identity: expected, extra: extra)
+            try save(row)
+            return true
+        }
+    }
+
+    /// Undo for the one file a card shows: its rows of `run`, newest first, each only if the file is unchanged since
+    /// Pippa wrote it. `partly`: the last change was taken back, an earlier one stays because the person saved in
+    /// between. `nil`: nothing to take back (pruned, or already undone).
+    public func undoFile(run: UUID, path: String, recipe: @Sendable (String) -> RunUndoRecipe?) async throws -> (outcome: RunUndoOutcome, partly: Bool)? {
+        try beginRunUndo(run)
+        defer { endRunUndo(run) }
+        let found = try runActions(run: run).reversed().filter { $0.object.key == path && $0.state == .done && $0.note != "changed" }
+        var result: (outcome: RunUndoOutcome, partly: Bool)?
+        for row in found {
+            guard let undo = recipe(row.object.kind) else { continue }
+            let outcome = await undo(row)
+            try runTransaction { try save(Self.applying(outcome, to: row)) }
+            result = (outcome, result?.outcome == .undone && outcome != .undone)
+            if outcome != .undone { break }
+        }
+        return result
     }
 
     /// The person's Undo on one receipt row of `run`, or a stop that took the object back: its row in that run takes the

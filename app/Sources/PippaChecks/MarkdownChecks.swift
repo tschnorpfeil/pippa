@@ -60,7 +60,7 @@ func runMarkdownChecks() {
             .list([.init(text: "**MSCI World:** 62 %", indent: 0),
                    .init(text: "davon Sparplan 400 € der Rest einmalig", indent: 1),
                    .init(text: "**Anleihen:** 20 %", indent: 0)], ordered: false),
-            .list([.init(text: "Erst prüfen", indent: 0), .init(text: "Dann überweisen", indent: 0)], ordered: true),
+            .list([.init(text: "Erst prüfen", indent: 0, number: 1), .init(text: "Dann überweisen", indent: 0, number: 2)], ordered: true),
             .quote("Einwände gehen innerhalb von vier Wochen."),
             .code("let total = 184.37\n\nprint(total)"),
             .table(["Jahr", "Ergebnis"], [["2024", "90,55 €"], ["2025", "184,37 €"]]),
@@ -78,7 +78,7 @@ func runMarkdownChecks() {
             .paragraph("| kein | Kopf |\nText gleich danach"),
             .heading(3, "Drei"),
             .list([.init(text: "Stern", indent: 0), .init(text: "Plus", indent: 0), .init(text: "Punkt", indent: 0)], ordered: false),
-            .list([.init(text: "Zehn", indent: 0)], ordered: true),
+            .list([.init(text: "Zehn", indent: 0, number: 10)], ordered: true),
             .rule,
             .code("offen bis zum Schluss\n| keine | Tabelle |"),
         ]

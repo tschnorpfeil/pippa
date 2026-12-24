@@ -1,8 +1,11 @@
 import AppKit
+import PippaCore
 
 // Pi, the oMLX server and Node are children on pipes: if one dies just before a write, the write fails instead of
 // SIGPIPE ending Pippa.
 signal(SIGPIPE, SIG_IGN)
+// Checks and pictures never touch the person's own Pippa folder.
+if CheckHome.isNeeded(CommandLine.arguments) { CheckHome.enter() }
 // `Pippa --memory-probe --from … --to …`: first of all, so that nothing of the app starts for this developer diagnostic.
 if CommandLine.arguments.dropFirst().contains("--memory-probe") {
     let arguments = Array(CommandLine.arguments.dropFirst())
@@ -73,13 +76,16 @@ if let index = CommandLine.arguments.firstIndex(of: "--snapshot-press"), Command
     Task { @MainActor in exit(await PressSnapshots.run(into: folder)) }
     app.run()
 }
-// `Pippa --check-approvals`: the in-app question flow (Approvals) and the conversation store, without a window.
+// `Pippa --check-approvals`: the in-app question flow (Approvals), the conversation store and the side panel, without a
+// window on screen.
 if CommandLine.arguments.dropFirst().contains("--check-approvals") {
     Task { @MainActor in
         let approvals = await ApprovalsChecks.run()
         let admission = await SharingRouteChecks.admission()
         let artifacts = await ArtifactChecks.run()
-        exit(max(approvals, await AppUseUIChecks.run(), ConversationStoreChecks.run(), SharingRouteChecks.run(), admission, AnswerRetryChecks.run(), artifacts))
+        let store = ConversationStoreChecks.run(), routes = SharingRouteChecks.run(), retry = AnswerRetryChecks.run()
+        let panel = await SidePanelChecks.run(), apps = await AppUseUIChecks.run()
+        exit(max(approvals, store, routes, admission, retry, artifacts, panel, apps))
     }
     app.run()
 }

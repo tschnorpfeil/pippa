@@ -278,7 +278,7 @@ private final class RealTestApp: AppUseTarget, @unchecked Sendable {
         lines.mutate { found = $0.filter { $0.hasPrefix("event ") }.map { String($0.dropFirst(6)) }; $0 = [] }
         return found
     }
-    func windows() -> [AppUseWindow] { AppUseWindow.onScreen() }
+    func windows() -> [AppUseWindow] { AppUseWindow.onScreen().filter { $0.pid == process.processIdentifier } }
     func menuIsOpen() async -> Bool {
         input.fileHandleForWriting.write(Data("menu?\n".utf8))
         return await !wait(for: "state menu closed")
@@ -287,6 +287,8 @@ private final class RealTestApp: AppUseTarget, @unchecked Sendable {
 
 /// `PIPPA_APP_USE_REAL=<Testapp.app>`. 0: all passed, 1: a guard failed, 2: could not run.
 func runAppUseRealChecks(_ bundle: String) async -> Int32 {
+    // The person's Pippa stays closed: this run and the test app it starts live in an empty home folder (`CheckHome`).
+    guard NSHomeDirectory().hasSuffix("/pippa-check-home-\(getpid())") else { print("Not run: this run has no home folder of its own."); return 2 }
     guard !SystemAppOperator.isLocked else {
         print("Not run: the screen is locked. macOS shows no windows to other apps then. Unlock the Mac and run it again.")
         return 2

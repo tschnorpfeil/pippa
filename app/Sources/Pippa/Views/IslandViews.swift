@@ -21,8 +21,8 @@ extension IslandStyle {
     static let caption = Font.system(size: 11, design: .rounded)
 
     // Motion: critically damped like the island's own springs (`IslandSpring`), so nothing overshoots.
-    static let arrive = Animation.spring(response: 0.32, dampingFraction: 1)
-    static let fade = Animation.easeOut(duration: 0.2)
+    static let arrive = Theme.Curve.move
+    static let fade = Theme.Curve.fade
 
     static func tint(_ tone: IslandStatus.Tone) -> Color {
         switch tone {
@@ -72,8 +72,8 @@ struct IslandCompactView: View {
                             .padding(.bottom, 1)
                     }
                 }
-                .animation(.easeOut(duration: 0.18), value: status.showsCompact)
-                .animation(.easeOut(duration: 0.18), value: proactivity.activeNudge != nil)
+                .animation(IslandStyle.fade, value: status.showsCompact)
+                .animation(IslandStyle.fade, value: proactivity.activeNudge != nil)
             } else {
                 // Under the menu bar symbol: the symbol right above is her mark, the capsule only says what she does.
                 IslandLine(status: status)
@@ -152,7 +152,7 @@ struct IslandMark: View {
             }
         }
         .frame(width: size, height: size)
-        .animation(.easeOut(duration: 0.18), value: status.writing)
+        .animation(IslandStyle.fade, value: status.writing)
     }
 }
 
@@ -1123,7 +1123,7 @@ private struct IslandVoiceBars: View {
                 }
             }
             .frame(height: 14, alignment: .center)
-            .animation(.linear(duration: 0.05), value: levels)
+            .animation(Theme.Curve.level, value: levels)
             .accessibilityHidden(true)
         }
     }
@@ -1291,7 +1291,7 @@ struct IslandAnswerTail: View {
                 // An answer that fits has nothing above it to fade.
                 .padding(.top, overflowsState.wrappedValue ? 0 : -8)
             }
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: text)
+            .animation(reduceMotion ? nil : IslandStyle.fade, value: text)
     }
 }
 

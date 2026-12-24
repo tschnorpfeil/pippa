@@ -36,7 +36,7 @@ const build = join(here, "../../.build");
 const MAIL_MARKER = "MAIL-PAGE-BODY-71c3";
 const NET_MARKER = "LOOPBACK-PAGE-5b9e";
 // PippaPiLaunch.tools with web search off, as the app starts the AI on this Mac and an online AI with Mac access.
-const LOCAL_TOOLS = ["read", "bash", "write", "search_files", "list_folder", "move_files", "remember", "ask", "mcp__pippa__*"];
+const LOCAL_TOOLS = ["read", "bash", "edit", "write", "search_files", "list_folder", "move_files", "remember", "ask", "mcp__pippa__*"];
 const EXTENSIONS = ["pippa-tools.ts", "pippa-assist.ts", "pippa-memory.ts", "pippa-mcp.ts"];
 const json = (value) => JSON.stringify(value).slice(1, -1);
 

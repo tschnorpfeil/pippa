@@ -26,7 +26,8 @@ const repo = join(here, "../..");
 const web = join(repo, "runtime/pippa-web/index.ts");
 
 /** Characters of system text (without `<cwd>`) and non-MCP tool declarations; MCP adds at most 3,600 (Swift).
- * 2026-10-29: 6,850 with applescript, move_to_trash and save_skill, which are gone since. */
+ * 2026-10-29: 6,850 with applescript, move_to_trash and save_skill, which are gone since.
+ * 2026-12-24: Pi's `edit` is declared again, +505 characters (measured with Pi 1.6.0); 6,047 in all. The budget holds. */
 const BUDGET = 6_880;
 
 test("real Pi: the first request stays within Pippa's budget, with no skills section", {
@@ -97,7 +98,7 @@ test("real Pi: the first request stays within Pippa's budget, with no skills sec
 	assert.ok(!text.includes("<skills>") && !text.includes("<available_skills>"),
 		"every bundled skill is button-only (disable-model-invocation) and none is saved yet, so no skills section");
 	// Names the app's launch list still carries for dropped tools (applescript, save_skill, …) are simply not registered.
-	assert.deepEqual(names, ["ask", "bash", "fetch_content", "list_folder", "move_files", "read", "remember", "search_files", "web_search", "write"]);
+	assert.deepEqual(names, ["ask", "bash", "edit", "fetch_content", "list_folder", "move_files", "read", "remember", "search_files", "web_search", "write"]);
 	assert.ok(size <= BUDGET, `first request: ${size} characters of prompt and tool declarations, budget ${BUDGET}`);
 	console.log(`first request: ${size} of ${BUDGET} characters (without MCP)`);
 });

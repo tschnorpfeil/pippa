@@ -33,9 +33,9 @@ Pippa.app (Swift, SwiftUI)
 |---|---|
 | Pi | `read` (documents come back as text in the same call), `bash`, `write` |
 | pi-web-access (`runtime/pippa-web`) | `web_search`, `fetch_content` |
-| `runtime/pippa-tools/pippa-tools.ts` | `search_files` (Spotlight), `list_folder`, `move_files` (`to: "trash"` moves to the Trash), `ask` (one question to the person) |
+| `runtime/pippa-tools/pippa-tools.ts` | `search_files` (Spotlight), Pi's `write` and `edit` behind the guard with a copy of the old file (the app shows the diff), `list_folder`, `move_files` (`to: "trash"` moves to the Trash), `ask` (one question to the person) |
 | `runtime/pippa-tools/pippa-memory.ts` | `remember` (facts in `memory.md`, at most 30 lines) |
-| App MCP server (`mcp__pippa__*`) | `calendar_read`, `reminders_read`, `mail_search`, `mail_read`, `mail_folders`, `photos_search`, `front_read`, `read_document`, `calendar_add`, `reminder_add`, `mail_draft`, `mail_move`, `mail_send`, `prepare_files` |
+| App MCP server (`mcp__pippa__*`) | `calendar_read`, `reminders_read`, `mail_search`, `mail_read`, `mail_folders`, `photos_search`, `front_read`, `read_document`, `calendar_add`, `reminder_add`, `mail_draft`, `mail_move`, `mail_send`, `prepare_files`, `save_document` (a new PDF, Word, RTF, CSV or Excel file; writers in `PippaCore/Documents`) |
 | Pi, Mac-access route only | `codemode`: a short script that calls the same tools through the same hooks and gates |
 
 `mail_folders` lists an account's folders with counts and sample mails. `mail_move` moves inbox mails into one existing
@@ -87,8 +87,9 @@ other tools; then the chat says so and offers **Continue**. Limits and loop brak
 message of the person: Pi sends `agent_start` again inside one answer after a rate limit or a compaction. The declaration costs 648 bytes and only while the switch is on.
 
 `scripts/check-app-use.sh` proves the guards in a real window. It builds an invented app (`scripts/app-use-test/`), drives
-only that one through `SystemAppOperator` and prints PASS or FAIL per guard. It needs an unlocked screen and Accessibility
-for the app it is started from. `PippaChecks` runs the same script against an invented twin; `PIPPA_APP_USE_CHECKS=1` runs
+only that one through `SystemAppOperator` and prints PASS or FAIL per guard. Script and test app run in an empty home
+folder (`CheckHome`); the run stops if it has none. It needs an unlocked screen and Accessibility for the app it is
+started from. `PippaChecks` runs the same script against an invented twin; `PIPPA_APP_USE_CHECKS=1` runs
 the `app_use` checks alone.
 
 **Run journal.** `app/Sources/PippaCore/RunJournal.swift` writes one row per action into `journal.sqlite` before the
@@ -345,12 +346,19 @@ PIPPA_PI_CLI=<pi>/dist/bundle/cli.js node --experimental-strip-types --test runt
 node --test runtime/pippa-auth/*.test.mjs                               # Provider/login bridge, turn preparation with the bundled Pi (no network)
 node --experimental-strip-types --test runtime/pippa-local-server/test/autostart.test.mjs   # terminal autostart, fake server
 scripts/check-downloads.sh                                              # downloader fixtures; build PippaChecks first
-app/.build/debug/Pippa --check-approvals                                # questions and conversation files, no window
-PIPPA_SNAPSHOT_LIVE=1 PIPPA_SNAPSHOT_ONLY=artifacts app/.build/debug/Pippa --snapshot <folder>  # charts, drawings and HTML in an answer
+app/.build/debug/Pippa --check-approvals                                # questions, conversation files and the side panel, no window on screen
 app/.build/debug/Pippa --snapshot <folder>                              # sample windows as PNGs, no system glass
 PIPPA_SNAPSHOT_LIVE=1 app/.build/debug/Pippa --snapshot <folder>        # the same, drawn by the window server with Liquid Glass
+PIPPA_SNAPSHOT_ONLY=answers,panel app/.build/debug/Pippa --snapshot <folder>  # only these areas, or scenes whose name starts like this
 node scripts/check-site.cjs                                             # website content and behavior
 ```
+
+### Sample windows
+
+`Pippa --snapshot` draws the scenes of every area in `Snapshots.areas` (`app/Sources/Pippa/App/Snapshots.swift`) in light
+and dark. A new area is one file, `Snapshots+<Area>.swift` with a `SnapshotArea`, and one line in that list. Pictures
+without the window server lack glass and some system controls (search field, toolbar symbols), so judge color, contrast
+and motion in live mode. Live mode needs the display to be on, and only one live run works at a time.
 
 ### Headless evidence and the memory experiment
 
@@ -493,7 +501,7 @@ become localized resources in `Bundle.module` and must not contain subfolders.
 | Module | Call | Files |
 |---|---|---|
 | `PippaCore` | `L("…", table: "Core")` | `app/Sources/PippaCore/Resources/{en,de}.lproj/<Table>.strings` |
-| `Pippa` | `T("…", table: "App")` | `app/Sources/Pippa/Localization/{en,de}.lproj/<Table>.strings` (`App`, `CalendarUI`, `Island`, `Settings`, `Views`) |
+| `Pippa` | `T("…", table: "App")` | `app/Sources/Pippa/Localization/{en,de}.lproj/<Table>.strings` (`App`, `Settings`, `Views`, …; full list in `scripts/check-strings.py`) |
 | App bundle | system | `app/Packaging/Localization/{en,de}.lproj/{InfoPlist,ServicesMenu}.strings`, copied by `build-app.sh` |
 
 **Rules.**

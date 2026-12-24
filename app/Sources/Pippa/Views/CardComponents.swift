@@ -9,7 +9,7 @@ struct CardHeader: View {
     var body: some View {
         HStack(spacing: Space.m) {
             CardSymbol(symbol: symbol)
-            Text(title).font(Typo.headline).foregroundStyle(Theme.ink).lineLimit(1)
+            Text(title).font(Typo.headline).foregroundStyle(Theme.ink).lineLimit(1).layoutPriority(1)
             if let detail, !detail.isEmpty {
                 Text(detail).font(Typo.footnote).foregroundStyle(Theme.ink3).lineLimit(1).truncationMode(.tail)
             }
@@ -87,7 +87,7 @@ struct SpinRing: View {
                 .stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                 // Only the rotation repeats. `withAnimation` here would also catch whatever else changes in the same
                 // update: the open island's title and row then swung between two places for good.
-                .animation(spinningState.wrappedValue ? .linear(duration: 0.85).repeatForever(autoreverses: false) : nil) {
+                .animation(spinningState.wrappedValue ? Theme.Curve.spin : nil) {
                     $0.rotationEffect(.degrees(spinningState.wrappedValue ? 270 : -90))
                 }
         }

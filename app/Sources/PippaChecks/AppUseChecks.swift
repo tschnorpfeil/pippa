@@ -312,6 +312,42 @@ func runAppUseChecks() async {
             && summary == RunSummary(run: run, appSteps: 2) && summary.shows(beside: []) && notes.count == 4 && !notes.joined().contains("64,20")
     }
 
+    await checkAsync("App use: Undo of an answer that changed a file, an entry and another app takes the file and the entry back once; in the app she undoes only her own steps") {
+        let directory = root.appendingPathComponent("app-use-undo", isDirectory: true)
+        try? fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        let journal = try Executor(baseDirectory: directory), writer = RunProbeWriter()
+        let app = DemoAppOperator(menus: ["Bearbeiten": ["Widerrufen"]])
+        app.identify("Widerrufen", "undo:")
+        var host = PippaMCPHost.demo()
+        let w = AppUseWorld(app, journal: journal, change: { $0.writer = writer; $0.integrations = writer.demo; $0.requiresReminderJournal = true; host = $0 })
+        guard let run = w.turn.writes.turnID else { return false }
+        let file = directory.appendingPathComponent("Einkauf.txt")
+        func edit(_ number: Int, from old: String, to new: String) async throws {
+            let copy = directory.appendingPathComponent("copy\(number)")
+            try Data(old.utf8).write(to: copy); try Data(new.utf8).write(to: file)
+            let change = ["tool": "edit", "changes": [["kind": "restore", "file": file.path, "copy": copy.path]]] as [String: Any]
+            try await journal.recordFileChanges(run: run, entry: String(decoding: JSONSerialization.data(withJSONObject: change), as: UTF8.self))
+        }
+        func undoInApp() async -> Int { let before = w.stepCards.count; await w.act("pick", (await w.see()).menuRef, "Bearbeiten > Widerrufen"); return w.stepCards.count - before }
+        // The file twice, the app in between, then the entry: as they come in one answer.
+        try await edit(1, from: "Milch", to: "Milch, Brot")
+        await w.act("set", (await w.see()).ref("Strom"), "64,20")
+        try await edit(2, from: "Milch, Brot", to: "Milch, Brot, Eier")
+        _ = await w.rpc("tools/call", ["name": "calendar_add", "arguments": ["title": "Einkaufen", "date": "tomorrow", "time": "09:00"]])
+        // One step of hers in the app: one Undo there without a card. File and entry do not count.
+        let cards = [await undoInApp(), await undoInApp()]
+        func summary(_ host: PippaMCPHost) async throws -> RunSummary { RunSummary(run: run, rows: try await journal.runActions(run: run)) { host.runUndoRecipe($0) != nil } }
+        let before = try await summary(host), report = try await host.undoRun(run), after = try await summary(host)
+        let restored = try String(contentsOf: file, encoding: .utf8), steps = app.steps.count
+        // What the person writes afterwards is not touched by a second press.
+        try Data("Käse".utf8).write(to: file)
+        let again = try await host.undoRun(run), kept = try String(contentsOf: file, encoding: .utf8)
+        return cards == [0, 1] && before == RunSummary(run: run, changes: 2, checked: 2, undoable: 2, appSteps: 3)
+            && report.undone.map(\.object.kind) == ["event", "file.restore"] && report.left.isEmpty && report.failed.isEmpty && restored == "Milch"
+            && after == RunSummary(run: run, changes: 2, checked: 2, undone: 2, appSteps: 3) && steps == 3 && app.steps.count == 3
+            && [again.undone, again.left, again.failed, again.unclear].allSatisfy(\.isEmpty) && kept == "Käse"
+    }
+
     await checkAsync("App use: without a journal that must be there nothing is done") {
         let w = AppUseWorld(change: { $0.requiresReminderJournal = true })
         let r = await w.see()

@@ -31,14 +31,17 @@
  *   whole answer takes them back.
  */
 import { constants } from "node:fs";
-import { copyFile, mkdir, readdir, rm, stat, utimes } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { copyFile, link, mkdir, readdir, rm, stat, utimes } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { promisify } from "node:util";
 import { basename, join, dirname } from "node:path";
 import { homedir } from "node:os";
 
 type ExtensionAPI = any;
 
 const NATIVE_CHANGES = new Set(["mcp__pippa__calendar_add", "mcp__pippa__reminder_add", "mcp__pippa__mail_draft", "mcp__pippa__mail_move",
-	"mcp__pippa__calendar_update", "mcp__pippa__reminder_update", "mcp__pippa__prepare_files",
+	"mcp__pippa__calendar_update", "mcp__pippa__reminder_update", "mcp__pippa__prepare_files", "mcp__pippa__save_document",
 	// Sends one saved draft after the person's click (PippaMCPMailSend.swift): a change like the others for the loop brake.
 	"mcp__pippa__mail_send"]);
 /** Tools that change something: successful or uncertain changes are not repeated in one answer. */
@@ -256,18 +259,28 @@ export async function backUp(file: string, directory: string, now = new Date(), 
 	const pad = (n: number) => String(n).padStart(2, "0");
 	const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}.${pad(now.getMinutes())}.${pad(now.getSeconds())}`;
 	await mkdir(directory, { recursive: true });
-	for (let n = 1; n < 100; n++) {
-		const copy = join(directory, `${stamp}${n > 1 ? ` (${n})` : ""} ${basename(file)}`);
-		try {
-			validate?.();
-			await copyFile(file, copy, constants.COPYFILE_FICLONE | constants.COPYFILE_EXCL);
-			// On macOS the copy keeps the file's own dates; the age that counts for pruning is the copy's.
-			await utimes(copy, now, now);
-			return copy;
+	validate?.();
+	// Cloned first under a name of its own, then linked to the dated one, which never replaces an older copy. On macOS
+	// `cp -p` keeps Finder tags and other extended attributes (Node's copyFile drops them); `-c` clones on APFS.
+	const temporary = join(directory, `.part-${randomUUID()}`);
+	try {
+		if (process.platform === "darwin") await promisify(execFile)("/bin/cp", ["-c", "-p", file, temporary], { timeout: 120_000 });
+		else await copyFile(file, temporary, constants.COPYFILE_FICLONE | constants.COPYFILE_EXCL);
+		// The copy keeps the file's own dates; the age that counts for pruning is the copy's.
+		await utimes(temporary, now, now);
+		for (let n = 1; n < 100; n++) {
+			const copy = join(directory, `${stamp}${n > 1 ? ` (${n})` : ""} ${basename(file)}`);
+			try {
+				validate?.();
+				await link(temporary, copy);
+				return copy;
+			}
+			catch (error: any) { if (error?.code !== "EEXIST") throw error; }
 		}
-		catch (error: any) { if (error?.code !== "EEXIST") throw error; }
+		throw new Error(`Could not create backup for ${file}: all backup slots for ${stamp} are taken.`);
+	} finally {
+		await rm(temporary, { force: true });
 	}
-	throw new Error(`Could not create backup for ${file}: all backup slots for ${stamp} are taken.`);
 }
 
 /** Removes copies older than `days` (by the time they were made, set in `backUp`). */
@@ -284,9 +297,9 @@ export async function pruneBackups(directory: string, days = BACKUP_DAYS, now = 
  * `create`: the file is new, undo moves it to the Trash; `move`/`trash`: put `to` back at `from`. `external`: a shell
  * command the person allowed online; it gets a row, but nothing to take back (`unclear` when it failed or was stopped). */
 export type Change =
-	| { kind: "restore"; file: string; copy: string }
+	| { kind: "restore"; file: string; copy: string; sha256?: string }
 	| { kind: "external"; label: string; unclear?: true }
-	| { kind: "create"; file: string }
+	| { kind: "create"; file: string; sha256?: string }
 	| { kind: "move" | "trash"; from: string; to: string };
 
 /** What a finished tool call changed, from its own result (never from the model's text). */
@@ -306,11 +319,11 @@ export function changesOf(tool: string, details: any, isError: boolean): Change[
 		return [...kept, ...online];
 	}
 	if ((tool === "edit" || tool === "write") && before?.copy) {
-		return [{ kind: "restore", file: before.file, copy: before.copy }];
+		return [{ kind: "restore", file: before.file, copy: before.copy, ...(before.after ? { sha256: before.after } : {}) }];
 	}
 	if (isError) return [];
 	if ((tool === "edit" || tool === "write") && before) {
-		return before.created ? [{ kind: "create", file: before.file }] : [];
+		return before.created ? [{ kind: "create", file: before.file, ...(before.after ? { sha256: before.after } : {}) }] : [];
 	}
 	if (tool === "move_files") {
 		const moved: any[] = Array.isArray(details?.moved) ? details.moved : details?.from && details?.to ? [details] : [];

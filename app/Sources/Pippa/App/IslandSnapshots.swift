@@ -67,6 +67,16 @@ enum IslandSnapshots {
                 for _ in 0..<5 { await Task.yield() }
                 island.showForSnapshot(status(questions: approvals.questions.count))
             }),
+            // A step in another app, with the longer yes as a third button.
+            ("needs-you-app-use", true, {
+                approvals.cancelAll()
+                _ = await question?.value
+                Snapshots.askAppUse(.step)
+                for _ in 0..<100 where approvals.questions.isEmpty { try? await Task.sleep(for: .milliseconds(10)) }
+                approvals.present("snapshot")
+                question = nil
+                island.showForSnapshot(status(questions: approvals.questions.count))
+            }),
             // A choice of three, and a text answer: "Open Pippa" gets its own row under them.
             ("needs-you-select", true, {
                 approvals.cancelAll()

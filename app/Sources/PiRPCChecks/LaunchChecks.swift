@@ -70,7 +70,7 @@ import PiRPC
           && noMemory.environment[PippaPiLaunch.memoryVariable] == memory.path)
     let none = PippaPiLaunch.Capabilities(web: false, memory: false)
     check("Required tools and the Mac tools stay whatever is off",
-          ["read", "bash", "write", "search_files", "list_folder", "move_files", "ask", "mcp__pippa__*"] == PippaPiLaunch.tools(none)
+          ["read", "bash", "edit", "write", "search_files", "list_folder", "move_files", "ask", "mcp__pippa__*"] == PippaPiLaunch.tools(none)
           && none.key != PippaPiLaunch.Capabilities.all.key && PippaPiLaunch.Capabilities(web: false).key != PippaPiLaunch.Capabilities(memory: false).key)
 
     // A background routine's Pi (package 1): reading only, whatever else is switched on.
@@ -81,7 +81,7 @@ import PiRPC
     let routineForced = PippaPiLaunch.configuration(launcher: launcher, workingDirectory: t, paths: paths, sessionID: nil, language: "de",
                                                     capabilities: readOnlyAndOnline)
     let routineTools = value(routine.arguments, after: "--tools")?.split(separator: ",").map(String.init) ?? []
-    let forbidden = ["bash", "write", "move_files", "remember", "ask", "web_search", "fetch_content", "codemode"]
+    let forbidden = ["bash", "write", "edit", "move_files", "remember", "ask", "web_search", "fetch_content", "codemode"]
     check("A read-only routine gets only reading tools, Pippa's tools and helps, no memory, web, shell, skills or questions",
           routineTools == ["read", "search_files", "list_folder", "mcp__pippa__*"] && PippaPiLaunch.tools(readOnly) == routineTools
           && !routineTools.contains { forbidden.contains($0) }

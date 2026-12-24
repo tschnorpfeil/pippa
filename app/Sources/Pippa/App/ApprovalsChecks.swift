@@ -670,7 +670,10 @@ extension ApprovalsChecks {
         defer { PippaMCPService.baseHost = original }
         let run = UUID()
         let rows = (try? await journal.planRunActions(run: run, [RunActionDraft(tool: "move_files", object: RunObject(kind: "check.kind", fields: [:]),
-                                                                                label: "Letter.pdf")], dispatched: true)) ?? []
+                                                                                label: "Letter.pdf"),
+                                                                 RunActionDraft(tool: PippaMCPAppUseTool.name, actionClass: .external,
+                                                                                object: RunObject(kind: "app.set", fields: ["app": "test.pippa.app-use"]), label: "Testapp")],
+                                                      dispatched: true)) ?? []
         _ = try? await journal.completeRunActions(rows.map { RunActionResult(id: $0.id, verified: true) })
         let chat = ChatModel.shared, saved = (chat.conversations, chat.currentID)
         let id = "run-undo-check"
@@ -683,6 +686,8 @@ extension ApprovalsChecks {
         let prompt = ChatModel.prompt("And now?", files: [], frontApp: nil, undone: notes)
         check(notes == ["Letter.pdf"] && prompt.contains("Letter.pdf") && chat.conversations.first?.messages.first?.run?.undone == 1,
               "after Undo of a whole answer, the next question tells the model what was taken back")
+        check(chat.conversations.first?.messages.first?.run == RunSummary(run: run, changes: 1, checked: 1, undone: 1, appSteps: 1),
+              "Undo of a whole answer leaves its steps in other apps counted, and never as taken back")
         chat.showSample(saved.0, current: saved.1, answering: false)
 
         let partly = RunSummary(run: run, changes: 3, checked: 3, undoable: 2, undone: 1)

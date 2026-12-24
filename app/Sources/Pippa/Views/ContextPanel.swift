@@ -23,14 +23,10 @@ struct ContextPanel: View {
                     facts
                 }
             }
-            .padding(.horizontal, Space.xl).padding(.top, 18).padding(.bottom, Space.xl)
+            .padding(.horizontal, Space.xl).padding(.top, Space.l).padding(.bottom, Space.xl)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        // The inspector already sits below the window's bar; without this the bar's height is left out a second time
-        // and the panel starts ~50 pt lower than the conversation. Now its heading shares the row with the title.
-        .ignoresSafeArea(.container, edges: .top)
         .safeAreaInset(edge: .bottom, spacing: 0) { footer }
-        .background(Theme.sideTint)
     }
 
     /// No answer yet: what the panel will show, instead of empty sections.

@@ -2,8 +2,8 @@ import PiRPC
 import PippaCore
 import SwiftUI
 
-// Everything the person sees of `app_use`: the frame and the line over the other app (AppUsePresenter), the third button
-// on the question card, the switch in Settings, and the words for steps and receipts.
+// Everything the person sees of `app_use`: the frame and the line over the other app (AppUsePresenter), the switch in
+// Settings, and the words for steps and receipts. The third button on its cards: ConfirmAnswers.swift.
 
 /// Around the element Pippa uses. A dark and a light edge beside the accent, so it stands out on any window.
 struct AppUseFrame: View {
@@ -62,40 +62,6 @@ struct AppUseLineView: View {
         .shadow(color: .black.opacity(0.18), radius: 8, y: 2)
         .padding(Space.l)
         .accessibilityElement(children: .contain)
-    }
-}
-
-// MARK: - The question card
-
-extension Confirmations {
-    /// The third option of a `confirm`: a yes that lasts for the answer ("Allow in Numbers for this answer").
-    static func standingLabel(_ request: PiUIRequest) -> String? {
-        request.method == "confirm" && request.options.count == 3 ? request.options[2] : nil
-    }
-}
-
-/// No and yes, and the longer yes when the card offers one. Only a click says yes; Escape says no.
-struct ConfirmAnswers: View {
-    var request: PiUIRequest
-    var escape: KeyboardShortcut?
-    var answer: (PiUIResponse) -> Void
-
-    var body: some View {
-        // A card may name its buttons in plain words (no, yes): "Don’t Send", "Send".
-        let labels = Confirmations.confirmLabels(request)
-        let short = HStack(spacing: Space.m) {
-            ActionPill(title: labels.no, shortcut: escape) { answer(.confirmed(false)) }
-            ActionPill(title: labels.yes, primary: true) { answer(.confirmed(true)) }
-        }
-        if let standing = Confirmations.standingLabel(request) {
-            let long = ActionPill(title: standing) { answer(.value(standing)) }
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: Space.m) { long; Spacer(minLength: Space.m); short }
-                VStack(alignment: .trailing, spacing: Space.m) { short; long }.frame(maxWidth: .infinity, alignment: .trailing)
-            }
-        } else {
-            HStack(spacing: Space.m) { Spacer(minLength: 0); short }
-        }
     }
 }
 

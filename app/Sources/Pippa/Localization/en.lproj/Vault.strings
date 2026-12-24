@@ -1,0 +1,5 @@
+/*
+  Vault.strings (en): English (development language)
+  Module Pippa, looked up with T("…", table: "Vault"): the Vault: its settings page and cards.
+  Key = the English text itself. Format: "English key" = "Translation";
+*/

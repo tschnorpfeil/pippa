@@ -1,4 +1,8 @@
-/* Arbeiten in anderen Apps: die Zeile über der App, der Schalter und die Schritte (App/AppUsePresenter.swift, Views/AppUseViews.swift). */
+/*
+  Computer.strings (de): German
+  Module Pippa, looked up with T("…", table: "Computer"): using other apps: its overlay and settings.
+  Key = the English text itself. Format: "English key" = "Translation";
+*/
 
 "Continue" = "Weitermachen";
 "Stop" = "Stopp";

@@ -1,4 +1,8 @@
-/* Working in other apps: the line over the app, the switch and the step labels (App/AppUsePresenter.swift, Views/AppUseViews.swift). */
+/*
+  Computer.strings (en): English (development language)
+  Module Pippa, looked up with T("…", table: "Computer"): using other apps: its overlay and settings.
+  Key = the English text itself. Format: "English key" = "Translation";
+*/
 
 "Continue" = "Continue";
 "Stop" = "Stop";

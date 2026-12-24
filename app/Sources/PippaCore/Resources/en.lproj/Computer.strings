@@ -1,4 +1,8 @@
-/* Working in other apps: cards, refusals and receipts (ComputerUse/, MCP/PippaMCPAppUse*.swift). */
+/*
+  Computer.strings (en): English (development language)
+  Module PippaCore, looked up with L("…", table: "Computer"): using other apps: questions, steps and refusals.
+  Key = the English text itself. Format: "English key" = "Translation";
+*/
 
 "Pippa never uses her own windows." = "Pippa never uses her own windows.";
 "Pippa never uses %@, because commands run there." = "Pippa never uses %@, because commands run there.";
