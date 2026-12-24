@@ -109,7 +109,7 @@ final class BrowserLabWorld {
     var yes = true
     var whileAsking: (() async -> Void)?
 
-    init(_ lab: BrowserLab, files: URL, patience: Duration = .seconds(3)) {
+    init(_ lab: BrowserLab, files: URL, patience: Duration = .seconds(3), vault: Vault = .shared) {
         self.files = files
         pool = .makeLocalPool(store: lab.store())
         pool.resolvesToPrivateAddress = { $0 == "intranet.example.org" }
@@ -117,6 +117,7 @@ final class BrowserLabWorld {
         var host = PippaMCPHost.demo()
         host.turns = turns
         host.browser = pool
+        host.vault = vault
         host.resolveHostIsPrivate = { $0 == "intranet.example.org" }
         host.browserPatience = patience
         journal = try? Executor(baseDirectory: files.appendingPathComponent("journal-" + UUID().uuidString))

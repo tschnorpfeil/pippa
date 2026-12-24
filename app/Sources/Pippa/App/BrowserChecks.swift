@@ -13,7 +13,7 @@ enum BrowserChecks {
         defer { try? FileManager.default.removeItem(at: scratch) }
         // Each group has a server and browsers of its own, so they run at the same time.
         let groups: [(String, (BrowserLab, URL) async -> [(Bool, String)])] = [
-            ("held", held), ("sending", sending), ("guards", guards), ("later", later), ("hanging", hanging), ("covered", covered), ("hands", hands), ("person", person), ("files", files), ("panel", panel),
+            ("held", held), ("sending", sending), ("guards", guards), ("later", later), ("hanging", hanging), ("covered", covered), ("hands", hands), ("person", person), ("files", files), ("panel", panel), ("vault", vault),
         ]
         let running = groups.map { name, group in
             Task { @MainActor () -> [(Bool, String)] in
