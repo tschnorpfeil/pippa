@@ -37,7 +37,8 @@ the new one is verified.
   German dictionary doesn't know (rare but correct compounds are among them): 33 at 1.0, 27 at 0.6, 25 at 0.3. Without
   multi-token prediction it was 45 and 25 at 1.0 and 0.6, and neither a minimum probability
   of 0.1 nor thinking off or high helped. Some garbled words remain at every setting. Inkling 2 Mini, the model before,
-  had 9 at 0.6 in the same test, with shorter and plainer answers.
+  had 9 at 0.6 in the same test, with shorter and plainer answers. On 14 everyday tasks in the app Qwen 4 at 0.3 wrote
+  clean German, called tools more directly and answered in 8 to 84 seconds, Inkling in 23 to 175.
 - **oMLX instead of llama.cpp.** MLX is built for Apple silicon; oMLX serves an OpenAI-compatible API, keeps its own
   prompt cache on disk and unloads the model when idle. Pippa no longer builds or bundles an engine of her own.
 
