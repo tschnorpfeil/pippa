@@ -30,7 +30,9 @@ public enum FollowUpQuestions {
         }
         return kept.map { text in
             let reads = text.lowercased().split { !$0.isLetter }.first.map { asks.contains(String($0)) } ?? false
-            return NextStep(kind: .question, title: text, action: reads ? .send(text) : .fill(text))
+            let ask = L("Answer this question for me.", table: "Core", language: language)
+            // The model made it from the answer: it goes along as a passage, not as the person's words.
+            return NextStep(kind: .question, title: text, action: reads ? .send(ask) : .fill(ask), along: QuestionContext(quotes: [text]))
         }
     }
 

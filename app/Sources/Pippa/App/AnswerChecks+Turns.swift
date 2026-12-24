@@ -16,6 +16,7 @@ extension AnswerChecks {
         await otherAI(check)
         await alreadyThere(check)
         await headingStays(check)
+        await replacing(check)
     }
 
     /// A table longer than the window, in an answer: its heading stays at the top while its rows go by.
@@ -36,25 +37,25 @@ extension AnswerChecks {
             return rep.tiffRepresentation
         }
         guard let table = stage.views(AnswerBlockHost.self).max(by: { $0.frame.height < $1.frame.height }), let clip = stage.scroll?.contentView else { return check(false, "the table is there") }
-        let edge = clip.bounds.minY + (stage.scroll?.contentInsets.top ?? 0)
-        stage.scrollUp(edge - table.convert(table.bounds, to: clip).minY - 120)
-        await stage.wait(0.4)
+        /// How much of the table is above what can be read. On a busy Mac the page may still be on its way to its end.
+        func above() -> CGFloat { clip.bounds.minY + (stage.scroll?.contentInsets.top ?? 0) - table.convert(table.bounds, to: clip).minY }
+        for _ in 0..<15 where abs(above() - 120) > 1 { stage.scrollUp(above() - 120); await stage.wait(0.4) }
         let place = stage.top, heading = strip(24, 16), below = strip(120, 60)
         stage.scrollUp(41)
         await stage.wait(0.4)
         check(table.frame.height > 400 && stage.top < place && heading != nil && strip(24, 16) == heading && strip(120, 60) != below, "a long table keeps its heading in view inside an answer (\(Int(place)) → \(Int(stage.top)) down)")
     }
 
-    private static func asked(_ text: String, _ ago: Double) -> ChatMessage {
+    static func asked(_ text: String, _ ago: Double) -> ChatMessage {
         var message = ChatMessage(role: .user, text: text); message.asked = Date().addingTimeInterval(-ago); return message
     }
-    private static func answered(_ text: String) -> ChatMessage {
+    static func answered(_ text: String) -> ChatMessage {
         var message = ChatMessage(role: .assistant, text: text); message.duration = 3; return message
     }
-    private static func shape(_ messages: [ChatMessage]?) -> [String] { (messages ?? []).map { $0.text + ($0.error == nil ? "" : "!") } }
+    static func shape(_ messages: [ChatMessage]?) -> [String] { (messages ?? []).map { $0.text + ($0.error == nil ? "" : "!") } }
 
     /// One Pippa's own folders, as the app has them side by side.
-    private struct Home {
+    struct Home {
         let place: URL
         var conversations: URL { place.appendingPathComponent("conversations", isDirectory: true) }
         var sessions: URL { place.appendingPathComponent("pi-sessions", isDirectory: true) }
@@ -100,7 +101,7 @@ extension AnswerChecks {
 
     /// Pi's session with these turns, and the text of the file.
     @discardableResult
-    private static func session(_ messages: [ChatMessage], id: String, to file: URL) -> String {
+    static func session(_ messages: [ChatMessage], id: String, to file: URL) -> String {
         let stamp = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
         var last = Date()
         let lines = ["{\"type\":\"session\",\"id\":\"\(id)\",\"cwd\":\"/tmp\"}"] + messages.map { message in
@@ -112,7 +113,7 @@ extension AnswerChecks {
         return text
     }
 
-    private static func ended(_ chat: ChatModel) async { for _ in 0..<400 where chat.isAnswering { try? await Task.sleep(for: .milliseconds(10)) } }
+    static func ended(_ chat: ChatModel) async { for _ in 0..<400 where chat.isAnswering { try? await Task.sleep(for: .milliseconds(10)) } }
 
     /// The old turn is on disk, whole, until the new answer has a word: quit or crash at any moment before.
     private static func quitting(_ check: (Bool, String) -> Void) async {
@@ -161,7 +162,7 @@ extension AnswerChecks {
             try? FileManager.default.removeItem(at: between.conversations.appendingPathComponent("edit.json"))
             try? FileManager.default.copyItem(at: begun.conversations.appendingPathComponent("edit.json"), to: between.conversations.appendingPathComponent("edit.json"))
             let found = await start(between)
-            check(found.shown == new && !found.mac.contains("Alte Frage") && found.left.isEmpty, "Pippa ends between saving the new turn and letting go of the old: the new one stays, with the session that belongs to it (\(found.shown), \(found.left))")
+            check(found.shown == new && !found.mac.contains("Alte Frage") && found.left == [mac, online].map(\.lastPathComponent).sorted(), "Pippa ends between saving the new turn and letting go of the old: the new one stays, with the session that belongs to it, and the old one is in the Trash (\(found.shown), \(found.left))")
             let late = waiting.copy()
             for name in late.names(late.held) { try? FileManager.default.setAttributes([.creationDate: Date().addingTimeInterval(-86_400)], ofItemAtPath: late.held.appendingPathComponent(name).path) }
             let next = await start(late)
@@ -314,7 +315,7 @@ extension AnswerChecks {
         chat.startForCheck = { _, text, _ in sent.append(text) }
         let steps = chat.nextSteps(under: answer.id)
         if let remind = steps.first(where: { $0.kind == .reminder }) { island.take(remind) }
-        check(sent.isEmpty && chat.draft.contains("15. November"), "a step that changes something waits in the island's field (“\(chat.draft)”)")
+        check(sent.isEmpty && chat.draft.contains("15. November") && chat.along.quotes.count == 1, "a step that changes something waits in the message field of the window, which shows the chip that goes along (“\(chat.draft)”, \(chat.along.quotes))")
         chat.composer = ShareComposer()
         if let chart = steps.first(where: { $0.kind == .chart }) { island.take(chart) }
         check(sent.count == (SetupModel.shared.canAnswer ? 1 : 0), "one that only reads goes out from there (\(sent), can answer: \(SetupModel.shared.canAnswer))")
@@ -418,7 +419,7 @@ extension AnswerChecks {
         check(sent.count == 1, "with the AI it was offered for, a step still works (\(sent))")
     }
 
-    private static let deadlineForTurns = "15. November \(Calendar.current.component(.year, from: Date()) + 1)"
+    static let deadlineForTurns = "15. November \(Calendar.current.component(.year, from: Date()) + 1)"
 
     private static func alreadyThere(_ check: (Bool, String) -> Void) async {
         let chat = ChatModel.shared, deadline = deadlineForTurns

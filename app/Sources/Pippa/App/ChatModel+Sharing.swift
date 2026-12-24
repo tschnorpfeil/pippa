@@ -80,6 +80,8 @@ extension ChatModel {
     /// reads the files it does not have yet. `composer`: what it is made from, the composer itself unless a retry says.
     func startReview(_ destination: ShareDestination, handoff: Bool, composer: ShareComposer? = nil, explicit: Bool = false) {
         if VoiceInputModel.shared.isActive { VoiceInputModel.shared.stopForImmediateAction() }
+        // Asked again: what sending would replace stands over the message field, as for any edit, and Cancel leaves it there.
+        if let question = composer?.replaces, question != editing, let old = current?.messages.first(where: { $0.id == question }) { edit(old) }
         if currentID == nil {
             let id = UUID().uuidString.lowercased()
             let words = (composer?.text ?? draft).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -89,7 +91,7 @@ extension ChatModel {
         let rules = SettingsModel.shared.inferenceSettings.sharing
         let composer = composer ?? self.composer
         let along = contextPieces(composer.context)
-        let fresh = (handoff ? lastAnswerHere().map { [$0] } ?? [] : []) + along.map(\.piece)
+        let fresh = (handoff ? lastAnswerHere(before: composer.replaces).map { [$0] } ?? [] : []) + along.map(\.piece)
         let unread = desk.open(in: currentID, destination: destination, handoff: handoff, composer: composer, fresh: fresh,
                                context: Dictionary(uniqueKeysWithValues: along.map { ($0.piece.id, $0.key) }), rules: rules, explicit: explicit)
         problem = nil
@@ -135,8 +137,8 @@ extension ChatModel {
     }
 
     /// Pippa's last answer here, by the AI on this Mac, as a part: its sources are what its tools read.
-    private func lastAnswerHere() -> SharePiece? {
-        guard let current, let index = current.messages.lastIndex(where: { $0.role == .assistant }) else { return nil }
+    private func lastAnswerHere(before replaced: UUID?) -> SharePiece? {
+        guard let current, let index = current.messages.prefix(while: { $0.id != replaced }).lastIndex(where: { $0.role == .assistant }) else { return nil }
         let answer = current.messages[index]
         let text = answer.result.trimmingCharacters(in: .whitespacesAndNewlines)
         guard answer.destination == nil, answer.error == nil, !text.isEmpty else { return nil }

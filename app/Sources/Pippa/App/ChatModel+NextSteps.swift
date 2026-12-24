@@ -36,9 +36,9 @@ extension ChatModel {
         if offeredSteps != offered { offeredSteps = offered }
         let text = answer.result
         // She asked something back: that is the next step.
-        guard asks, answer.isWhole, next.knows(answer), steps.count < AnswerNextSteps.most, text.count >= Self.worthAsking, !text.hasSuffix("?"),
+        guard asks, answer.isWhole, !next.isRestricted, steps.count < AnswerNextSteps.most, text.count >= Self.worthAsking, !text.hasSuffix("?"),
               let language = TextLanguage.code(of: question + "\n" + text), reflex.availability(for: language).isAvailable else { return }
-        let asked = conversation.messages.filter { $0.role == .user }.map(\.text)
+        let asked = conversation.messages.filter { $0.role == .user }.flatMap { [$0.text] + ($0.along?.quotes ?? []) }
         nextStepsTask = Task { [weak self] in
             guard let raw = await reflex.followUps(question: question, answer: text, language: language), !Task.isCancelled, let self,
                   self.offeredSteps?.message == answer.id else { return }
@@ -60,7 +60,7 @@ extension ChatModel {
             session = settings.usesOnlineAI ? PiSession.typedScope(settings, destination) : PiSession.macSession
         }
 
-        /// Words made from an answer go to such an AI only if it has that answer already: they are no typed words.
+        /// "This table" means nothing to an AI that does not have the answer.
         func knows(_ answer: ChatMessage) -> Bool { !isRestricted || answer.session != nil && answer.session == session }
     }
 
@@ -68,7 +68,7 @@ extension ChatModel {
     private static func steps(in conversation: Conversation, for next: NextAI) -> [NextStep] {
         guard let answer = conversation.messages.last, let question = conversation.messages.last(where: { $0.role == .user })?.text else { return [] }
         return AnswerNextSteps.steps(for: .init(question: question, text: answer.result, cards: answer.cards, receipts: answer.receipts,
-                                                earlierCards: conversation.messages.dropLast().flatMap(\.cards), earlierReceipts: conversation.messages.dropLast().flatMap(\.receipts),
+                                                earlierCards: conversation.messages.dropLast().flatMap(\.cards), earlierReceipts: conversation.messages.dropLast().flatMap(\.receipts) + (conversation.madeBefore ?? []),
                                                 checkedDates: answer.checkedDates ?? [], isWhole: answer.isWhole,
                                                 hasMacAccess: !next.isRestricted, isKnown: next.knows(answer)))
     }
@@ -79,7 +79,7 @@ extension ChatModel {
               let conversation = current, let answer = conversation.messages.last, answer.id == offeredSteps.message else { return false }
         // As `submit` asks: who it goes to is looked up now.
         let next = NextAI(ShareDestination.active(SettingsModel.shared.inferenceSettings))
-        if step.kind == .question ? next.knows(answer) : Self.steps(in: conversation, for: next).contains(step) { return true }
+        if step.kind == .question ? !next.isRestricted : Self.steps(in: conversation, for: next).contains(step) { return true }
         self.offeredSteps?.steps.removeAll { $0 == step }
         return false
     }
@@ -89,12 +89,10 @@ extension ChatModel {
     func take(_ step: NextStep) {
         guard stillOffers(step) else { return }
         switch step.action {
-        case .send(let text):
+        case .send(let text), .fill(let text):
             suggest(text)
-            send()
-        case .fill(let text):
-            suggest(text)
-            focusComposerAtEnd()
+            along = step.along
+            if case .send = step.action { send() } else { focusComposerAtEnd() }
         case .open(let path):
             NSWorkspace.shared.open(URL(fileURLWithPath: path))
         case .attach(let path):

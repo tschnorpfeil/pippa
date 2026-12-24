@@ -99,7 +99,7 @@ extension ArtifactChecks {
         check(sent.isEmpty && chat.current?.messages.count == 2 && now.text.contains("- [x] eins"), "Ask Again asks first when the person changed something in the answer")
         check(chat.retryQuestion?.loses == [T("your ticks", table: "Artifacts")], "and says what goes")
         chat.confirmRetry()
-        check(sent.count == 1 && sent.first?.text == "Frage" && chat.retryQuestion == nil && chat.current?.messages.contains { $0.id == answer.id } == false, "with their yes it asks again")
+        check(sent.count == 1 && sent.first?.text == "Frage" && chat.retryQuestion == nil, "with their yes it asks again")
         var handed = answer
         handed.receipts = [PippaMCPWriteReceipt(action: "reminderAdd", outcome: "done", name: "eins")]
         sent = []

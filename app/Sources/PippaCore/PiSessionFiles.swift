@@ -67,17 +67,18 @@ public enum PiSessionFiles {
 
     /// The session as it was before the question asked at `asked`: Pi only ever appends to such a file, so that is its
     /// beginning. Empty: no answer stands before the question, so there is nothing to go on from and Pi starts a new
-    /// session with the same id. `nil`: the question is not in it.
-    public static func beginning(of session: Data, before asked: Date, text: String) -> Data? {
-        question(in: session, asked: asked, text: text).map { $0.answered ? session[..<$0.start] : Data() }
+    /// session with the same id. `nil`: the question is not in it. Ask Again used to leave the question it replaced in the
+    /// session: `shownBefore` says how many with the same words are to stay.
+    public static func beginning(of session: Data, before asked: Date, text: String, shownBefore: Int = .max) -> Data? {
+        question(in: session, asked: asked, text: text, shownBefore: shownBefore).map { $0.answered ? session[..<$0.start] : Data() }
     }
 
     /// Where the line of that question starts, and whether an answer stands before it. The clock decides; a follow-up
     /// into a running answer is dated a moment after Pi wrote it down, so close to it the words count too.
-    private static func question(in data: Data, asked: Date, text: String) -> (start: Int, answered: Bool)? {
+    private static func question(in data: Data, asked: Date, text: String, shownBefore: Int) -> (start: Int, answered: Bool)? {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let precise = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
-        var answered = false, start = data.startIndex
+        var answered = false, start = data.startIndex, same: [(start: Int, answered: Bool)] = []
         while start < data.endIndex {
             let end = data[start...].firstIndex(of: 10) ?? data.endIndex
             defer { start = end < data.endIndex ? data.index(after: end) : data.endIndex }
@@ -87,7 +88,8 @@ public enum PiSessionFiles {
             guard role == "user", let stamp = entry["timestamp"] as? String,
                   let date = (try? precise.parse(stamp)) ?? (try? Date.ISO8601FormatStyle().parse(stamp)) else { continue }
             let said = message["content"] as? String ?? ((message["content"] as? [[String: Any]]) ?? []).compactMap { $0["text"] as? String }.joined(separator: "\n")
-            if date >= asked || date >= asked.addingTimeInterval(-2) && !words.isEmpty && said.contains(words) { return (start, answered) }
+            if date >= asked || date >= asked.addingTimeInterval(-2) && !words.isEmpty && said.contains(words) { return same.count > shownBefore ? same[shownBefore] : (start, answered) }
+            if !words.isEmpty, said.hasPrefix(words) { same.append((start, answered)) }
         }
         return nil
     }

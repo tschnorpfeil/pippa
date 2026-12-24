@@ -15,11 +15,14 @@ public struct NextStep: Equatable, Sendable, Identifiable {
 
     public var kind: Kind
     public var title: String
+    /// Its words are Pippa's own, with at most a day in them.
     public var action: Action
+    /// Whatever else it needs, from the answer or a mail: chips, which reach an online AI only through the review.
+    public var along: QuestionContext
     public var id: String { "\(kind.rawValue) \(title)" }
 
-    public init(kind: Kind, title: String, action: Action) {
-        self.kind = kind; self.title = title; self.action = action
+    public init(kind: Kind, title: String, action: Action, along: QuestionContext = QuestionContext()) {
+        self.kind = kind; self.title = title; self.action = action; self.along = along
     }
 
     /// An SF Symbol.
@@ -84,25 +87,17 @@ public enum AnswerNextSteps {
 
     // MARK: A deadline
 
-    /// The day stands right behind these: "Frist: 30.11.2026", "die Frist endet am …", "zahlbar bis zum …", "due by …". "Eine Frist
-    /// bis zum …" may be anybody's.
-    private static let deadlines = [
-        #"^(\p{L}*frist|deadline):?( (der|am|on|bis( spätestens)?( zum)?))?"#,
-        #"(die|deine|the|your) (\p{L}*frist|deadline) (ist|endet|läuft|is|ends)( (der|am|on|bis( spätestens)?( zum)?))?"#,
-        #"zahlbar (bis( spätestens)?( zum)?|spätestens am)"#, #"(due|payable) (by|no later than)"#,
-    ]
-    /// Only "until": whose deadline it is, the words around it say.
-    private static let until = #"(bis( spätestens)?( zum)?|spätestens (bis zum|am)|by|no later than)"#
-    /// The same part of the sentence. The comma of "184,37 €" does not end it.
-    private static let within = #"([^,;:.]|[,;:.](?! ))*"#
-    /// The person has to do something, in the same part of the sentence.
-    private static let yours = #"(du musst|you must|you have to|you need to|bitte (überweis|zahl|bezahl|begleich|reich|send|schick|antwort|meld|kündig|unterschreib)\p{L}*|please (pay|transfer|submit|send|return|reply|respond|register|apply|sign|cancel)) "# + within
-    /// "… ist bis zum … zu zahlen".
-    private static let toDo = #"^ (zu (zahlen|bezahlen|überweisen|begleichen|entrichten)|einzureichen|abzugeben|zurückzugeben|zurückzuschicken)(?!\p{L})"#
-    /// Said about a deadline, these mean there is none, or none any more.
-    private static let undone = [
-        "de": ["kein", "keine", "keinen", "keiner", "nicht", "ohne", "verstrichen", "abgelaufen", "vorbei", "entfällt", "erledigt", "bezahlt", "war", "wurde", "nichts", "warten", "gedulden"],
-        "en": ["no longer", "not", "without", "expired", "passed", "over", "was", "already", "paid", "nothing", "wait"],
+    /// Only these say that it is the person who has to do it.
+    private static let duty = #"(?<!\p{L})(du musst|musst du|you must|you have to|you need to)(?!\p{L})"#
+    /// The day stands right behind one of these.
+    private static let until = #"(?<!\p{L})(bis( spätestens)?( zum)?|spätestens (bis zum|am)|by|no later than)$"#
+    /// Here another part of the sentence begins, perhaps about somebody else. The comma of "184,37 €" is none.
+    private static let parts = #"[,;:.–—(] | (und|oder|aber|denn|weil|dass|and|or|but|because|that|which|who) "#
+    /// With one of these there is nothing to do, nothing any more, or only perhaps.
+    private static let undone: Set<String> = [
+        "kein", "keine", "keinen", "keiner", "nicht", "nichts", "ohne", "verstrichen", "abgelaufen", "vorbei", "entfällt", "erledigt", "bezahlt", "gezahlt", "überwiesen", "beglichen",
+        "war", "wurde", "hast", "habe", "schon", "bereits", "warten", "gedulden", "wenn", "falls", "sofern",
+        "no", "not", "nothing", "without", "expired", "passed", "over", "was", "have", "has", "did", "done", "already", "paid", "settled", "wait", "if", "unless",
     ]
 
     /// Whether the conversation has a reminder or an event for that day already, or one that may be for it: a list read from
@@ -120,11 +115,10 @@ public enum AnswerNextSteps {
         } || (answer.earlierReceipts + answer.receipts).contains { receipt in
             guard ["reminderAdd", "reminderUpdate", "calendarAdd", "calendarUpdate"].contains(receipt.action), !["failed", "cancelled"].contains(receipt.outcome),
                   !["removed", "gone"].contains(receipt.undo) else { return false }
-            // Its line names the day without the year: "Mo., 15. Nov., 09:00 – Zahnarzt", "Rechnung (fällig Mo., 15. Nov.)". A day in
-            // the title of a reminder is not its own.
-            let line = receipt.action.hasPrefix("reminder") ? receipt.name.lastIndex(of: "(").map { String(receipt.name[$0...]) } ?? "" : receipt.name
-            let named = days(in: line)
-            return named.isEmpty || named.contains { $0 == (day.day, day.month) }
+            // Its line names the day without the year: "Mo., 15. Nov., 09:00 – Zahnarzt", "Rechnung (fällig Mo., 15. Nov.)". A reminder
+            // whose line does not end with its day may be for any.
+            let named = days(in: receipt.name), isDated = receipt.name.range(of: #"\((fällig|due) [^()]+\)$"#, options: .regularExpression) != nil
+            return named.isEmpty || receipt.action.hasPrefix("reminder") && !isDated || named.contains { $0 == (day.day, day.month) }
         }
     }
 
@@ -152,29 +146,27 @@ public enum AnswerNextSteps {
             for match in DateEvidence.dates(in: sentence) where checked.contains(match.value) {
                 guard (match.value.year, match.value.month, match.value.day) > (today.year ?? 0, today.month ?? 0, today.day ?? 0),
                       found.map({ match.value < $0.date }) ?? true,
-                      isDeadline(sentence, date: match.range, language: language ?? "de"), !isTaken(match.value, by: answer, calendar) else { continue }
+                      isDeadline(sentence, date: match.range), !isTaken(match.value, by: answer, calendar) else { continue }
                 found = (match.value, sentence)
             }
         }
         guard let found else { return nil }
-        let say = found.sentence.count > 160 ? String(found.sentence.prefix(159)) + "…" : found.sentence
         return NextStep(kind: .reminder, title: L("Reminder for %@", table: "Core", day(found.date, "dMMMM", language: nil, calendar)),
-                        action: .fill(L("Remind me on %@: %@", table: "Core", language: language, day(found.date, "dMMMMyyyy", language: language, calendar), say)))
+                        action: .fill(L("Remind me of this on %@.", table: "Core", language: language, day(found.date, "dMMMMyyyy", language: language, calendar))),
+                        along: QuestionContext(quotes: [found.sentence]))
     }
 
-    /// Whether the person has to have done something by that day. In doubt not.
-    private static func isDeadline(_ sentence: String, date: Range<String.Index>, language: String) -> Bool {
-        let words = sentence.lowercased().split { !$0.isLetter }.map(String.init)
-        let flat = " " + words.joined(separator: " ") + " "
-        guard !(undone[language] ?? []).contains(where: { flat.contains(" \($0) ") }) else { return false }
-        func plain(_ part: Substring) -> String { part.lowercased().filter { !"*_(".contains($0) }.split(separator: " ").joined(separator: " ") }
-        let before = plain(sentence[..<date.lowerBound]), after = " " + plain(sentence[date.upperBound...])
-        // "vom 3. bis 9. November" is a span of days.
-        let span = #"\b(vom|von|zwischen|from|between)\s+(dem |the )?(\d{1,2}(\.|st|nd|rd|th)?(\s*\p{L}+)?|\p{L}+\s+\d{1,2}(st|nd|rd|th)?)(,?\s*\d{4})?\s+(bis|to|until|und|and|through)( zum| the)?$|\d\.?\s*[–-]$"#
-        func ends(_ pattern: String) -> Bool { before.range(of: (pattern.hasPrefix("^") ? "" : #"(^|[^\p{L}])"#) + pattern + "$", options: .regularExpression) != nil }
-        if ends(span) { return false }
-        if deadlines.contains(where: ends) { return true }
-        return ends(yours + "(?<= )" + until) || ends("(ist|sind) " + within + "(?<= )" + until) && after.range(of: toDo, options: .regularExpression) != nil
+    /// Whether the sentence itself says that the person has to do something by that day, the only one in it. In doubt not.
+    private static func isDeadline(_ sentence: String, date: Range<String.Index>) -> Bool {
+        func plain(_ part: Substring) -> String { part.lowercased().filter { !"*_".contains($0) }.split(separator: " ").joined(separator: " ") }
+        func split(_ text: String) -> [String] { text.replacingOccurrences(of: parts, with: "\n", options: .regularExpression).components(separatedBy: "\n") }
+        func has(_ pattern: String, _ text: String) -> Bool { text.range(of: pattern, options: .regularExpression) != nil }
+        let before = split(plain(sentence[..<date.lowerBound])).last ?? "", after = split(" " + plain(sentence[date.upperBound...])).first ?? ""
+        guard has(until, before), has(duty, before + " " + after), DateEvidence.dates(in: sentence).count == 1, Set(days(in: sentence).map { $0.day * 100 + $0.month }).count < 2,
+              // A question, or somebody's words.
+              !sentence.contains(where: { "?„“”\"«»".contains($0) }) else { return false }
+        let words = sentence.lowercased().replacingOccurrences(of: "have to|no later than", with: "", options: .regularExpression).split { !$0.isLetter }.map(String.init)
+        return undone.isDisjoint(with: words)
     }
 
     // MARK: A mail, a file, a table
@@ -183,10 +175,12 @@ public enum AnswerNextSteps {
         guard !answer.receipts.contains(where: { ["mailDraft", "mailSend"].contains($0.action) }),
               !answer.cards.contains(where: { if case .mailDraft = $0 { true } else { false } }) else { return nil }
         for case .mail(let card) in answer.cards where card.unanswered == true {
-            guard let mail = card.items.first, !mail.sender.isEmpty else { continue }
-            let subject = mail.subject.isEmpty ? "" : L(" (“%@”)", table: "Core", language: language, mail.subject)
+            // Without an id nothing opens exactly this mail.
+            guard let mail = card.items.first, !mail.sender.isEmpty, let id = mail.messageID.flatMap(MailReplySource.canonicalMessageID) else { continue }
             return NextStep(kind: .reply, title: L("Reply to %@", table: "Core", short(mail.sender)),
-                            action: .fill(L("Draft a reply to the mail from %@%@.", table: "Core", language: language, mail.sender, subject)))
+                            action: .fill(L("Draft a reply to this mail.", table: "Core", language: language)),
+                            along: QuestionContext(mentions: [Mention(kind: .mail, title: mail.subject.isEmpty ? mail.sender : mail.subject, detail: mail.sender,
+                                                                      open: ["tool": "mcp__pippa__mail_read", "message_id": id])]))
         }
         return nil
     }

@@ -81,6 +81,8 @@ struct ChatMessage: Codable, Identifiable, Equatable {
     var drafts: [DraftEdit]?
     /// Answer: its text as Pi knows it, while the person has changed it since (`ChatModel.change`).
     var known: String?
+    /// Question: what it told Pi beside its words.
+    var told: ChatModel.News?
 }
 
 /// The review before anything from the Mac goes to an online AI: the provider, the person's words and each part Pippa
@@ -104,16 +106,18 @@ struct Conversation: Codable, Identifiable, Equatable {
     var updated: Date
     var messages: [ChatMessage]
     var pinned: Bool?
-    /// Sources still in the local Pi history after Retry replaces a visible turn.
+    /// Sources of turns that were replaced: what came after may rest on them.
     var retriedSources: [SharingSource]?
     /// Saved facts the person left out of this conversation, by digest.
     var withoutFacts: [String]?
-
-    @MainActor mutating func removeTurnForRetry() { remove(from: messages.count - 2) }
+    /// Reminders and events made in turns that were replaced since: they are still on this Mac.
+    var madeBefore: [PippaMCPWriteReceipt]?
 
     @MainActor mutating func remove(from index: Int) {
         let prior = ChatModel.localHistorySources(in: messages[index...])
         retriedSources = Set(retriedSources ?? []).union(prior).sorted()
+        let made = (madeBefore ?? []) + messages[index...].flatMap(\.receipts).filter { $0.action.hasPrefix("reminder") || $0.action.hasPrefix("calendar") }
+        madeBefore = made.isEmpty ? nil : made
         messages.removeSubrange(index...)
     }
 
@@ -279,6 +283,8 @@ final class ChatModel: ObservableObject {
     var stopRequested = false
     /// Counts answers, so a late result of an earlier one never lands on a newer one.
     private var generation = 0
+    /// The answer Pi is being heard for. What comes in for an earlier one belongs to nobody.
+    private var hears: Int?
     /// The review open while the person checks what goes to an online AI, and the ones parked with their edits.
     /// Changed only by the sharing methods (`ChatModel+Sharing.swift`).
     @Published var desk = ShareDesk()
@@ -493,9 +499,9 @@ final class ChatModel: ObservableObject {
 
     private func sendNow(_ text: String, files: [String], along: QuestionContext, front: String?, in id: String,
                          destination: ShareDestination?, limited: Bool, replacing: UUID?) {
-        guard let outgoing = Self.outgoing(text, files: files, along: along, frontApp: front, undone: undoneNotes[id] ?? [],
-                                           changed: changesForPi(in: id, before: replacing), online: limited) else { return }
-        ask(text, files: files, along: along, outgoing: outgoing, in: id, destination: destination?.label, tells: limited ? nil : news(in: id), replacing: replacing)
+        let news = news(in: id, before: replacing)
+        guard let outgoing = Self.outgoing(text, files: files, along: along, frontApp: front, undone: news.undone, changed: news.notes, online: limited) else { return }
+        ask(text, files: files, along: along, outgoing: outgoing, in: id, destination: destination?.label, tells: limited ? nil : news, replacing: replacing)
     }
 
     /// The person takes a waiting message back: its words and files return to its composer.
@@ -622,7 +628,7 @@ final class ChatModel: ObservableObject {
     func restoreDraft(_ text: String, files: [URL] = [], along: QuestionContext = QuestionContext(), to id: String?, replaces: UUID? = nil) {
         let cleaned = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleaned.isEmpty || !files.isEmpty || !along.isEmpty else { return }
-        var saved = currentID == id ? composer : id.flatMap { drafts[$0]?.input } ?? ShareComposer()
+        var saved = self[field: id]
         if !cleaned.isEmpty {
             saved.text = saved.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? cleaned : cleaned + "\n\n" + saved.text
         }
@@ -631,7 +637,15 @@ final class ChatModel: ObservableObject {
         saved.context.quotes = along.quotes + saved.context.quotes.filter { !along.quotes.contains($0) }
         saved.context.skill = saved.context.skill ?? along.skill
         saved.replaces = replaces ?? saved.replaces
-        if currentID == id { composer = saved } else if let id { drafts[id] = SavedDraft(input: saved, problem: drafts[id]?.problem) }
+        self[field: id] = saved
+    }
+
+    /// What stands in the message field of a conversation, the one shown or another.
+    subscript(field id: String?) -> ShareComposer {
+        get { currentID == id ? composer : id.flatMap { drafts[$0]?.input } ?? ShareComposer() }
+        set {
+            if currentID == id { composer = newValue } else if let id { drafts[id] = SavedDraft(input: newValue, problem: drafts[id]?.problem) }
+        }
     }
 
     /// What goes to Pi for the composer's content: everything for the AI on this Mac; for an online AI only typed words,
@@ -706,8 +720,10 @@ final class ChatModel: ObservableObject {
                     self.update(self.activeReplyID ?? reply.id, in: id) { $0.run = RunSummary(run: turnID) }
                     self.save(id)
                 }) {
+                    hears = turn
+                    defer { if hears == turn { hears = nil } }
                     try await piSender(Question(outgoing: outgoing, conversation: id, handoff: handoff, without: conversations.first { $0.id == id }?.withoutFacts ?? []),
-                                       { self.starting($0) }) { self.apply($0, in: id) }
+                                       { self.starting($0) }) { if self.hears == turn { self.apply($0, in: id) } }
                 }
             } catch is CancellationError {
             } catch let failure as PiSession.Failure where failure == .needsReview || failure == .destinationChanged || failure == .settingsChanged {
@@ -774,7 +790,7 @@ final class ChatModel: ObservableObject {
                 }
             }
             // Without an answer nobody knows whether Pi has heard it: the next question says it again.
-            if let news, !stopped, conversations.first(where: { $0.id == id })?.messages.first(where: { $0.id == last })?.error == nil { told(news, in: id) }
+            if let news, !stopped, conversations.first(where: { $0.id == id })?.messages.first(where: { $0.id == last })?.error == nil { told(news, by: question.id, in: id) }
             // Done before the stats: a slow `get_session_stats` never leaves the window stuck in "answering".
             end()
             offerNextSteps(in: id, asks: true)
@@ -1049,6 +1065,13 @@ final class ChatModel: ObservableObject {
     }
 
     func apply(_ event: PiRPCEvent, in id: String) {
+        // Nothing that comes in after Stop changes the conversation. What was changed on the Mac is still written down, and
+        // words Pi took a moment before are the person's.
+        if stopRequested {
+            if case .notice(let text, "pippa-change") = event { recordChange(text, in: id) }
+            if case .userMessage(let text) = event { restoreDraft(text, to: id) }
+            return
+        }
         defer { if replaced != nil { keepEdit(in: id) } }
         evidence.observe(event)
         // The model is at work again: Pi's next try has started (it reports the try's end only after its whole answer).
@@ -1156,14 +1179,18 @@ final class ChatModel: ObservableObject {
         case .notice(let text, let kind) where kind == "error" || kind == "warning":
             updateLast(in: id) { $0.error = text }
         case .notice(let text, "pippa-change"):
-            // Under the running answer's own turn id (set when it began), never whichever turn is active now.
-            PippaMCPService.recordFileChanges(text, run: conversations.first(where: { $0.id == id })?.messages.last?.run?.run)
+            recordChange(text, in: id)
         case .notice(let text, "pippa-memory"):
             let report = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any]
             if let facts = report?["facts"] as? [String] { updateLast(in: id) { $0.facts = facts } }
         default:
             break
         }
+    }
+
+    /// Under the running answer's own turn id (set when it began), never whichever turn is active now.
+    private func recordChange(_ text: String, in id: String) {
+        PippaMCPService.recordFileChanges(text, run: conversations.first(where: { $0.id == id })?.messages.last?.run?.run)
     }
 
     /// Pi took the person's follow-up (`steer`) after its last step: the reply so far ends there, the follow-up shows as
@@ -1293,7 +1320,7 @@ final class ChatModel: ObservableObject {
         } else {
             messageIndex = conversations[index].messages.lastIndex(where: { $0.role == .assistant })
         }
-        guard let target = messageIndex ?? conversations[index].messages.lastIndex(where: { $0.role == .assistant }) else { return }
+        guard let target = messageIndex else { return }
         var list = conversations[index].messages[target].answeredQuestions ?? []
         list.append(answered)
         conversations[index].messages[target].answeredQuestions = list
@@ -1304,6 +1331,6 @@ final class ChatModel: ObservableObject {
     /// Hands a copy to the background writer; files are written in the order they were saved.
     func save(_ id: String) {
         guard !showsSample, !draftRows.contains(id), let conversation = conversations.first(where: { $0.id == id }) else { return }
-        store.save(replaced.map { $0.conversation == id ? $0.undone(conversation) : conversation } ?? conversation)
+        store.save(replaced.map { $0.old.id == id ? $0.undone(conversation) : conversation } ?? conversation)
     }
 }

@@ -41,18 +41,40 @@ func runNextStepChecks() async {
         var expects: [NextStep.Kind]
     }
     let examples: [Example] = [
-        // A deadline of the person's own that she read: the day stands right behind the words for it.
-        .init(name: "a payment deadline", text: "Die Nachzahlung von 184,37 € ist bis zum 15. November 2026 zu überweisen.", dates: ["15. November 2026"], expects: [.reminder]),
+        // Only a sentence that itself says the person must do it, by one day that she read.
+        .init(name: "a payment deadline", text: "Die Nachzahlung von 184,37 € ist bis zum 15. November 2026 zu überweisen.", dates: ["15. November 2026"], expects: []),
         .init(name: "what the person has to do", text: "Du musst den Betrag bis spätestens 15. November 2026 überweisen.", dates: ["15. November 2026"], expects: [.reminder]),
         .init(name: "an amount with a comma on the way", text: "Du musst die Nachzahlung von **1.184,37 €** bis zum 15. November 2026 überweisen.", dates: ["15. November 2026"], expects: [.reminder]),
         .init(name: "a new part of the sentence on the way", text: "Du musst nur unterschreiben, die Versicherung zahlt bis zum 15. November 2026.", dates: ["15. November 2026"], expects: []),
-        .init(name: "a deadline by its word", text: "**Frist:** 30.11.2026 für den Einspruch.", dates: ["30.11.2026"], expects: [.reminder]),
-        .init(name: "a deadline in a table", text: "| Was | Wann |\n|---|---|\n| Zahlungsfrist | 20.11.2026 |", dates: ["20.11.2026"], expects: [.reminder]),
-        .init(name: "payable by", text: "Der Betrag ist zahlbar bis zum 20. November 2026.", dates: ["20. November 2026"], expects: [.reminder]),
+        .init(name: "a deadline by its word", text: "**Frist:** 30.11.2026 für den Einspruch.", dates: ["30.11.2026"], expects: []),
+        .init(name: "a deadline in a table", text: "| Was | Wann |\n|---|---|\n| Zahlungsfrist | 20.11.2026 |", dates: ["20.11.2026"], expects: []),
+        .init(name: "payable by", text: "Der Betrag ist zahlbar bis zum 20. November 2026.", dates: ["20. November 2026"], expects: []),
         .init(name: "a deadline in English", question: "What does the letter say?", text: "You have to submit the form by November 20, 2026. The office is on the second floor.", dates: ["November 20, 2026"], expects: [.reminder]),
-        .init(name: "due by", question: "What does the bill say?", text: "The bill of €184.37 is due by November 20, 2026.", dates: ["November 20, 2026"], expects: [.reminder]),
-        .init(name: "the word deadline", question: "What does the call say?", text: "Deadline: November 20, 2026, for all applications.", dates: ["November 20, 2026"], expects: [.reminder]),
-        .init(name: "the nearer of two deadlines", text: "Du musst den Widerspruch bis zum 30. November 2026 abschicken, und die Rechnung ist zahlbar bis zum 12. November 2026.", dates: ["30. November 2026", "12. November 2026"], expects: [.reminder]),
+        .init(name: "due by", question: "What does the bill say?", text: "The bill of €184.37 is due by November 20, 2026.", dates: ["November 20, 2026"], expects: []),
+        .init(name: "the word deadline", question: "What does the call say?", text: "Deadline: November 20, 2026, for all applications.", dates: ["November 20, 2026"], expects: []),
+        .init(name: "the nearer of two deadlines", text: "Du musst den Widerspruch bis zum 30. November 2026 abschicken. Die Rechnung musst du bis zum 12. November 2026 bezahlen.", dates: ["30. November 2026", "12. November 2026"], expects: [.reminder]),
+        .init(name: "the day first", text: "Bis zum 15. November 2026 musst du die Unterlagen einreichen.", dates: ["15. November 2026"], expects: [.reminder]),
+        .init(name: "at the latest", text: "Spätestens am 15. November 2026 musst du kündigen.", dates: ["15. November 2026"], expects: [.reminder]),
+        .init(name: "what the person must do in English", question: "What does the letter say?", text: "You must pay the bill no later than November 20, 2026.", dates: ["November 20, 2026"], expects: [.reminder]),
+        .init(name: "what the person needs to do in English", question: "What does the letter say?", text: "By November 20, 2026 you need to send the form.", dates: ["November 20, 2026"], expects: [.reminder]),
+        .init(name: "two days in one sentence", text: "Du musst die Rechnung bis zum 15. November 2026 zahlen, spätestens aber am 20. November 2026.", dates: ["15. November 2026", "20. November 2026"], expects: []),
+        .init(name: "a second day without its year", text: "Du musst die Rechnung vom 3. Oktober bis zum 15. November 2026 zahlen.", dates: ["15. November 2026"], expects: []),
+        .init(name: "only if", text: "Falls du kündigst, musst du bis zum 15. November 2026 schreiben.", dates: ["15. November 2026"], expects: []),
+        .init(name: "a question back", text: "Musst du die Rechnung bis zum 15. November 2026 zahlen?", dates: ["15. November 2026"], expects: []),
+        .init(name: "somebody's words", text: "Anna schreibt: „Du musst die Rechnung bis zum 15. November 2026 zahlen.“", dates: ["15. November 2026"], expects: []),
+        .init(name: "the landlord has to pay", text: "Der Vermieter muss die Kaution auszahlen, zahlbar bis zum 15. November 2026.", dates: ["15. November 2026"], expects: []),
+        .init(name: "somebody else in the same sentence", text: "Du musst Anna schreiben, dass sie bis zum 15. November 2026 zahlt.", dates: ["15. November 2026"], expects: []),
+        .init(name: "paid already", text: "Die Rechnung, zahlbar bis zum 15. November 2026, hast du schon überwiesen.", dates: ["15. November 2026"], expects: []),
+        .init(name: "paid on Monday", text: "Die Rechnung ist zahlbar bis zum 15. November 2026; du hast sie am Montag beglichen.", dates: ["15. November 2026"], expects: []),
+        .init(name: "a duty that is done", text: "Du musst die Rechnung bis zum 15. November 2026 zahlen – erledigt.", dates: ["15. November 2026"], expects: []),
+        .init(name: "a deadline of the landlord", text: "Für den Vermieter gilt: Die Frist endet am 15. November 2026.", dates: ["15. November 2026"], expects: []),
+        .init(name: "Anna's deadline", text: "Annas Einspruchsfrist endet am 15. November 2026.", dates: ["15. November 2026"], expects: []),
+        .init(name: "the neighbour's deadline", text: "Dein Nachbar muss zahlen: Die Zahlungsfrist endet am 15. November 2026.", dates: ["15. November 2026"], expects: []),
+        .init(name: "the insurer's deadline", text: "Die Antwortfrist der Versicherung: 15. November 2026", dates: ["15. November 2026"], expects: []),
+        .init(name: "money for the person", text: "Die Versicherung schuldet dir 200 €, zahlbar bis zum 15. November 2026.", dates: ["15. November 2026"], expects: []),
+        .init(name: "money for the person in English", question: "What does the letter say?", text: "The insurer owes you €200, payable by November 20, 2026.", dates: ["November 20, 2026"], expects: []),
+        .init(name: "a bill the person sent", question: "What does the letter say?", text: "The invoice you sent to Anna is due by November 20, 2026.", dates: ["November 20, 2026"], expects: []),
+        .init(name: "a bill the person has settled", question: "What does the letter say?", text: "You have settled the bill that is due by November 20, 2026.", dates: ["November 20, 2026"], expects: []),
         .init(name: "a deadline she worked out herself", text: "Vier Wochen nach Zugang heißt: Du musst bis zum 29. November 2026 zahlen.", expects: []),
         .init(name: "one read, one worked out", text: "Der Brief nennt keine Zahl. Du musst bis zum 29. November 2026 zahlen. Der Termin zur Ablesung ist am 5. November 2026.", dates: ["5. November 2026"], expects: []),
         .init(name: "a date that is no deadline", text: "Der Brief ist vom 1. Oktober 2026, die Ablesung ist am 12. November 2026.", dates: ["1. Oktober 2026", "12. November 2026"], expects: []),
@@ -74,8 +96,8 @@ func runNextStepChecks() async {
         .init(name: "a deadline the person has set", text: "Du hast dem Vermieter eine Frist bis zum 15. November 2026 gesetzt.", dates: ["15. November 2026"], expects: []),
         .init(name: "only waiting", text: "Du musst bis zum 15. November 2026 warten.", dates: ["15. November 2026"], expects: []),
         .init(name: "please, but nothing to do by then", text: "Bitte beachte die Öffnungszeiten bis zum 15. November 2026.", dates: ["15. November 2026"], expects: []),
-        .init(name: "what the letter asks for", text: "Im Brief steht: Bitte überweisen Sie den Betrag bis zum 15. November 2026.", dates: ["15. November 2026"], expects: [.reminder]),
-        .init(name: "when the deadline ends", text: "Die Einspruchsfrist endet am 15. November 2026.", dates: ["15. November 2026"], expects: [.reminder]),
+        .init(name: "what the letter asks for", text: "Im Brief steht: Bitte überweisen Sie den Betrag bis zum 15. November 2026.", dates: ["15. November 2026"], expects: []),
+        .init(name: "when the deadline ends", text: "Die Einspruchsfrist endet am 15. November 2026.", dates: ["15. November 2026"], expects: []),
         .init(name: "a deadline word elsewhere in the sentence", text: "Die Rechnung mit der kurzen Frist kam am 15. November 2026 noch einmal per Post.", dates: ["15. November 2026"], expects: []),
         .init(name: "a day named before its deadline word", text: "Am 15. November 2026 ist die Rechnung fällig, vielleicht auch später.", dates: ["15. November 2026"], expects: []),
         .init(name: "a deadline she has already put into Reminders", text: "Du musst die Rechnung bis zum 15. November 2026 zahlen. Ich erinnere dich daran.", receipts: [receipt("reminderAdd")], dates: ["15. November 2026"], expects: []),
@@ -127,15 +149,29 @@ func runNextStepChecks() async {
         func made(_ action: String, _ name: String) -> [PippaMCPWriteReceipt] { [PippaMCPWriteReceipt(action: action, outcome: "done", name: name)] }
         return offers() && !offers(made("reminderAdd", "Rechnung (fällig So., 15. Nov.)")) && !offers(made("calendarAdd", "Sun 15 Nov, 09:00 – Bill"))
             && !offers(made("reminderAdd", "Rechnung")) && !offers(made("reminderAdd", "Markus 3 anrufen")) && !offers(made("reminderAdd", "Brief vom 3. Mai"))
+            && !offers(made("reminderAdd", "Rechnung bis 15. November 2026 überweisen (Bescheid vom 3. Oktober)"))
             && offers(made("reminderAdd", "Zahnarzt (fällig Di., 10. Nov.)")) && offers(made("calendarAdd", "Di., 10. Nov., 09:00 – Zahnarzt")) && offers(made("mailDraft", "„Rechnung“"))
     }
 
-    check("Next steps: the reminder has the nearest deadline and its sentence, in the conversation's language, and is not sent") {
+    check("Next steps: the reminder has the nearest deadline, in the conversation's language; its sentence goes along as a passage") {
         func named(_ name: String) -> NextStep? { examples.first { $0.name == name }.flatMap { steps($0).first } }
         let german = named("the nearer of two deadlines"), english = named("a deadline in English")
-        guard case .fill(let de)? = german?.action, case .fill(let en)? = english?.action else { return false }
-        if !de.contains("12. November 2026") || !en.contains("November 20, 2026") { print("  \(de) | \(en)") }
-        return de.hasPrefix("Erinnere mich am 12. November 2026: ") && de.contains("die Rechnung ist zahlbar bis") && en.hasPrefix("Remind me on November 20, 2026: ") && !en.contains("second floor")
+        return german?.action == .fill("Erinnere mich am 12. November 2026 daran.") && german?.along == QuestionContext(quotes: ["Die Rechnung musst du bis zum 12. November 2026 bezahlen."])
+            && english?.action == .fill("Remind me of this on November 20, 2026.") && english?.along == QuestionContext(quotes: ["You have to submit the form by November 20, 2026."])
+    }
+
+    check("Next steps: the words of a step are Pippa's own with at most a day; the mail goes along as a chip that opens just this one") {
+        let own = ["Erinnere mich am # daran.", "Remind me of this on #.", "Entwirf eine Antwort auf diese Mail.", "Zeig mir diese Tabelle als Diagramm."]
+        let words = examples.flatMap(steps).compactMap { step in
+            switch step.action {
+            case .send(let text), .fill(let text): text.replacingOccurrences(of: #"\d+\. \p{L}+ \d{4}|\p{L}+ \d+, \d{4}"#, with: "#", options: .regularExpression)
+            default: nil
+            }
+        }
+        let mail = examples.first { $0.name == "mails without an answer" }.flatMap { steps($0).first }?.along.mentions.first
+        let strangers = Set(words).subtracting(own)
+        if !strangers.isEmpty || mail == nil { print("  \(strangers) \(words.count) \(String(describing: mail))") }
+        return strangers.isEmpty && Set(words).count == own.count && mail?.title == "Übergabe" && mail?.detail == "Anna Beispiel" && mail?.open["message_id"]?.contains("1@example.org") == true
     }
 
     check("Next steps: only a step that reads is sent at once") {
@@ -154,8 +190,8 @@ func runNextStepChecks() async {
 
     check("Next steps: two short questions about the answer pass, cleaned up; one that asks goes out, one that wants something done waits in the composer") {
         let steps = proposals(["1. Warum sind die Heizkosten gestiegen?", "- „Kannst du die Einwände gegen die Abrechnung schreiben?“", "Wie kann ich Einwände gegen die Nachzahlung einlegen?"])
-        return steps == [NextStep(kind: .question, title: "Warum sind die Heizkosten gestiegen?", action: .send("Warum sind die Heizkosten gestiegen?")),
-                         NextStep(kind: .question, title: "Kannst du die Einwände gegen die Abrechnung schreiben?", action: .fill("Kannst du die Einwände gegen die Abrechnung schreiben?"))]
+        return steps == [NextStep(kind: .question, title: "Warum sind die Heizkosten gestiegen?", action: .send("Beantworte mir diese Frage."), along: QuestionContext(quotes: ["Warum sind die Heizkosten gestiegen?"])),
+                         NextStep(kind: .question, title: "Kannst du die Einwände gegen die Abrechnung schreiben?", action: .fill("Beantworte mir diese Frage."), along: QuestionContext(quotes: ["Kannst du die Einwände gegen die Abrechnung schreiben?"]))]
     }
 
     check("Next steps: proposals in another language, too long, made up, asked already, or put to the person are dropped") {

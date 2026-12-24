@@ -50,31 +50,37 @@ extension ChatModel {
 
     // MARK: What Pi does not know yet
 
-    /// `before`: the question an edit replaces. What stood below it is no answer Pi will know.
-    func changesForPi(in id: String, before question: UUID? = nil) -> [String] {
-        (conversations.first { $0.id == id }?.messages ?? []).prefix { $0.id != question }.flatMap { message in message.known.map { AnswerChanges(from: $0, to: message.text).notes } ?? [] }
+    /// What a question tells Pi beside its words: what the person undid, and the answers they changed. It stays with the
+    /// question that told it (`ChatMessage.told`): when that one goes, Pi forgets it too, and it is news again.
+    struct News: Codable, Equatable {
+        struct Answer: Codable, Equatable { var id: UUID, knew: String, says: String }
+        var undone: [String] = [], answers: [Answer] = []
+        var isEmpty: Bool { undone.isEmpty && answers.isEmpty }
+        var notes: [String] { answers.flatMap { AnswerChanges(from: $0.knew, to: $0.says).notes } }
     }
 
-    /// What a question tells Pi beside its words: how many of the undone things, and the answers as they were then.
-    struct News {
-        var undone: Int
-        var texts: [UUID: String]
+    /// `question`: one that is replaced, with all below it.
+    func news(in id: String, before question: UUID? = nil) -> News {
+        let messages = conversations.first { $0.id == id }?.messages ?? [], stay = messages.prefix { $0.id != question }
+        return news(stay, without: messages[stay.count...], in: id)
     }
 
-    func news(in id: String) -> News {
-        let changed = conversations.first { $0.id == id }?.messages.filter { $0.known != nil } ?? []
-        return News(undone: undoneNotes[id]?.count ?? 0, texts: Dictionary(uniqueKeysWithValues: changed.map { ($0.id, $0.text) }))
+    func news(_ stay: ArraySlice<ChatMessage>, without gone: ArraySlice<ChatMessage>, in id: String) -> News {
+        let told = gone.compactMap(\.told)
+        return News(undone: told.flatMap(\.undone) + (undoneNotes[id] ?? []), answers: stay.compactMap { message in
+            // What Pi knew before the first of them said it.
+            let knew = told.flatMap(\.answers).first { $0.id == message.id }?.knew ?? message.known
+            return knew.flatMap { $0 == message.text ? nil : .init(id: message.id, knew: $0, says: message.text) }
+        })
     }
 
     /// Pi has answered, so it knows. What the person changed since then it does not know yet.
-    func told(_ news: News, in id: String) {
-        let later = Array((undoneNotes[id] ?? []).dropFirst(news.undone))
+    func told(_ news: News, by question: UUID, in id: String) {
+        guard !news.isEmpty else { return }
+        let later = Array((undoneNotes[id] ?? []).dropFirst(news.undone.count))
         undoneNotes[id] = later.isEmpty ? nil : later
-        guard let index = conversations.firstIndex(where: { $0.id == id }) else { return }
-        for message in conversations[index].messages.indices {
-            guard let text = news.texts[conversations[index].messages[message].id] else { continue }
-            conversations[index].messages[message].known = text == conversations[index].messages[message].text ? nil : text
-        }
+        for answer in news.answers { update(answer.id, in: id) { $0.known = answer.says == $0.text ? nil : answer.says } }
+        update(question, in: id) { $0.told = news }
     }
 
     // MARK: Ask Again

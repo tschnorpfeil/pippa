@@ -398,16 +398,21 @@ builds running, the same build measured two to three times as much.
 
 `AnswerNextSteps` turns cards, receipts and checked dates into at most three steps; `FollowUpQuestions` checks what
 Apple's on-device model proposes on top. Neither adds a word to Pi's prompt. A step that changes something goes into the
-message field, never out by itself. A reminder needs a future day that Pippa read, right behind words for the person's own
-deadline (`AnswerNextSteps.deadlines`), and none for that day in the conversation; in doubt there is none. Steps are judged
-again at the click (`ChatModel.stillOffers`), by the AI chosen then: one without Mac access gets nothing made from an
-answer it does not have. A selected passage goes along as a chip, like every quote.
+message field, never out by itself. Its words are Pippa's own with at most a day in them; the sentence, the question or the
+mail goes along as a chip, so an online AI without Mac access gets it only through the review, also at a later Send. A
+reminder needs a sentence that itself says the person must do it ("du musst", "you have to"; `AnswerNextSteps.duty`) by one
+future day that Pippa read, and none for that day made in the conversation, also in a turn that was replaced since
+(`Conversation.madeBefore`); in doubt there is none. Steps are judged again at the click (`ChatModel.stillOffers`), by the
+AI chosen then.
 
-Editing a question takes the old one and all below it out of the window, not off the disk. Until the new answer has a word
+There is one way to replace a turn (`ChatModel+Edit.swift`): editing a question, and Ask Again, which is an edit with the
+same words. It takes the old question and all below it out of the window, not off the disk. Until the new answer has a word
 or a step, `save` writes the conversation with the old turn, and Pi's sessions that know the old question wait in
-`deleted-conversations/<new question>/edited`, with what stood before it in their place (`ConversationStore.holdSessions`).
-Then the new conversation is saved and the folder goes. When nothing comes, or Pippa ends before, the old turn is back:
-at the next launch the conversation on disk says which of the two it was.
+`deleted-conversations/<old question>/edited`, with what stood before it in their place (`ConversationStore.holdSessions`).
+Then the new conversation is saved and the folder goes. When nothing comes, the person presses Stop or Pippa ends before,
+the old turn is back. At the next launch the folder counts only while the conversation on disk still shows the old question
+and nothing asked since; otherwise it goes to the Trash. Ticks, corrections and Undo that a replaced question had told Pi
+(`ChatMessage.told`) are told again with the next one. After Stop, nothing that still comes in changes the conversation.
 
 ### Sample windows
 

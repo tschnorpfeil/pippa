@@ -58,23 +58,27 @@ final class ConversationStore: Sendable {
 
     // MARK: An edited question
 
-    /// Pi is to forget the question asked at `asked` and all that followed: its sessions that know it wait beside deleted
-    /// ones (`batch`: the new question), and what stood before it takes their place. No Pi may hold them. `false`: that
-    /// could not be done, and every file is as it was.
-    func holdSessions(of id: String, before asked: Date, text: String, as batch: UUID) async -> Bool {
+    /// Pi is to forget `question`, asked at `asked`, and all that followed: its sessions that know it wait beside deleted
+    /// ones, under its name, and what stood before it takes their place. No Pi may hold them. `shownBefore`: how many
+    /// questions above it have the same words. `false`: that could not be done, and every file is as it was.
+    func holdSessions(of id: String, before question: UUID, asked: Date, text: String, shownBefore: Int) async -> Bool {
         await onQueue { [self] in
+            // Left from a time they could not be moved back.
+            let place = edited(question)
+            if FileManager.default.fileExists(atPath: place.path) { settleEdited(question) }
+            guard !FileManager.default.fileExists(atPath: place.path) else { return false }
             let all = PiSessionFiles.sessions(of: PippaPiLaunch.piSessionID(id), in: sessions)
             var beginnings: [URL: Data] = [:], known: Set<String> = []
             for file in all {
                 // One that cannot be read may know the question.
                 guard let data = try? Data(contentsOf: file.url) else { return false }
-                let beginning = PiSessionFiles.beginning(of: data, before: asked, text: text)
+                let beginning = PiSessionFiles.beginning(of: data, before: asked, text: text, shownBefore: shownBefore)
                 if beginning != nil { known.insert(file.id) }
                 beginnings[file.url] = beginning ?? data
             }
             // Every file of such a session, so that what Pi adds to it can be told from what was there. The folder gets its
             // name once all are in it: before that, nothing has changed.
-            let files = all.filter { known.contains($0.id) }, place = edited(batch), part = place.appendingPathExtension("part")
+            let files = all.filter { known.contains($0.id) }, part = place.appendingPathExtension("part")
             guard !files.isEmpty else { return true }
             do {
                 try FileManager.default.createDirectory(at: part, withIntermediateDirectories: true)
@@ -91,52 +95,56 @@ final class ConversationStore: Sendable {
                 }
             } catch {
                 UserMessage.record(error, context: "frage-ersetzen")
-                returnEdited(from: place)
+                returnEdited(question)
                 return false
             }
             return true
         }
     }
 
-    /// Nothing came of the new question: its old sessions are back, and what Pi wrote into them since is gone.
-    func bringBackEdited(_ batch: UUID) async { await onQueue { [self] in returnEdited(from: edited(batch)) } }
+    /// Nothing came of the new question: the old sessions are back, and what Pi wrote into them since is gone.
+    func bringBackSessions(before question: UUID) async { await onQueue { [self] in returnEdited(question) } }
 
-    /// The new answer has begun: the conversation is saved with it, and only then the old sessions go. In that order one
-    /// or the other is whole whenever Pippa ends.
-    func save(_ conversation: Conversation, lettingGo batch: UUID) {
+    /// The new answer has begun: the conversation is saved with it, and only then the sessions with the old question go. In
+    /// that order one or the other is whole whenever Pippa ends.
+    func save(_ conversation: Conversation, lettingGo question: UUID) {
         queue.async { [self] in
-            if write(conversation) { try? FileManager.default.removeItem(at: edited(batch).deletingLastPathComponent()) }
+            if write(conversation) { try? FileManager.default.removeItem(at: edited(question).deletingLastPathComponent()) }
         }
     }
 
-    private func edited(_ batch: UUID) -> URL {
-        held.appendingPathComponent(batch.uuidString, isDirectory: true).appendingPathComponent("edited", isDirectory: true)
+    private func edited(_ question: UUID) -> URL {
+        held.appendingPathComponent(question.uuidString, isDirectory: true).appendingPathComponent("edited", isDirectory: true)
     }
 
-    /// On the queue.
-    private func returnEdited(from place: URL) {
-        let files = Self.files(in: place), ids = Set(files.compactMap(PiSessionFiles.id))
-        PiSessionFiles.trash(ids: Array(ids), in: sessions) { try FileManager.default.removeItem(at: $0) }
+    /// On the queue. `gone`: takes what Pi wrote since; what only repeats the beginning of an old session is not kept.
+    private func returnEdited(_ question: UUID, gone: (URL) throws -> Void = { try FileManager.default.removeItem(at: $0) }) {
+        let place = edited(question), files = Self.files(in: place), old = files.compactMap { try? Data(contentsOf: $0) }
+        PiSessionFiles.trash(ids: files.compactMap(PiSessionFiles.id), in: sessions) { url in
+            let data = try Data(contentsOf: url)
+            if old.contains(where: { $0.starts(with: data) }) { try FileManager.default.removeItem(at: url) } else { try gone(url) }
+        }
         for file in files { move(file, into: sessions) }
         if Self.files(in: place).isEmpty { try? FileManager.default.removeItem(at: place.deletingLastPathComponent()) }
     }
 
-    /// At launch, on the queue. Pippa ended while an edited question waited for its answer: the conversation on disk says
-    /// whether it had begun. A folder without its name yet was given up before anything changed.
-    private func settleEdited(_ batch: UUID) {
-        let place = edited(batch), whole = place.deletingLastPathComponent(), ids = Self.files(in: place).compactMap(PiSessionFiles.id)
-        guard !ids.isEmpty else { try? FileManager.default.removeItem(at: whole); return }
+    /// At launch, on the queue. Sessions from before a replaced question are right only while the conversation on disk still
+    /// shows that question and nothing asked since: Pippa ended before the new answer began. Otherwise the conversation has
+    /// moved on without them, whatever kept them here, and they go to the Trash. A folder without its name yet was given up
+    /// before anything changed.
+    private func settleEdited(_ question: UUID) {
+        let place = edited(question), ids = Self.files(in: place).compactMap(PiSessionFiles.id)
         let conversation = Self.files(in: folder).first { file in
             let id = PippaPiLaunch.piSessionID(file.deletingPathExtension().lastPathComponent)
             return file.pathExtension == "json" && ids.contains { $0 == id || $0.hasPrefix(id + "_") }
         }
-        guard let conversation else {
-            for file in Self.files(in: place) { try? toTrash(file) }
-            if Self.files(in: place).isEmpty { try? FileManager.default.removeItem(at: whole) }
-            return
+        if let conversation {
+            guard let saved = try? JSONDecoder().decode(Conversation.self, from: Data(contentsOf: conversation)) else { return }
+            let made = (try? place.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? .distantPast
+            if saved.messages.contains(where: { $0.id == question }), !saved.messages.contains(where: { $0.asked.map { $0 > made } ?? false }) { return returnEdited(question, gone: toTrash) }
         }
-        guard let saved = try? JSONDecoder().decode(Conversation.self, from: Data(contentsOf: conversation)) else { return }
-        if saved.messages.contains(where: { $0.id == batch }) { try? FileManager.default.removeItem(at: whole) } else { returnEdited(from: place) }
+        for file in Self.files(in: place) { try? toTrash(file) }
+        if Self.files(in: place).isEmpty { try? FileManager.default.removeItem(at: place.deletingLastPathComponent()) }
     }
 
     // MARK: Deleting

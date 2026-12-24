@@ -658,18 +658,19 @@ final class Island: ObservableObject {
         send()
     }
 
-    /// A next step under the answer, as in the window: what reads goes out, what changes something waits in the field.
+    /// A next step under the answer, as in the window. What waits for a Send waits there: the island shows no chips.
     func take(_ step: NextStep) {
         let chat = ChatModel.shared
-        guard chat.stillOffers(step) else { return }
+        guard SetupModel.shared.canAnswer || step.kind == .openFile else { return }
         switch step.action {
-        case .send(let text): sendQuickPrompt(text)
-        case .fill(let text):
-            chat.suggest(text)
-            wantsFocus = true
-            focusToken += 1
-        case .open(let path): NSWorkspace.shared.open(URL(fileURLWithPath: path))
-        case .attach(let path): askAboutFile(URL(fileURLWithPath: path))
+        case .attach(let path):
+            if chat.stillOffers(step) { askAboutFile(URL(fileURLWithPath: path)) }
+        case .fill:
+            chat.take(step)
+            if chat.startForCheck == nil { openChat(in: chat.currentID) }
+        case .send, .open:
+            chat.take(step)
+            if chat.isAnswering { (startsFresh, continuing) = (false, chat.currentID) }
         }
     }
 
