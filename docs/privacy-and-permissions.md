@@ -15,8 +15,10 @@ is in German.
 - **She never sends anything without your click.** Before something leaves your Mac or cannot be taken back, a card
   shows exactly what happens, and nothing runs until you press its button. Mail, Calendar and Reminders may sync
   through your accounts, such as iCloud.
-- **Online only where needed.** Downloads, updates and web lookups use the internet, and she asks before searching the
-  web. The code is open source (MIT), so anyone can check.
+- **Online only where needed.** Downloads, updates, websites and web searches use the internet, and she asks before
+  searching the web. The code is open source (MIT), so anyone can check.
+- **The Vault covers websites only.** It keeps what Pippa fills in on websites away from the AI. Letters, mails and files
+  you give her are read as they are. See [The Vault](#the-vault).
 
 ## Where her AI runs
 
@@ -56,8 +58,8 @@ Reminders, Photos, the app in front or Pippa's command line, and it never gets y
 folder. What it receives:
 
 - **What you type**, as you typed it.
-- **What you checked and shared.** Attach files, or choose **+ → Selected Email in Mail**, **Calendar, Next 7 Days**
-  **Open Reminders**, or **Photo from Photos…**. Pippa reads them on your Mac and shows a review: which provider gets it, your message, and
+- **What you checked and shared.** Attach files, or choose **+ → Selected mail**, **Calendar, Next 7 Days**,
+  **Current Reminders**, or **Photo from Photos…**. Pippa reads them on your Mac and shows a review: which provider gets it, your message, and
   each part's text with where it came from. You can edit the text or leave a part out; only what the review shows goes
   out when you press **Send to [provider]**. A picture is never sent, only the text Pippa recognized in it.
   **Cancel** keeps your edits in that conversation while Pippa is open. Choose **Continue Checking…** to resume.
@@ -65,7 +67,8 @@ folder. What it receives:
   Each message you approve in the review starts a separate provider session. To ask about the same excerpt again,
   include it in a new review. Switching back to the Mac resumes the local history.
 - **Public web pages**, when web search is on for the online AI. The first search in a conversation asks you. Each answer
-  opens pages in a fresh browser session with an empty cookie store. To work with a signed-in page, use the AI on this Mac.
+  opens pages in a temporary browser with no cookies and no sign-ins, which you don't see. To work with a signed-in page,
+  use the AI on this Mac.
 
 **Choose per source.** In **Settings → AI → Choose per app**, set Mail, Documents, Calendar, Reminders and
 Photos each to **Ask before sharing** (the default) or **Only on this Mac**. A source on **Only on this Mac** is never
@@ -84,14 +87,15 @@ failed is never sent again on its own: **Try again** opens the review.
 **Mac access is optional.** Click the access status beside **+** or open **Settings → AI → Mac access**.
 Check the model and account before you confirm. This gives that model the same Mac tools as Pippa’s built-in AI,
 including Mail, Calendar, Reminders, Photos, files and the command line. The provider can receive what the tools
-read, your attachments, the app in front and any enabled personal notes without a review. **Choose per app**
+read, your attachments, the app in front and any enabled personal notes without a review. It also uses the same browser
+as the AI on this Mac, so it reads pages you are signed in to there, and it can ask to fill in Vault entries. **Choose per app**
 still controls excerpts you share manually with **+**. The usual [action confirmations](#actions-and-copies)
 and macOS permissions still apply.
 
 **If Mail is enabled in macOS but Pippa can't read it**, check the active model in **Settings → AI**.
 macOS lets Pippa use Mail. Pippa separately checks which model may use that permission. A custom Pi provider
 uses this check even when its address is `localhost`. Changing the model, account, key or endpoint can leave
-an earlier grant inactive. You can also share just one message with **+ → Selected Email in Mail** when allowed.
+an earlier grant inactive. You can also share just one message with **+ → Selected mail** when allowed.
 
 Conversations with Mac access keep their own provider session, so that history never reaches a limited session, another
 account or the AI on this Mac. Changes apply to the next question; an answer already running keeps its original access
@@ -105,7 +109,8 @@ until it finishes or you press Stop. Messages you approve in a review and single
 | Update checks | Once a day, from this repository's releases. Updates install when you quit or after a while without input. |
 | Web searches | The first search in a conversation shows you the exact search text and waits for your OK. Your OK covers later searches in that conversation; a new conversation asks again. |
 | Reading web pages | Pages from your own message or from that answer's search results are read without asking again. Any other address is asked for. Addresses on your Mac or your local network are never read. |
-| Pippa's browser | With the AI on this Mac, each conversation keeps its own browser tab in Pippa's panel (open the window, or from Pippa Island press **Open Pippa**, to watch along or sign in; inactive tabs release memory automatically while keeping their address). She asks before each new website and before every click, typed text or choice. A whole form is one question that lists every value she will type or choose and where the form goes. Following a plain link to another page of the website she is on, once you allowed that website in the same answer, doesn't ask again: it opens that address, the same as if she had opened it herself. Links with extra parameters in the address, links whose address says that they do something (such as signing out), links to other websites and buttons still ask. On the first card for a click you can choose **Allow clicks on this site for this answer**. It covers links, tabs, menus, further pages and refusing cookies on that one website. Everything else still asks. After such a click the page can't send forms or let its scripts load or send anything, also not later or after the answer, until you click, type or scroll in the page yourself, or it is left. The bar under the page says when a page wanted to load something. If nothing happens without that, Pippa tells you and asks for this one click. A page can still fetch pictures and pages by itself, as on any visit. On other cards you can choose **Allow on** the website **for This Answer**: Pippa then types, chooses, clicks and searches there without asking, and the page may load and send as on any visit. Sending a form, buying, booking, deleting, signing out, agreeing, other websites, new windows and files still ask every time. Pippa recognizes these by their words and structure, so choose this only for a website you trust. Both permissions end with the answer, when you press Stop or **Take Over** or use the page yourself, and when the page leaves the website. What you said no to stays stopped until you use the page yourself. If a page stops answering, Pippa says so and you decide whether to end it. You see each step in the page: a frame around the element and a line below it with **Take Over** and **Stop**. Click or type in the page yourself and Pippa waits until you choose **Continue**. A file from a page is saved only after you saw its name and said yes; after a no, the page can't ask again until you use it yourself or ask Pippa something new. It goes to Downloads with macOS's download mark, and Pippa never opens it. Sign-ins, passwords, codes and "I'm not a robot" checks are left to you; sign-in popups open inside the panel under the same address guards, and she never asks for your password. Cookies and sign-ins stay on your Mac. Addresses on your Mac or your local network are never opened. Online AI browsing uses a separate temporary view with no cookies and no popups. |
+| Pippa's browser | When she opens a website for you, or you open one there yourself. See [Pippa's browser](#pippas-browser). |
+| Dictation | The first time you dictate in a language, macOS may download the speech files from Apple. Your voice stays on your Mac. |
 | Provider setup | Browser sign-in, credential setup, and model catalog refresh when requested in Settings. No conversation contents. |
 | Online AI | Only while you have it switched on, or for one question you sent with **Ask [provider]…**: what you typed and what you checked and shared (see above). When it says "too many requests", Pippa waits 15, 30, 60 and 60 seconds, shows the countdown and continues. If it is still at its limit, the answer ends with **Continue**, which you can press after a minute. A used-up allowance is named as such. |
 | Commands that go online | Pippa's command-line helper asks before each command that goes online, such as downloading a file. A yes covers that one command. |
@@ -113,6 +118,42 @@ until it finishes or you press Stop. Messages you approve in a review and single
 | Mail, Calendar, Reminders, Photos | These are Apple's apps. They may sync through your accounts, such as iCloud or your mail server, as usual. |
 
 Apart from the cases above, your files and conversations stay on your Mac.
+
+## Pippa's browser
+
+With the AI on this Mac, or an online AI with **Mac access**, Pippa opens websites in a panel in her window. Each
+conversation keeps its own tab. Addresses on your Mac or your local network are never opened.
+
+**What is stored.** Cookies, sign-ins and other website data stay on your Mac, in macOS's web storage for Pippa. All
+conversations share them, so a sign-in is still there later, also after a restart. Pippa has no button to delete them
+yet: quit Pippa and remove the folders named under [Remove Pippa](#remove-pippa). Deleting a conversation closes its
+tab, not your sign-ins. A file from a page is saved to Downloads, with macOS's download mark, only after you saw its name
+and said yes (or saved it yourself). Pippa never opens it.
+
+**What the AI reads.** The pages she uses: their text, links, buttons and what stands in their fields, also pages you are
+signed in to. It never gets what stands in a password or code field. Complete numbers saved in the
+[Vault](#the-vault) are hidden from it. With an online AI, all of this goes to that provider.
+
+**Signing in is yours.** Sign-ins, passwords, codes and "I'm not a robot" checks are left to you. She never asks for your
+password.
+
+**When she asks.**
+
+- Before each new website, and before each click, typed text or choice. A whole form is one question that lists every
+  value and where the form goes.
+- A plain link to another page of a website you allowed in this answer opens without a new question. Links with extra
+  parameters, links that say they do something (such as signing out), other websites and buttons still ask.
+- **Allow clicks on this site for this answer** covers plain clicks on that one website: links, tabs, menus, further
+  pages and refusing cookies. After such a click the page can't send forms or let its scripts load or send anything until
+  you click, type or scroll in it yourself. Pictures and pages still load, as on any visit.
+- **Allow on** the website **for This Answer** also lets her type, choose, click and search there, and the page loads and
+  sends as usual. Sending a form, buying, booking, deleting, signing out, agreeing, other websites, new windows and files
+  still ask. She recognizes these by their words and structure, so choose it only for a website you trust.
+- Both permissions end with the answer, with **Stop** or **Take Over**, when you use the page yourself, and when the page
+  leaves the website.
+
+You see what she does: a frame around the element and a line below the page with **Take Over** and **Stop**. Click or type
+in the page yourself and she waits until you choose **Continue**.
 
 ## What macOS asks for
 
@@ -128,7 +169,8 @@ something was denied, a blocked action offers **Open System Settings** too.
 | Calendar | Reads appointments for the period you ask about. If you show your day, also today's and tomorrow's, for the start page and for the next event in Pippa Island, which stands there from ten minutes before it starts (**Settings → General → Next event in Pippa Island** switches that off). Adds events and deadlines when you ask. |
 | Reminders | Reads open and due reminders when you ask, and those due for the start page if you show your day there; adds reminders and deadlines from your letters when you ask. |
 | Photos | Shows the matching photos from your library. She doesn't change or upload anything. |
-| Automation (Mail and others) | Searches and reads your mail and lists your Mail folders, reads what's open in the app in front when you ask about it, saves unsent drafts, moves inbox mails into existing folders, and sends a draft after you press **Send** on its card. |
+| Automation (Mail and others) | Searches and reads your mail and lists your Mail folders, reads what's open in the app in front when you ask about it, searches and reads unlocked notes, reads your open Safari tabs, saves unsent drafts, moves inbox mails into existing folders, and sends a draft after you press **Send** on its card. |
+| Contacts | Looks up names, email addresses and phone numbers when you ask. |
 | Microphone | Only while you click the microphone button to dictate: Pippa transcribes your voice directly on this Mac (using Apple's on-device `SpeechAnalyzer`) into the editable input field. Nothing listens in the background and nothing is sent until you press **Send**. |
 | Accessibility | Two things, both only after you ask. When you ask about the app in front and it can't hand over its content any other way, Pippa reads the text its front window hands to Accessibility, which can include text scrolled out of view. And when you press Pippa's shortcut, she reads the text you have selected there (see below). She changes something only when you press **Replace** or its **Undo**, and only that one selection; she never clicks or types in another app, and skips password fields. Pippa explains this before macOS asks. |
 
@@ -206,7 +248,7 @@ given. Check results, especially for actions you didn't expect.
   1.0 she also takes the undoable steps your request implies. "Tidy my inbox" moves mails into your existing folders.
   "Prepare tomorrow" may add a reminder. This holds for the AI on this Mac and for an online AI with **Mac access**. An online AI without it keeps the limits above.
 - **She always asks first** before anything that cannot be undone or that leaves your Mac: sending a mail, a command
-  that goes online, the first web search in an answer, each new website, and each click and form in her browser unless you allowed them on that website for the answer. A command that changes files in your
+  that goes online, the first web search in a conversation, each new website, and each click and form in her browser unless you allowed them on that website for the answer. A command that changes files in your
   own folders asks too, because Pippa can only copy the files it names. She cannot delete files for good, pay, or
   create mail folders.
 - **Mail moves are checked.** Pippa moves mails only from the inbox into an existing folder of the same account, never
@@ -227,6 +269,25 @@ given. Check results, especially for actions you didn't expect.
   other locked PDFs; remove it in Settings → Vault. The text of the opened PDF is handled like any other
   document's, so with an online AI it can go to that service. A PDF Pippa makes from a locked one has no password.
 - **Your originals stay unchanged** when she makes a PDF from your photos or scans. The result is a new file.
+
+## Suggestions
+
+- **Under an answer** Pippa may offer up to three next steps. Some follow from what she read or did, such as a reminder
+  for a deadline or a reply to a mail. On Macs where Apple's on-device model is available, it may add questions; it runs
+  on your Mac. Nothing is sent or changed until you click a step, and a step that would change something only fills the
+  message field.
+- **In the message field** `@` lists people, appointments, reminders, mails and Safari tabs from this Mac, only from apps
+  macOS already lets Pippa read; choosing one that isn't allowed yet makes macOS ask. `/` lists what Pippa can do.
+- **On the start page** and for routines, see [The start page](#the-start-page).
+
+## Answers you save or share
+
+Tables, checklists, drafts, charts and drawings stay with their conversation on your Mac. A file is written only when you
+save or export one, to the place you choose; it holds what you see, private details included. **Share** puts the file in a
+temporary folder that Pippa empties before the next share and when she quits, and the app you pick gets it. Exporting a
+whole conversation (as PDF or Markdown) includes your questions, any selected text, file names and the links she read.
+Drawings and pages are shown without scripts and without internet access. A deleted conversation can be brought back for
+ten minutes; then it goes to the Trash.
 
 ## The Vault
 
@@ -312,6 +373,8 @@ Pippa fills them into a field of a website when you ask her to. The website then
 | Results, dropped mails and images, table copies | `~/Library/Caches/Pippa` |
 | Preferences | `~/Library/Preferences/io.github.tschnorpfeil.pippa.plist` |
 | Log | `~/Library/Logs/Pippa` |
+| Cookies, sign-ins and website data from her browser | `~/Library/WebKit/io.github.tschnorpfeil.pippa`, `~/Library/HTTPStorages/io.github.tschnorpfeil.pippa` and `io.github.tschnorpfeil.pippa.binarycookies` |
+| Vault entries, saved PDF passwords | Your macOS Keychain |
 | Codes of repeated questions, and their key | `~/Library/Application Support/Pippa/Proactivity/questions.json`; the key in your Keychain as `de.pippa.learned-questions` |
 | Pi, her assistant core, shared with Pi in Terminal | `~/.pi/agent` and `~/.local/share/pi-node` |
 
@@ -321,8 +384,10 @@ To open a hidden folder in Finder, choose **Go → Go to Folder…** (Shift-Comm
 
 1. Quit Pippa and move `Pippa.app` to the Trash.
 2. Remove `~/Library/Application Support/Pippa`, `~/Library/Preferences/io.github.tschnorpfeil.pippa.plist`,
-   `~/Library/Caches/Pippa`, `~/Library/Caches/io.github.tschnorpfeil.pippa` and `~/Library/Logs/Pippa`. From older versions, also remove
-   `~/Library/Containers/io.github.tschnorpfeil.pippa`.
+   `~/Library/Caches/Pippa`, `~/Library/Caches/io.github.tschnorpfeil.pippa`, `~/Library/Logs/Pippa`, and the browser data:
+   `~/Library/WebKit/io.github.tschnorpfeil.pippa`, `~/Library/HTTPStorages/io.github.tschnorpfeil.pippa` and
+   `~/Library/HTTPStorages/io.github.tschnorpfeil.pippa.binarycookies`. From older versions, also remove
+   `~/Library/Containers/io.github.tschnorpfeil.pippa`. Delete Vault entries and saved PDF passwords in **Settings → Vault** before you remove the app.
 3. Versions before the switch to oMLX may have put an AI file (`.gguf`) in `~/models`; remove it there as well.
 4. Pippa set up Pi in `~/.pi/agent` and `~/.local/share/pi-node`. If you don't use Pi in Terminal yourself, you can
    remove both. If you do, remove only `~/.pi/agent/extensions/pippa-local-server` and the `pippa-local` entry (and
