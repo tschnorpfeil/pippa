@@ -34,6 +34,17 @@ func runComputeAndBudgetChecks() async {
             && result(["op": "sum", "numbers": ["1,234.56", "-34.56", 100]]) == "1300"
             && result(["op": "sum", "numbers": Array(repeating: 0.01, count: 300)]) == "3"
     }
+    await checkAsync("compute: a list that a model wrote as text counts as the list, in the call as Pi passes it on") {
+        func sum(_ numbers: Any) async -> [String: Any] {
+            let body = try! JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                                                    "params": ["name": "compute", "arguments": ["op": "sum", "numbers": numbers]]])
+            let reply = await PippaMCPTools(host: .demo()).handle(body).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            return reply?["result"] as? [String: Any] ?? [:]
+        }
+        func holds(_ result: [String: Any], _ text: String) -> Bool { String(describing: result["content"] ?? "").contains(text) }
+        let written = await sum([#"["980.00", "64.20", "412.35"]"#]), broken = await sum([#"["980.00", "64.20""#])
+        return written["isError"] as? Bool == false && holds(written, "1456.55") && broken["isError"] as? Bool == true
+    }
     check("compute: subtract, multiply and divide go left to right") {
         result(["op": "subtract", "numbers": ["1.000,00", "184,37", "0,63"]]) == "815"
             && result(["op": "multiply", "numbers": ["19,99", 3]]) == "59.97"

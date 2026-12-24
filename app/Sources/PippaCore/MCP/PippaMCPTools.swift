@@ -124,22 +124,17 @@ public struct PippaMCPTools: Sendable {
                 return Self.toolResult(id: id, refused.text, isError: true)
             }
             // Refuse before dispatch. A permitted tool runs once and its result is encoded once.
-            let rawArguments = params["arguments"] as? [String: Any] ?? [:]
+            let rawArguments = Self.withLists(params["arguments"] as? [String: Any] ?? [:])
             if let egress = host.egress, let reason = egress.refusal(name, rawArguments) {
                 DiagnosticsLog.shared.event("mcp-online-refused", ["name": name, "reason": reason])
                 let outcome = egress.refused(name, reason: reason, arguments: rawArguments)
                 return Self.toolResult(id: id, outcome.text, isError: outcome.isError)
             }
-            let arguments: [String: Any]
-            if let raw = params["arguments"] {
-                guard let object = raw as? [String: Any] else {
-                    let outcome = invalid("arguments must be an object; omit it when there are no arguments.")
-                    return Self.toolResult(id: id, outcome.text, isError: true)
-                }
-                arguments = object
-            } else {
-                arguments = [:]
+            if let raw = params["arguments"], !(raw is [String: Any]) {
+                let outcome = invalid("arguments must be an object; omit it when there are no arguments.")
+                return Self.toolResult(id: id, outcome.text, isError: true)
             }
+            let arguments = rawArguments
             // The Vault fills in fields of web pages and nothing else.
             if name != PippaMCPBrowserTool.name, Vault.isMentioned(in: arguments) {
                 return Self.toolResult(id: id, invalid("Entries of the Vault only work as the text of a field in browse. Nothing was done.").text, isError: true)
@@ -305,6 +300,13 @@ public struct PippaMCPTools: Sendable {
             reply["result"] = value
         }
         return reply
+    }
+    /// A model at times writes a list as text, `"[1, 2]"`, and Pi makes a list with that one text of it. Read as the list it is.
+    static func withLists(_ arguments: [String: Any]) -> [String: Any] {
+        arguments.mapValues { value in
+            guard let list = value as? [Any], list.count == 1, let text = list[0] as? String, text.contains("[") else { return value }
+            return (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [Any] ?? value
+        }
     }
     static func error(id: Any, code: Int, message: String) -> [String: Any] {
         ["jsonrpc": "2.0", "id": id, "error": ["code": code, "message": message]]
