@@ -11,6 +11,7 @@ struct ChatView: View {
     @ObservedObject private var sidebar = SidebarModel.shared
     @ObservedObject private var dropFeedback = DropFeedback.chat
     @ObservedObject private var panel = SidePanelModel.shared
+    @ObservedObject private var approvals = Approvals.shared
     /// Hidden on a brand-new first run, so Setup feels spacious and calm, and while the open panel needs its room.
     private let columnVisibilityState: State<NavigationSplitViewVisibility>
     /// The list was hidden here, not by the person: it comes back by itself.
@@ -40,7 +41,12 @@ struct ChatView: View {
     private var showingForYou: Bool { forYouState.wrappedValue }
     private var isShowingTranscript: Bool { !showingForYou && (chat.current?.messages.isEmpty == false) }
     private var offeredTabs: [SidePanelTab] { panel.offered(conversation: chat.currentID, showsTranscript: isShowingTranscript) }
-    private var shownTab: SidePanelTab? { panel.shown(conversation: chat.currentID, showsTranscript: isShowingTranscript) }
+    private var openTab: SidePanelTab? { panel.shown(conversation: chat.currentID, showsTranscript: isShowingTranscript) }
+    /// Where the panel would cover the conversation, it steps aside for a question there until that is answered.
+    private var stepsAside: Bool {
+        openTab != nil && isShowingTranscript && !approvals.questions.isEmpty && PanelRoom.covers(window: windowWidth, list: listWidth)
+    }
+    private var shownTab: SidePanelTab? { stepsAside ? nil : openTab }
     private var windowWidth: CGFloat { windowWidthState.wrappedValue ?? PanelRoom.compactBelow }
     private var listWidth: CGFloat { max(PanelRoom.list, listWidthState.wrappedValue) }
     /// The conversation's title only: which AI answers lives quietly in the sidebar footer.
@@ -103,7 +109,7 @@ struct ChatView: View {
             windowWidthState.wrappedValue = width
             syncSidebar(animated: !first)
         }
-        .onChange(of: shownTab != nil) { _, _ in syncSidebar() }
+        .onChange(of: openTab != nil) { _, _ in syncSidebar() }
         .onChange(of: columnVisibilityState.wrappedValue) { _, visibility in sidebarChanged(visibility) }
         .sheet(isPresented: Binding(get: { chat.review != nil }, set: { if !$0 { chat.dismissReview() } })) {
             ShareReviewSheet(chat: chat)
@@ -163,6 +169,7 @@ struct ChatView: View {
             }
         }
         .animation(Theme.move, value: count)
+        .disabled(stepsAside)
         .help(T("Show or hide the panel", table: "App"))
         .accessibilityLabel(T("Show or hide the panel", table: "App"))
         .accessibilityValue(count > 0 ? T("%lld read or changed", table: "App", count) : "")
@@ -175,7 +182,7 @@ struct ChatView: View {
     private var isCovered: Bool { shownTab != nil && PanelRoom.covers(window: windowWidth, list: listWidth) }
 
     /// The panel took the list's room in a narrow window.
-    private var panelNeedsRoom: Bool { shownTab != nil && windowWidth < PanelRoom.compactBelow }
+    private var panelNeedsRoom: Bool { openTab != nil && windowWidth < PanelRoom.compactBelow }
 
     /// Hides the list on a first run and while the panel needs its room, and brings it back afterwards.
     private func syncSidebar(animated: Bool = true) {
