@@ -123,3 +123,12 @@
 "That didn’t work just now. Please try again, or restart Pippa if it keeps happening." = "Das hat gerade nicht geklappt. Versuch es bitte noch einmal – oder starte Pippa neu, wenn es öfter passiert.";
 "The online AI didn’t let Pippa sign in. Please check your connection in Settings → AI." = "Die Online-KI hat die Anmeldung abgelehnt. Prüf deine Verbindung unter Einstellungen → KI.";
 "The request was turned down. Please check your online AI in Settings → AI." = "Die Anfrage wurde abgelehnt. Prüf deine Online-KI unter Einstellungen → KI.";
+"Reminder for %@" = "Erinnerung für den %@";
+"Remind me on %@: %@" = "Erinnere mich am %@: %@";
+"Reply to %@" = "%@ antworten";
+" (“%@”)" = " („%@“)";
+"Draft a reply to the mail from %@%@." = "Entwirf eine Antwort auf die Mail von %@%@.";
+"Ask about %@" = "Zu %@ fragen";
+"Open %@" = "%@ öffnen";
+"Show as a chart" = "Als Diagramm zeigen";
+"Show me this table as a chart." = "Zeig mir diese Tabelle als Diagramm.";

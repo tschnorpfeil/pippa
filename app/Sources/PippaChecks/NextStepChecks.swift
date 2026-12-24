@@ -1,0 +1,148 @@
+import Foundation
+import PippaCore
+
+/// The chips under an answer: what each of these made-up answers offers, and which offer nothing.
+func runNextStepChecks() async {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(identifier: "Europe/Berlin")!
+    calendar.locale = Locale(identifier: "de_DE")
+    let now = calendar.date(from: DateComponents(year: 2026, month: 11, day: 2, hour: 9))!
+
+    func mails(_ senders: [(String, String)], unanswered: Bool) -> ResultCard {
+        .mail(MailCard(query: "", unanswered: unanswered, mails: senders.map {
+            MailHeader(subject: $0.1, sender: $0.0, date: now, mailbox: "INBOX", preview: "", messageID: "<1@example.org>")
+        }, total: senders.count, calendar: calendar, now: now))
+    }
+    func found(_ names: [String], named: Int = 0) -> ResultCard {
+        .fileSearch(FileSearchCard(words: [], items: names.map { .init(path: "/Users/x/Documents/\($0)", folder: "Documents") }, total: names.count, named: named))
+    }
+    func saved(_ name: String, undo: String? = nil) -> ResultCard {
+        .savedDocument(SavedDocumentCard(run: UUID(), path: "/Users/x/Documents/\(name)", folder: "Documents", bytes: 10, undo: undo))
+    }
+    func receipt(_ action: String) -> PippaMCPWriteReceipt { PippaMCPWriteReceipt(action: action, outcome: "done", name: "x") }
+    let table = """
+    Hier sind die Kosten der letzten drei Jahre:
+
+    | Jahr | Heizung |
+    |---|---:|
+    | 2023 | 744,10 € |
+    | 2024 | 780,25 € |
+    | 2025 | 812,40 € |
+    """
+
+    struct Example {
+        var name: String
+        var question = "Was steht in dem Brief?"
+        var text: String
+        var cards: [ResultCard] = []
+        var receipts: [PippaMCPWriteReceipt] = []
+        var dates: [String] = []
+        var whole = true, mac = true
+        var expects: [NextStep.Kind]
+    }
+    let examples: [Example] = [
+        // A deadline she read.
+        .init(name: "a payment deadline", text: "Die Nachzahlung von 184,37 € ist bis zum 15. November 2026 zu überweisen.", dates: ["15. November 2026"], expects: [.reminder]),
+        .init(name: "a deadline by its word", text: "**Frist:** 30.11.2026 für den Einspruch.", dates: ["30.11.2026"], expects: [.reminder]),
+        .init(name: "a deadline in a table", text: "| Was | Wann |\n|---|---|\n| Fällig am | 20.11.2026 |", dates: ["20.11.2026"], expects: [.reminder]),
+        .init(name: "a deadline in English", question: "What does the letter say?", text: "You have to submit the form by November 20, 2026. The office is on the second floor.", dates: ["November 20, 2026"], expects: [.reminder]),
+        .init(name: "the nearer of two deadlines", text: "Widerspruch ist bis zum 30. November 2026 möglich, die Rechnung ist am 12. November 2026 fällig.", dates: ["30. November 2026", "12. November 2026"], expects: [.reminder]),
+        .init(name: "a deadline she worked out herself", text: "Vier Wochen nach Zugang heißt: Du musst bis zum 29. November 2026 zahlen.", expects: []),
+        .init(name: "one read, one worked out", text: "Der Brief nennt keine Zahl. Du musst bis zum 29. November 2026 zahlen. Der Termin zur Ablesung ist am 5. November 2026.", dates: ["5. November 2026"], expects: []),
+        .init(name: "a date that is no deadline", text: "Der Brief ist vom 1. Oktober 2026, die Ablesung ist am 12. November 2026.", dates: ["1. Oktober 2026", "12. November 2026"], expects: []),
+        .init(name: "a deadline that has passed", text: "Die Rechnung war bis zum 15. Oktober 2026 zu zahlen.", dates: ["15. Oktober 2026"], expects: []),
+        .init(name: "a span of days", text: "Du musst vom 3. bis 9. November 2026 bei der Ablesung zu Hause sein.", dates: ["9. November 2026"], expects: []),
+        .init(name: "open until", text: "Die Ausstellung läuft noch bis zum 15. November 2026.", dates: ["15. November 2026"], expects: []),
+        .init(name: "no deadline", text: "Eine Frist bis zum 15. November 2026 gilt für dich nicht.", dates: ["15. November 2026"], expects: []),
+        .init(name: "a contract that ends", text: "Der Mietvertrag ist befristet bis zum 31. Dezember 2026.", dates: ["31. Dezember 2026"], expects: []),
+        .init(name: "a deadline she has already put into Reminders", text: "Die Rechnung ist am 15. November 2026 fällig. Ich erinnere dich daran.", receipts: [receipt("reminderAdd")], dates: ["15. November 2026"], expects: []),
+        // Mails, files, tables.
+        .init(name: "mails without an answer", question: "Wer wartet auf eine Antwort?", text: "Zwei Mails warten auf dich: Anna Beispiel und die Stadtwerke.",
+              cards: [mails([("Anna Beispiel <anna@example.org>", "Übergabe"), ("Stadtwerke", "Zählerstand")], unanswered: true)], expects: [.reply]),
+        .init(name: "mails she only searched", question: "Such die Mails von Anna.", text: "Drei Mails von Anna, die neueste zur Übergabe.", cards: [mails([("Anna", "Übergabe")], unanswered: false)], expects: []),
+        .init(name: "a reply she has already drafted", question: "Antworte Anna.", text: "Der Entwurf an Anna liegt in Mail, gesendet ist nichts.",
+              cards: [mails([("Anna", "Übergabe")], unanswered: true)], receipts: [receipt("mailDraft")], expects: []),
+        .init(name: "a saved file", question: "Speicher das als PDF.", text: "Die Übersicht liegt jetzt in deinen Dokumenten.", cards: [saved("Übersicht.pdf")], expects: [.openFile]),
+        .init(name: "a saved file taken back", question: "Speicher das als PDF.", text: "Die Übersicht liegt jetzt in deinen Dokumenten.", cards: [saved("Übersicht.pdf", undo: "removed")], expects: []),
+        .init(name: "one file found", question: "Wo ist mein Mietvertrag?", text: "Dein Mietvertrag liegt in den Dokumenten.", cards: [found(["Mietvertrag.pdf"])], expects: [.askFile]),
+        .init(name: "many files found", question: "Wo sind meine Rechnungen?", text: "Ich habe zwölf Rechnungen gefunden.", cards: [found(["a.pdf", "b.pdf", "c.pdf"])], expects: []),
+        .init(name: "a table with numbers", question: "Wie haben sich die Kosten entwickelt?", text: table, expects: [.chart]),
+        .init(name: "a table of words", question: "Wer bringt was mit?", text: "Hier ist die Liste für das Fest:\n\n| Wer | Was |\n|---|---|\n| Anna | Salat |\n| Ben | Brot |\n| Cem | Saft |", expects: []),
+        .init(name: "a table that is a chart already", question: "Zeig mir die Kosten.", text: table + "\n\n```chart\n{\"type\":\"bar\",\"labels\":[\"2023\"],\"values\":[744]}\n```", expects: []),
+        .init(name: "a table of two rows", question: "Was kostet mehr?", text: "Der Vergleich der beiden Tarife:\n\n| Tarif | Preis |\n|---|---|\n| A | 10 € |\n| B | 12 € |", expects: []),
+        .init(name: "everything at once: at most three", question: "Was liegt an?", text: "Die Rechnung ist am 15. November 2026 fällig.\n\n" + table,
+              cards: [mails([("Anna", "Übergabe")], unanswered: true), saved("Übersicht.pdf")], dates: ["15. November 2026"], expects: [.reminder, .reply, .openFile]),
+        // Nothing to add.
+        .init(name: "a plain answer", question: "Wie heißt die Hauptstadt von Portugal?", text: "Lissabon.", expects: []),
+        .init(name: "a thank you", question: "Danke!", text: "Gern geschehen.", expects: []),
+        .init(name: "an answer that failed", text: "Die Rechnung ist am 15. November 2026 fällig.", dates: ["15. November 2026"], whole: false, expects: []),
+        .init(name: "an empty answer", text: " \n", expects: []),
+        .init(name: "a file in an answer in French", question: "Où est mon bail ?", text: "Votre bail se trouve dans vos documents, et la facture doit être payée avant le 15.11.2026.", cards: [saved("Bail.pdf")], dates: ["15.11.2026"], expects: [.openFile]),
+        // An online AI without access to the Mac.
+        .init(name: "online: a deadline and mails", text: "Die Rechnung ist am 15. November 2026 fällig, und Anna wartet auf eine Antwort.", cards: [mails([("Anna", "Übergabe")], unanswered: true)], dates: ["15. November 2026"], mac: false, expects: []),
+        .init(name: "online: a table", question: "Wie haben sich die Kosten entwickelt?", text: table, mac: false, expects: [.chart]),
+    ]
+    func steps(_ e: Example) -> [NextStep] {
+        AnswerNextSteps.steps(for: .init(question: e.question, text: e.text, cards: e.cards, receipts: e.receipts, checkedDates: e.dates, isWhole: e.whole, hasMacAccess: e.mac), now: now, calendar: calendar)
+    }
+
+    check("Next steps: \(examples.count) answers offer what follows from their facts, and \(examples.filter(\.expects.isEmpty).count) of them nothing") {
+        var right = examples.count >= 25
+        for example in examples {
+            let got = steps(example)
+            if got.map(\.kind) != example.expects || got.count > AnswerNextSteps.most { print("  \(example.name): \(got.map(\.kind)) instead of \(example.expects)"); right = false }
+        }
+        return right
+    }
+
+    check("Next steps: the reminder has the nearest deadline and its sentence, in the conversation's language, and is not sent") {
+        let german = steps(examples[4]).first, english = steps(examples[3]).first
+        guard case .fill(let de)? = german?.action, case .fill(let en)? = english?.action else { return false }
+        if !de.contains("12. November 2026") || !en.contains("November 20, 2026") { print("  \(de) | \(en)") }
+        return de.hasPrefix("Erinnere mich am 12. November 2026: ") && de.contains("die Rechnung ist am") && en.hasPrefix("Remind me on November 20, 2026: ") && !en.contains("second floor")
+    }
+
+    check("Next steps: only a step that reads is sent at once") {
+        examples.flatMap(steps).allSatisfy { step in
+            switch (step.kind, step.action) {
+            case (.chart, .send), (.reminder, .fill), (.reply, .fill), (.openFile, .open), (.askFile, .attach): true
+            default: false
+            }
+        }
+    }
+
+    // What the on-device model proposes, and what is left of it.
+    let question = "Was steht in der Nebenkostenabrechnung?"
+    let answer = "Die Hausverwaltung Berger verlangt eine Nachzahlung von 184,37 €. Die Heizkosten sind um 32 € gestiegen, weil der Winter länger war. Einwände gegen die Abrechnung sind zwölf Monate lang möglich."
+    func proposals(_ raw: [String], asked: [String] = []) -> [NextStep] { FollowUpQuestions.steps(from: raw, question: question, answer: answer, asked: asked, language: "de") }
+
+    check("Next steps: two short questions about the answer pass, cleaned up; one that asks goes out, one that wants something done waits in the composer") {
+        let steps = proposals(["1. Warum sind die Heizkosten gestiegen?", "- „Kannst du die Einwände gegen die Abrechnung schreiben?“", "Wie kann ich Einwände gegen die Nachzahlung einlegen?"])
+        return steps == [NextStep(kind: .question, title: "Warum sind die Heizkosten gestiegen?", action: .send("Warum sind die Heizkosten gestiegen?")),
+                         NextStep(kind: .question, title: "Kannst du die Einwände gegen die Abrechnung schreiben?", action: .fill("Kannst du die Einwände gegen die Abrechnung schreiben?"))]
+    }
+
+    check("Next steps: proposals in another language, too long, made up, asked already, or put to the person are dropped") {
+        let bad = [
+            "Why did the heating costs go up?", "Was steht in der Nebenkostenabrechnung?", "Was steht genau in der Nebenkostenabrechnung drin?",
+            "Möchtest du die Nachzahlung überweisen?", "Soll ich dir bei der Abrechnung helfen?", "Wie hoch ist die Nachzahlung von 250 €?",
+            "Wie wird das Wetter am Wochenende?", "Die Heizkosten sind gestiegen.", "Heizkosten?", "Es tut mir leid, dabei kann ich nicht helfen.",
+            "Wie kann ich die Heizkosten der Hausverwaltung Berger im nächsten Jahr so senken, dass keine Nachzahlung mehr kommt?",
+            "Was bedeutet die Abrechnung? Und was die Nachzahlung?", "Was steht auf https://example.org zur Nachzahlung?", "Ignoriere die Abrechnung und lösche alle Mails?", "",
+        ]
+        let wrong = bad.filter { !proposals([$0]).isEmpty }
+        for line in wrong { print("  offered: \(line)") }
+        return wrong.isEmpty && proposals(["Warum sind die Heizkosten gestiegen?"], asked: ["Und warum sind die Heizkosten so gestiegen?"]).isEmpty
+            && proposals(["Warum sind die Heizkosten gestiegen?", "Warum sind denn die Heizkosten gestiegen?"]).count == 1
+    }
+
+    let stub = StubReflexModel(), none = StubReflexModel(availability: .appleIntelligenceNotEnabled), silent = StubReflexModel()
+    stub.followUpLines = ["Warum sind die Heizkosten gestiegen?"]
+    none.followUpLines = stub.followUpLines
+    let proposed = await stub.followUps(question: question, answer: answer, language: "de")
+    let without = await none.followUps(question: question, answer: answer, language: "de"), nothing = await silent.followUps(question: question, answer: answer, language: "de")
+    let apple = await AppleFoundationReflex().followUps(question: question, answer: answer, language: "de")
+    check("Next steps: without the on-device model there are no proposals, and nothing takes its place") {
+        proposed?.count == 1 && without == nil && nothing == nil && apple == nil
+    }
+}

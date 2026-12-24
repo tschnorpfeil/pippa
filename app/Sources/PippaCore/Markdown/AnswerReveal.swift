@@ -41,7 +41,7 @@ public struct AnswerReveal: Sendable {
             }
             let cut = MarkdownTail.cut(bytes, line: line, wanted: max(wanted, line), due: due, inCode: inCode)
             // Signs without a letter or digit among them are nothing a reader waits for.
-            let readable = bytes[min(cut.end, max(wanted, due))..<max(wanted, due)].contains { $0 >= 0x80 || (0x30...0x39).contains($0) || (0x41...0x5A).contains($0) || (0x61...0x7A).contains($0) }
+            let readable = bytes[min(cut.end, due)..<due].contains { $0 >= 0x80 || (0x30...0x39).contains($0) || (0x41...0x5A).contains($0) || (0x61...0x7A).contains($0) }
             return (line, inCode, cut.end, cut.hidden || !readable)
         }
         self.line = line
