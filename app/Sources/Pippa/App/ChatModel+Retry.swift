@@ -97,7 +97,7 @@ extension ChatModel {
             return
         }
         guard Self.resumable(conversations[index].messages, now: now, scope: scope) else { return }
-        let prompt = conversations[index].messages[last].stepLimit == nil ? Self.resumePrompt : Self.stepResumePrompt
+        let prompt = conversations[index].messages[last].stepLimit == nil ? Self.resumePrompt : Self.stepResumePrompt(apps: settings.appUse)
         let outgoing: PiSession.Outgoing = settings.isRestrictedOnline(destination) ? .typed(prompt) : .local(prompt)
         conversations[index].messages[last].resumeAfter = nil
         conversations[index].messages[last].resumeScope = nil

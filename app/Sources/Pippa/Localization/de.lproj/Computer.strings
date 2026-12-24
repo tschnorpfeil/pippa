@@ -36,6 +36,7 @@
 "Working in %@" = "Arbeite in %@";
 "1 step in another app" = "1 Schritt in einer anderen App";
 "%lld steps in other apps" = "%lld Schritte in anderen Apps";
+"What Pippa did in other apps stays: she can’t undo it, and she may do it again." = "Was Pippa in anderen Apps getan hat, bleibt: Sie kann es nicht rückgängig machen und tut es vielleicht noch einmal.";
 "1 step needs checking" = "1 Schritt bitte prüfen";
 "%lld steps need checking" = "%lld Schritte bitte prüfen";
 "Reads text in the open app when you ask, and works in apps you allow. Never reads or types passwords." = "Liest Text in der offenen App, wenn du fragst, und arbeitet in Apps, die du erlaubst. Liest und tippt nie Passwörter.";

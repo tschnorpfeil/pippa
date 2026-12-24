@@ -144,6 +144,57 @@ enum AppUseUIChecks {
         check(local?.error?.contains("60") == true && localGoesOn && local?.stepLimit == 60 && local.map(chat.offersResume) == true && online?.resumeScope == "account-a"
               && approved?.error == nil && other?.error == nil && other?.resumeAfter == nil,
               "at the limit for steps the chat says why she stopped and offers Continue at once; other brakes stay as they were")
+        // Continue after the switch was turned off: Pi has no tool to look with.
+        check(ChatModel.stepResumePrompt(apps: true).contains(" see") && !ChatModel.stepResumePrompt(apps: false).contains(" see"), "Continue sends her back to the app only while the switch is on")
+
+        // The line says what is true: gone while she uses another tool or writes, and what the person did meanwhile still counts.
+        chat.replaceForSnapshot([Conversation(id: "s", title: "Haushalt", updated: Date(), messages: [ChatMessage(role: .user, text: "Trag alles ein"), ChatMessage(role: .assistant, text: "")])], current: "s", answering: true)
+        func tool(_ name: String) { chat.apply(.toolStarted(id: name, name: "mcp__pippa__" + name, arguments: "{}"), in: "s") }
+        overlay.show(AppUseMoment(phase: .acting, app: app))
+        tool("browse")
+        let during = overlay.moment != nil
+        overlay.show(AppUseMoment(phase: .done, app: app))
+        tool("app_use")
+        let same = overlay.moment != nil
+        tool("browse")
+        let away = overlay.moment == nil
+        overlay.personUsesApp()
+        let quiet = overlay.moment == nil && overlay.paused
+        overlay.show(AppUseMoment(phase: .looking, app: app))
+        let look = Task { await overlay.admit(app, answered: false) }
+        try? await Task.sleep(for: .milliseconds(30))
+        let waiting = overlay.moment != nil && overlay.paused
+        overlay.proceed()
+        let looks = await look.value
+        overlay.show(AppUseMoment(phase: .done, app: app))
+        chat.apply(.textDelta("Ich"), in: "s")
+        let working = overlay.moment != nil
+        overlay.personUsesApp()
+        chat.apply(.textDelta(" schreibe"), in: "s")
+        check(during && same && away && quiet && waiting && looks == .go && working && overlay.moment == nil && overlay.paused,
+              "the line stands while she uses the app, goes with another tool or when she writes instead of waiting, and a pause outlives it")
+        overlay.end()
+
+        // Replacing an answer with steps in other apps: said before, for an edit and for Ask Again.
+        for steps in [nil, 2] {
+            var answer = ChatMessage(role: .assistant, text: "Eingetragen."), question = ChatMessage(role: .user, text: "Trag alles ein")
+            question.asked = Date()
+            answer.run = RunSummary(run: UUID(), appSteps: steps)
+            chat.replaceForSnapshot([Conversation(id: "s", title: "Haushalt", updated: Date(), messages: [question, answer])], current: "s", answering: false)
+            chat.edit(question)
+            let notice = chat.editScope.map(EditNotice.text) ?? ""
+            chat.cancelEdit()
+            chat.startForCheck = { _, _, _ in }
+            let asks = chat.asksBeforeRetry(answer, in: "s")
+            chat.startForCheck = nil
+            check(notice.contains(AppUseWords.stays) == (steps != nil) && asks == (steps != nil) && chat.retryQuestion?.keepsSteps == (steps == nil ? nil : true) && chat.retryQuestion?.loses.isEmpty != false,
+                  steps == nil ? "an answer without steps in other apps says nothing about them" : "before an edit or Ask Again replaces steps in other apps, Pippa says that they stay and may happen again")
+            chat.retryQuestion = nil
+        }
+
+        await stoppedInAStep(chat, check)
+        overlay.end()
+
         chat.replaceForSnapshot([], current: nil, answering: false)
         overlay.isAnswering = { false }
         overlay.show(AppUseMoment(phase: .acting, app: app))
@@ -155,5 +206,41 @@ enum AppUseUIChecks {
         let typed = AppUseWords.sentence(.init(phase: .acting, app: app, kind: .set, label: "Strom"), paused: false)
         check(typed.contains("Strom") && AppUseWords.sentence(.init(phase: .done, app: app), paused: true).contains("Numbers"), "the line names the field she fills in, and says that she waits")
         return failures == 0 ? 0 : 1
+    }
+
+    /// Stop does not wait for a step that already reached the other app. Its receipt says so only until the step is done.
+    private static func stoppedInAStep(_ chat: ChatModel, _ check: (Bool, String) -> Void) async {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("pippa-app-use-stop-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        guard let journal = try? Executor(baseDirectory: folder) else { return check(false, "a run journal opens in a temporary folder") }
+        let original = PippaMCPService.baseHost
+        PippaMCPService.baseHost = { var host = PippaMCPHost.demo(); host.reminderJournal = journal; return host }
+        defer { PippaMCPService.baseHost = original }
+        let app = DemoAppOperator(), goesOn = DispatchSemaphore(value: 0)
+        var host = PippaMCPService.currentHost
+        host.appUse = app; host.appUseAllowed = { true }; host.appUseWaits = [.zero]; host.confirmAppUse = { _ in .forThisAnswer }
+        app.onStep { _, _, _ in goesOn.wait() }
+        let tools = host, sender = chat.piSender
+        defer { chat.piSender = sender }
+        chat.piSender = { _, _, _ in
+            let turn = PippaMCPTurn()
+            PippaMCPService.begin(turn)
+            defer { PippaMCPService.end(turn) }
+            let tool = PippaMCPAppUseTool(host: tools, context: PippaMCPTools(host: tools).captureRequest())
+            let seen = await tool.call(["action": "see", "app": DemoAppOperator.numbers.name]).text
+            let field = seen.components(separatedBy: "\"").first { $0.hasPrefix("@a") && $0.contains("Strom") }.map { String($0.prefix { $0 != " " }) } ?? ""
+            Task.detached { _ = await tool.call(["action": "act", "do": "set", "ref": field, "text": "64,20"]) }
+            for _ in 0..<200 where app.steps.isEmpty { try? await Task.sleep(for: .milliseconds(5)) }
+            chat.stopActiveWork()
+        }
+        chat.draft = "Trag Strom ein"
+        chat.send()
+        for _ in 0..<400 where chat.isAnswering { try? await Task.sleep(for: .milliseconds(5)) }
+        var steps: RunSummary? { chat.current?.messages.last?.run }
+        let during = steps
+        goesOn.signal()
+        for _ in 0..<200 where steps?.appUnclear != nil { try? await Task.sleep(for: .milliseconds(5)) }
+        check(during?.appSteps == 1 && during?.appUnclear == 1 && steps?.appSteps == 1 && steps?.appUnclear == nil,
+              "a step under way when the person presses Stop needs checking only until it is done (\(during?.appUnclear ?? 0), \(steps?.appUnclear ?? 0))")
     }
 }

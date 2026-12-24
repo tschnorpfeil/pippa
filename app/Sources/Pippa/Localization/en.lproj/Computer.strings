@@ -36,6 +36,7 @@
 "Working in %@" = "Working in %@";
 "1 step in another app" = "1 step in another app";
 "%lld steps in other apps" = "%lld steps in other apps";
+"What Pippa did in other apps stays: she can’t undo it, and she may do it again." = "What Pippa did in other apps stays: she can’t undo it, and she may do it again.";
 "1 step needs checking" = "1 step needs checking";
 "%lld steps need checking" = "%lld steps need checking";
 "Reads text in the open app when you ask, and works in apps you allow. Never reads or types passwords." = "Reads text in the open app when you ask, and works in apps you allow. Never reads or types passwords.";

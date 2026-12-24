@@ -164,6 +164,9 @@ enum AppUseWords {
         return ([other.primary, words].filter { !$0.isEmpty }.joined(separator: ", "), [other.unclear, unclear].compactMap { $0 }.joined(separator: ", ").nilIfEmpty)
     }
 
+    /// Before an answer with steps in other apps is replaced.
+    static var stays: String { T("What Pippa did in other apps stays: she can’t undo it, and she may do it again.", table: "Computer") }
+
     /// The permission page: why Pippa has Accessibility. The sentence for people who leave the switch off stays as it was.
     static func accessibilityWhy(on: Bool) -> String {
         on ? T("Reads text in the open app when you ask, and works in apps you allow. Never reads or types passwords.", table: "Computer")
