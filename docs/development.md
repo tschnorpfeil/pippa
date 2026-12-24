@@ -65,14 +65,17 @@ value, a plain link without a query to another page of the current host, allowed
 the latest snapshot (up to 40,000 characters, 2,500 at a time). `wait` (for a text, or until the page is quiet) and
 `scroll` change nothing and ask nothing; `press` sends one key of a short closed list. Steps return a compact page view
 (800 characters and 40 refs) that says what is new (`BrowserChange`), while `open`, `snapshot` and handoffs keep the full
-page. The first card for a click also offers "Allow clicks on this site for this answer": an allow list judged by
-structure (`BrowserClickRules`), held by the app (`BrowserAction.held`), with the reasoning in the header of
-`PippaMCPBrowser.swift`. From such a click on the page can only read (`WKBrowserSession.hold`): forms, windows, other sites and
-files are stopped, and a content rule blocks everything scripts load or send, by kind and not by method, because WebKit
-compares a rule's `request-method` with the page's own request. That ends when the page is loaded anew or left, with the
-person's own click or key in it, or with a yes on a card for it, never by a clock, Stop or the end of the answer. If the click
-left the page as it was, a card asks for this click alone. `open` asks for an address that acts (`/logout`) on every site.
-A script of Pippa's that a page does not answer in time ends the step, and the page makes way for a new view (`giveUp`).
+page. Two yeses last for the answer, each on one site; the reasoning is in the header of `PippaMCPBrowser.swift`.
+"Allow clicks on this site for this answer" covers an allow list judged by structure (`BrowserClickRules.covered`) and held
+by the app (`BrowserAction.held`): from such a click on the page can only read (`WKBrowserSession.hold`). Forms, windows,
+other sites and files are stopped, and a content rule blocks everything scripts load or send, by kind and not by method,
+because WebKit compares a rule's `request-method` with the page's own request. That ends when the page is left or with the
+person's next click, key or scroll in it, never by a clock, Stop or the end of the answer; the bar says when a page wanted to
+load something. "Allow on <host> for This Answer" (`BrowserClickRules.frees`) covers typing, choosing and clicking and lets
+the page load and send; words and addresses that act, forms other than a search, windows, files and other sites still ask.
+An address acts by a whole word of its path (`actingWord`), on every site and also at the end of a redirect. An address is
+loaded once for one yes: the new page starts without the block, the old one keeps it (`exempt`). A script of Pippa's that a
+page does not answer in time ends the step, never the page: a line offers **End Page** (`endPage`).
 Everything a page says reaches the model through `PippaMCPBrowserTool.seen(_:)`, and its words inside a sentence of Pippa's
 go through `BrowserWords.label`. A click, key or inserted text of the person in the page, or **Take Over**, pauses her until
 **Continue**; Stop and Take Over use the same `halt`. The frame and the line that show her steps are drawn by the app, never
