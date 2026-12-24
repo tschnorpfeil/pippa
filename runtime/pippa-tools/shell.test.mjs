@@ -6,6 +6,7 @@
 //
 //   PIPPA_PI_CLI=<release>/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js \
 //   node --experimental-strip-types --test runtime/pippa-tools/shell.test.mjs
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
@@ -763,7 +764,8 @@ test(failure ? `real Pi: an overwrite followed by ${failure} retains its undo co
 		return;
 	}
 	assert.ok(toolResult, "Pi sent the tool result back");
-	assert.deepEqual(changes, [{ kind: "create", file: join(work, "neu.txt") }], "the app hears of the new file, so Undo can take it back");
+	const made = createHash("sha256").update(readFileSync(join(work, "neu.txt"))).digest("hex");
+	assert.deepEqual(changes, [{ kind: "create", file: join(work, "neu.txt"), sha256: made }], "the app hears of the new file, so Undo can take it back");
 	if (onMac) {
 		assert.match(toolResult, /sandboxed/);
 		assert.equal(readFileSync(join(work, "made.txt"), "utf8"), "sandboxed\n", "the working folder is writable");

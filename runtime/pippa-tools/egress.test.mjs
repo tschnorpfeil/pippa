@@ -17,7 +17,7 @@ test("egress: off without the variable; an unknown value allows nothing", () => 
 
 test("egress: every tool outside the list is blocked with a sentence for the person", () => {
 	const guard = egress(online);
-	for (const tool of ["read", "bash", "write", "search_files", "list_folder", "move_files", "remember", "mcp__pippa__mail_read", "mcp__pippa__front_read"]) {
+	for (const tool of ["read", "bash", "edit", "write", "search_files", "list_folder", "move_files", "remember", "mcp__pippa__mail_read", "mcp__pippa__front_read"]) {
 		assert.match(blockReason(guard, tool), /stays_on_mac/, tool);
 	}
 	const guidance = JSON.parse(blockReason(guard, "mcp__pippa__mail_read")).next;

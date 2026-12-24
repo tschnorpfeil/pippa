@@ -15,6 +15,8 @@
  * - `read`: Pi's own read, with documents (PDF, Word, …) returned as text in the same call (document.ts). A document
  *   too long for one result comes back as notes on all of it, taken part by part by the model (digest.ts; notes kept
  *   in PIPPA_DIGEST_DIR, set by the app).
+ * - `write` and `edit`: Pi's own, behind the same guard, with a copy of the old file first; the app shows what changed
+ *   (from the copy and the file, not from the arguments) with Undo.
  * - `ask`: one question to the person with 2-4 choices or their own words, as a card in the chat and on Pippa Island
  *   (ask.ts).
  * - `bash`: Pi's own shell tool, run inside a macOS sandbox (shell.ts): writing outside Pippa's working folder and the
@@ -32,6 +34,8 @@
 import { constants } from "node:fs";
 import { access, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { basename, dirname } from "node:path";
+import { isUtf8 } from "node:buffer";
+import { createHash } from "node:crypto";
 import { Type } from "@earendil-works/pi-ai";
 import { createBashToolDefinition, createEditToolDefinition, createReadToolDefinition, createWriteToolDefinition, detectSupportedImageMimeTypeFromFile } from "@earendil-works/pi-coding-agent";
 import { backupDirectory, backUp } from "./pippa-assist.ts";
@@ -48,6 +52,13 @@ import { assertMovableEntry, checkedFile, fileToolPath, guarded, isProtected, PR
 import { refuseRedirects } from "./transport.ts";
 
 type ExtensionAPI = any;
+
+/** Pi reads and writes text as UTF-8: any other bytes come back as replacement characters, and saving them destroys the
+ * file. Such a file is left as it is, by `edit` and by `write`. */
+function assertUtf8(path: string, bytes: Buffer): Buffer {
+	if (isUtf8(bytes)) return bytes;
+	throw new Error(`Not changed: ${basename(path)} is not UTF-8 text (another encoding such as Latin-1 or UTF-16, or not a text file), so saving it would destroy characters. Do not try to change it another way. Tell the person; if they want, write the new text to a new file with another name.`);
+}
 
 
 /** Short versions for Pi's built-in tools (Pi 1.1.0: read 303, bash 270, edit 330, write 141 characters). */
@@ -124,7 +135,7 @@ export default function (pi: ExtensionAPI) {
 				...create(cwd),
 				async execute(id: string, params: any, signal: AbortSignal | undefined, onUpdate: any, ctx: any) {
 					let file: string | undefined;
-					let before: { file: string; copy?: string; created?: boolean } | undefined;
+					let before: { file: string; copy?: string; created?: boolean; after?: string } | undefined;
 					let attempted = false;
 					// Pi resolves the input before passing it to these operations. Freeze the canonical target for
 					// edit's read and write and revalidate it after awaiting the backup.
@@ -135,15 +146,17 @@ export default function (pi: ExtensionAPI) {
 					};
 					const tool = create(cwd, { operations: {
 						access: (path: string) => access(target(path), constants.R_OK | constants.W_OK),
-						readFile: (path: string) => readFile(target(path)),
+						readFile: async (path: string) => assertUtf8(path, await readFile(target(path))),
 						mkdir: async (dir: string) => { await mkdir(checked(dir), { recursive: true }); },
 						writeFile: async (path: string, content: string) => {
 							const resolved = target(path);
+							if (await exists(resolved)) assertUtf8(resolved, await readFile(resolved));
 							if (backups) {
 								const created = !(await exists(resolved));
 								try {
 									const copy = await backUp(resolved, backups, undefined, () => { target(path); });
-									before = { file: resolved, copy, created };
+									// What is about to be written: the app tells a save by the person apart from a second change by Pippa.
+									before = { file: resolved, copy, created, after: createHash("sha256").update(content, "utf8").digest("hex") };
 								} catch {
 									throw new Error("Not changed: Pippa could not keep a copy of the old version first.");
 								}

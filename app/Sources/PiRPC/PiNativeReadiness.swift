@@ -10,7 +10,7 @@ public enum PiNativeReadiness {
         .map { "mcp__pippa__" + $0 }
     public static let tools = readOnlyTools
         + ["calendar_add", "reminder_add", "mail_draft", "mail_move", "calendar_update", "reminder_update",
-           "prepare_files", "browse", "mail_send"]
+           "prepare_files", "save_document", "browse", "mail_send"]
             .map { "mcp__pippa__" + $0 }
 
     public enum Failure: String, Error, Sendable, Equatable {

@@ -110,6 +110,10 @@ struct ResultCardsView: View {
         case .reminders: EmptyView()
         case .web(let web): WebSourcesCardView(card: web)
         case .preparedFiles(let prepared): PreparedFilesCardView(card: prepared)
+        case .fileChange(let change): FileChangeCardView(card: change)
+        case .savedDocument(let saved): SavedDocumentCardView(card: saved)
+        case .fileSearch(let search) where !search.items.isEmpty: FileSearchCardView(card: search)
+        case .fileSearch: EmptyView()
         }
     }
 }

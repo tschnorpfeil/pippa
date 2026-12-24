@@ -41,6 +41,7 @@ extension PippaMCPTools {
         ]
         return readers + PippaMCPNotesTool.toolList() + PippaMCPContactsTool.toolList() + PippaMCPComputeTool.toolList()
             + PippaMCPTurnTools.toolList() + PippaMCPWriteTools.toolList() + PippaMCPFilePreparation.toolList()
+            + PippaMCPSaveDocument.toolList()
             + PippaMCPBrowserTool.toolList() + PippaMCPMailSend.toolList()
 
     }

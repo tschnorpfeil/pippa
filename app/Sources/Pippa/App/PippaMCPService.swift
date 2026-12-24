@@ -248,6 +248,31 @@ enum PippaMCPService {
         }
     }
 
+    /// Diff cards for the text files this answer changed, after the changes it reported are recorded.
+    static func fileChangeCards(_ run: UUID?) async -> [ResultCard] {
+        guard let run, let journal = currentHost.reminderJournal else { return [] }
+        await fileChanges?.value
+        guard let rows = try? await journal.runActions(run: run) else { return [] }
+        return await Task.detached(priority: .userInitiated) { FileChangeCard.cards(run: run, rows: rows).map(ResultCard.fileChange) }.value
+    }
+
+    /// Undo from a file card: the outcome as the card says it, `nil` when there was nothing left to take back.
+    static func undoFile(_ path: String, run: UUID) async -> String? {
+        guard let journal = currentHost.reminderJournal else { return "failed" }
+        await fileChanges?.value
+        let host = currentHost
+        do {
+            let found = try await journal.undoFile(run: run, path: path, recipe: { host.runUndoRecipe($0) })
+            if found?.partly == true { return "partly" }
+            return switch found?.outcome {
+            case .undone?, .gone?: "removed"
+            case .changed?: "changed"
+            case nil: nil
+            default: "failed"
+            }
+        } catch { return "failed" }
+    }
+
     /// The receipt for one answer, after the file changes it reported are recorded. `nil`: it changed nothing.
     static func runSummary(_ run: UUID?) async -> RunSummary? {
         guard let run else { return nil }

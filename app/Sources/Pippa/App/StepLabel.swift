@@ -74,6 +74,7 @@ enum StepLabel {
             if path.hasPrefix("http://") || path.hasPrefix("https://") { return T("Reading a web page", table: "App") }
             return T("Reading %@", table: "App", file("path"))
         case "write": return T("Writing %@", table: "App", file("path"))
+        case "edit": return T("Changing %@", table: "Files", file("path"))
         case "bash": return T("Running a command", table: "App")
         case "search_files": return T("Searching files for “%@”", table: "App", value("query"))
         case "list_folder": return T("Looking in %@", table: "App", file("path"))
@@ -138,6 +139,9 @@ enum StepLabel {
             }
             return T("Reading the app in front", table: "App")
         case "prepare_files": return T("Preparing files", table: "App")
+        case "save_document":
+            let name = detail("name")
+            return name.isEmpty ? T("Saving a document", table: "Files") : T("Saving %@", table: "Files", name)
         case PiTurnReceipt.scriptTool: return T("Working through the list", table: "App")
         // A tool Pippa does not know (a model may invent one): say that a tool is used, never the raw name.
         default: return T("Using a tool", table: "App")

@@ -11,6 +11,17 @@ public enum ResultCard: Codable, Sendable, Equatable {
     case reminders(ReminderCard)
     case web(WebSourcesCard)
     case preparedFiles(PreparedFilesCard)
+    case fileChange(FileChangeCard)
+    case savedDocument(SavedDocumentCard)
+    case fileSearch(FileSearchCard)
+
+    /// A card that offers Undo for the one file it shows.
+    public var offersUndo: Bool {
+        switch self {
+        case .fileChange, .savedDocument: true
+        default: false
+        }
+    }
 
     /// Indices of `receipts` already represented one-to-one by a card on the same message.
     /// Only successful `mailDraft` receipts can be covered by `.mailDraft` cards, at most one receipt per card.
