@@ -24,6 +24,11 @@ extension Snapshots {
                 await acting(browser, tab, "Zeltgrößen", asking: true) { .click(ref: $0, snapshotId: $1) }
                 askForClick()
             },
+            // A click the yes would have covered, but the page wanted to load or send something for it.
+            work("browser-ask-sending") { browser, tab in
+                await acting(browser, tab, "Zeltgrößen", asking: true) { .click(ref: $0, snapshotId: $1) }
+                askForClick(unsent: .script)
+            },
             work("browser-paused") { browser, tab in
                 tab.isWorking = true
                 browser.personsHand(in: tab)
@@ -87,7 +92,16 @@ extension Snapshots {
     /// She is in the middle of `action`, and the frame stands on its element.
     static func acting(_ browser: WKBrowserSession, _ tab: WKBrowserSession.Tab, _ name: String, asking: Bool = false, _ action: (String, String) -> BrowserAction) async {
         guard let page = tab.latestSnapshot, let element = page.refs.first(where: { $0.name.hasPrefix(name) }) else { return print("browser scene: no element “\(name)”") }
-        await browser.asks(about: action(element.ref, page.snapshotId), conversation: "c1")
+        let view = browser.materialize(tab)
+        // The panel lays the page out again when it appears: the frame and the picture have to come from the same layout.
+        for _ in 0..<20 {
+            await browser.asks(about: action(element.ref, page.snapshotId), conversation: "c1")
+            browser.still = try? await view.takeSnapshot(configuration: nil)
+            let place = tab.place
+            await browser.asks(about: action(element.ref, page.snapshotId), conversation: "c1")
+            if place != nil, place == tab.place, place?.pageWidth == view.bounds.width { break }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
         if !asking { tab.moment?.phase = .acting; browser.publish() }
     }
 
@@ -108,21 +122,29 @@ extension Snapshots {
         await then(browser, tab)
     }
 
-    static func askForClick() {
+    /// `unsent`: the clicks are allowed already, and the page wanted this for the click.
+    static func askForClick(unsent: BrowserUnsent? = nil) {
         Task {
             // The real words of the real tool, on a made-up page.
             let demo = DemoBrowserOperator { url, id in
                 var element = BrowserElementRef(ref: "@e1", role: "button", name: "Zeltgrößen vergleichen")
                 element.facts.control = .disclosure
-                return BrowserSnapshot(snapshotId: id, url: url.absoluteString, title: "", text: "", refs: [element])
+                var page = BrowserSnapshot(snapshotId: id, url: url.absoluteString, title: "", text: "", refs: [element])
+                page.unsent = unsent
+                return page
             }
             var host = PippaMCPHost.demo()
             host.browser = demo
-            host.confirmBrowser = { _, _, _ in true }
-            host.confirmBrowserClicks = { title, message, standing in await PippaMCPService.confirmClicks(title: title, message: message, standing: standing, asksForAccess: true) }
-            let tool = PippaMCPBrowserTool(host: host)
+            host.confirmBrowser = { action, title, message in
+                action == "open" ? true : await PippaMCPService.confirmBrowser(title: title, message: message, asksForAccess: true)
+            }
+            host.confirmBrowserClicks = { title, message, standing in
+                unsent == nil ? await PippaMCPService.confirmClicks(title: title, message: message, standing: standing, asksForAccess: true) : .forThisAnswer
+            }
+            let tool = PippaMCPBrowserTool(host: host, turn: UUID())
             _ = await tool.call(["action": "open", "url": "https://camping-shop.example.org/"])
             _ = await tool.call(["action": "click", "ref": "@e1"])
+            if unsent != nil { _ = await tool.call(["action": "click", "ref": "@e1"]) }
         }
     }
 
