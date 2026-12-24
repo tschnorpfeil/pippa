@@ -31,7 +31,7 @@
 "What Pippa prepares next will appear here quietly." = "What Pippa prepares next will appear here quietly.";
 "Pippa isn’t preparing anything yet" = "Pippa isn’t preparing anything yet";
 "Pippa couldn’t open what she prepared" = "Pippa couldn’t open what she prepared";
-"Nothing is lost. Try again in a moment." = "Nothing is lost. Try again in a moment.";
+"Try again in a moment. If it stays like this, restart Pippa." = "Try again in a moment. If it stays like this, restart Pippa.";
 "Done: %@" = "Done: %@";
 "Back %@: %@" = "Back %@: %@";
 "Dismissed: %@" = "Dismissed: %@";

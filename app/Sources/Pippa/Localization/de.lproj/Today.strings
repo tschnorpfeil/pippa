@@ -31,7 +31,7 @@
 "What Pippa prepares next will appear here quietly." = "Was Pippa als Nächstes vorbereitet, erscheint hier in Ruhe.";
 "Pippa isn’t preparing anything yet" = "Pippa bereitet noch nichts vor";
 "Pippa couldn’t open what she prepared" = "Pippa konnte Vorbereitetes nicht öffnen";
-"Nothing is lost. Try again in a moment." = "Nichts ist verloren. Versuch es gleich noch einmal.";
+"Try again in a moment. If it stays like this, restart Pippa." = "Versuch es gleich noch einmal. Wenn es so bleibt, starte Pippa neu.";
 "Done: %@" = "Erledigt: %@";
 "Back %@: %@" = "Wieder da %@: %@";
 "Dismissed: %@" = "Ausgeblendet: %@";

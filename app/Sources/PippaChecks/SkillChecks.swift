@@ -76,6 +76,7 @@ func runSkillChecks() {
             && tasks(nil, "Safari") == [.openPage, .unansweredEmails, .explainLetter, .week]
             && tasks(fromDay: 2) == [.unansweredEmails, .explainLetter]
             && tasks(nil, "Safari", fromDay: 2) == [.openPage, .unansweredEmails]
+            && tasks(fromDay: 4).isEmpty && tasks(nil, "Mail", fromDay: 4) == [.openEmail]
             // Without Mac access the app in front is never offered, and a source kept on this Mac isn't either.
             && tasks(SourceSharing(), "Mail") == [.politeReply, .explainLetter, .selectedEmail, .onePDF]
             && tasks(closed, "Safari") == [.politeReply, .onePDF]

@@ -25,6 +25,8 @@ public enum WelcomeTask: Sendable {
             default: tasks = [.unansweredEmails, .explainLetter, .week, .onePDF]
             }
         }
-        return Array(tasks.prefix(max(0, limit - fromDay)))
+        // What is open in front of the person always keeps its place.
+        let least = tasks.first == .openEmail || tasks.first == .openPage ? 1 : 0
+        return Array(tasks.prefix(max(least, limit - fromDay)))
     }
 }

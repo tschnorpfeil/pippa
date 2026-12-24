@@ -56,7 +56,7 @@ struct MorningPageView<Header: View>: View {
         } else {
             if coordinator.couldNotRead {
                 notice(symbol: "exclamationmark.triangle", title: T("Pippa couldn’t open what she prepared", table: "Today"),
-                       text: T("Nothing is lost. Try again in a moment.", table: "Today"),
+                       text: T("Try again in a moment. If it stays like this, restart Pippa.", table: "Today"),
                        button: T("Try Again", table: "App"), action: coordinator.readAgain)
             } else if page.all.isEmpty {
                 notice(symbol: "checkmark.circle", title: T("Nothing needs you right now", table: "Today"),
