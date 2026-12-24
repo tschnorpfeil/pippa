@@ -21,29 +21,32 @@ final class IslandSelection: ObservableObject {
     @Published private(set) var job: Job?
 
     /// What the last press did, until the next one.
-    enum Note: Equatable {
+    enum Note: Equatable, Sendable {
         /// Pippa can take it back while the text is unchanged.
         case placed(PlacedText)
         case undone(app: String)
         case problem(Problem)
+
+        var isDone: Bool { if case .problem = self { false } else { true } }
     }
-    enum Problem: Equatable {
+    enum Problem: Equatable, Sendable {
         /// The selection is not what it was.
         case changed
         /// The app does not let others change this text.
         case notAllowed(app: String)
-        case ignored(app: String)
         case unclear(app: String, old: String)
         case same
         case undoChanged(app: String, old: String)
         case undoUnclear(app: String, old: String)
         /// The person is in another window or field: Undo waits for them.
         case undoElsewhere(PlacedText)
+        /// The app or the window was closed since.
+        case undoGone(app: String, old: String)
 
         /// What stood there before, to copy whenever Pippa can't say what stands there now.
         var old: String? {
             switch self {
-            case .unclear(_, let old), .undoChanged(_, let old), .undoUnclear(_, let old): old
+            case .unclear(_, let old), .undoChanged(_, let old), .undoUnclear(_, let old), .undoGone(_, let old): old
             default: nil
             }
         }
@@ -58,13 +61,15 @@ final class IslandSelection: ObservableObject {
     }
     private var oldText: String? { if case .problem(let problem) = note { problem.old } else { nil } }
     private var noted = Date.distantPast
+    /// The conversation that `job` and `note` belong to: their text goes with it.
+    private var about: String?
     /// Replace or Undo is on its way: a second press does nothing.
     @Published private(set) var isBusy = false
     /// Undo and the old text are offered this long; after that the app's own ⌘Z is the better memory.
     static let undoStays: TimeInterval = 10 * 60
 
     var access: any SelectionAccess = SystemSelectionAccess()
-    private var desk: SelectionDesk { SelectionDesk(access, answers: Dictionary(apps.map { ($0.bundleID, $0.reads) }) { $1 }) }
+    private var desk: SelectionDesk { SelectionDesk(access, answers: Dictionary(apps.map { ($0.signed, $0.reads) }) { $1 }) }
     /// The app in front. The island never comes to the front itself.
     var front: @MainActor () -> pid_t? = { NSWorkspace.shared.frontmostApplication?.processIdentifier }
     private var round = 0
@@ -90,11 +95,11 @@ final class IslandSelection: ObservableObject {
         look(app, focused: access.focused(in: app))
     }
 
-    private func look(_ app: FrontApp, focused: SelectionHandle?) {
+    private func look(_ app: FrontApp, focused: SelectionHandle?, allowed: Bool = false) {
         let desk = desk, round = round
         asked = (app, focused)
         Task {
-            let found = await Task.detached(priority: .userInitiated) { desk.read(app, focused: focused) }.value
+            let found = await Task.detached(priority: .userInitiated) { desk.read(app, focused: focused, allowed: allowed) }.value
             guard round == self.round else { return }
             // The same selection again: its answer is what the person came back for.
             if case .text(let text) = found, let job, job.selection == text, let answer = answer(of: job), self.text(in: answer, of: job.conversation) != nil {
@@ -116,8 +121,9 @@ final class IslandSelection: ObservableObject {
 
     /// What the person said about one of them; changeable in Settings.
     struct AppAnswer: Codable, Equatable, Identifiable {
-        var bundleID: String, name: String, reads: Bool
-        var id: String { bundleID }
+        var bundleID: String, team: String, name: String, reads: Bool
+        var signed: SelectionDesk.SignedApp { .init(bundleID: bundleID, team: team) }
+        var id: SelectionDesk.SignedApp { signed }
     }
     @Published private(set) var apps = remembered(in: .standard)
     /// Checks use a store of their own.
@@ -129,16 +135,20 @@ final class IslandSelection: ObservableObject {
         store.data(forKey: appsKey).flatMap { try? JSONDecoder().decode([AppAnswer].self, from: $0) } ?? []
     }
 
-    /// The answer in the island: with a yes the selection it was asked about is read now.
+    var asksAboutApp: Bool { if case .asks = reading { true } else { false } }
+
+    /// The answer in the island: with a yes the selection it was asked about is read now. Without a signature any app could
+    /// pass for this one next time, so the answer counts just once.
     func mayRead(_ reads: Bool) {
-        guard reading == .asks, let asked else { return }
+        guard case .asks(let team) = reading, let asked else { return }
         reading = .nothing
-        setReads(reads, in: asked.app.bundleID, name: asked.app.name)
-        if reads { look(asked.app, focused: asked.focused) }
+        if let team { setReads(reads, in: .init(bundleID: asked.app.bundleID, team: team), name: asked.app.name) }
+        if reads { look(asked.app, focused: asked.focused, allowed: true) }
     }
 
-    func setReads(_ reads: Bool, in bundleID: String, name: String) {
-        apps = (apps.filter { $0.bundleID != bundleID } + [AppAnswer(bundleID: bundleID, name: name, reads: reads)]).sorted { ($0.name, $0.bundleID) < ($1.name, $1.bundleID) }
+    func setReads(_ reads: Bool, in app: SelectionDesk.SignedApp, name: String) {
+        apps = (apps.filter { $0.signed != app } + [AppAnswer(bundleID: app.bundleID, team: app.team, name: name, reads: reads)])
+            .sorted { ($0.name, $0.bundleID, $0.team) < ($1.name, $1.bundleID, $1.team) }
         store.set(try? JSONEncoder().encode(apps), forKey: Self.appsKey)
     }
 
@@ -158,6 +168,7 @@ final class IslandSelection: ObservableObject {
         guard let id = chat.ask(words, about: SelectedQuote(selection, task: task), files: input.files) else { chat.composer = input; return }
         note = nil
         job = Job(selection: selection, task: task, conversation: id)
+        about = id
         reading = .nothing
         Island.shared.selectionSent(in: id)
     }
@@ -198,55 +209,74 @@ final class IslandSelection: ObservableObject {
     @Published private(set) var seen: String?
     func wasSeen(_ text: String) { if seen != text { seen = text } }
 
+    /// After a try that would end the same way, or whose outcome only the person can tell, there is no second one.
+    var canReplace: Bool {
+        guard let job, job.task.replaces, case .possible = job.selection.placing else { return false }
+        switch note {
+        case .problem(.notAllowed), .problem(.unclear), .problem(.same): return false
+        default: return true
+        }
+    }
+
     /// Only from the button. `text` is what the island shows.
     func replace(with text: String) {
-        guard !isBusy, let job, job.task.replaces, seen == text else { return }
-        guard front() == job.selection.app.pid else { return say(.problem(.changed)) }
-        let desk = desk, selection = job.selection, app = selection.app.name
-        isBusy = true
-        Island.shared.lendKeyboard()
-        Task {
-            let result = await Task.detached(priority: .userInitiated) { desk.replace(selection, with: text) }.value
-            isBusy = false
-            switch result {
-            case .done(let placed):
-                say(.placed(placed))
-                self.job = nil
-                return Island.shared.textPlaced()
-            case .same: say(.problem(.same))
-            case .changed: say(.problem(.changed))
-            case .notAllowed: say(.problem(.notAllowed(app: app)))
-            case .ignored: say(.problem(.ignored(app: app)))
-            case .unclear: say(.problem(.unclear(app: app, old: selection.text)))
+        guard !isBusy, let job, canReplace, seen == text else { return }
+        let selection = job.selection, app = selection.app.name
+        change(selection.app, elsewhere: .problem(.changed)) { desk in
+            switch desk.replace(selection, with: text) {
+            case .done(let placed): .placed(placed)
+            case .same: .problem(.same)
+            case .changed: .problem(.changed)
+            case .notAllowed: .problem(.notAllowed(app: app))
+            case .unclear: .problem(.unclear(app: app, old: selection.text))
             }
-            Island.shared.takeKeyboardBack()
         }
     }
 
     func undo() {
         guard !isBusy, let placed = undoable else { return }
-        guard front() == placed.app.pid else { return say(.problem(.undoElsewhere(placed))) }
-        let desk = desk, app = placed.app.name
-        isBusy = true
-        Island.shared.lendKeyboard()
-        Task {
-            let result = await Task.detached(priority: .userInitiated) { desk.undo(placed) }.value
-            isBusy = false
-            switch result {
-            case .done, .alreadyBack:
-                say(.undone(app: app))
-                return Island.shared.textPlaced()
-            case .elsewhere: say(.problem(.undoElsewhere(placed)))
-            case .changed: say(.problem(.undoChanged(app: app, old: placed.before)))
-            case .unclear: say(.problem(.undoUnclear(app: app, old: placed.before)))
+        let app = placed.app.name, gone = Note.problem(.undoGone(app: app, old: placed.before))
+        change(placed.app, elsewhere: access.isRunning(placed.app) ? .problem(.undoElsewhere(placed)) : gone) { desk in
+            switch desk.undo(placed) {
+            case .done, .alreadyBack: .undone(app: app)
+            case .elsewhere: .problem(.undoElsewhere(placed))
+            case .changed: .problem(.undoChanged(app: app, old: placed.before))
+            case .gone: gone
+            case .unclear: .problem(.undoUnclear(app: app, old: placed.before))
             }
-            Island.shared.takeKeyboardBack()
         }
     }
 
+    /// The one way to a write, one at a time. The app in front has the keyboard meanwhile. `elsewhere`: what to say when that
+    /// is not `app`.
+    private func change(_ app: FrontApp, elsewhere: Note, _ write: @escaping @Sendable (SelectionDesk) -> Note) {
+        let desk = desk, about = about
+        isBusy = true
+        Task {
+            defer { isBusy = false }
+            guard await Island.shared.lendKeyboard() else { return }
+            let note = front() == app.pid ? await Task.detached(priority: .userInitiated) { write(desk) }.value : elsewhere
+            // Its conversation was deleted meanwhile, and the old text with it.
+            guard about == self.about else { return }
+            say(note)
+            guard note.isDone else { return Island.shared.takeKeyboardBack() }
+            job = nil
+            Island.shared.textPlaced()
+        }
+    }
+
+    /// The conversation was deleted: the selected text and the old text for Undo go too.
+    func forget(_ conversation: String) {
+        guard about == conversation else { return }
+        (job, note, about, seen) = (nil, nil, nil, nil)
+    }
+
+    /// Where Copy puts a text; checks have one of their own.
+    var pasteboard = NSPasteboard.general
+
     func copy(_ text: String) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
     }
 
     func dismissNote() { note = nil }
@@ -283,6 +313,6 @@ final class IslandSelection: ObservableObject {
     /// Checks and snapshots only.
     func show(_ reading: SelectionDesk.Reading, app: String = "TextEdit", job: Job? = nil, note: Note? = nil) {
         round += 1
-        appName = app; self.reading = reading; self.job = job; self.note = note; noted = Date(); isBusy = false; seen = nil
+        appName = app; self.reading = reading; self.job = job; self.note = note; noted = Date(); isBusy = false; seen = nil; about = job?.conversation
     }
 }

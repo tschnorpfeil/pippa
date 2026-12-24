@@ -82,8 +82,6 @@
 "%@ doesn’t let Pippa change this text. Copy it and paste it yourself." = "%@ lässt Pippa diesen Text nicht ändern. Kopiere ihn und setze ihn selbst ein.";
 "The selection holds a picture that Replace would remove. Copy the text instead." = "In der Auswahl steht ein Bild, das beim Ersetzen verschwinden würde. Kopiere den Text stattdessen.";
 "The selection is no longer the same, so nothing was changed. Select the text again, or copy the new one." = "Die Auswahl ist nicht mehr dieselbe, deshalb wurde nichts geändert. Markiere den Text noch einmal oder kopiere den neuen.";
-"%@ didn’t take the new text; the old one still stands there. Copy it and paste it yourself." = "%@ hat den neuen Text nicht angenommen, dort steht noch der alte. Kopiere ihn und setze ihn selbst ein.";
-"%@ changed the text in a way Pippa didn’t expect. Please look at it there. You can copy the old text here." = "%@ hat den Text anders geändert als erwartet. Sieh bitte dort nach. Den alten Text kannst du hier kopieren.";
 "The text already reads exactly like this." = "Der Text lautet schon genau so.";
 "The text was changed since, so Pippa left it alone. ⌘Z in %@ can still go back." = "Der Text wurde inzwischen geändert, deshalb lässt Pippa ihn so. Mit ⌘Z in %@ kommst du noch zurück.";
 "Pippa can’t tell whether the old text is back. Please look at it in %@. You can copy the old text here." = "Pippa kann nicht erkennen, ob der alte Text wieder da ist. Sieh bitte in %@ nach. Du kannst ihn hier kopieren.";
@@ -94,6 +92,9 @@
 "Don’t offer this again" = "Nicht mehr anbieten";
 "Pippa doesn’t read selected text in %@." = "In %@ liest Pippa keinen markierten Text.";
 "Pippa doesn’t read password fields." = "Passwortfelder liest Pippa nicht.";
+"Pippa can’t tell whether %@ took the new text. Please look at it there. You can copy the old text here." = "Pippa kann nicht erkennen, ob %@ den neuen Text übernommen hat. Sieh bitte dort nach. Den alten Text kannst du hier kopieren.";
+"Pippa can’t reach the text in %@ any more, so she can’t put the old one back. You can copy it here." = "Pippa erreicht den Text in %@ nicht mehr und kann den alten nicht zurückholen. Du kannst ihn hier kopieren.";
+"Pippa can’t tell who made this app, so she asks each time. She would read only what you have selected now." = "Pippa kann nicht erkennen, von wem diese App ist, und fragt deshalb jedes Mal. Sie würde nur lesen, was du jetzt markiert hast.";
 "Click into the text in %@ first, then press Undo again." = "Klick zuerst in %@ in den Text und drück dann noch einmal „Rückgängig“.";
 "Show the Rest" = "Rest zeigen";
 "Replace is here once you have seen all of the new text" = "„Ersetzen“ kommt, sobald du den ganzen neuen Text gesehen hast";

@@ -15,6 +15,9 @@ enum IslandFlowChecks {
         var allowed = true, takes = true
         /// The field that has the keyboard; and an app that writes something else than it was given.
         var front = SelectionHandle("field"), garbles = false
+        var running = true, team: String? = "TEAM1"
+        /// Another window has the keyboard, the island's for example: then an app may name no field at all.
+        var keyboardIsAway: @Sendable () -> Bool = { false }
         /// Holds the answer back until the check lets it go.
         let slow: DispatchSemaphore?
         init(_ content: String, selecting part: String, slow: DispatchSemaphore? = nil) {
@@ -24,9 +27,10 @@ enum IslandFlowChecks {
         func select(_ part: String) { lock.withLock { range = content.range(of: part) } }
         var isAllowed: Bool { allowed }
         var isSecureInput: Bool { false }
-        func isRunning(_ app: FrontApp) -> Bool { true }
+        func isRunning(_ app: FrontApp) -> Bool { running }
+        func signer(_ app: FrontApp) -> String? { team }
         func declares(_ app: FrontApp) -> SelectionRules.Block? { nil }
-        func focused(in app: FrontApp) -> SelectionHandle? { lock.withLock { reads += 1 }; return front }
+        func focused(in app: FrontApp) -> SelectionHandle? { lock.withLock { reads += 1 }; return keyboardIsAway() ? nil : front }
         func length(of element: SelectionHandle) -> Int? { lock.withLock { content.length } }
         func field(_ element: SelectionHandle) -> SelectionField? { SelectionField(role: "AXTextArea") }
         func selectedRange(in element: SelectionHandle) -> NSRange? { lock.withLock { range } }
@@ -127,7 +131,7 @@ enum IslandFlowChecks {
               && sent.contains(editor.name) && !sent.contains("Guten Tag") && started.first?.text.contains(sentence) == false && chat.composer.isEmpty && model.reading == .nothing,
               "Shorten sends the person's words and only the selection, marked as data, and empties the field")
 
-        let written = "Gern, hier ist sie:\n\n```draft\n\(short)\n```\n\nPasst das so?"
+        let written = "Gern, hier ist sie:\n\n```draft\n\(short)\n```\n"
         if let reply = await ask(field, .shorten, answer: written), let id = started.first?.id, let text = model.text(in: reply, of: id) {
             check(text == short, "the island offers only the finished text, without the AI's words around it")
             model.replace(with: text)
@@ -267,6 +271,33 @@ enum IslandFlowChecks {
         await until { !model.isBusy }
         check(model.note == .problem(.undoUnclear(app: editor.name, old: sentence)), "when Pippa can't tell what Undo did, the old text is there to copy")
 
+        // A second try would only cover up what the first one may have done.
+        let twice = Field(page, selecting: sentence)
+        twice.garbles = true
+        await replaced(twice)
+        let (once, said) = (twice.text, model.note)
+        twice.garbles = false
+        model.replace(with: short)
+        await aMoment()
+        check(said == .problem(.unclear(app: editor.name, old: sentence)) && model.note == said && twice.text == once, "after an outcome Pippa can't tell, Replace does nothing more and the old text stays")
+
+        let closed = Field(page, selecting: sentence)
+        await replaced(closed)
+        closed.running = false
+        model.front = { 1 }
+        model.undo()
+        await until { !model.isBusy }
+        check(model.note == .problem(.undoGone(app: editor.name, old: sentence)), "after the app was started anew, Undo offers the old text to copy")
+        model.front = { editor.pid }
+        for (name, note) in [("the old text", model.note), ("Undo", .placed(PlacedText(app: editor, element: SelectionHandle("field"), place: NSRange(), text: short, before: sentence)))] {
+            let job = IslandSelection.Job(selection: SelectedText(app: editor, element: SelectionHandle("field"), text: sentence, range: nil, placing: .notAllowed), task: .shorten, conversation: "x")
+            model.show(.nothing, job: job, note: note)
+            ChatModel.shared.delete("another")
+            let kept = model.note != nil && model.job != nil
+            ChatModel.shared.delete("x")
+            check(kept && model.note == nil && model.job == nil, "deleting the conversation deletes \(name) with it")
+        }
+
         field.garbles = false
         let later = Field(page, selecting: sentence)
         await replaced(later)
@@ -295,8 +326,8 @@ enum IslandFlowChecks {
             await aMoment()
             return model.reading
         }
-        let first = await press(stranger)
-        check(first == .asks && field.contentReads == 0, "in an app Pippa doesn't know she asks first and reads nothing")
+        let first = await press(stranger), signed = SelectionDesk.SignedApp(bundleID: stranger.bundleID, team: "TEAM1")
+        check(first == .asks(team: "TEAM1") && field.contentReads == 0, "in an app Pippa doesn't know she asks first and reads nothing")
         model.mayRead(true)
         await until { model.offered != nil }
         check(model.offered?.text == sentence, "after the yes the selection it was asked about is there")
@@ -304,15 +335,24 @@ enum IslandFlowChecks {
         check({ if case .text = again { true } else { false } }(), "she asks once: the next time the text is there at once")
         // As after a new start.
         model.store = store
-        check(model.apps == [.init(bundleID: stranger.bundleID, name: stranger.name, reads: true)], "the answer is remembered, for Settings too")
-        model.setReads(false, in: stranger.bundleID, name: stranger.name)
+        check(model.apps == [.init(bundleID: stranger.bundleID, team: "TEAM1", name: stranger.name, reads: true)], "the answer is remembered, for Settings too")
+        model.setReads(false, in: signed, name: stranger.name)
         let reads = field.contentReads, refused = await press(stranger)
         check(refused == .nothing && field.contentReads == reads, "switched off in Settings, she reads nothing there and does not ask again")
-        model.setReads(true, in: "com.apple.Terminal", name: "Terminal")
+        model.setReads(true, in: .init(bundleID: "com.apple.Terminal", team: "TEAM1"), name: "Terminal")
         let terminal = await press(FrontApp(name: "Terminal", bundleID: "com.apple.Terminal", pid: 4711))
         check(terminal == .refused(.commands), "a yes never opens a terminal")
+        model.setReads(true, in: signed, name: stranger.name)
+        field.team = "TEAM2"
+        let other = await press(stranger)
+        check(other == .asks(team: "TEAM2"), "an app of the same name by somebody else is asked about anew")
+        field.team = nil
+        let known = model.apps, unsigned = await press(stranger)
+        model.mayRead(true)
+        await until { model.offered != nil }
+        let offered = model.offered?.text, next = await press(stranger)
+        check(unsigned == .asks(team: nil) && offered == sentence && next == .asks(team: nil) && model.apps == known, "an app nobody signed is asked about each time, and nothing is remembered")
         field.select("")
-        model.setReads(false, in: "com.apple.Terminal", name: "Terminal")
         let nothing = await press(FrontApp(name: "Other", bundleID: "org.example.other", pid: 4711))
         check(nothing == .nothing, "with nothing selected she does not ask")
     }

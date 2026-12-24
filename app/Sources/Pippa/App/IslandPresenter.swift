@@ -26,6 +26,24 @@ final class IslandPanel: NSPanel {
         setAccessibilityLabel("Pippa")
     }
 
+    /// Checks only: stands in for the window server, which gives no window the keyboard while the screen is locked.
+    var isKeyForCheck: Bool?
+    override var isKeyWindow: Bool { isKeyForCheck ?? super.isKeyWindow }
+    override func makeKeyAndOrderFront(_ sender: Any?) {
+        if isKeyForCheck != nil { isKeyForCheck = allowsKey }
+        super.makeKeyAndOrderFront(sender)
+    }
+    override func orderOut(_ sender: Any?) {
+        if isKeyForCheck != nil { isKeyForCheck = false }
+        super.orderOut(sender)
+    }
+
+    var onResignKey: (() -> Void)?
+    override func resignKey() {
+        super.resignKey()
+        onResignKey?()
+    }
+
     override var canBecomeKey: Bool { allowsKey }
     override var canBecomeMain: Bool { false }
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
@@ -346,6 +364,8 @@ final class IslandPresenter: NSObject {
         view.compact.onDrop = { [weak island] in island?.attach($0) }
         view.panel.onDrop = { [weak island] in island?.attach($0) }
         view.onPanelShown = { [weak island] in island?.panelShown() }
+        // Its key comes up in another window, unseen from here.
+        panel.onResignKey = { [weak self] in self?.shortcutCameUp() }
     }
 
     func setStatusTone(_ tone: IslandStatus.Tone) {
@@ -435,6 +455,7 @@ final class IslandPresenter: NSObject {
         guard isPresented else { return }
         isPresented = false
         removeMonitors()
+        shortcutCameUp()
         // Still open while it closes: another notch tool stays in front.
         releaseKeyboard()
         onClosed?()
@@ -468,6 +489,31 @@ final class IslandPresenter: NSObject {
         panel.orderOut(nil)
         panel.orderFrontRegardless()
         if let placement { keepBehindNotchTool(placement) }
+    }
+
+    /// The key of ⌘R while it is held down here. Its repeats do nothing: they would scroll through a text and replace it
+    /// unread. And the keyboard stays until it is up: in the app in front, a browser, the next repeat reloads the page.
+    private var heldKey: UInt16?
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    func shortcutIsUp() async {
+        if heldKey != nil { await withCheckedContinuation { waiting.append($0) } }
+    }
+
+    private func shortcutCameUp() {
+        heldKey = nil
+        let ready = waiting
+        waiting = []
+        ready.forEach { $0.resume() }
+    }
+
+    /// `true`: a repeat, which goes nowhere.
+    private func isHeld(_ event: NSEvent) -> Bool {
+        if event.type == .keyDown, event.isARepeat { return event.keyCode == heldKey }
+        guard event.type == .keyUp || event.type == .keyDown else { return false }
+        if event.keyCode == heldKey { shortcutCameUp() }
+        if event.type == .keyDown, event.window === panel, event.modifierFlags.contains(.command), event.charactersIgnoringModifiers?.lowercased() == "r" { heldKey = event.keyCode }
+        return false
     }
 
     /// The pointer is over the island.
@@ -618,7 +664,9 @@ final class IslandPresenter: NSObject {
     private func installMonitors() {
         removeMonitors()
         let clicks: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
-        let local = NSEvent.addLocalMonitorForEvents(matching: clicks.union(.keyDown)) { [weak self] event in
+        let local = NSEvent.addLocalMonitorForEvents(matching: clicks.union([.keyDown, .keyUp])) { [weak self] event in
+            if MainActor.assumeIsolated({ self?.isHeld(event) == true }) { return nil }
+            if event.type == .keyUp { return event }
             // Escape is the island's only when typed there; in the chat window it stays the chat's.
             let inPanel = event.window === self?.panel
             let escape = event.type == .keyDown && event.keyCode == 53 && inPanel

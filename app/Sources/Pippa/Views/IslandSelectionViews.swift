@@ -112,14 +112,7 @@ struct IslandSelectionResult: View {
     /// How far down the next page of the new text begins.
     private let next = State(initialValue: CGFloat(0))
 
-    private var canReplace: Bool {
-        guard text != nil, job.task.replaces, case .possible = job.selection.placing else { return false }
-        switch model.note {
-        // Trying again would end the same way.
-        case .problem(.notAllowed), .problem(.ignored), .problem(.unclear), .problem(.same): return false
-        default: return true
-        }
-    }
+    private var canReplace: Bool { text != nil && model.canReplace }
 
     /// One sentence on what Replace does or why it is not there.
     private var remark: String? {
@@ -211,11 +204,11 @@ enum IslandSelectionWords {
         switch problem {
         case .changed: T("The selection is no longer the same, so nothing was changed. Select the text again, or copy the new one.", table: "Island")
         case .notAllowed(let app): T("%@ doesn’t let Pippa change this text. Copy it and paste it yourself.", table: "Island", app)
-        case .ignored(let app): T("%@ didn’t take the new text; the old one still stands there. Copy it and paste it yourself.", table: "Island", app)
-        case .unclear(let app, _): T("%@ changed the text in a way Pippa didn’t expect. Please look at it there. You can copy the old text here.", table: "Island", app)
+        case .unclear(let app, _): T("Pippa can’t tell whether %@ took the new text. Please look at it there. You can copy the old text here.", table: "Island", app)
         case .same: T("The text already reads exactly like this.", table: "Island")
         case .undoChanged(let app, _): T("The text was changed since, so Pippa left it alone. ⌘Z in %@ can still go back.", table: "Island", app)
         case .undoUnclear(let app, _): T("Pippa can’t tell whether the old text is back. Please look at it in %@. You can copy the old text here.", table: "Island", app)
+        case .undoGone(let app, _): T("Pippa can’t reach the text in %@ any more, so she can’t put the old one back. You can copy it here.", table: "Island", app)
         case .undoElsewhere(let placed): T("Click into the text in %@ first, then press Undo again.", table: "Island", placed.app.name)
         }
     }
@@ -291,12 +284,13 @@ struct IslandSelectionHint: View {
                 }
                 Button(T("Allow…", table: "Island")) { model.askForAccess() }.buttonStyle(IslandButtonStyle())
             }
-        case .asks:
+        case .asks(let team):
             VStack(alignment: .leading, spacing: IslandStyle.buttonGap) {
                 Text(T("Read selected text in %@?", table: "Island", model.appName))
                     .font(IslandStyle.title).foregroundStyle(IslandStyle.white(IslandStyle.primary))
                     .fixedSize(horizontal: false, vertical: true)
-                Text(T("Pippa doesn’t know this app. She would read only what you select, when you press her shortcut. You can change this in Settings.", table: "Island"))
+                Text(team != nil ? T("Pippa doesn’t know this app. She would read only what you select, when you press her shortcut. You can change this in Settings.", table: "Island")
+                     : T("Pippa can’t tell who made this app, so she asks each time. She would read only what you have selected now.", table: "Island"))
                     .font(IslandStyle.small).foregroundStyle(IslandStyle.white(IslandStyle.secondary + 0.1))
                     .fixedSize(horizontal: false, vertical: true)
                 IslandButtonRow {
@@ -360,7 +354,7 @@ struct SelectionAppsSettings: View {
                 ForEach(Array(model.apps.enumerated()), id: \.element.id) { index, app in
                     if index > 0 { SettingsDivider() }
                     SettingsRow(title: app.name.isEmpty ? app.bundleID : app.name) {
-                        Toggle(T("Read selected text in %@", table: "Settings", app.name), isOn: Binding { app.reads } set: { model.setReads($0, in: app.bundleID, name: app.name) })
+                        Toggle(T("Read selected text in %@", table: "Settings", app.name), isOn: Binding { app.reads } set: { model.setReads($0, in: app.signed, name: app.name) })
                             .labelsHidden()
                             .toggleStyle(.switch)
                     }

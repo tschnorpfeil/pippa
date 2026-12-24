@@ -419,7 +419,7 @@ struct IslandPanelView: View {
         if setupNeedsYou { return .setup }
         // Selected text comes first: the person has just pressed the shortcut on it.
         if selection.offered != nil { return .selected }
-        if selection.reading == .asks { return .empty }
+        if selection.asksAboutApp { return .empty }
         if let event = island.upcoming?.event { return .event(event.id) }
         if let nudge = proactivity.activeNudge { return .proactive(nudge.id) }
         return .empty
@@ -565,7 +565,7 @@ struct IslandPanelView: View {
     }
 
     /// The person is at work on a selection: nothing else asks for a glance then.
-    private var isAboutSelection: Bool { selection.offered != nil || selection.reading == .asks || (phase == .answer && resultJob != nil) }
+    private var isAboutSelection: Bool { selection.offered != nil || selection.asksAboutApp || (phase == .answer && resultJob != nil) }
 
     /// Documents this answer saved. One PDF has its own card.
     private var savedFiles: [URL] {

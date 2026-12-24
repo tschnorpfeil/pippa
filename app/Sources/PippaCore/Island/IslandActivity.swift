@@ -130,8 +130,9 @@ public enum IslandActivity: Sendable, Equatable {
         }
     }
 
-    /// Whether the island opens by itself for a question, which then stands there for everybody to read.
-    public static func opensForQuestion(on stage: Stage) -> Bool { stage != .film }
+    /// Whether the island opens by itself for a question, which then stands there for everybody to read. Not over an app that
+    /// fills the display: it may be shared in a call that another app holds.
+    public static func opensForQuestion(on stage: Stage) -> Bool { stage == .desktop }
 
     /// Whether the app in front keeps the display from sleeping, as players, calls and slide shows do. Only its own word
     /// counts: a player in the background says nothing about what fills the display. `assertions`: macOS' list by process.

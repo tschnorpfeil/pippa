@@ -14,10 +14,16 @@ public struct SystemSelectionAccess: SelectionAccess {
     static let focusTimeout: Float = 0.1
     static let timeout: Float = 0.5
 
-    public init() {}
+    /// Where a running app lies, and whether secure keyboard entry is on. Checks put their own in place.
+    private let place: @Sendable (pid_t) -> URL?, secureInput: @Sendable () -> Bool
+
+    public init(place: @escaping @Sendable (pid_t) -> URL? = { NSRunningApplication(processIdentifier: $0)?.bundleURL },
+                secureInput: @escaping @Sendable () -> Bool = { IsSecureEventInputEnabled() }) {
+        self.place = place; self.secureInput = secureInput
+    }
 
     public var isAllowed: Bool { AXIsProcessTrusted() }
-    public var isSecureInput: Bool { IsSecureEventInputEnabled() }
+    public var isSecureInput: Bool { secureInput() }
 
     public func isRunning(_ app: FrontApp) -> Bool {
         guard app.pid != getpid(), let running = NSRunningApplication(processIdentifier: app.pid), !running.isTerminated else { return false }
@@ -67,11 +73,17 @@ public struct SystemSelectionAccess: SelectionAccess {
     public func select(_ range: NSRange, in element: SelectionHandle) -> Bool {
         var range = CFRange(location: range.location, length: range.length)
         guard let element = Self.element(element), let value = AXValueCreate(.cfRange, &range) else { return false }
-        return element.set(kAXSelectedTextRangeAttribute, value)
+        return element.set(kAXSelectedTextRangeAttribute, value) == .success
     }
 
     public func insert(_ text: String, into element: SelectionHandle) -> Bool {
-        Self.element(element)?.set(kAXSelectedTextAttribute, text as CFString) ?? false
+        guard let element = Self.element(element) else { return false }
+        return !Self.isRefusal(element.set(kAXSelectedTextAttribute, text as CFString))
+    }
+
+    /// Errors after which the text surely stays as it is. A timeout is none: the app may be on its way.
+    public static func isRefusal(_ error: AXError) -> Bool {
+        [.attributeUnsupported, .illegalArgument, .invalidUIElement, .apiDisabled, .notImplemented].contains(error)
     }
 
     public func pause() { usleep(80_000) }
@@ -87,12 +99,27 @@ public struct SystemSelectionAccess: SelectionAccess {
     private static let known = OSAllocatedUnfairLock<[String: SelectionRules.Block?]>(initialState: [:])
 
     public func declares(_ app: FrontApp) -> SelectionRules.Block? {
-        guard let url = NSRunningApplication(processIdentifier: app.pid)?.bundleURL else { return nil }
+        guard let url = place(app.pid) else { return nil }
         let key = "\(app.pid) \(url.path)"
         if let known = Self.known.withLock({ $0[key] }) { return known }
         let block = SelectionRules.declared(Self.bundle(url))
         Self.known.withLock { $0[key] = .some(block) }
         return block
+    }
+
+    public func signer(_ app: FrontApp) -> String? {
+        var code: SecCode?, file: SecStaticCode?, info: CFDictionary?
+        func isSigned(_ rule: String) -> Bool {
+            var requirement: SecRequirement?
+            guard let code, SecRequirementCreateWithString(rule as CFString, [], &requirement) == errSecSuccess, let requirement else { return false }
+            return SecCodeCheckValidity(code, [], requirement) == errSecSuccess
+        }
+        guard SecCodeCopyGuestWithAttributes(nil, [kSecGuestAttributePid: app.pid] as CFDictionary, [], &code) == errSecSuccess, let code else { return nil }
+        if isSigned("anchor apple") { return "Apple" }
+        // A name in a signature of one's own making says nothing: only certificates Apple gave out count.
+        guard isSigned("anchor apple generic"), SecCodeCopyStaticCode(code, [], &file) == errSecSuccess, let file,
+              SecCodeCopySigningInformation(file, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess else { return nil }
+        return (info as? [String: Any])?[kSecCodeInfoTeamIdentifier as String] as? String
     }
 
     public static func bundle(_ url: URL) -> SelectionRules.Bundle {
@@ -133,8 +160,8 @@ private extension AXUIElement {
         return AXUIElementIsAttributeSettable(self, attribute as CFString, &settable) == .success && settable.boolValue
     }
 
-    func set(_ attribute: String, _ value: CFTypeRef) -> Bool {
+    func set(_ attribute: String, _ value: CFTypeRef) -> AXError {
         AXUIElementSetMessagingTimeout(self, 2)
-        return AXUIElementSetAttributeValue(self, attribute as CFString, value) == .success
+        return AXUIElementSetAttributeValue(self, attribute as CFString, value)
     }
 }

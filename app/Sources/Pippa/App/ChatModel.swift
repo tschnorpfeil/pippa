@@ -329,6 +329,7 @@ final class ChatModel: ObservableObject {
         desk.forget(id)
         WKBrowserSession.shared.forgetConversation(id)
         ArtifactRegistry.shared.forgetConversation(id)
+        IslandSelection.shared.forget(id)
         store.trash(id)
         Task { await PiSession.shared.forget(id) }
     }

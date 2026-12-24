@@ -163,18 +163,18 @@ enum IslandMotionChecks {
         island.refresh()
         check(covered == .rest && island.status.tone == .notice("calendar"), "an event stays away over a film and shows on the desktop")
         activities.show()
-        for (stage, opens) in [(IslandActivity.Stage.film, false), (.fullScreen, true), (.desktop, true)] {
+        for (stage, opens) in [(IslandActivity.Stage.film, false), (.fullScreen, false), (.desktop, true)] {
             activities.stageForCheck = stage
             let asked = Task { await Approvals.shared.ask(IslandSnapshots.commandQuestion) }
             await still()
             let shown = island.status
             check(island.isOpen == opens && (opens || shown.showsCompact && shown == IslandStatus.words(for: .question, chat: chat, names: false)),
-                  opens ? "a question opens the island by itself: \(stage)" : "over a film a question shows small, without its content, and does not open the island")
+                  opens ? "on the desktop a question opens the island by itself" : "over an app that fills the display (\(stage)) a question shows small, without its content, and does not open the island")
             if !opens {
                 activities.stageForCheck = .desktop
                 island.refresh()
                 await still()
-                check(!island.isOpen && island.status.tone == .needsYou, "after the film it is still there and waits for a click")
+                check(!island.isOpen && island.status.tone == .needsYou, "after that (\(stage)) it is still there and waits for a click")
                 island.compactClicked()
                 check(island.isOpen, "a click opens it")
             }
@@ -218,21 +218,32 @@ enum IslandMotionChecks {
             let saved = (model.access, model.front)
             (model.access, model.front) = (access, { 4711 })
             let long = (1...40).map { "Line \($0) of a new made-up text." }.joined(separator: "\n")
-            func pressReplace() {
-                guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: presenter.panel.windowNumber,
-                                                   context: nil, characters: "r", charactersIgnoringModifiers: "r", isARepeat: false, keyCode: 15) else { return }
-                _ = presenter.panel.performKeyEquivalent(with: event)
+            /// Through the app's own event queue, as from the keyboard.
+            func key(_ type: NSEvent.EventType, again: Bool = false) {
+                NSEvent.keyEvent(with: type, location: .zero, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: presenter.panel.windowNumber,
+                                 context: nil, characters: "r", charactersIgnoringModifiers: "r", isARepeat: again, keyCode: 15).map { NSApp.postEvent($0, atStart: false) }
             }
+            func pressReplace() { key(.keyDown); key(.keyUp) }
+            presenter.panel.isKeyForCheck = false
             island.toggle()
             result(long, for: selection)
             await still()
             let unread = model.seen == nil
+            key(.keyDown)
+            for _ in 0..<40 { key(.keyDown, again: true) }
+            await settle()
+            check(model.seen == nil && access.text.contains(sentence), "⌘R held down shows one more page of a long new text and replaces nothing")
+            key(.keyUp)
             var presses = 0
             while model.seen != long, presses < 20 { pressReplace(); presses += 1; await settle() }
             let untouched = access.text.contains(sentence)
             check(unread && presses > 1 && model.seen == long && untouched, "a long new text is shown to its end before it can replace anything (⌘R \(presses) times)")
-            pressReplace()
+            key(.keyDown)
+            for _ in 0..<20 { key(.keyDown, again: true); try? await Task.sleep(for: .milliseconds(20)) }
+            check(access.text.contains(sentence) && presenter.panel.isKeyWindow, "the keyboard stays in the island while ⌘R is held, so the app in front never gets it")
+            key(.keyUp)
             for _ in 0..<100 where access.text.contains(sentence) { try? await Task.sleep(for: .milliseconds(10)) }
+            await until { !model.isBusy }
             check(access.text == "Hello. " + long + " Regards", "then the same shortcut replaces the selection")
             presenter.close(animated: false)
             island.toggle()
@@ -240,6 +251,46 @@ enum IslandMotionChecks {
             await still()
             check(model.seen == "Short.", "a short new text can be replaced at once")
             presenter.close(animated: false)
+
+            // The app names no field while the island has the keyboard. It gets it for the write, and the island has it back
+            // when nothing was written.
+            let field = IslandFlowChecks.Field("Hello. " + sentence + " Regards", selecting: sentence)
+            field.keyboardIsAway = { Thread.isMainThread ? MainActor.assumeIsolated { presenter.panel.isKeyWindow } : DispatchQueue.main.sync { presenter.panel.isKeyWindow } }
+            model.access = field
+            island.toggle()
+            result("Shorter.", for: selection)
+            await still()
+            let before = presenter.panel.isKeyWindow
+            field.select("Hello")
+            model.replace(with: "Shorter.")
+            await until { !model.isBusy }
+            check(before && model.note == .problem(.changed) && field.text.contains(sentence) && presenter.panel.isKeyWindow, "when nothing was written, the island has the keyboard again")
+            field.select(sentence)
+            model.replace(with: "Shorter.")
+            await until { !model.isBusy }
+            check(field.text == "Hello. Shorter. Regards" && island.isOpen && !presenter.panel.isKeyWindow, "for Replace the app in front has the keyboard, and keeps it for ⌘Z")
+            presenter.close(animated: false)
+            presenter.panel.isKeyForCheck = nil
+
+            // The old text, from both places that offer it, into a pasteboard of its own. SwiftUI only has its buttons there
+            // for an assistive app.
+            NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true as NSNumber, with: "AXEnhancedUserInterface")
+            let board = NSPasteboard.withUniqueName(), general = model.pasteboard
+            model.pasteboard = board
+            for (name, show) in [("under the new text", { result("Short.", for: selection); model.show(.nothing, job: model.job, note: .problem(.unclear(app: "TextEdit", old: "The old text."))) }),
+                                 ("alone", { chat.showSample([], current: nil, answering: false); model.show(.nothing, note: .problem(.undoGone(app: "TextEdit", old: "The old text."))) })] as [(String, () -> Void)] {
+                board.clearContents()
+                island.toggle()
+                show()
+                await still()
+                // The first look only makes SwiftUI build them.
+                var pressed = false
+                await until { pressed = pressed || press(T("Copy Old Text", table: "Island"), in: presenter.view.panel); return pressed }
+                check(pressed && board.string(forType: .string) == "The old text.", "Copy Old Text \(name) copies the old text")
+                presenter.close(animated: false)
+            }
+            board.releaseGlobally()
+            model.pasteboard = general
             (model.access, model.front) = saved
         } else {
             check(false, "the made-up field has a selection")
@@ -303,6 +354,27 @@ enum IslandMotionChecks {
         chat.showSample([], current: nil, answering: false)
         presenter.panel.orderOut(nil)
         return failures == 0 ? 0 : 1
+    }
+
+    /// The button with this label, pressed as VoiceOver presses it. SwiftUI's elements answer to the names of the
+    /// accessibility methods, not to the protocol.
+    private static func press(_ label: String, in view: NSView) -> Bool {
+        func get(_ object: NSObject, _ name: String) -> Any? { object.responds(to: NSSelectorFromString(name)) ? object.value(forKey: name) : nil }
+        var seen: Set<ObjectIdentifier> = [], open: [NSObject] = [view]
+        while let object = open.popLast() {
+            guard seen.insert(ObjectIdentifier(object)).inserted else { continue }
+            if get(object, "accessibilityLabel") as? String == label, get(object, "accessibilityRole") as? String == NSAccessibility.Role.button.rawValue {
+                object.perform(NSSelectorFromString("accessibilityPerformPress"))
+                return true
+            }
+            open += (object as? NSView)?.subviews ?? []
+            open += ((get(object, "accessibilityChildren") as? [Any]) ?? []).compactMap { $0 as? NSObject }
+        }
+        return false
+    }
+
+    private static func until(_ done: () -> Bool) async {
+        for _ in 0..<200 where !done() { try? await Task.sleep(for: .milliseconds(10)) }
     }
 
     private static func frame(_ presenter: IslandPresenter, picture: Bool) -> Frame {

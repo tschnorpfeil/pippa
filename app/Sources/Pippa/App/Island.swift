@@ -476,8 +476,8 @@ final class Island: ObservableObject {
         open(key: true, focus: true)
     }
 
-    /// A new question from Pi: the island opens by itself, without taking the keyboard from the app in front. Over a film,
-    /// a call or a talk it stays small and only says that there is one, until the person opens it.
+    /// A new question from Pi: the island opens by itself, without taking the keyboard from the app in front. Over an
+    /// app that fills the display it stays small and only says that there is one, until the person opens it.
     func reveal() {
         // Open as a drop tray: the question takes its place, and the drag no longer closes it.
         if dropMode {
@@ -561,8 +561,16 @@ final class Island: ObservableObject {
         freshAnswer = message
     }
 
-    /// Replace and Undo: only while the app in front has the keyboard does it say which of its fields the person is in.
-    func lendKeyboard() { presenter?.releaseKeyboard() }
+    /// Replace and Undo: only while the app in front has the keyboard does it say which of its fields the person is in. A
+    /// shortcut that is still held down stays here until it comes up. `false`: the person closed the island meanwhile, and
+    /// nothing should happen any more.
+    func lendKeyboard() async -> Bool {
+        guard isOpen, let presenter else { return true }
+        await presenter.shortcutIsUp()
+        guard isOpen else { return false }
+        presenter.releaseKeyboard()
+        return true
+    }
     func takeKeyboardBack() { if isOpen { presenter?.open(key: true) } }
 
     /// The new text stands in the other app: that app gets the keyboard back, so ⌘Z works there, while the island says so

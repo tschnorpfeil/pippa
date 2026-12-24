@@ -72,8 +72,6 @@ await focused("PIPPA_ISLAND_CHECKS", "Island") {
     runIslandActivityChecks()
     await runIslandEventSourceChecks()
 }
-// The same through macOS, in an app of its own: scripts/check-selection.sh, needs an unlocked screen.
-if let app = ProcessInfo.processInfo.environment["PIPPA_SELECTION_REAL"] { exit(runSelectionRealChecks(URL(fileURLWithPath: app))) }
 // Mail identity, readback and insertion decisions; no native app actions.
 await focused("PIPPA_LETTER_CHECKS", "Letter") { await runLetterChecks() }
 // Installer only (PiSetup, fake HOME under .build/fake-home-*).

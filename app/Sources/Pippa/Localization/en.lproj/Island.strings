@@ -82,8 +82,6 @@
 "%@ doesn’t let Pippa change this text. Copy it and paste it yourself." = "%@ doesn’t let Pippa change this text. Copy it and paste it yourself.";
 "The selection holds a picture that Replace would remove. Copy the text instead." = "The selection holds a picture that Replace would remove. Copy the text instead.";
 "The selection is no longer the same, so nothing was changed. Select the text again, or copy the new one." = "The selection is no longer the same, so nothing was changed. Select the text again, or copy the new one.";
-"%@ didn’t take the new text; the old one still stands there. Copy it and paste it yourself." = "%@ didn’t take the new text; the old one still stands there. Copy it and paste it yourself.";
-"%@ changed the text in a way Pippa didn’t expect. Please look at it there. You can copy the old text here." = "%@ changed the text in a way Pippa didn’t expect. Please look at it there. You can copy the old text here.";
 "The text already reads exactly like this." = "The text already reads exactly like this.";
 "The text was changed since, so Pippa left it alone. ⌘Z in %@ can still go back." = "The text was changed since, so Pippa left it alone. ⌘Z in %@ can still go back.";
 "Pippa can’t tell whether the old text is back. Please look at it in %@. You can copy the old text here." = "Pippa can’t tell whether the old text is back. Please look at it in %@. You can copy the old text here.";
@@ -94,6 +92,9 @@
 "Don’t offer this again" = "Don’t offer this again";
 "Pippa doesn’t read selected text in %@." = "Pippa doesn’t read selected text in %@.";
 "Pippa doesn’t read password fields." = "Pippa doesn’t read password fields.";
+"Pippa can’t tell whether %@ took the new text. Please look at it there. You can copy the old text here." = "Pippa can’t tell whether %@ took the new text. Please look at it there. You can copy the old text here.";
+"Pippa can’t reach the text in %@ any more, so she can’t put the old one back. You can copy it here." = "Pippa can’t reach the text in %@ any more, so she can’t put the old one back. You can copy it here.";
+"Pippa can’t tell who made this app, so she asks each time. She would read only what you have selected now." = "Pippa can’t tell who made this app, so she asks each time. She would read only what you have selected now.";
 "Click into the text in %@ first, then press Undo again." = "Click into the text in %@ first, then press Undo again.";
 "Show the Rest" = "Show the Rest";
 "Replace is here once you have seen all of the new text" = "Replace is here once you have seen all of the new text";

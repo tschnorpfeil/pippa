@@ -6,25 +6,25 @@ import Foundation
 public enum SelectionRules {
     public enum Standing: Sendable, Equatable {
         case reads
-        /// Pippa doesn't know the app: the person decides, once.
-        case asks
+        /// Pippa doesn't know the app: the person decides. `team`: who signed it, which the answer is kept with; `nil`: nobody
+        /// did, so any other app could pass for it and the person is asked each time.
+        case asks(team: String?)
         /// The person said no.
         case declined
         case never(Block)
     }
 
-    /// Never comes first: neither a list nor a yes opens a password manager. `answer`: what the person said about this app.
-    public static func standing(bundleID: String, declares: () -> Block? = { nil }, answer: Bool? = nil) -> Standing {
+    /// Never comes first: neither a list nor a yes opens a password manager.
+    public static func standing(bundleID: String, declares: () -> Block? = { nil }) -> Standing {
         let id = bundleID.lowercased()
         if let block = block(bundleID: id) { return .never(block) }
         if known.contains(where: { $0.apps.contains(id) }) { return .reads }
-        if let block = declares() { return .never(block) }
-        return answer.map { $0 ? .reads : .declined } ?? .asks
+        return declares().map { .never($0) } ?? .asks(team: nil)
     }
 
     /// Apps for reading and writing text, and which of the person's sources their text is. `nil`: it could be from anywhere.
     /// Lower case. An app missing here asks once.
-    static let known: [(source: SharingSource?, apps: Set<String>)] = [
+    public static let known: [(source: SharingSource?, apps: Set<String>)] = [
         (.mail, ["com.apple.mail", "com.microsoft.outlook", "org.mozilla.thunderbird", "com.readdle.smartemail-mac", "com.readdle.sparkdesktop",
                  "it.bloop.airmail2", "com.mimestream.mimestream", "com.freron.mailmate"]),
         (.documents, ["com.apple.textedit", "com.apple.notes", "com.apple.stickies", "com.apple.preview", "com.apple.journal", "com.apple.freeform", "com.apple.ibooksx",
@@ -56,27 +56,27 @@ public enum SelectionRules {
         case unknown
     }
 
-    /// Lower case. An entry that ends in a dot stands for everything below it. No list of apps is ever complete, so
-    /// `declared` also asks an unknown app what it says it is, before the person is asked.
+    /// Lower case. Each entry stands for every app whose identifier begins with it, so the menu bar part of a password
+    /// manager is refused like the app itself. No list of apps is ever complete, so `declared` also asks an unknown app what
+    /// it says it is, before the person is asked.
     static let blocked: [(Block, [String])] = [
-        (.pippa, [Pippa.bundleID.lowercased(), Pippa.bundleID.lowercased() + "."]),
+        (.pippa, [Pippa.bundleID.lowercased()]),
         (.passwords, ["com.apple.keychainaccess", "com.apple.passwords", "com.1password.", "com.agilebits.", "com.bitwarden.", "org.keepassxc.",
                       "org.keepassx.", "com.hicknhacksoftware.", "com.keepassium.", "com.lastpass.", "com.dashlane.", "in.sinew.", "com.nordpass.",
-                      "com.nordsec.nordpass", "me.proton.pass.", "com.markmcguill.strongbox", "com.markmcguill.strongbox.", "com.callpod.",
+                      "com.nordsec.nordpass", "me.proton.pass", "com.markmcguill.strongbox", "com.callpod.",
                       "com.siber.", "com.keepersecurity.", "com.authy.", "com.2fas.", "com.yubico.", "com.outercorner.secrets",
-                      "com.outercorner.secrets.", "com.selznick.", "com.mseven.", "com.splashdata.", "org.padloc.", "app.elpass.",
+                      "com.selznick.", "com.mseven.", "com.splashdata.", "org.padloc.", "app.elpass.",
                       "io.enteauth.", "io.ente.auth", "com.zoho.vault"]),
         (.commands, ["com.apple.terminal", "com.googlecode.iterm2", "com.mitchellh.ghostty", "dev.warp.", "net.kovidgoyal.kitty", "org.alacritty",
                      "io.alacritty", "com.github.wez.wezterm", "co.zeit.hyper", "org.tabby", "com.raphaelamorim.rio", "com.termius.",
-                     "com.termius-dmg.", "com.vandyke.", "com.panic.prompt.", "com.panic.nova", "com.microsoft.vscode",
-                     "com.microsoft.vscodeinsiders", "com.vscodium", "com.todesktop.230313mzl4w4u92", "com.exafunction.windsurf", "dev.zed.",
+                     "com.termius-dmg.", "com.vandyke.", "com.panic.", "com.microsoft.vscode", "com.vscodium", "com.todesktop.230313mzl4w4u92", "com.exafunction.windsurf", "dev.zed.",
                      "com.jetbrains.", "com.google.android.studio", "com.apple.dt.", "org.gnu.emacs", "org.vim.macvim", "com.qvacua.vimr",
                      "com.apple.scripteditor2", "com.apple.automator", "com.apple.shortcuts", "com.apple.console", "com.barebones.bbedit",
-                     "com.sublimetext.", "com.sublimemerge", "com.macromates.textmate", "com.coteditor.coteditor", "com.panic.", "com.github.",
+                     "com.sublimetext.", "com.sublimemerge", "com.macromates.textmate", "com.coteditor.coteditor", "com.github.",
                      "com.latenightsw.", "com.stairways.keyboardmaestro.", "com.postmanlabs.mac", "com.docker.docker", "com.tinyapp.tableplus",
                      "com.fournova.tower3", "com.torusknot.sourcetreenotmas"]),
         (.remote, ["com.apple.screensharing", "com.apple.screencontinuity", "com.apple.remotedesktop", "com.teamviewer.", "com.philandro.",
-                   "com.microsoft.rdc", "com.microsoft.rdc.", "com.realvnc.", "com.tigervnc.", "com.nomachine.", "com.edovia.", "com.p5sys.",
+                   "com.microsoft.rdc", "com.realvnc.", "com.tigervnc.", "com.nomachine.", "com.edovia.", "com.p5sys.",
                    "com.carriez.", "com.rustdesk.", "com.splashtop.", "com.citrix.", "com.logmein.", "tv.parsec.", "com.moonlight-stream.",
                    "com.nulana.", "com.devolutions.", "com.lemonmojo.", "com.parallels.", "com.vmware.", "com.utmapp.", "org.virtualbox.",
                    "com.codeweavers.", "codes.rambo.virtualbuddy", "com.isaacmarovitz.", "com.bluestacks.", "com.genymotion.", "com.genymobile."]),
@@ -84,7 +84,7 @@ public enum SelectionRules {
 
     private static func block(bundleID id: String) -> Block? {
         guard !id.isEmpty else { return .unknown }
-        return blocked.first { $0.1.contains { $0.hasSuffix(".") ? id.hasPrefix($0) : id == $0 } }?.0
+        return blocked.first { $0.1.contains(where: id.hasPrefix) }?.0
     }
 
     /// What an app says about itself in its own bundle. It has to, or macOS would not let it do its work.

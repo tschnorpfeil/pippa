@@ -67,12 +67,14 @@ func runIslandActivityChecks() {
             && quiet.allSatisfy { $0.shows(on: .fullScreen, atNotch: true) && $0.shows(on: .desktop, atNotch: false) }
             && quiet.filter { $0.shows(on: .fullScreen, atNotch: false) } == [.question]
     }
-    check("Activity: it is a film only while the app in front itself keeps the display awake, and only then a question doesn't open the island") {
+    check("Activity: it is a film only while the app in front itself keeps the display awake") {
         let awake: [String: Any] = ["AssertType": "PreventUserIdleDisplaySleep", "AssertLevel": 255], old: [String: Any] = ["AssertType": "NoDisplaySleepAssertion", "AssertLevel": 255]
         let off: [String: Any] = ["AssertType": "PreventUserIdleDisplaySleep", "AssertLevel": 0], busy: [String: Any] = ["AssertType": "PreventUserIdleSystemSleep", "AssertLevel": 255]
         func film(_ all: [Int32: [[String: Any]]], _ front: Int32? = 7) -> Bool { IslandActivity.keepsDisplayAwake(all, front: front) }
         return film([7: [busy, awake]]) && film([7: [old]]) && !film([8: [awake]]) && !film([7: [busy], 8: [awake]]) && !film([7: [off]]) && !film([7: [awake]], nil) && !film([:])
-            && !IslandActivity.opensForQuestion(on: .film) && IslandActivity.opensForQuestion(on: .desktop) && IslandActivity.opensForQuestion(on: .fullScreen)
+    }
+    check("Activity: a question opens the island by itself only on the desktop, never over an app that fills the display") {
+        IslandActivity.opensForQuestion(on: .desktop) && !IslandActivity.opensForQuestion(on: .fullScreen) && !IslandActivity.opensForQuestion(on: .film)
     }
     check("Activity: a window that fills the display is told from a large one under the menu bar and from another display") {
         let screen = CGRect(x: 0, y: 0, width: 1512, height: 982), below = CGRect(x: 0, y: 0, width: 1512, height: 950)
@@ -99,8 +101,9 @@ func runIslandActivityChecks() {
             change(&event); return IslandEvent(event)
         }
         let away = ["https://meet.google.com/linkredirect?dest=https://evil.example/x", "https://meet.google.com/linkredirect?dest=https%3A%2F%2Fevil.example",
-                    "https://meet.google.com/", "https://zoom.us/launch?next=//evil.example"]
-        let real = ["https://meet.google.com/abc-defg-hij", "https://meet.google.com/abc-defg-hij?authuser=0", "https://us02web.zoom.us/j/123?pwd=abc.1"]
+                    "https://meet.google.com/", "https://meet.google.com/new", "https://meet.google.com/landing/abc-defg-hij", "https://meet.google.com/abc-defg-hijk",
+                    "https://meet.google.com/ABC-1234-xyz", "https://zoom.us/launch?next=//evil.example"]
+        let real = ["https://meet.google.com/abc-defg-hij", "https://meet.google.com/abc-defg-hij?authuser=0", "https://meet.google.com/lookup/abcdef", "https://us02web.zoom.us/j/123?pwd=abc.1"]
         return away.allSatisfy { link in made { $0.notes = link }.map { $0.join == nil } == true } && real.allSatisfy { link in made { $0.notes = link }?.join?.absoluteString == link }
             && made { $0.selfStatus = .pending } == nil && made { $0.selfStatus = .accepted } != nil && made { $0.selfStatus = .tentative } != nil
     }

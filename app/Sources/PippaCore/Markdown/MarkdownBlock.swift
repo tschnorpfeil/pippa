@@ -83,7 +83,10 @@ struct MarkdownLineState: Sendable {
         if line.isEmpty { flush(into: &blocks); return false }
         if line.hasPrefix("```") {
             flush(into: &blocks)
-            mode = .code([], Artifact.kind(fence: line), String(line.prefix { $0 == "`" }))
+            let marks = line.prefix { $0 == "`" }, kind = Artifact.kind(fence: line)
+            // Small models begin the text right behind the word: `draft Dear Ms Kim,` must not lose its first line.
+            let rest = kind == .draft ? Self.trimmed(Self.trimmed(line.dropFirst(marks.count)).dropFirst(5)) : ""
+            mode = .code(rest.isEmpty ? [] : [String(rest)], kind, String(marks))
             return false
         }
         if let level = Self.headingLevel(line) {

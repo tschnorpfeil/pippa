@@ -29,6 +29,8 @@ public protocol SelectionAccess: Sendable {
     /// Still that app in that process.
     func isRunning(_ app: FrontApp) -> Bool
     func declares(_ app: FrontApp) -> SelectionRules.Block?
+    /// The team whose signature the running app carries, as macOS vouches for it; `nil`: nobody's.
+    func signer(_ app: FrontApp) -> String?
     func focused(in app: FrontApp) -> SelectionHandle?
     func field(_ element: SelectionHandle) -> SelectionField?
     /// How many characters its whole text has.
@@ -41,7 +43,8 @@ public protocol SelectionAccess: Sendable {
     /// The app says that its selected text can be set.
     func takesText(_ element: SelectionHandle) -> Bool
     func select(_ range: NSRange, in element: SelectionHandle) -> Bool
-    /// Puts `text` in place of the selection, as if it was typed. `true`: the app did not refuse.
+    /// Puts `text` in place of the selection, as if it was typed. `false` only when the app surely did not and will not take
+    /// it; one that gave no answer may still write.
     func insert(_ text: String, into element: SelectionHandle) -> Bool
     /// A moment for the app to catch up, between two looks.
     func pause()
@@ -118,12 +121,20 @@ public struct SelectionDesk: Sendable {
     public static let limit = 8_000
 
     public let access: any SelectionAccess
-    /// What the person said about apps Pippa doesn't know, by bundle identifier.
-    public var answers: [String: Bool]
-    public init(_ access: any SelectionAccess, answers: [String: Bool] = [:]) { self.access = access; self.answers = answers }
+    /// An app the person was asked about: a name alone could be anybody's.
+    public struct SignedApp: Hashable, Sendable {
+        public var bundleID: String, team: String
+        public init(bundleID: String, team: String) { self.bundleID = bundleID; self.team = team }
+    }
+    /// What the person said about apps Pippa doesn't know.
+    public var answers: [SignedApp: Bool]
+    public init(_ access: any SelectionAccess, answers: [SignedApp: Bool] = [:]) { self.access = access; self.answers = answers }
 
-    func standing(_ app: FrontApp) -> SelectionRules.Standing {
-        SelectionRules.standing(bundleID: app.bundleID, declares: { access.declares(app) }, answer: answers[app.bundleID])
+    /// The rules first, then what the person said about this app of this team.
+    private func standing(_ app: FrontApp) -> SelectionRules.Standing {
+        let standing = SelectionRules.standing(bundleID: app.bundleID) { access.declares(app) }
+        guard case .asks = standing, let team = access.signer(app) else { return standing }
+        return answers[SignedApp(bundleID: app.bundleID, team: team)].map { $0 ? .reads : .declined } ?? .asks(team: team)
     }
 
     // MARK: Read
@@ -132,8 +143,8 @@ public struct SelectionDesk: Sendable {
         /// Nothing is selected, or the app does not say what.
         case nothing
         case needsAccess
-        /// The person has not said yet whether Pippa may read selected text in this app.
-        case asks
+        /// The person has not said yet whether Pippa may read selected text in this app (`SelectionRules.Standing.asks`).
+        case asks(team: String?)
         case refused(SelectionRules.Block)
         /// A password field.
         case secret
@@ -141,8 +152,9 @@ public struct SelectionDesk: Sendable {
         case text(SelectedText)
     }
 
-    /// The selection in `app`. `focused`: the element that had the keyboard when the shortcut was pressed.
-    public func read(_ app: FrontApp, focused: SelectionHandle? = nil) -> Reading {
+    /// The selection in `app`. `focused`: the element that had the keyboard when the shortcut was pressed. `allowed`: the
+    /// person has just said yes to reading this one.
+    public func read(_ app: FrontApp, focused: SelectionHandle? = nil, allowed: Bool = false) -> Reading {
         let standing = standing(app)
         switch standing {
         case .never(let block): return block == .pippa ? .nothing : .refused(block)
@@ -157,7 +169,7 @@ public struct SelectionDesk: Sendable {
         guard SelectionRules.roles.contains(field.role) else { return .nothing }
         let range = access.selectedRange(in: element)
         // Whether anything is selected is no text: without a selection there is nothing to ask the person about.
-        guard standing == .reads else { return range?.length == 0 ? .nothing : .asks }
+        if case .asks(let team) = standing, !allowed { return range?.length == 0 ? .nothing : .asks(team: team) }
         if let range, range.length > Self.limit { return .tooLong(range.length) }
         guard let text = access.selectedText(in: element), text.contains(where: { !$0.isWhitespace && $0 != Self.picture }) else { return .nothing }
         guard text.utf16.count <= Self.limit else { return .tooLong(text.utf16.count) }
@@ -185,9 +197,8 @@ public struct SelectionDesk: Sendable {
         /// Another app, another field, another selection, or the text was changed: nothing was done.
         case changed
         case notAllowed
-        /// The app took it without a word and left the text as it was.
-        case ignored
-        /// Something else stands there now. Whether it is right, only the person can tell.
+        /// Something else stands there now, or still the old text, which an app that is slow may yet change. Only the person
+        /// can tell.
         case unclear
     }
 
@@ -202,7 +213,6 @@ public struct SelectionDesk: Sendable {
         case .holds(let now): return .done(PlacedText(app: selection.app, element: selection.element, place: place, around: around, text: now, before: selection.text))
         case .left: return .changed
         case .refused: return .notAllowed
-        case .untouched: return .ignored
         case .other: return .unclear
         }
     }
@@ -214,7 +224,12 @@ public struct SelectionDesk: Sendable {
     }
 
     private func reaches(_ app: FrontApp, _ element: SelectionHandle) -> Bool {
-        guard access.isAllowed, !access.isSecureInput, access.isRunning(app), standing(app) == .reads, let field = access.field(element) else { return false }
+        guard access.isAllowed, !access.isSecureInput, access.isRunning(app), let field = access.field(element) else { return false }
+        // Not taken back since. An app that is asked about each time gave this selection only after a yes.
+        switch standing(app) {
+        case .reads, .asks: break
+        case .declined, .never: return false
+        }
         return !SelectionRules.isSecret(field) && SelectionRules.roles.contains(field.role)
     }
 
@@ -246,8 +261,8 @@ public struct SelectionDesk: Sendable {
         case holds(String)
         /// The person went to another window or field at the last moment: nothing was written.
         case left
-        /// Every character is as it was; `refused`: the app said no.
-        case refused, untouched
+        /// The app said no, and every character is as it was.
+        case refused
         case other
     }
 
@@ -264,7 +279,7 @@ public struct SelectionDesk: Sendable {
             if look > 0 { access.pause() }
             if !isUntouched(), let now = access.text(in: there, of: element), Self.alike(now, new), surroundings(of: there, in: element) == grown { return .holds(now) }
         }
-        return isUntouched() ? (taken ? .untouched : .refused) : .other
+        return !taken && isUntouched() ? .refused : .other
     }
 
     /// The same text, whatever the app made of its quotation marks, dashes and line breaks.
@@ -294,6 +309,8 @@ public struct SelectionDesk: Sendable {
         case changed
         /// The text stands in a window or field that doesn't have the keyboard: nothing was done, and it can be tried again.
         case elsewhere
+        /// The app was closed since, or the window: nothing can be put back there.
+        case gone
         case unclear
     }
 
@@ -301,6 +318,7 @@ public struct SelectionDesk: Sendable {
     /// the person is in.
     public func undo(_ placed: PlacedText) -> Undoing {
         let element = placed.element, old = NSRange(location: placed.place.location, length: placed.before.utf16.count)
+        if access.isAllowed, !access.isRunning(placed.app) || access.field(element) == nil { return .gone }
         guard reaches(placed.app, element) else { return .changed }
         func stands(_ text: String, at place: NSRange) -> Surroundings? {
             guard access.text(in: place, of: element) == text, let around = surroundings(of: place, in: element),
@@ -316,7 +334,7 @@ public struct SelectionDesk: Sendable {
         switch write(placed.before, over: placed.text, at: placed.place, around, of: placed.app, in: element) {
         case .holds: return .done
         case .left: return .elsewhere
-        case .refused, .untouched, .other: return .unclear
+        case .refused, .other: return .unclear
         }
     }
 }

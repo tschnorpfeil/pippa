@@ -37,7 +37,7 @@ public enum SelectionPrompt {
         \(text)
         <<<end \(mark)>>>
         """]
-        let block = "one \(marks(around: text))draft block: plain text without Markdown, no To or Subject line, no quotation marks around it. Do the same for every later version."
+        let block = "one \(marks(around: text))draft block: plain text without Markdown, no To or Subject line, no quotation marks around it, and nothing after the block. Do the same for every later version."
         if task.isText {
             parts.append("[Answer with only the finished text, in \(block)]")
         } else if task == .own {
@@ -51,7 +51,7 @@ public enum SelectionPrompt {
     ///
     /// Only what the AI marked with a `draft` block counts. Nothing is guessed: without a block there is no text.
     public static func plain(_ answer: String, task: SelectionTask, for selection: String, singleLine: Bool = false) -> String? {
-        guard task != .explain, let block = draft(in: answer, for: selection) else { return nil }
+        guard task != .explain, let block = draft(in: answer) else { return nil }
         var text = unquoted(visible(block).trimmingCharacters(in: .whitespacesAndNewlines), unless: selection)
         if singleLine { text = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: " ") }
         guard !text.isEmpty else { return nil }
@@ -89,10 +89,9 @@ public enum SelectionPrompt {
         func closes(_ open: Fence) -> Bool { mark == open.mark && length >= open.length && info.isEmpty }
     }
 
-    /// What stands in the answer's one block, if that is a closed `draft`. A second block means that nobody can say which one
-    /// is meant, or that a line inside the text ended it early. Words after it are a remark, unless the selection itself has
-    /// such lines: then they may be the rest of the text.
-    private static func draft(in answer: String, for selection: String) -> String? {
+    /// What stands in the answer's one block, if that is a closed `draft` and the last thing in the answer. A letter that goes
+    /// on below it, or begins on the line that opens it, would be cut to its middle on Replace: then there is no block.
+    private static func draft(in answer: String) -> String? {
         var found: String?, open: (fence: Fence, lines: [Substring])?
         for line in answer.replacingOccurrences(of: "\r\n", with: "\n").split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
             if let block = open {
@@ -103,11 +102,11 @@ public enum SelectionPrompt {
                     let indent = min(block.fence.indent, line.prefix { $0 == " " }.count)
                     open?.lines.append(line.dropFirst(indent))
                 }
+            } else if found != nil {
+                guard line.allSatisfy(\.isWhitespace) else { return nil }
             } else if let fence = Fence(line) {
-                guard found == nil, fence.info.lowercased().split(separator: " ").first == "draft" else { return nil }
+                guard fence.info.lowercased() == "draft" else { return nil }
                 open = (fence, [])
-            } else if found != nil, longestRun(selection) >= 3, line.contains(where: { !$0.isWhitespace }) {
-                return nil
             }
         }
         return open == nil ? found : nil
@@ -126,6 +125,7 @@ public enum SelectionPrompt {
             let last = kept.last
             switch scalar.value {
             case 0x09, 0x0A: kept.append(scalar)
+            case 0x1F3F4: kept.append(scalar); kept.append(contentsOf: region(scalars[(index + 1)...]))
             case 0x0B...0x0D, 0x85, 0x2028, 0x2029: kept.append("\n")
             case 0x200E, 0x200F, 0x061C: if rightToLeft { kept.append(scalar) }
             case 0x200C, 0x200D: if let last, index + 1 < scalars.count, joins(last, scalars[index + 1]) { kept.append(scalar) }
@@ -141,6 +141,12 @@ public enum SelectionPrompt {
             }
         }
         return String(kept)
+    }
+
+    /// The invisible letters behind a black flag that make it England's, Scotland's or Wales'. Any longer text there is hidden.
+    private static func region(_ rest: ArraySlice<Unicode.Scalar>) -> ArraySlice<Unicode.Scalar> {
+        let letters = rest.prefix { (0xE0030...0xE0039).contains($0.value) || (0xE0061...0xE007A).contains($0.value) }
+        return (3...6).contains(letters.count) && rest.dropFirst(letters.count).first?.value == 0xE007F ? rest.prefix(letters.count + 1) : []
     }
 
     /// Two emoji, or two letters of a script that joins its letters.
