@@ -43,11 +43,7 @@ struct BrowserLine: View {
     }
 
     var body: some View {
-        // By the panel's width only, never by the words: the buttons stay where they are from step to step.
-        ViewThatFits(in: .horizontal) {
-            strip(isNarrow: false).frame(minWidth: 380)
-            strip(isNarrow: true)
-        }
+        strip
         .frame(height: Self.height)
         .frame(maxWidth: .infinity)
         .background(Theme.sideTint)
@@ -55,7 +51,8 @@ struct BrowserLine: View {
         .accessibilityElement(children: .contain)
     }
 
-    private func strip(isNarrow: Bool) -> some View {
+    /// The buttons keep their words and their place from step to step; in a narrow panel the line gives way.
+    private var strip: some View {
         HStack(spacing: Space.m) {
             if browser.isWorking || browser.isPaused {
                 Image(systemName: browser.isPaused ? "pause.fill" : isAsking ? "hand.raised.fill" : "cursorarrow.motionlines")
@@ -66,19 +63,18 @@ struct BrowserLine: View {
                 Text(text)
                     .font(Typo.footnote.weight(.medium)).foregroundStyle(Theme.ink)
                     .lineLimit(1).truncationMode(.tail)
-                    .frame(minWidth: 60, idealWidth: 100, alignment: .leading)
+                    .frame(minWidth: 0, alignment: .leading)
                     .help(browser.isPaused ? T("Pippa waits while you use the page", table: "Browser") : text)
                     .accessibilityAddTraits(.updatesFrequently)
                 Spacer(minLength: Space.xs)
                 if browser.isPaused { ActionPill(title: T("Continue", table: "Browser"), primary: true, action: browser.giveBack) }
                 else {
-                    Group {
-                        if isNarrow { GhostButton(title: T("Take Over", table: "Browser"), symbol: "hand.point.up.left", compact: true, action: browser.takeOver) }
-                        else { ActionPill(title: T("Take Over", table: "Browser"), action: browser.takeOver) }
-                    }
-                    .help(T("Use the page yourself. Pippa waits until you choose Continue.", table: "Browser"))
+                    ActionPill(title: T("Take Over", table: "Browser"), action: browser.takeOver)
+                        .fixedSize()
+                        .help(T("Use the page yourself. Pippa waits until you choose Continue.", table: "Browser"))
                 }
                 ActionPill(title: T("Stop", table: "Browser")) { browser.onStop() }
+                    .fixedSize()
                     .help(T("Stop the answer", table: "Browser"))
             } else {
                 Spacer(minLength: 0)
@@ -162,8 +158,9 @@ struct BrowserFileBar: View {
     @ViewBuilder private var buttons: some View {
         switch file.phase {
         case .asking:
-            ActionPill(title: T("Don’t Save", table: "Browser")) { answer(false) }
-            ActionPill(title: T("Save", table: "Browser"), primary: true) { answer(true) }
+            // What can start something on the Mac is not saved by the button that catches the eye.
+            ActionPill(title: T("Don’t Save", table: "Browser"), primary: file.isProgram) { answer(false) }
+            ActionPill(title: T("Save", table: "Browser"), primary: !file.isProgram) { answer(true) }
         case .loading:
             ProgressView().controlSize(.small)
             ActionPill(title: T("Cancel", table: "Browser"), action: close)
@@ -271,7 +268,7 @@ struct BrowserReaderView: View {
 
     var body: some View {
         if article.blocks.isEmpty {
-            BrowserStateView(state: BrowserState(symbol: "text.page.slash", title: T("There is no longer text on this page", table: "Browser")))
+            BrowserStateView(state: BrowserState(symbol: "text.page.slash", title: T("This page has very little text", table: "Browser")))
                 .background(Theme.chatCard)
         } else {
             ScrollView {

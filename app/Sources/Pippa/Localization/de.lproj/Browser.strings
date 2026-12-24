@@ -23,7 +23,7 @@
 "Previous" = "Vorherige Stelle";
 "Next" = "Nächste Stelle";
 "Close" = "Schließen";
-"There is no longer text on this page" = "Auf dieser Seite steht kein längerer Text";
+"This page has very little text" = "Auf dieser Seite steht nur wenig Text";
 
 /* No page to show */
 "Try Again" = "Erneut versuchen";
