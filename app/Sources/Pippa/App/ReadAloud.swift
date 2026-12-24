@@ -4,7 +4,8 @@ import Combine
 import PippaCore
 
 /// Reads an answer aloud with the Mac's own voice, on this Mac only. One at a time, only after a click, and it stops
-/// for everything that needs quiet or attention: dictation, a new question, another conversation, a closed window.
+/// for everything that needs quiet or attention: dictation, a new question, another conversation, a closed window, and
+/// when the answer is gone or no longer says what is being read.
 @MainActor
 final class ReadAloud: ObservableObject {
     static let shared = ReadAloud()
@@ -13,12 +14,14 @@ final class ReadAloud: ObservableObject {
     @Published private(set) var message: UUID?
     /// Checks listen in here instead of the loudspeaker.
     var voice: any ReadingVoice = SystemReadingVoice()
+    private var isThere: @MainActor () -> Bool = { true }
     private var dictation: AnyCancellable?
     private var closing: NSObjectProtocol?
 
-    /// Starts reading `text`, or stops when it is being read. `false`: this Mac has no voice for its language.
+    /// Starts reading `text`, or stops when it is being read. `isThere`: whether that text is still on screen (`recheck`).
+    /// `false`: this Mac has no voice for its language.
     @discardableResult
-    func toggle(_ id: UUID, text: String) -> Bool {
+    func toggle(_ id: UUID, text: String, while isThere: @escaping @MainActor () -> Bool) -> Bool {
         if message == id { stop(); return true }
         stop()
         let language = TextLanguage.code(of: text)
@@ -29,6 +32,7 @@ final class ReadAloud: ObservableObject {
         }
         guard reads else { return false }
         message = id
+        self.isThere = isThere
         // The microphone would write down what the loudspeaker says.
         dictation = VoiceInputModel.shared.$state.sink { [weak self] state in if state == .preparing || state == .listening { self?.stop() } }
         // The window with the Stop button.
@@ -40,9 +44,13 @@ final class ReadAloud: ObservableObject {
         return true
     }
 
+    /// The conversations or the one shown have changed.
+    func recheck() { if message != nil, !isThere() { stop() } }
+
     func stop() {
         guard message != nil else { return }
         message = nil
+        isThere = { true }
         dictation = nil
         if let closing { NotificationCenter.default.removeObserver(closing) }
         closing = nil

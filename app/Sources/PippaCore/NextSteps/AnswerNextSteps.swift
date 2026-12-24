@@ -45,6 +45,9 @@ public enum AnswerNextSteps {
         public var text: String
         public var cards: [ResultCard]
         public var receipts: [PippaMCPWriteReceipt]
+        /// What the answers before it in the conversation showed and did.
+        public var earlierCards: [ResultCard]
+        public var earlierReceipts: [PippaMCPWriteReceipt]
         /// Dates in the text that something Pippa read shows (`DateEvidence`). One she worked out herself is not here,
         /// so it never becomes a reminder.
         public var checkedDates: [String]
@@ -52,11 +55,15 @@ public enum AnswerNextSteps {
         public var isWhole: Bool
         /// The AI reaches this Mac's apps. An online AI without that gets only steps it can do.
         public var hasMacAccess: Bool
+        /// The AI that would answer next has this answer. One that has not cannot do anything with "this table".
+        public var isKnown: Bool
 
         public init(question: String, text: String, cards: [ResultCard] = [], receipts: [PippaMCPWriteReceipt] = [],
-                    checkedDates: [String] = [], isWhole: Bool = true, hasMacAccess: Bool = true) {
+                    earlierCards: [ResultCard] = [], earlierReceipts: [PippaMCPWriteReceipt] = [],
+                    checkedDates: [String] = [], isWhole: Bool = true, hasMacAccess: Bool = true, isKnown: Bool = true) {
             self.question = question; self.text = text; self.cards = cards; self.receipts = receipts
-            self.checkedDates = checkedDates; self.isWhole = isWhole; self.hasMacAccess = hasMacAccess
+            self.earlierCards = earlierCards; self.earlierReceipts = earlierReceipts
+            self.checkedDates = checkedDates; self.isWhole = isWhole; self.hasMacAccess = hasMacAccess; self.isKnown = isKnown
         }
     }
 
@@ -71,36 +78,62 @@ public enum AnswerNextSteps {
             steps.append(reply(answer, language: language))
         }
         steps.append(file(answer))
-        if speaks { steps.append(chart(answer, language: language)) }
+        if speaks, answer.isKnown { steps.append(chart(answer, language: language)) }
         return Array(steps.compactMap { $0 }.prefix(most))
     }
 
     // MARK: A deadline
 
-    /// Words that make a date a deadline, wherever they stand in its sentence.
-    private static func namesDeadline(_ words: [String], _ flat: String) -> Bool {
-        words.contains { word in
-            word.hasPrefix("frist") || word.hasSuffix("frist") || word.hasPrefix("fällig") || word.hasPrefix("stichtag") || word.hasPrefix("deadline")
-                || ["spätestens", "zahlbar", "due", "payable"].contains(word)
-        } || flat.contains(" no later than ") || flat.contains(" at the latest ")
-    }
-    /// After "bis" or "by", something the person has to do: without it "open until 15 November" is no deadline.
-    private static let duties = [
-        "zahl", "überweis", "begleich", "nachzahlung", "rechnung", "einreich", "einzureichen", "abgeben", "abzugeben", "kündig", "widerspr", "widerspruch",
-        "einspruch", "einwände", "antwort", "melde", "zurückgeb", "zurückschick", "zurücksend", "bewerb", "anmeld", "unterschr", "musst", "müssen", "muss",
-        "pay", "transfer", "submit", "hand in", "reply", "respond", "answer", "cancel", "return", "object", "appeal", "register", "apply", "sign", "file", "must", "have to", "need to",
+    /// The day stands right behind these: "Frist: 30.11.2026", "zahlbar bis zum …", "due by …", "the deadline is …".
+    private static let deadlines = [
+        #"(\p{L}*frist|deadline)( (ist|endet|läuft|is|ends))?:?( (der|am|on|bis( spätestens)?( zum)?))?"#,
+        #"zahlbar (bis( spätestens)?( zum)?|spätestens am)"#, #"(due|payable) (by|no later than)"#,
     ]
-    private static let until = ["bis", "bis zum", "bis spätestens", "bis spätestens zum", "bis einschließlich", "bis einschließlich zum", "by", "until", "before", "vor dem", "on or before"]
+    /// Only "until": whose deadline it is, the words around it say.
+    private static let until = #"(bis( spätestens)?( zum)?|spätestens (bis zum|am)|by|no later than)"#
+    /// The person has to do something, in the same part of the sentence.
+    private static let yours = #"(du musst|bitte|you must|you have to|you need to|please) [^,;:.]*"#
+    /// "… ist bis zum … zu zahlen".
+    private static let toDo = #"^ (zu (zahlen|bezahlen|überweisen|begleichen|entrichten)|einzureichen|abzugeben|zurückzugeben|zurückzuschicken)(?!\p{L})"#
     /// Said about a deadline, these mean there is none, or none any more.
     private static let undone = [
-        "de": ["kein", "keine", "keinen", "keiner", "nicht", "ohne", "verstrichen", "abgelaufen", "vorbei", "entfällt", "erledigt", "bezahlt", "war", "wurde"],
+        "de": ["kein", "keine", "keinen", "keiner", "nicht", "ohne", "verstrichen", "abgelaufen", "vorbei", "entfällt", "erledigt", "bezahlt", "war", "wurde", "nichts"],
         "en": ["no longer", "not", "without", "expired", "passed", "over", "was", "already", "paid", "nothing"],
     ]
 
+    /// Whether the conversation has a reminder or an event for that day already, or one that may be for it: a list read from
+    /// Reminders, a reminder without a day.
+    private static func isTaken(_ day: DayDate, by answer: Answer, _ calendar: Calendar) -> Bool {
+        (answer.earlierCards + answer.cards).contains { card in
+            switch card {
+            case .reminders: true
+            case .calendar(let shown): shown.days.flatMap(\.entries).contains { entry in
+                let start = calendar.dateComponents([.year, .month, .day], from: entry.start)
+                return (start.year, start.month, start.day) == (day.year, day.month, day.day)
+            }
+            default: false
+            }
+        } || (answer.earlierReceipts + answer.receipts).contains { receipt in
+            guard ["reminderAdd", "reminderUpdate", "calendarAdd", "calendarUpdate"].contains(receipt.action), !["failed", "cancelled"].contains(receipt.outcome),
+                  !["removed", "gone"].contains(receipt.undo) else { return false }
+            // Its line names the day without the year: "Rechnung (fällig Mo., 15. Nov.)".
+            let named = days(in: receipt.name)
+            return named.isEmpty || named.contains { $0 == (day.day, day.month) }
+        }
+    }
+
+    private static let months = ["jan": 1, "feb": 2, "mär": 3, "mar": 3, "apr": 4, "mai": 5, "may": 5, "jun": 6, "jul": 7, "aug": 8, "sep": 9, "okt": 10, "oct": 10, "nov": 11, "dez": 12, "dec": 12]
+
+    /// Days and months named in a line, in German or English.
+    private static func days(in line: String) -> [(day: Int, month: Int)] {
+        let words = line.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
+        return words.indices.flatMap { index -> [(day: Int, month: Int)] in
+            guard let month = months[String(words[index].prefix(3))], !words[index].contains(where: \.isNumber) else { return [] }
+            return [index - 1, index + 1].filter(words.indices.contains).compactMap { Int(words[$0]).flatMap { (1...31).contains($0) ? ($0, month) : nil } }
+        }
+    }
+
     private static func reminder(_ answer: Answer, language: String?, now: Date, calendar: Calendar) -> NextStep? {
-        // One she has just made, or one that is already in the list she read.
-        guard !answer.receipts.contains(where: { ["reminderAdd", "reminderUpdate", "calendarAdd"].contains($0.action) }),
-              !answer.cards.contains(where: { if case .reminders = $0 { true } else { false } }) else { return nil }
         let checked = Set(answer.checkedDates.flatMap { DateEvidence.dates(in: $0).map(\.value) })
         guard !checked.isEmpty else { return nil }
         let today = calendar.dateComponents([.year, .month, .day], from: now)
@@ -109,7 +142,7 @@ public enum AnswerNextSteps {
             for match in DateEvidence.dates(in: sentence) where checked.contains(match.value) {
                 guard (match.value.year, match.value.month, match.value.day) > (today.year ?? 0, today.month ?? 0, today.day ?? 0),
                       found.map({ match.value < $0.date }) ?? true,
-                      isDeadline(sentence, date: match.range, language: language ?? "de") else { continue }
+                      isDeadline(sentence, date: match.range, language: language ?? "de"), !isTaken(match.value, by: answer, calendar) else { continue }
                 found = (match.value, sentence)
             }
         }
@@ -119,16 +152,19 @@ public enum AnswerNextSteps {
                         action: .fill(L("Remind me on %@: %@", table: "Core", language: language, day(found.date, "dMMMMyyyy", language: language, calendar), say)))
     }
 
+    /// Whether the person has to have done something by that day. In doubt not.
     private static func isDeadline(_ sentence: String, date: Range<String.Index>, language: String) -> Bool {
         let words = sentence.lowercased().split { !$0.isLetter }.map(String.init)
         let flat = " " + words.joined(separator: " ") + " "
         guard !(undone[language] ?? []).contains(where: { flat.contains(" \($0) ") }) else { return false }
-        let before = sentence[..<date.lowerBound].lowercased().trimmingCharacters(in: CharacterSet(charactersIn: " *_(,"))
+        func plain(_ part: Substring) -> String { part.lowercased().filter { !"*_(".contains($0) }.split(separator: " ").joined(separator: " ") }
+        let before = plain(sentence[..<date.lowerBound]), after = " " + plain(sentence[date.upperBound...])
         // "vom 3. bis 9. November" is a span of days.
         let span = #"\b(vom|von|zwischen|from|between)\s+(dem |the )?(\d{1,2}(\.|st|nd|rd|th)?(\s*\p{L}+)?|\p{L}+\s+\d{1,2}(st|nd|rd|th)?)(,?\s*\d{4})?\s+(bis|to|until|und|and|through)( zum| the)?$|\d\.?\s*[–-]$"#
-        if before.range(of: span, options: .regularExpression) != nil { return false }
-        if namesDeadline(words, flat) { return true }
-        return until.contains { before == $0 || before.hasSuffix(" " + $0) } && duties.contains { duty in words.contains { $0.hasPrefix(duty) } || flat.contains(" \(duty) ") }
+        func ends(_ pattern: String) -> Bool { before.range(of: #"(^|[^\p{L}])"# + pattern + "$", options: .regularExpression) != nil }
+        if ends(span) { return false }
+        if deadlines.contains(where: ends) { return true }
+        return ends(yours + "(?<= )" + until) || ends("(ist|sind) [^,;:.]*(?<= )" + until) && after.range(of: toDo, options: .regularExpression) != nil
     }
 
     // MARK: A mail, a file, a table

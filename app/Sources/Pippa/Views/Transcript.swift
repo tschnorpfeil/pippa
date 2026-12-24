@@ -207,10 +207,6 @@ struct Transcript: View {
         // Arrives softly when scrolled up, leaves quickly back at the end.
         .animation(showsJumpState.wrappedValue ? Theme.arrive : Theme.leave, value: showsJumpState.wrappedValue)
         .overlay(alignment: .top) { if !showsCompactSetupStrip { BarFade() } }
-        .overlay(alignment: .top) {
-            if readAloud.message != nil { ReadingPill { readAloud.stop() }.padding(.top, Space.m).transition(.opacity) }
-        }
-        .animation(readAloud.message == nil ? Theme.leave : Theme.arrive, value: readAloud.message)
         .safeAreaInset(edge: .top, spacing: 0) {
             if showsCompactSetupStrip {
                 CompactSetupStrip(setup: setup) { chat.newConversation() }

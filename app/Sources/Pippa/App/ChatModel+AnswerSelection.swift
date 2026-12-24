@@ -3,18 +3,10 @@ import PippaCore
 
 /// What the person does with a passage they selected in an answer.
 extension ChatModel {
-    /// Quotes `passage` in the message field, under what is typed there already, and waits for the question about it.
-    func askAbout(quote passage: String) {
-        guard let quote = AnswerSelection.quote(passage) else { return }
-        let typed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        draft = (typed.isEmpty ? "" : typed + "\n\n") + quote + "\n\n"
-        focusComposerAtEnd()
-    }
-
     /// The keyboard goes to the message field, after its last word.
     func focusComposerAtEnd() {
         composerFocus += 1
-        // A text field that gets the keyboard selects all it holds: the next letter would replace the quote.
+        // A text field that gets the keyboard selects all it holds: the next letter would replace them.
         Task { @MainActor [draft] in
             for _ in 0..<50 {
                 let fields = NSApp.windows.compactMap { $0.firstResponder as? NSTextView }.filter { $0.isEditable && $0.string == draft }
@@ -26,7 +18,8 @@ extension ChatModel {
 
     /// Reads an answer aloud, or stops.
     func readAloud(_ message: ChatMessage) {
-        if !ReadAloud.shared.toggle(message.id, text: message.text) {
+        let id = message.id, text = message.text
+        if !ReadAloud.shared.toggle(id, text: text, while: { [weak self] in self?.current?.messages.contains { $0.id == id && $0.text == text } == true }) {
             problem = T("This Mac has no voice for the language of this answer. You can add one in System Settings › Accessibility › Spoken Content.", table: "Answers")
         }
     }

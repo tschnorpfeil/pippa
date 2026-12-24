@@ -658,6 +658,21 @@ final class Island: ObservableObject {
         send()
     }
 
+    /// A next step under the answer, as in the window: what reads goes out, what changes something waits in the field.
+    func take(_ step: NextStep) {
+        let chat = ChatModel.shared
+        guard chat.stillOffers(step) else { return }
+        switch step.action {
+        case .send(let text): sendQuickPrompt(text)
+        case .fill(let text):
+            chat.suggest(text)
+            wantsFocus = true
+            focusToken += 1
+        case .open(let path): NSWorkspace.shared.open(URL(fileURLWithPath: path))
+        case .attach(let path): askAboutFile(URL(fileURLWithPath: path))
+        }
+    }
+
     /// Attaches a freshly prepared PDF to the field so the person can ask about it right in the island.
     func askAboutFile(_ url: URL) {
         let chat = ChatModel.shared

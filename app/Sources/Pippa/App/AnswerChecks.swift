@@ -284,7 +284,11 @@ enum AnswerChecks {
         var ownWords: [String] = []
         chat.onOwnWords = { ownWords.append($0) }
         defer { chat.onOwnWords = nil }
-        chat.take(NextStep(kind: .chart, title: "Als Diagramm", action: .send("Zeig mir diese Tabelle als Diagramm.")))
+        let ask = NextStep(kind: .question, title: "Was ist strittig?", action: .send("Zeig mir diese Tabelle als Diagramm."))
+        chat.take(ask)
+        check(sent.isEmpty, "a step that is not offered does nothing")
+        chat.offeredSteps?.steps.append(ask)
+        chat.take(ask)
         await stage.wait(0.3)
         check(sent == ["Zeig mir diese Tabelle als Diagramm."] && chat.draft.isEmpty, "a step that only reads is sent at once")
         check(ownWords == sent, "the words of a step count as Pippa's, not as a habit of the person's")
@@ -372,8 +376,8 @@ enum AnswerChecks {
         let focus = chat.composerFocus
         select("zwölf Monate")
         text.askAboutSelection(nil)
-        check(chat.draft == "Vorweg\n\n> zwölf Monate\n\n" && chat.composerFocus == focus + 1, "asking about a passage quotes it below what was typed")
-        chat.draft = ""
+        check(chat.draft == "Vorweg" && chat.along.quotes == ["zwölf Monate"] && chat.composerFocus == focus + 1, "asking about a passage takes it along as a chip, beside what was typed")
+        chat.composer = ShareComposer()
 
         // Add to Reminders, with its receipt and Undo.
         select("Du musst den Betrag bis zum \(deadline) überweisen.")

@@ -272,6 +272,39 @@ func runAnswerStreamChecks() {
     }
 }
 
+/// Made-up Markdown in made-up pieces: however an answer arrives, its end is the whole text, nothing starts over and
+/// nothing that was shown goes away. The seeds are fixed, so a failure comes back.
+func runAnswerRevealChecks() {
+    struct Dice { var state: UInt64; mutating func roll(_ sides: Int) -> Int { state = state &* 6364136223846793005 &+ 1442695040888963407; return Int(state >> 33) % sides } }
+    let bits = ["Wort ", "**fett** ", "*x* ", "`a|b` ", "[L](https://a.example/x_(y)) ", "[1] ", "[offen ", "\\* ", "\\", "\n", "\n\n", "- ", "  - ", "1. ", "12) ", "> ", "## ", "```\n", "```swift\n", "````\n",
+                "| a | b |\n", "|---|---|\n", "| 1 | \\| |\n", "|", "👨‍👩‍👧 ", "é", "e\u{301} ", "—", "\t", "\r\n", "---\n", "• ", "~~weg~~ ", "~", "__", "<b>", "$x_1$ ", "- [ ] ",
+                "```chart\n{\"type\":\"bar\",\"labels\":[\"A\"],\"values\":[1]}\n```\n", "](", "!["]
+    var bad: [String] = []
+    for seed in 1...1500 {
+        var dice = Dice(state: UInt64(seed * 7919)), reveal = AnswerReveal(), sent = "", clock = 0.0, seen = 0
+        let whole = (0..<(5 + dice.roll(40))).map { _ in bits[dice.roll(bits.count)] }.joined()
+        var rest = Substring(whole)
+        while !rest.isEmpty {
+            let piece = rest.unicodeScalars.prefix(1 + dice.roll(30))
+            sent.unicodeScalars.append(contentsOf: piece); rest = Substring(rest.unicodeScalars.dropFirst(piece.count))
+            for _ in 0..<(1 + dice.roll(9)) {
+                clock += AnswerPace.step
+                _ = reveal.update(sent, at: clock)
+                if reveal.shown < seen { bad.append("\(seed): went back") }
+                seen = reveal.shown
+            }
+            if dice.roll(12) == 0 { _ = reveal.finish(sent, ended: false); seen = reveal.shown }
+        }
+        _ = reveal.finish(whole)
+        if reveal.blocks != MarkdownBlock.parse(whole) { bad.append("\(seed): \(whole.debugDescription.prefix(200))") }
+        if reveal.restarts != 0 { bad.append("\(seed): started over") }
+    }
+    check("Answer: 1500 made-up answers in made-up pieces end as the whole text, and nothing shown goes back") {
+        for line in bad.prefix(5) { print("  \(line)") }
+        return bad.isEmpty
+    }
+}
+
 /// An edited question: Pi's session as it was before it. (That the files are kept and come back: `Pippa --check-answers turns`.)
 func runSessionRewindChecks() {
     let start = Date(timeIntervalSince1970: 1_790_000_000)

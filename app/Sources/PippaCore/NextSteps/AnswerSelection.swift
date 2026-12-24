@@ -1,20 +1,7 @@
 import Foundation
 
-/// What a passage the person selected in an answer becomes: a quote to ask about, or a reminder.
+/// What a passage the person selected in an answer becomes when they add it to Reminders.
 public enum AnswerSelection {
-    /// A longer passage is quoted by its beginning and its end: the whole answer is in the conversation already.
-    public static let longestQuote = 600
-
-    /// `passage` as a quote for the message field. `nil`: nothing but white space.
-    public static func quote(_ passage: String) -> String? {
-        var text = tidy(passage)
-        guard !text.isEmpty else { return nil }
-        if text.count > longestQuote {
-            text = atWord(text.prefix(longestQuote * 2 / 3)) + " … " + atWord(text.suffix(longestQuote / 3), end: true)
-        }
-        return text.components(separatedBy: "\n").map { $0.isEmpty ? ">" : "> " + $0 }.joined(separator: "\n")
-    }
-
     public struct Reminder: Equatable, Sendable {
         public var title: String
         /// YYYY-MM-DD.
@@ -51,9 +38,8 @@ public enum AnswerSelection {
     }
 
     /// Cut between two words, unless it is one long one.
-    private static func atWord(_ part: Substring, end: Bool = false) -> String {
-        let cut = end ? part.firstIndex(where: \.isWhitespace).map { part[$0...] } : part.lastIndex(where: \.isWhitespace).map { part[..<$0] }
-        let words = (cut ?? part).trimmingCharacters(in: .whitespacesAndNewlines)
+    private static func atWord(_ part: Substring) -> String {
+        let words = (part.lastIndex(where: \.isWhitespace).map { part[..<$0] } ?? part).trimmingCharacters(in: .whitespacesAndNewlines)
         return words.isEmpty ? String(part) : words
     }
 }

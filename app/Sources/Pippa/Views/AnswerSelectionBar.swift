@@ -228,7 +228,7 @@ extension AnswerTextView {
     @objc func askAboutSelection(_ sender: Any?) {
         let passage = selectedText
         AnswerSelectionBar.shared.hide()
-        ChatModel.shared.askAbout(quote: passage)
+        ChatModel.shared.quote(passage)
     }
 
     @objc func addSelectionToReminders(_ sender: Any?) {

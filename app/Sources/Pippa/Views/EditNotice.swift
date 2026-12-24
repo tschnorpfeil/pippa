@@ -31,31 +31,3 @@ struct EditNotice: View {
         .onAppear { AccessibilityNotification.Announcement(Self.text(scope)).post() }
     }
 }
-
-/// Over the conversation while an answer is read aloud: Stop stays in sight, wherever the reader scrolls.
-struct ReadingPill: View {
-    var stop: () -> Void
-    private let hoverState = State(initialValue: false)
-
-    init(stop: @escaping () -> Void) { self.stop = stop }
-
-    var body: some View {
-        Button(action: stop) {
-            HStack(spacing: Space.s) {
-                Image(systemName: "speaker.wave.2.fill").font(Typo.caption).foregroundStyle(Theme.ink2)
-                Text(T("Reading aloud", table: "Answers")).foregroundStyle(Theme.ink2)
-                Rectangle().fill(Theme.hairline).frame(width: 1, height: 14)
-                Image(systemName: "stop.fill").font(Typo.caption.weight(.bold)).foregroundStyle(Theme.ink)
-                Text(T("Stop", table: "App")).fontWeight(.medium).foregroundStyle(Theme.ink)
-            }
-            .font(Typo.footnote)
-            .padding(.horizontal, Space.l).frame(height: 32)
-            .glass(16, interactive: true, lifted: hoverState.wrappedValue)
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering in withAnimation(Theme.quick) { hoverState.wrappedValue = hovering } }
-        .help(T("Stop reading aloud", table: "Answers"))
-        .accessibilityLabel(T("Stop reading aloud", table: "Answers"))
-    }
-}

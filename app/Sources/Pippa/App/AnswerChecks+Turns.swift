@@ -280,7 +280,7 @@ extension AnswerChecks {
         chat.offerNextSteps(in: "check")
         island.showForSnapshot(island.status, fresh: answer.id)
         await wait(0.5)
-        let inWindow = chat.nextSteps(under: answer.id).map(\.title), inIsland = IslandNextSteps.steps(for: answer, in: "check")
+        let inWindow = chat.nextSteps(under: answer.id).map(\.title), inIsland = IslandNextSteps.steps(for: answer, in: "check").map(\.title)
         check(inWindow.count == 2 && inWindow == inIsland && inWindow.allSatisfy(shows), "the island offers the same steps as the window (\(inWindow) / \(inIsland))")
     }
 

@@ -66,7 +66,7 @@ await focused("PIPPA_DOCUMENT_PASSWORD_CHECKS", "Document password") { await run
 await focused("PIPPA_DOWNLOAD_CHECKS", "Download") { await runDownloadChecks() }
 // The real AI runtime archive from GitHub releases (about 350 MB), with its speed: only on request, it needs the network.
 await focused("PIPPA_LIVE_DOWNLOAD_CHECKS", "Live download") { await runLiveDownloadChecks() }
-await focused("PIPPA_MARKDOWN_CHECKS", "Markdown") { runMarkdownChecks(); runAnswerStreamChecks(); runSessionRewindChecks() }
+await focused("PIPPA_MARKDOWN_CHECKS", "Markdown") { runMarkdownChecks(); runAnswerStreamChecks(); runAnswerRevealChecks(); runSessionRewindChecks() }
 await focused("PIPPA_NEXT_STEP_CHECKS", "Next step") { await runNextStepChecks() }
 // Tables, checklists, drafts and versions in an answer, and the documents made from it.
 await focused("PIPPA_LIVE_ARTIFACT_CHECKS", "Live artifact") { runLiveArtifactChecks() }
@@ -465,6 +465,7 @@ runAmountHintChecks()
 runErrorMessageChecks()
 runMarkdownChecks()
 runAnswerStreamChecks()
+runAnswerRevealChecks()
 runSessionRewindChecks()
 await runNextStepChecks()
 runLiveArtifactChecks()

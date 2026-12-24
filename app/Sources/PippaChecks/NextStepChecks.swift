@@ -37,7 +37,7 @@ func runNextStepChecks() async {
         var cards: [ResultCard] = []
         var receipts: [PippaMCPWriteReceipt] = []
         var dates: [String] = []
-        var whole = true, mac = true
+        var whole = true, mac = true, known = true
         var expects: [NextStep.Kind]
     }
     let examples: [Example] = [
@@ -96,9 +96,10 @@ func runNextStepChecks() async {
         // An online AI without access to the Mac.
         .init(name: "online: a deadline and mails", text: "Du musst die Rechnung bis zum 15. November 2026 zahlen, und Anna wartet auf eine Antwort.", cards: [mails([("Anna", "Übergabe")], unanswered: true)], dates: ["15. November 2026"], mac: false, expects: []),
         .init(name: "online: a table", question: "Wie haben sich die Kosten entwickelt?", text: table, mac: false, expects: [.chart]),
+        .init(name: "online: a table another AI wrote", question: "Wie haben sich die Kosten entwickelt?", text: table, mac: false, known: false, expects: []),
     ]
     func steps(_ e: Example) -> [NextStep] {
-        AnswerNextSteps.steps(for: .init(question: e.question, text: e.text, cards: e.cards, receipts: e.receipts, checkedDates: e.dates, isWhole: e.whole, hasMacAccess: e.mac), now: now, calendar: calendar)
+        AnswerNextSteps.steps(for: .init(question: e.question, text: e.text, cards: e.cards, receipts: e.receipts, checkedDates: e.dates, isWhole: e.whole, hasMacAccess: e.mac, isKnown: e.known), now: now, calendar: calendar)
     }
 
     check("Next steps: \(examples.count) answers offer what follows from their facts, and \(examples.filter(\.expects.isEmpty).count) of them nothing") {
@@ -163,15 +164,6 @@ func runNextStepChecks() async {
     }
 
     // A passage the person selected.
-    check("Selected passage: the quote keeps its lines, and a long one is cut between words to its beginning and end") {
-        let long = String(repeating: "Einwände sind zwölf Monate lang möglich. ", count: 60) + "Das ist der Schluss."
-        let quote = AnswerSelection.quote(long) ?? ""
-        return AnswerSelection.quote("  • Heizung: 812,40 €\u{2028}• Wasser: 301,15 €\n\n\n\nEnde ") == "> • Heizung: 812,40 €\n> • Wasser: 301,15 €\n>\n> Ende"
-            && AnswerSelection.quote(" \n ") == nil
-            && quote.hasPrefix("> Einwände sind") && quote.hasSuffix("Das ist der Schluss.") && quote.contains(" … ")
-            && quote.count < AnswerSelection.longestQuote + 20 && !quote.contains("\n") && !quote.contains("  ")
-    }
-
     check("Selected passage: a reminder has its first line as title, and the rest in its notes") {
         let one = AnswerSelection.reminder("2. Den Betrag überweisen\n", checkedDates: [], now: now, calendar: calendar)
         let more = AnswerSelection.reminder("Belege einsehen\nBetrag überweisen", checkedDates: [], now: now, calendar: calendar)

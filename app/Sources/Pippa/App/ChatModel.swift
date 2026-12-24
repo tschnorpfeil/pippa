@@ -135,10 +135,12 @@ final class ChatModel: ObservableObject {
         _modify {
             if !isQuiet { objectWillChange.send() }
             yield &stored
+            if !isQuiet { ReadAloud.shared.recheck() }
         }
         set {
             if !isQuiet { objectWillChange.send() }
             stored = newValue
+            if !isQuiet { ReadAloud.shared.recheck() }
         }
     }
     private var stored: [Conversation] = []
@@ -147,7 +149,7 @@ final class ChatModel: ObservableObject {
     let wordsGrew = PassthroughSubject<Void, Never>()
     /// New thinking is not on screen yet (`thought`).
     private var thinkingRedraw: Task<Void, Never>?
-    @Published var currentID: String?
+    @Published var currentID: String? { didSet { ReadAloud.shared.recheck() } }
     struct SavedDraft {
         var input: ShareComposer
         var problem: String?
