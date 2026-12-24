@@ -158,16 +158,18 @@ or a table that clearly goes on; when unsure, separate. `ArtifactWorkspace` is t
   and measuring are Pippa's own scripts in a content world of their own. Links lose their address: pressing one would
   already look it up. `ArtifactChecks` proves with a listener on this Mac that nothing connects, and tries each guard alone.
 - *Saved as SVG or HTML*, a file has none of these guards. `CleanMarkup` reads it as a tree and writes it anew from lists of
-  allowed elements, attributes and CSS properties; never patch its text. A drawing it cannot read is not offered as SVG.
+  allowed elements, attributes and CSS properties; never patch its text. A drawing it cannot read, or whose file would show less
+  than Pippa does (animations, an embedded page), is not offered as SVG. A saved page may be plainer than the one shown.
 - *Tables.* `ColumnReader` is the one reader for the screen, `LiveTable` and Excel. What a column leaves open ("1.200") is
-  decided by the answer (`NumberConvention`): its other numbers, then its language, then the Mac's region. If they disagree
-  the cells stay text. A row that equals the sum of rows above it ends the sum, and the bar says why.
+  decided by the answer (`NumberConvention`): its other numbers, then its language, then the Mac's region. If they contradict
+  each other the cells stay text. The label decides which rows are totals (`LiveTable.isTotal`), never their numbers alone:
+  those only add the hint that one row may be a total.
 - *While a table grows*, a word costs the cell it is in: `RenderedTable` keeps its finished rows, and only the columns in
   sight are laid out. `--check-artifacts speed` holds this under 8 ms.
 - *What the person changes* changes the answer's text, so there is one text for the screen, the island, Copy, exports and a
   hand-over: a tick (`MarkdownBlock.tick`) and a corrected draft (`MarkdownBlock.replaceDraft`). `DraftEdit` keeps the first
-  wording for Show Original, `ChatMessage.known` the text Pi knows; the next question tells Pi the difference
-  (`AnswerChanges`). An answer still being written takes neither. Ask Again asks first when such work would go. **Add to
+  wording for Show Original, `ChatMessage.known` the text Pi knows; each question tells Pi the difference
+  (`AnswerChanges`) until it has answered one (`ChatModel.told`). An online AI without Mac access gets only typed words. An answer still being written takes neither. Ask Again asks first when such work would go. **Add to
   Reminders** runs `reminder_add`'s writer with its journal, receipts and Undo.
 - *Export.* `ArtifactExport` paints drawings with the same shut web view, always on a light ground, and hands them to the
   document writers as finished pictures (`DocumentPicture`); tables stay tables.
