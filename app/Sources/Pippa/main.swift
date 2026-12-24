@@ -92,7 +92,7 @@ if CommandLine.arguments.dropFirst().contains("--check-approvals") {
     }
     app.run()
 }
-// `Pippa --check-artifacts [files|guards|dark|work|panel|answers|speed|reminders]`: the artifact part of `--check-approvals`
+// `Pippa --check-artifacts [files|guards|dark|work|panel|answers|speed|reading|list|reminders]`: the artifact part of `--check-approvals`
 // alone, or one piece of it.
 if let index = CommandLine.arguments.firstIndex(of: "--check-artifacts") {
     let part = CommandLine.arguments.dropFirst(index + 1).first

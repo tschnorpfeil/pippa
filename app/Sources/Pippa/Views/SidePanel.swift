@@ -34,14 +34,8 @@ enum SidePanelTab: String, CaseIterable, Identifiable {
 final class SidePanelModel: ObservableObject {
     static let shared = SidePanelModel(browser: .shared, artifacts: .shared, defaults: Pippa.defaults)
 
-    /// Below this window width the conversation list and the panel take turns: there is room for one of them.
-    static let compactBelow: CGFloat = 1100
-    static let minWidth: CGFloat = 320
+    static let minWidth = PanelRoom.minPanel, maxWidth = PanelRoom.maxPanel
     static let idealWidth: CGFloat = 400
-    static let maxWidth: CGFloat = 760
-    /// The conversation beside the open panel never gets narrower. In a window too small for both, the panel covers it.
-    static let minConversation: CGFloat = 420
-    static func covers(window: CGFloat) -> Bool { window < minConversation + minWidth }
 
     @Published private(set) var isOpen: Bool
     @Published private(set) var tab: SidePanelTab = .details
@@ -142,12 +136,6 @@ final class SidePanelModel: ObservableObject {
         chosenWidth = width
         enlarged = false
         defaults?.set(Double(width), forKey: "sidePanelWidth")
-    }
-
-    /// The panel's widest in a window: the conversation keeps its minimum, and so does the list where both are shown.
-    static func limit(window: CGFloat) -> CGFloat {
-        let others = minConversation + (window < compactBelow ? 0 : Layout.sidebarIdeal)
-        return covers(window: window) ? window : min(maxWidth, window - others)
     }
 
     private func open(_ tab: SidePanelTab) {

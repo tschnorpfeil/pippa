@@ -1,4 +1,5 @@
 import AppKit
+import PippaCore
 import SwiftUI
 
 // Pippa's colors, type, motion and surfaces. Everything else uses system controls and system fonts.
@@ -197,7 +198,7 @@ enum Layout {
     static let column: CGFloat = 736
     /// Space left and right of the column.
     static let gutter: CGFloat = 20
-    static let sidebarIdeal: CGFloat = 248
+    static let sidebarIdeal = PanelRoom.list
     /// Cards, receipts and questions share the column's left and right edge.
     static let cardMax = column
 }

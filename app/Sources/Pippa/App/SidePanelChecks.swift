@@ -6,14 +6,16 @@ import SwiftUI
 /// makes room in a small window. The window stays off screen and nothing is written to the person's settings.
 @MainActor
 enum SidePanelChecks {
-    static func run() async -> Int32 {
+    static func run(only part: String? = nil) async -> Int32 {
         var failures: Int32 = 0
         func check(_ ok: Bool, _ name: String) {
             print("\(ok ? "PASS" : "FAIL") side panel: \(name)")
             if !ok { failures += 1 }
         }
+        if let part { if part == "list" { await wideList(check) }; return failures == 0 ? 0 : 1 }
         choices(check)
         await window(check)
+        await wideList(check)
         await conversations(check)
         await artifacts(check)
         await button(check)
@@ -84,10 +86,6 @@ enum SidePanelChecks {
         model.remember(width: 350, limit: 350)
         model.remember(width: 40, limit: 760)
         check(panel().width == 512, "a panel squeezed by a small window, or still opening, keeps the remembered width")
-        check(stride(from: CGFloat(740), through: 2400, by: 1).allSatisfy { window in
-            let limit = SidePanelModel.limit(window: window), list = window < SidePanelModel.compactBelow ? 0 : Layout.sidebarIdeal
-            return limit >= SidePanelModel.minWidth && window - list - limit >= 420
-        } && SidePanelModel.limit(window: 640) == 640 && SidePanelModel.limit(window: 2000) == 760, "the conversation keeps its 420 pt in every window, or the panel covers it")
     }
 
     /// The real chat window, off screen.
@@ -211,7 +209,7 @@ enum SidePanelChecks {
         panel.show(.details)
         await reach("it opens again as wide as it was") { $0.panel == wide }
         for width: CGFloat in [1000, 640] {
-            let expected = SidePanelModel.covers(window: width) ? width : min(wide, SidePanelModel.limit(window: width))
+            let expected = PanelRoom.covers(window: width, list: PanelRoom.list) ? width : min(wide, PanelRoom.limit(window: width, list: PanelRoom.list))
             stage.resize(width)
             await reach("in a window of \(Int(width)) pt the list makes room") { $0 == (0, width - expected, expected) }
             panel.close()
@@ -229,7 +227,30 @@ enum SidePanelChecks {
         for width: CGFloat in [1300, 1100, 1000, 740] {
             stage.resize(width)
             await reach("beside a large chart the conversation is at least 420 pt wide in a window of \(Int(width)) pt") {
-                $0.panel >= SidePanelModel.minWidth && $0.panel == SidePanelModel.limit(window: width) && $0.conversation >= 420 && stage.window.frame.width == width
+                $0.panel >= SidePanelModel.minWidth && $0.panel == PanelRoom.limit(window: width, list: PanelRoom.list) && $0.conversation >= 420 && stage.window.frame.width == width
+            }
+        }
+    }
+
+    /// The list dragged as wide as it goes, before the panel opens and beside the open panel.
+    private static func wideList(_ check: (Bool, String) -> Void) async {
+        _ = sample()
+        let panel = SidePanelModel.shared, stage = Stage()
+        defer { stage.close(); Snapshots.reset() }
+        _ = await stage.holds { stage.columns.list == PanelRoom.list }
+        ArtifactRegistry.shared.register(PanelArtifact(id: "x", title: "X", symbol: "chart.bar", conversation: "panel"))
+        for window: CGFloat in [1300, 1100] {
+            for opensFirst in [false, true] {
+                stage.resize(window)
+                if opensFirst { panel.show(.artifact("x"), enlarged: true); _ = await stage.holds { stage.columns.panel > 0 } }
+                stage.views(NSSplitView.self).first?.setPosition(340, ofDividerAt: 0)
+                _ = await stage.holds { stage.columns.list == 340 }
+                if !opensFirst { panel.show(.artifact("x"), enlarged: true) }
+                let ok = await stage.holds { stage.columns.list > 300 && stage.columns.conversation >= PanelRoom.minConversation && stage.columns.panel >= PanelRoom.minPanel }
+                check(ok, "beside a list of 340 pt the conversation keeps its 420 pt in a window of \(Int(window)) pt, \(opensFirst ? "also when the list is dragged later" : "and the panel gets the rest") \(stage.columns)")
+                panel.close()
+                stage.views(NSSplitView.self).first?.setPosition(PanelRoom.list, ofDividerAt: 0)
+                _ = await stage.holds { stage.columns.list == PanelRoom.list && stage.columns.panel == 0 }
             }
         }
     }
@@ -383,7 +404,7 @@ enum SidePanelChecks {
             MainActor.assumeIsolated { widest = max(widest, stage.columns.panel) }
         }
         defer { NotificationCenter.default.removeObserver(watch) }
-        let limit = SidePanelModel.limit(window: 1300)
+        let limit = PanelRoom.limit(window: 1300, list: PanelRoom.list)
         for _ in 0..<2 where ok {
             stage.dragEdge(from: 520, by: [100, 300, 600])
             ok = await stage.holds { stage.columns.panel == limit && panel.width == limit }
@@ -395,7 +416,7 @@ enum SidePanelChecks {
         stage.resize(1000)
         _ = await stage.holds { stage.columns.panel == 520 }
         stage.dragEdge(from: 520, by: [100, 400])
-        let narrow = SidePanelModel.limit(window: 1000)
+        let narrow = PanelRoom.limit(window: 1000, list: PanelRoom.list)
         ok = await stage.holds { stage.columns == (0, 1000 - narrow, narrow) }
         check(ok, "in a narrow window too (\(stage.columns))")
         stage.dragEdge(from: narrow, by: [-100, -400, -narrow + 1])
