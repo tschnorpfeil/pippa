@@ -65,7 +65,8 @@ struct Transcript: View {
                                 waiting: answeringHere && last ? chat.retryWait.map(ChatModel.retryLabel) : nil,
                                 resumes: last && chat.offersResume(message),
                                 fallback: errorFallback(for: message, isLast: last),
-                                undoing: chat.undoing)
+                                undoing: chat.undoing,
+                                nextSteps: last && !answeringHere ? chat.nextSteps(under: message.id) : [])
                         .equatable()
                         .arrives(arrives, delay: message.role == .assistant ? Theme.stagger : 0)
                         .frame(minHeight: last && placeState.wrappedValue.held?.message == message.id ? placeState.wrappedValue.held?.height : nil, alignment: .top)
@@ -126,6 +127,7 @@ struct Transcript: View {
             // Pippa Island shows a new question without taking the keyboard from the app in front; only without
             // the island does the chat come forward for it.
             Approvals.shared.present("chat", reveal: { if !Island.shared.isShown { ChatWindow.shared.show() } })
+            if chat.offeredSteps?.conversation != conversation.id { chat.offerNextSteps(in: conversation.id) }
             settle()
             positionState.wrappedValue.scrollTo(edge: .bottom)
             // Once more after the first layout: lazy rows only know their real height then.
@@ -134,6 +136,7 @@ struct Transcript: View {
         .onDisappear { Approvals.shared.dismiss("chat") }
         .onChange(of: conversation.id) { _, id in
             settledState.wrappedValue = Settled(id: id, count: conversation.messages.count)
+            chat.offerNextSteps(in: id)
             settle()
             positionState.wrappedValue.scrollTo(edge: .bottom)
         }

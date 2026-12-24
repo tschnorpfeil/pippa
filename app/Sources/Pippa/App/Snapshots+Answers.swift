@@ -22,6 +22,14 @@ extension SnapshotArea {
             .chat("answer-text-narrow", width: 640, height: 1180) { chat.showSample(Snapshots.sampleLongAnswer() + Snapshots.sampleConversations(), current: "long", answering: false) },
             // In the middle of a word in bold, with room for the next lines.
             .chat("answer-arriving") { chat.showSample(Snapshots.sampleLongAnswer(upTo: "zahlbar innerhalb von **vier Wo") + Snapshots.sampleConversations(), current: "long", answering: true, writing: true) },
+            // What could come next: from the facts of the answer, on one line; in the smallest window fewer.
+            .chat("next-steps") { chat.showSample(Snapshots.sampleNextSteps() + Snapshots.sampleConversations(), current: "next", answering: false) },
+            .chat("next-steps-narrow", width: 640) { chat.showSample(Snapshots.sampleNextSteps() + Snapshots.sampleConversations(), current: "next", answering: false) },
+            .chat("next-steps-wide", width: 1800, height: 900) { chat.showSample(Snapshots.sampleNextSteps() + Snapshots.sampleConversations(), current: "next", answering: false) },
+            // She reads one thing after the other: the row says which, and what she has found so far.
+            .chat("work-sources") { chat.showSample(Snapshots.sampleWork(done: false) + Snapshots.sampleConversations(), current: "work", answering: true) },
+            .chat("work-steps", expandsWork: true) { chat.showSample(Snapshots.sampleWork(done: false) + Snapshots.sampleConversations(), current: "work", answering: true) },
+            .chat("work-done", expandsWork: true) { chat.showSample(Snapshots.sampleWork(done: true) + Snapshots.sampleConversations(), current: "work", answering: false) },
             .chat("approval") {
                 chat.showSample(Snapshots.sampleConversations(answering: true), current: "c1", answering: true)
                 Snapshots.askSampleQuestion()
@@ -72,6 +80,50 @@ extension SnapshotArea {
 
 @MainActor
 private extension Snapshots {
+    /// A deadline from the letter, two mails that wait and a table: three steps.
+    static func sampleNextSteps() -> [Conversation] {
+        let soon = Calendar.current.date(byAdding: .day, value: 18, to: Date()) ?? Date()
+        let day = DateFormatter()
+        day.locale = Locale(identifier: "de_DE"); day.dateFormat = "d. MMMM yyyy"
+        var answer = ChatMessage(role: .assistant, text: """
+        Die Nachzahlung von **184,37 €** ist spätestens am \(day.string(from: soon)) fällig. So haben sich die Kosten entwickelt:
+
+        | Jahr | Heizung | Wasser |
+        |---|---:|---:|
+        | 2023 | 744,10 € | 298,40 € |
+        | 2024 | 780,25 € | 300,90 € |
+        | 2025 | 812,40 € | 301,15 € |
+
+        Zwei Mails dazu warten noch auf deine Antwort, die ältere von der Hausverwaltung.
+        """)
+        answer.checkedDates = [day.string(from: soon)]
+        answer.cards = [.mail(MailCard(query: "", unanswered: true, mails: [
+            MailHeader(subject: "Rückfrage zur Abrechnung", sender: "Hausverwaltung Berger", date: Date().addingTimeInterval(-4 * 86_400), mailbox: "INBOX", preview: "Bitte bestätigen Sie den Zählerstand."),
+            MailHeader(subject: "Zählerstand Wasser", sender: "Stadtwerke Kundenservice", date: Date().addingTimeInterval(-86_400), mailbox: "INBOX", preview: "Wir haben Ihre Meldung erhalten."),
+        ], total: 2, calendar: .current))]
+        answer.sources = [ChatSource(kind: .file, name: "Nebenkostenabrechnung 2025.pdf", location: "/Nebenkostenabrechnung 2025.pdf")]
+        answer.steps = [step("n1", "read_document", ["path": "/Nebenkostenabrechnung 2025.pdf"]), step("n2", "mail_search")]
+        answer.duration = 14
+        return [Conversation(id: "next", title: "Nebenkosten 2025", updated: Date(), messages: [
+            ChatMessage(role: .user, text: "Was muss ich wegen der Nebenkosten noch tun?"), answer,
+        ])]
+    }
+
+    static func sampleWork(done: Bool) -> [Conversation] {
+        var answer = ChatMessage(role: .assistant, text: done ? "Alle drei Angebote enthalten den Transport; nur Umzug Meier nennt einen festen Preis." : "")
+        answer.steps = [step("w1", "search_files", ["query": "Angebot Umzug"], seconds: 1), step("w2", "mail_search", ["query": "Umzug"], seconds: 3),
+                        step("w3", "mail_read", seconds: 1), step("w4", "mail_read", seconds: 2), step("w5", "mail_read", seconds: 1),
+                        step("w6", "read_document", ["path": "/Angebot Umzugsunternehmen Meier und Söhne, Köln-Ehrenfeld.pdf"], seconds: 4)]
+        if !done { answer.steps[5].done = false; answer.steps[5].ended = nil }
+        answer.sources = [ChatSource(kind: .mail, name: "Angebot Umzug Meier", location: ""), ChatSource(kind: .mail, name: "Ihr Umzug am 1. Dezember", location: ""),
+                          ChatSource(kind: .mail, name: "Re: Angebot", location: ""), ChatSource(kind: .file, name: "Angebot Schmidt.pdf", location: "/Angebot Schmidt.pdf"),
+                          ChatSource(kind: .web, name: "umzug.example", location: "https://umzug.example"), ChatSource(kind: .file, name: "Mietvertrag.pdf", location: "/Mietvertrag.pdf")]
+        if done { answer.duration = 24 }
+        return [Conversation(id: "work", title: "Umzug vergleichen", updated: Date(), messages: [
+            ChatMessage(role: .user, text: "Vergleich die Angebote für den Umzug."), answer,
+        ])]
+    }
+
     static func sampleLongAnswer(upTo end: String? = nil) -> [Conversation] {
         let text = """
         ## Was in der Abrechnung steht

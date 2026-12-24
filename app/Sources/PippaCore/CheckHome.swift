@@ -5,9 +5,9 @@ import Foundation
 public enum CheckHome {
     private static let marker = "PIPPA_CHECK_HOME"
 
-    /// `--check…` and `--snapshot…` are runs of this kind.
+    /// `--check…`, `--snapshot…` and `--bench…` are runs of this kind.
     public static func isNeeded(_ arguments: [String]) -> Bool {
-        arguments.dropFirst().contains { $0.hasPrefix("--check") || $0.hasPrefix("--snapshot") }
+        arguments.dropFirst().contains { argument in ["--check", "--snapshot", "--bench"].contains { argument.hasPrefix($0) } }
     }
 
     /// The first statement of a program: starts it once more (same process) with an empty home folder. Foundation reads

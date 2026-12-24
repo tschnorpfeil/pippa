@@ -3,3 +3,18 @@
   Module Pippa, looked up with T("…", table: "Answers"): answers: streaming, next steps, the work row.
   Key = the English text itself. Format: "English key" = "Translation";
 */
+"What you could do next" = "What you could do next";
+"Asks Pippa this right away" = "Asks Pippa this right away";
+"Puts this into the message field; you send it" = "Puts this into the message field; you send it";
+"Opens the file" = "Opens the file";
+"Adds the file to your next question" = "Adds the file to your next question";
+"Read %@" = "Read %@";
+"1 file" = "1 file";
+"%lld files" = "%lld files";
+"1 mail" = "1 mail";
+"%lld mails" = "%lld mails";
+"1 web page" = "1 web page";
+"%lld web pages" = "%lld web pages";
+"Running" = "Running";
+"Did not work" = "Did not work";
+"Done" = "Done";

@@ -25,6 +25,8 @@ struct MessageView: View, Equatable {
     /// Quick recovery action beside Try Again when an online answer fails.
     var fallback: ErrorFallback? = nil
     var undoing: Set<String>
+    /// Offered under the latest answer.
+    var nextSteps: [NextStep] = []
 
     enum ErrorFallback: Equatable { case useLocal, openSettings }
     private let hoverState = State(initialValue: false)
@@ -38,6 +40,7 @@ struct MessageView: View, Equatable {
     nonisolated static func == (a: MessageView, b: MessageView) -> Bool {
         a.message == b.message && a.live == b.live && a.isLast == b.isLast && a.starting == b.starting && a.writing == b.writing && a.answering == b.answering
             && a.started == b.started && a.waiting == b.waiting && a.resumes == b.resumes && a.fallback == b.fallback && a.undoing == b.undoing
+            && a.nextSteps == b.nextSteps
     }
 
     var body: some View {
@@ -100,7 +103,9 @@ struct MessageView: View, Equatable {
     private var assistant: some View {
         let seen = seenState.wrappedValue
         return VStack(alignment: .leading, spacing: Space.l) {
-            if live || !message.steps.isEmpty || !(message.thinking ?? "").isEmpty || message.stopped == true {
+            // Under the latest answer the row stays also when there was nothing to tell: it turns into the summary in its
+            // place, and the words below do not move up.
+            if live || !message.steps.isEmpty || !(message.thinking ?? "").isEmpty || message.stopped == true || isLast && message.duration != nil {
                 WorkView(message: message, live: live, starting: starting, writing: writing, started: started, waiting: waiting)
             }
             if let answered = message.answeredQuestions, !answered.isEmpty {
@@ -146,6 +151,7 @@ struct MessageView: View, Equatable {
                     .arrives(seen.map { !$0.error } ?? false)
             }
             if !live { footer }
+            if !live, isLast { NextStepChips(steps: nextSteps) { chat.take($0) } }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())

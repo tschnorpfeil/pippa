@@ -1,0 +1,69 @@
+import AppKit
+import PippaCore
+
+/// What is offered under the latest answer (`AnswerNextSteps`). Kept in memory only.
+struct OfferedSteps: Equatable {
+    var conversation: String
+    var message: UUID
+    var steps: [NextStep]
+}
+
+/// The next steps of the chat, for the window and Pippa Island.
+extension ChatModel {
+    /// An answer older than this offers nothing when its conversation is opened again: its mails may be answered.
+    private static let freshFor: TimeInterval = 24 * 3600
+    /// Shorter answers ("Done.", "Lisbon.") leave nothing to ask about.
+    private static let worthAsking = 160
+
+    /// The steps to show under `message`: under the latest answer only, and not while the person writes or adds files.
+    func nextSteps(under message: UUID) -> [NextStep] {
+        guard let offeredSteps, offeredSteps.message == message, offeredSteps.conversation == currentID, composer.isEmpty, review == nil, queuedHere == nil else { return [] }
+        return offeredSteps.steps
+    }
+
+    /// Works out the steps for the latest answer of a conversation. `asks`: the answer has just ended, so the on-device
+    /// model may add questions when it is there.
+    func offerNextSteps(in id: String, asks: Bool = false, reflex: any LocalReflexModel = AppleFoundationReflex()) {
+        // The person looks at another conversation: this one gets its steps when they come back.
+        guard id == currentID else { return }
+        nextStepsTask?.cancel()
+        nextStepsTask = nil
+        guard let conversation = conversations.first(where: { $0.id == id }), !(isAnswering && answeringID == id),
+              let answer = conversation.messages.last, answer.role == .assistant, asks || conversation.updated > Date().addingTimeInterval(-Self.freshFor),
+              let question = conversation.messages.last(where: { $0.role == .user })?.text else { return offeredSteps = nil }
+        let whole = answer.error == nil && answer.stopped != true
+        let steps = AnswerNextSteps.steps(for: .init(question: question, text: answer.result, cards: answer.cards, receipts: answer.receipts,
+                                                     checkedDates: answer.checkedDates ?? [], isWhole: whole,
+                                                     hasMacAccess: !SettingsModel.shared.isRestrictedOnline))
+        let offered = OfferedSteps(conversation: id, message: answer.id, steps: steps)
+        if offeredSteps != offered { offeredSteps = offered }
+        let text = answer.result
+        // She asked something back: that is the next step.
+        guard asks, whole, steps.count < AnswerNextSteps.most, text.count >= Self.worthAsking, !text.hasSuffix("?"),
+              let language = TextLanguage.code(of: question + "\n" + text), reflex.availability(for: language).isAvailable else { return }
+        let asked = conversation.messages.filter { $0.role == .user }.map(\.text)
+        nextStepsTask = Task { [weak self] in
+            guard let raw = await reflex.followUps(question: question, answer: text, language: language), !Task.isCancelled, let self,
+                  self.offeredSteps?.message == answer.id else { return }
+            let questions = FollowUpQuestions.steps(from: raw, question: question, answer: text, asked: asked, language: language)
+            self.offeredSteps?.steps = Array((steps + questions).prefix(AnswerNextSteps.most))
+        }
+    }
+
+    /// A click on a step. What reads goes out like a typed question, through the same checks; what changes something waits
+    /// in the composer.
+    func take(_ step: NextStep) {
+        switch step.action {
+        case .send(let text):
+            draft = text
+            send()
+        case .fill(let text):
+            draft = text
+            composerFocus += 1
+        case .open(let path):
+            NSWorkspace.shared.open(URL(fileURLWithPath: path))
+        case .attach(let path):
+            askAbout(URL(fileURLWithPath: path))
+        }
+    }
+}

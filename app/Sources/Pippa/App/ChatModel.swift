@@ -222,6 +222,9 @@ final class ChatModel: ObservableObject {
     }
     @Published private(set) var queuedSends: [String: QueuedSend] = [:]
     private var queuedOrder: [String] = []
+    /// What is offered under the latest answer (`ChatModel+NextSteps`).
+    @Published var offeredSteps: OfferedSteps?
+    var nextStepsTask: Task<Void, Never>?
     /// Checks capture the actual question here so no test message reaches Pi.
     var startForCheck: (@MainActor (_ id: String, _ text: String, PiSession.Outgoing) -> Void)?
     /// "Stop" was pressed for the running answer.
@@ -664,6 +667,7 @@ final class ChatModel: ObservableObject {
             }
             // Done before the stats: a slow `get_session_stats` never leaves the window stuck in "answering".
             end()
+            offerNextSteps(in: id, asks: true)
             if !stopped {
                 if !ChatWindow.shared.isKey {
                     unseen = conversations.first(where: { $0.id == id })?.messages.last?.error == nil ? .answer : .failed
@@ -1094,6 +1098,7 @@ final class ChatModel: ObservableObject {
         startingAI = starting
         isWriting = writing
         lastCompletedPDF = nil
+        offeredSteps = nil
     }
 
     /// Checks only: the running sample answer is over.
