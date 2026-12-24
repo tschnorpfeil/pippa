@@ -77,7 +77,7 @@ public final class SystemAppOperator: AppOperating, @unchecked Sendable {
     }
 
     /// Menus answer even behind the lock screen, so this is asked, not noticed. An unreadable session counts as locked.
-    static var isLocked: Bool {
+    public static var isLocked: Bool {
         guard let session = CGSessionCopyCurrentDictionary() as? [String: Any], session[kCGSessionOnConsoleKey as String] as? Bool == true else { return true }
         return session["CGSSessionScreenIsLocked"] as? Bool == true
     }
@@ -327,7 +327,7 @@ public final class SystemAppOperator: AppOperating, @unchecked Sendable {
                 guard case .pick = step, let menu else { throw AppUseError.unsupported }
                 // The very item from the card, still under the very same titles.
                 let now = try Self.find(menu.path, exact: true, in: app)
-                guard now.item.handle == menu.handle else { throw AppUseError.stale }
+                guard now.item.isSame(menu) else { throw AppUseError.stale }
                 try hand.press(now.element, "AXPress")
                 return nil
             }

@@ -52,7 +52,7 @@ extension AppUseRules {
                       "com.nordsec.nordpass", "me.proton.pass.", "com.markmcguill.strongbox", "com.markmcguill.strongbox.", "com.callpod.", "com.siber.",
                       "com.keepersecurity.", "com.authy.", "com.2fas.", "com.yubico.", "com.outercorner.secrets", "com.outercorner.secrets.", "com.selznick.",
                       "com.mseven.", "com.splashdata.", "org.padloc.", "app.elpass.", "io.enteauth.", "io.ente.auth", "com.zoho.vault"]),
-        (.automation, ["com.apple.scripteditor2", "com.apple.scripteditor", "com.apple.automator", "com.apple.shortcuts", "com.stairways.keyboardmaestro.",
+        (.automation, ["com.apple.scripteditor2", "com.apple.scripteditor", "com.apple.automator", "com.apple.shortcuts", "com.apple.siri.", "com.apple.campo", "com.apple.apps.launcher", "com.stairways.keyboardmaestro.",
                        "org.hammerspoon.hammerspoon", "com.hegenberg.bettertouchtool", "com.runningwithcrayons.", "com.raycast.", "com.latenightsw."]),
         // Another computer or phone in a window: screen sharing, remote desktops, virtual machines, emulators.
         (.remote, ["com.apple.screensharing", "com.apple.screencontinuity", "com.apple.remotedesktop", "com.teamviewer.", "com.philandro.", "com.microsoft.rdc",
@@ -60,7 +60,7 @@ extension AppUseRules {
                    "com.splashtop.", "com.citrix.", "com.logmein.", "tv.parsec.", "com.moonlight-stream.", "com.nulana.", "com.devolutions.", "com.lemonmojo.",
                    "com.parallels.", "com.vmware.", "com.utmapp.", "org.virtualbox.", "com.codeweavers.", "codes.rambo.virtualbuddy", "com.isaacmarovitz.",
                    "com.bluestacks.", "com.docker.", "dev.kdrag0n.", "com.genymotion.", "com.genymobile."]),
-        (.store, ["com.apple.appstore", "com.setapp.", "com.valvesoftware.", "com.epicgames.", "com.gog.", "net.battle.", "com.ubisoft.", "com.ea.", "io.itch.",
+        (.store, ["com.apple.appstore", "com.apple.games", "com.setapp.", "com.valvesoftware.", "com.epicgames.", "com.gog.", "net.battle.", "com.ubisoft.", "com.ea.", "io.itch.",
                   "dev.aerolite.applite"]),
         (.finder, ["com.apple.finder"]),
         (.browser, ["com.apple.safari", "com.apple.safaritechnologypreview", "com.apple.safari.", "com.google.chrome", "com.google.chrome.", "org.mozilla.",

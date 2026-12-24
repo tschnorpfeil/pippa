@@ -217,6 +217,10 @@ public struct AppMenuItem: Sendable, Equatable {
     public init(handle: AppHandle, path: [String], identity: String = "", enabled: Bool) {
         self.handle = handle; self.path = path; self.identity = identity; self.enabled = enabled
     }
+
+    /// The same place in the menu with the same command behind it. macOS tells menu items apart by their place alone, so
+    /// an app that builds its menu anew can have another command there under the same title.
+    func isSame(_ other: AppMenuItem?) -> Bool { handle == other?.handle && identity == other?.identity }
 }
 
 public enum AppUseError: Error, Sendable, Equatable {

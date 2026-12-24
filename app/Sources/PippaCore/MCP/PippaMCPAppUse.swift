@@ -344,7 +344,8 @@ public struct PippaMCPAppUseTool: Sendable {
     private struct Checked { var element: AppElement; var menu: AppMenuItem?; var reasons: Set<AppUseRules.Reason> }
 
     /// App, window and element are the ones that were seen, and the menu item exists. `after`: the check before the card;
-    /// then the menu item is the very same one under its whole path, and there is no reason to ask that the card did not have.
+    /// then the menu item is the very same one under its whole path. The reasons to ask come from what is compared here alone,
+    /// so none can come up that the card did not have.
     private func check(_ seen: AppUseSession.Seen, _ step: AppStep, secret: Bool, after first: Checked? = nil, _ apps: any AppOperating) async throws -> Checked {
         let now = try await apps.recheck(seen.element, in: seen.view)
         guard AppUseRules.same(seen.element, now, for: step), now.can.contains(step.kind) else { throw AppUseError.stale }
@@ -356,12 +357,11 @@ public struct PippaMCPAppUseTool: Sendable {
                 do { menu = try await apps.menuItem(first?.menu?.path ?? path, exact: first != nil, in: seen.view.app) }
                 catch AppUseError.noSuchItem where first != nil { throw AppUseError.stale }
                 // The same title may be on another item by now.
-                if let before = first?.menu, before.handle != menu?.handle { throw AppUseError.stale }
+                if let before = first?.menu, !before.isSame(menu) { throw AppUseError.stale }
                 guard menu?.enabled == true else { throw Unavailable() }
             }
         }
         let reasons = AppUseRules.reasons(step, on: now, menu: menu, asked: asked, secret: secret)
-        if let first, !reasons.isSubset(of: first.reasons) { throw AppUseError.stale }
         return Checked(element: now, menu: menu, reasons: reasons)
     }
 

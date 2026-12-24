@@ -20,9 +20,9 @@ public final class DemoAppOperator: AppOperating, @unchecked Sendable {
     private var prompts = 0
     private var apps: [AppUseApp]
     private var menus: [String: [String]]
-    private var menuVersion = 0
     private var identities: [String: String] = [:]
     private var noMenu: Set<Int> = []
+    private var options: [Int: [String]] = [:]
     private var beforeAction: (@Sendable (DemoAppOperator) -> Void)?
     private var defaultID: Int?
     private var menuDisabled: Set<String> = []
@@ -55,15 +55,16 @@ public final class DemoAppOperator: AppOperating, @unchecked Sendable {
     public func onRecheck(_ body: (@Sendable (DemoAppOperator) -> Void)?) { lock.withLock { beforeStep = body } }
     public func onStep(_ body: (@Sendable (DemoAppOperator, AppStep, Int) -> Void)?) { lock.withLock { afterStep = body } }
     public func disableMenu(_ title: String) { lock.withLock { _ = menuDisabled.insert(title) } }
-    /// The app changes its menus. `newItems`: it builds them anew, so also the same title is another item; otherwise the
-    /// items stay what they are and only their titles change.
-    public func replaceMenus(_ menus: [String: [String]], newItems: Bool = true) { lock.withLock { self.menus = menus; if newItems { menuVersion += 1 } } }
+    /// The app changes its menus. As in macOS an item is known by its place.
+    public func replaceMenus(_ menus: [String: [String]]) { lock.withLock { self.menus = menus } }
     /// The command behind a menu item, as macOS names it ("undo:").
     public func identify(_ title: String, _ identity: String) { lock.withLock { identities[title] = identity } }
     /// Another app in the place of the one that was seen.
     public func replaceApps(_ apps: [AppUseApp]) { lock.withLock { self.apps = apps } }
     /// Runs inside a step, right before the person's yes is asked for the last time.
     public func onAction(_ body: (@Sendable (DemoAppOperator) -> Void)?) { lock.withLock { beforeAction = body } }
+    /// What a pop-up offers. One without a list takes whatever is chosen.
+    public func offer(_ options: [String], in id: Int) { lock.withLock { self.options[id] = options } }
     /// Pressing this pop-up or menu button shows no menu.
     public func hideMenu(of id: Int) { lock.withLock { _ = noMenu.insert(id) } }
 
@@ -111,27 +112,31 @@ public final class DemoAppOperator: AppOperating, @unchecked Sendable {
                 found.append(match); places.append(options.firstIndex(of: match) ?? 0)
             }
             if let below = menus[found.joined(separator: ">")] { throw AppUseError.noSuchItem(below) }
-            return AppMenuItem(handle: AppHandle("menu \(menuVersion) \(places)"), path: found, identity: identities[found.last ?? ""] ?? "", enabled: !menuDisabled.contains(found.last ?? ""))
+            return AppMenuItem(handle: AppHandle("menu \(places)"), path: found, identity: identities[found.last ?? ""] ?? "", enabled: !menuDisabled.contains(found.last ?? ""))
         }
     }
 
     public func perform(_ step: AppStep, on element: AppElement, menu: AppMenuItem?, in view: AppWindowView, go: @escaping @Sendable () -> Bool) async throws -> Bool? {
         let id = element.handle.base.base as? Int ?? 0
-        if let menu, try await menuItem(menu.path, exact: true, in: view.app).handle != menu.handle { throw AppUseError.stale }
+        if let menu, try await !menuItem(menu.path, exact: true, in: view.app).isSame(menu) { throw AppUseError.stale }
         lock.withLock { beforeAction }?(self)
         guard go() else { throw AppUseError.interrupted }
-        let verified: Bool? = try lock.withLock {
+        if case .pick(let path) = step, let options = lock.withLock({ options[id] }), AppUseMenu.exact(path.last ?? "", in: options) == nil { throw AppUseError.noSuchItem(options) }
+        let verified: Bool? = lock.withLock {
             switch step {
             case .press: log.append("press \(id)")
             case .set(let text): log.append("set \(id)=\(text)")
             case .pick(let path):
                 log.append("pick \(id)=\((menu?.path ?? path).joined(separator: ">"))")
-                if noMenu.contains(id) { throw AppUseError.unclear }
             case .scroll(let down): log.append("scroll \(id) \(down ? "down" : "up")")
             case .key(let key): log.append("key \(id) \(key.rawValue)")
             }
             if case .set = step { return true }
             return nil
+        }
+        if lock.withLock({ noMenu.contains(id) }) {
+            lock.withLock { afterStep }?(self, step, id)
+            throw AppUseError.unclear
         }
         switch step {
         case .set(let text): change(id) { $0.fact.value = text }
