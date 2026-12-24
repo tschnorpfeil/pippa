@@ -44,9 +44,6 @@ public final class LearnedQuestions: @unchecked Sendable {
     public static let daysNeeded = 3
     /// Four weeks: three Mondays count, three times in half a year don't.
     static let window = 28
-    static let maxQuestions = 200
-    /// Questions already offered. When full, Pippa offers nothing more rather than forgetting a no.
-    static let maxSettled = 2000
 
     struct Ask: Codable, Equatable {
         /// `YYYY-MM-DD` and minutes since midnight, as the person's clock showed them.
@@ -91,10 +88,7 @@ public final class LearnedQuestions: @unchecked Sendable {
         // Asked again on the same day: once is enough, and the first time is the one that says when it comes.
         if !asks.contains(where: { $0.day == today.day }) { asks.append(today) }
         book.questions[digest] = asks
-        while book.questions.count > Self.maxQuestions, let oldest = book.questions.min(by: { Self.last($0.value) < Self.last($1.value) })?.key {
-            book.questions[oldest] = nil
-        }
-        guard save(book), asks.count >= Self.daysNeeded, book.settled.count < Self.maxSettled else { return nil }
+        guard save(book), asks.count >= Self.daysNeeded else { return nil }
         return Offer(question: question.trimmingCharacters(in: .whitespacesAndNewlines), schedule: Self.schedule(asks, calendar: calendar), digest: digest)
     }
 
@@ -162,8 +156,6 @@ public final class LearnedQuestions: @unchecked Sendable {
     }
 
     // MARK: The file
-
-    private static func last(_ asks: [Ask]) -> String { asks.map(\.day).max() ?? "" }
 
     private static func date(_ day: String, _ calendar: Calendar) -> Date? {
         let parts = day.split(separator: "-").compactMap { Int($0) }

@@ -446,13 +446,14 @@ enum TodayPageChecks {
         SettingsModel.shared.showForSnapshot(settings, destination: online)
         let today = TodayModel(day: DayModel(source: FullCalendar(), language: "en"), directory: base, key: NoKeychain())
         today.start()
-        today.day.appear()
-        let arrived = await holds { today.day.day != nil }
-        check(arrived && today.day.day?.suggestion == nil && today.day.day?.lines.isEmpty == false, "beside an online AI without Mac access the day suggests nothing")
+        let window = window(Welcome(chat: .shared, setup: .shared, today: today), NSSize(width: 1000, height: 760))
+        func found(_ words: String) -> Bool { elements(in: window).contains { $0.label.hasPrefix(words) } }
+        check(await holds { found("Join, ") && found(T("Write a polite reply…", table: "App")) } && !found("Prepare for “"),
+              "beside an online AI without Mac access the day suggests nothing")
         settings.macAccess = online
         SettingsModel.shared.showForSnapshot(settings, destination: online)
-        check(await holds { today.day.day?.suggestion != nil }, "with Mac access it does")
-        today.day.disappear()
+        check(await holds { found("Prepare for “") }, "with Mac access it does")
+        window.orderOut(nil); window.contentView = nil
         ChatModel.shared.onSend = nil
     }
 }

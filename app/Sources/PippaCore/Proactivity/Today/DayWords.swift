@@ -25,15 +25,9 @@ struct DayWords {
     func clock(_ moment: Date) -> String { time.string(from: moment) }
     func day(_ moment: Date) -> String { date.string(from: moment) }
 
-    /// Fixed words of the day; every key is listed, so the string check sees it.
-    func text(_ key: Fixed) -> String {
-        switch key {
-        case .allDay: L("All day", table: "Today", language: language)
-        case .dueToday: L("Due today", table: "Today", language: language)
-        case .inForYou: L("In For You", table: "Today", language: language)
-        }
-    }
-    enum Fixed { case allDay, dueToday, inForYou }
+    var allDay: String { L("All day", table: "Today", language: language) }
+    var dueToday: String { L("Due today", table: "Today", language: language) }
+    var inForYou: String { L("In For You", table: "Today", language: language) }
 
     func dueToday(_ count: Int) -> String {
         count == 1 ? L("1 due today", table: "Today", language: language) : L("%lld due today", table: "Today", language: language, count)

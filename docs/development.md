@@ -160,8 +160,9 @@ through `DaySource` (which can't ask for a permission) off the main thread and t
 (`Day.make`, pure code). It looks again on EventKit's change notice, at midnight, after sleep and when the clock changes; in
 between it holds one wake-up, for the next moment a line changes. Clock, calendar, source and notification centers are
 injected, so `TodayChecks` runs it without a calendar. `TodayModel` wires it to the app and does nothing before `start()`,
-which only `AppDelegate` calls: snapshots, checks and `--ask` never read a day and never count a question. A suggestion's
-question never holds a word from an event; `MeetingLink` decides what **Join** may open. `LearnedQuestions` counts repeated
+which only `AppDelegate` calls: snapshots, checks and `--ask` never read a day and never count a question. The day
+suggests one question, which never holds a word from an event; `MeetingLink` decides what **Join** may open, and `Agenda`
+which line gets the accent: never because of a stranger's link. `LearnedQuestions` counts repeated
 questions as keyed digests; `QuestionDigest.normalize` decides which wordings are the same question. `MorningDesk` holds For
 You's item in hand, its keys and Undo (`ProactiveMatterStore.applyUndoable` and `undo`).
 
@@ -334,6 +335,7 @@ node --experimental-strip-types --test runtime/pippa-local-server/test/autostart
 scripts/check-downloads.sh                                              # downloader fixtures; build PippaChecks first
 app/.build/debug/Pippa --check-approvals                                # questions, conversation files, the side panel, the start page and For You, no window on screen
 app/.build/debug/Pippa --snapshot <folder>                              # sample windows as PNGs, no system glass
+PIPPA_TODAY_CHECKS=1 app/.build/debug/Pippa --check-approvals           # only the start page and For You; the same switch works for PippaChecks
 PIPPA_SNAPSHOT_LIVE=1 app/.build/debug/Pippa --snapshot <folder>        # the same, drawn by the window server with Liquid Glass
 PIPPA_SNAPSHOT_ONLY=answers,panel app/.build/debug/Pippa --snapshot <folder>  # only these areas, or scenes whose name starts like this
 node scripts/check-site.cjs                                             # website content and behavior

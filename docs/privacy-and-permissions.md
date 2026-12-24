@@ -196,19 +196,22 @@ given. Check results, especially for actions you didn't expect.
 - **Your day, once you say yes.** The start page can show your next events with time, place and join link, reminders that
   are due, new documents in folders Pippa watches, and what waits in **For You**. Before you answer her question on that
   page, no title shows and nothing is read. Anyone who sees your screen can read these lines, so one click on the crossed-out
-  eye, or **Settings → General → Start page**, hides them again. If you had already turned on calm notices, the day shows
-  without a question.
+  eye, or **Settings → General → Start page**, hides them again. Pippa asks everybody once, also if you
+  already use calm notices or routines.
 - **Only what macOS already allows.** Pippa never asks macOS for access because of the start page. She reads today and
   tomorrow on this Mac, without an AI and without the internet, keeps the lines in memory only, and forgets them when you
   hide the day.
 - **Links in invitations.** Anyone can write into an invitation. **Join** therefore opens only links of known meeting
-  services. A link the event itself carries as its web address is called **Open Link**. The line names the host either way.
-- **Suggested questions.** “Prepare for Team meeting at 14:00” names the event for you. The question that is sent holds
+  services. A link the event itself carries as its web address is called **Open Link**. The line always shows the end of the
+  host, which says where the link leads. A link Pippa doesn't know, and an invitation you haven't answered, never get the
+  blue button or a better place.
+- **Suggested questions.** “Prepare for ‘Team meeting’ at 14:00” names the event for you. The question that is sent holds
   only the date and time, never words from the event. An online AI without Mac access gets no such suggestions.
-- **Routines she suggests.** If you ask the same thing on three separate days, Pippa offers once to make it a routine.
-  To notice, she keeps a keyed code (HMAC-SHA256) of each question that opens a conversation, with day and time, for four weeks and at
-  most 200 questions. The key is random and stays in this Mac's Keychain; the words are never stored. **Suggest routines** in the same place turns this
-  off and deletes the counts. Only the codes of questions she already offered stay, without a date, so a no stays a no.
+- **Routines she suggests.** If you ask the same thing on three separate days, Pippa offers once to bring the
+  question back at the usual time; one click then asks it. To notice, she keeps a keyed code (HMAC-SHA256) of each question
+  that opens a conversation, with day and time, for four weeks. Questions with a file, or that point at something open
+  (“Summarize this”), are not counted. The key is random and stays in this Mac's Keychain; the words are never stored.
+  **Suggest routines** in the same place turns this off and deletes the counts at once. Only the codes of questions she already offered stay, without a date, so a no stays a no.
 
 ## What she remembers
 

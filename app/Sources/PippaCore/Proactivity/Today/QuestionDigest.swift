@@ -71,9 +71,9 @@ public enum QuestionDigest {
     /// "Translate the letter": the one that is open now.
     private static let things: Set<String> = [
         "document", "file", "pdf", "letter", "text", "email", "e-mail", "mail", "message", "page", "article", "picture", "photo", "image", "screenshot", "table", "attachment",
-        "dokument", "datei", "brief", "nachricht", "seite", "artikel", "bild", "foto", "tabelle", "anhang",
+        "dokument", "datei", "brief", "nachricht", "seite", "artikel", "bild", "foto", "tabelle", "anhang", "webseite", "website",
     ]
-    private static let articles: Set<String> = ["the", "der", "die", "das", "den", "dem"]
+    private static let articles: Set<String> = ["the", "der", "die", "das", "den", "dem", "web"]
 
     /// Says nothing about the question without the key.
     static func digest(_ countable: String, key: SymmetricKey) -> String {

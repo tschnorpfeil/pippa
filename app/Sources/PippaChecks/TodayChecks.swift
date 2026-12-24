@@ -356,10 +356,8 @@ private func runDaySuggestionChecks() {
         return titles.count == 3 && titles.allSatisfy { $0.hasSuffix("at 14:00") && $0.contains("…") } && titles[2].count <= 40
             && titles[0].count > titles[1].count && titles[1].count > titles[2].count
     }
-    check("Today: no suggestion for one reminder, a started event or an online AI without Mac access") {
-        let limited = Day.make(DayFacts(events: .items([event("A", at(14))]), reminders: .items([]), readAt: at(9)), matters: [], suggests: false, now: at(9), calendar: cal)
+    check("Today: no suggestion for one reminder or a started event") {
         return day([], [reminder("1", at(0))], at: at(9)).suggestion == nil && day([event("A", at(8, 50))], at: at(9)).suggestion == nil
-            && limited.suggestion == nil && limited.lines.count == 1
     }
 }
 
@@ -642,6 +640,7 @@ private func runQuestionDigestChecks() {
         let no = ["yes", "Danke!", "Hallo Pippa", "Good morning", "Guten Morgen, Pippa", "ok", "ok danke", "Summarize this email", "Was steht in diesem Brief?", "What does this mean?",
                   "Fass das zusammen", "What does it say?", "Try again", "Explain that to me", "Und nochmal bitte", "Was steht da drin?", "Translate the letter", "Fass die Mail zusammen",
                   "Was meint er damit?", "Is that right?", "Go on", "Mach weiter", "The second one please", "Übersetz das Dokument", "Schreib ihm eine Antwort",
+                  "Summarize the web page I have open in Safari.", "Summarize the email I have open in Mail and tell me if anything needs a reply.",
                   String(repeating: "long text ", count: 40), "12 34", ""]
         let yes = ["Weather tomorrow", "What's on my calendar this week?", "Was steht diese Woche an?", "Wetter morgen", "Gibt es neue Mails?", "Are there new emails?",
                    "Will it rain tomorrow?", "Wird es morgen regnen?", "Wie wird das Wetter morgen?", "Which emails are there that need a reply?", "Which trains go to the airport"]
@@ -742,18 +741,10 @@ private func runLearnedQuestionChecks() async {
         }
         return true
     }
-    await checkAsync("Routines: counts are bounded in number and age") {
-        let book = Notebook("bounds")
-        for index in 0..<230 { _ = await book.learned.asked("Question number \(index)", at: at(8, index % 60, day: 1 + index / 60), calendar: cal) }
-        let many = book.text.components(separatedBy: "\"day\"").count - 1
-        // Seven weeks later the old ones are gone, and three days that far apart are no habit.
-        var asked: [LearnedQuestions.Offer?] = []
-        for date in [at(8, day: 24), at(8, day: 24, month: 11), at(8, day: 24, month: 10)].reversed() {
-            asked.append(await Notebook("apart").learned.asked("Weather tomorrow", at: date, calendar: cal))
-        }
-        let sparse = Notebook("sparse")
-        for (month, day) in [(10, 24), (11, 24), (12, 24)] { asked.append(await sparse.learned.asked("Weather tomorrow", at: at(8, day: day, month: month), calendar: cal)) }
-        return many == 200 && asked.allSatisfy { $0 == nil } && sparse.text.components(separatedBy: "\"day\"").count == 2
+    await checkAsync("Routines: three days a month apart are no habit, and the old ones are gone") {
+        let book = Notebook("sparse")
+        for month in 10...12 { if await book.learned.asked("Weather tomorrow", at: at(8, day: 24, month: month), calendar: cal) != nil { return false } }
+        return book.text.components(separatedBy: "\"day\"").count == 2
     }
     await checkAsync("Routines: a locked Keychain stops the counting, a lost key or a broken file starts over") {
         let book = Notebook("locked")

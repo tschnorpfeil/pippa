@@ -47,9 +47,8 @@ public struct Day: Sendable, Equatable {
         public var detail: String
     }
 
-    /// `matters`: what is open in For You. `suggests`: Pippa may read this Mac for an answer, so questions about the day work.
-    public static func make(_ facts: DayFacts, matters: [ProactiveMatter], suggests: Bool = true, now: Date,
-                            calendar: Calendar, language: String? = nil) -> Day {
+    /// `matters`: what is open in For You.
+    public static func make(_ facts: DayFacts, matters: [ProactiveMatter], now: Date, calendar: Calendar, language: String? = nil) -> Day {
         let words = DayWords(calendar: calendar, language: language)
         let today = calendar.startOfDay(for: now)
         let tomorrow = calendar.date(byAdding: .day, value: 1, to: today) ?? today.addingTimeInterval(86_400)
@@ -66,7 +65,7 @@ public struct Day: Sendable, Equatable {
         }
         let ordered = lines.enumerated().sorted { ($0.element.rank, $0.offset) < ($1.element.rank, $1.offset) }.map(\.element)
         return Day(lines: Array(ordered.prefix(limit)), quiet: ordered.isEmpty ? quiet(facts, words) : nil,
-                   suggestion: suggests ? DaySuggestion.make(agenda: agenda, due: due, words: words) : nil,
+                   suggestion: DaySuggestion.make(agenda: agenda, due: due, words: words),
                    nextChange: ([tomorrow] + agenda.changes + due.changes).filter { $0 > now }.min() ?? tomorrow)
     }
 
@@ -87,7 +86,7 @@ public struct Day: Sendable, Equatable {
         }
         if let first = others.first {
             lines.append(DayLine(id: "for-you", kind: .forYou, title: words.title(first.title, more: others.count - 1),
-                                 detail: words.text(.inForYou), action: .openForYou, isPressing: false, rank: 6))
+                                 detail: words.inForYou, action: .openForYou, isPressing: false, rank: 6))
         }
         return lines
     }
@@ -189,7 +188,7 @@ struct Agenda {
         var hasAccent = false
         return ranked.prefix(2).map { event, rank in
             let link = event.allDay ? nil : MeetingLink.find(in: event), isCall = Self.isCall(event)
-            let when = event.allDay ? words.text(.allDay) : rank == 8 ? words.tomorrow(event.start)
+            let when = event.allDay ? words.allDay : rank == 8 ? words.tomorrow(event.start)
                 : event.start < today ? words.until(event.end, today: today) : words.span(event)
             // One accent, also when two things start together.
             let isPressing = rank == 0 && !hasAccent && !event.isUnanswered && (link == nil || isCall)
@@ -236,7 +235,7 @@ struct DueReminders {
         } else if first.dueHasTime {
             words.dueAt(due)
         } else {
-            words.text(.dueToday)
+            words.dueToday
         }
         return DayLine(id: "reminders", kind: .reminders, title: words.title(first.title, more: count - 1), detail: detail,
                        action: .openReminders, isPressing: false, rank: isPressing ? 2 : 4)

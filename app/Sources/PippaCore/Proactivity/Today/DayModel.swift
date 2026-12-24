@@ -53,7 +53,6 @@ public final class DayModel: ObservableObject {
     private var choice: Bool?
     private var calmNotices = false
     private var matters: [ProactiveMatter] = []
-    private var suggests = true
     private var facts: DayFacts?
     private var viewers = 0
     private var isStarted = false
@@ -96,13 +95,6 @@ public final class DayModel: ObservableObject {
         self.choice = choice; self.calmNotices = calmNotices; self.matters = matters
         settlePresence()
         if changed { rebuild() }
-    }
-
-    /// Whether a question about the day can be answered: not by an online AI that may not read this Mac.
-    public func update(suggests: Bool) {
-        guard suggests != self.suggests else { return }
-        self.suggests = suggests
-        rebuild()
     }
 
     /// The start page is on screen. What was known shows at once, moved to this moment, then a new look follows.
@@ -191,7 +183,7 @@ public final class DayModel: ObservableObject {
         guard presence == .on, viewers > 0, let facts else { return }
         let now = clock.now(), calendar = calendar()
         guard calendar.isDate(facts.readAt, inSameDayAs: now) else { return look() }
-        let made = Day.make(facts, matters: matters, suggests: suggests, now: now, calendar: calendar, language: language)
+        let made = Day.make(facts, matters: matters, now: now, calendar: calendar, language: language)
         if made != day { day = made }
         if !isSettled { isSettled = true }
         let clock = clock

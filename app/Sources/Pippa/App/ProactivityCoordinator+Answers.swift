@@ -73,17 +73,14 @@ extension ProactivityCoordinator {
 
     /// Puts the matter back as it was, at once on the desk and then in the store. What happened to it since stays: a new
     /// version of the document, another answer.
-    @discardableResult
-    func takeBack(_ answer: Answer) -> Task<Bool, Never> {
+    func takeBack(_ answer: Answer) {
         show(openMatters.filter { $0.id != answer.matter.id } + snoozedMatters.filter { $0.id != answer.matter.id } + [answer.matter])
-        guard !isSnapshotMode else { return Task { true } }
-        return Task { [weak self] in
-            guard let self, let undo = await answer.saved.value, let store = await self.ensureMatterStore() else { return false }
-            let done = (try? await store.undo(undo)) != nil
-            if !done { DiagnosticsLog.shared.event("proaktiv-aktion-fehler", [:]) }
+        guard !isSnapshotMode else { return }
+        trackTask { [weak self] in
+            guard let self, let undo = await answer.saved.value, let store = await self.ensureMatterStore() else { return }
+            if (try? await store.undo(undo)) == nil { DiagnosticsLog.shared.event("proaktiv-aktion-fehler", [:]) }
             await self.refreshPublishedState()
             self.scheduleNextRoutineTimer()
-            return done
         }
     }
 

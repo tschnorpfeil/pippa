@@ -48,10 +48,6 @@ final class TodayModel: ObservableObject {
         coordinator.$settings.combineLatest(coordinator.$openMatters, $settings).sink { [day] calm, matters, settings in
             day.update(choice: settings.showsDay, calmNotices: calm.enabled, matters: calm.enabled ? matters : [])
         }.store(in: &watches)
-        let ai = SettingsModel.shared
-        ai.$inferenceSettings.combineLatest(ai.$activeDestination).sink { [day] settings, destination in
-            day.update(suggests: !settings.isRestrictedOnline(destination))
-        }.store(in: &watches)
         // The moments an offer can be seen: the answer is there, its conversation is back, the window is in front.
         let window = NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification).map { _ in () }
         chat.$isAnswering.map { _ in () }.merge(with: chat.$currentID.map { _ in () }, window)
@@ -104,11 +100,8 @@ final class TodayModel: ObservableObject {
 
     private func isNoHabit(_ text: String) -> Bool {
         let normal = QuestionDigest.normalize(text)
-        // About whatever is open right now, or in the person's own words already a routine.
-        let open = [T("Summarize the email I have open in Mail and tell me if anything needs a reply.", table: "Island"),
-                    T("Summarize the web page I have open in Safari.", table: "Island")]
-        return preparedPrompts.contains(normal) || open.contains { QuestionDigest.normalize($0) == normal }
-            || RoutineNaturalLanguageParser.looksLikeRoutineRequest(text)
+        // The last two: in the person's own words already a routine.
+        return preparedPrompts.contains(normal) || RoutineNaturalLanguageParser.looksLikeRoutineRequest(text)
             || coordinator.routines.contains { QuestionDigest.normalize($0.instruction) == normal }
     }
 
@@ -126,8 +119,5 @@ final class TodayModel: ObservableObject {
     func closeOffer() { offer = nil }
 
     /// Snapshots: this offer, without a count behind it.
-    func showForSnapshot(settings: TodaySettings = TodaySettings(), offer: RoutineOffer? = nil) {
-        self.settings = settings
-        self.offer = offer
-    }
+    func showForSnapshot(offer: RoutineOffer? = nil) { self.offer = offer }
 }

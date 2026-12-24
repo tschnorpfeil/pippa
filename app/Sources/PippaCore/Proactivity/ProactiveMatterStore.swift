@@ -141,7 +141,6 @@ public struct PersonAction: Sendable, Equatable {
 
 /// What a person's action changed, so the same person can take it back. Only the store makes one.
 public struct MatterUndo: Sendable, Equatable {
-    public let matterID: UUID
     fileprivate let before: ProactiveMatter
     fileprivate let after: ProactiveMatter
     fileprivate let closureBefore: ProactiveClosure?
@@ -418,7 +417,7 @@ public actor ProactiveMatterStore {
             try applyActionLocked(action, to: &changed)
             // As the store gives it back, so that `undo` compares like with like.
             let after = try readMatter(condition: "WHERE id=?", arguments: [.text(matterID.uuidString)]) ?? changed
-            return MatterUndo(matterID: matterID, before: before, after: after, closureBefore: closureBefore,
+            return MatterUndo(before: before, after: after, closureBefore: closureBefore,
                               closureAfter: try readClosure(matterKey: before.matterKey))
         }
     }
@@ -428,7 +427,7 @@ public actor ProactiveMatterStore {
     @discardableResult
     public func undo(_ undo: MatterUndo) throws -> ProactiveMatter? {
         try transaction {
-            guard var current = try readMatter(condition: "WHERE id=?", arguments: [.text(undo.matterID.uuidString)]) else { return nil }
+            guard var current = try readMatter(condition: "WHERE id=?", arguments: [.text(undo.before.id.uuidString)]) else { return nil }
             if try readClosure(matterKey: current.matterKey) == undo.closureAfter, undo.closureAfter != undo.closureBefore {
                 if let earlier = undo.closureBefore {
                     try db.run(

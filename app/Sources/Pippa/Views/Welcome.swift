@@ -203,10 +203,11 @@ struct Welcome: View {
         chat.send()
     }
 
-    /// The fixed list; with the day on the page two at most, one of them the day's own.
+    /// The fixed list; with the day on the page two at most, one of them the day's own. That one asks about this Mac, so an
+    /// online AI that may not read here never gets it.
     private var suggestionGrid: some View {
-        let hasDay = day.presence == .on, fromDay = hasDay ? day.day?.suggestion : nil
-        let tasks = WelcomeTask.suggestions(sharing: settingsModel.isRestrictedOnline ? settingsModel.inferenceSettings.sharing : nil,
+        let hasDay = day.presence == .on, limited = settingsModel.isRestrictedOnline, fromDay = hasDay && !limited ? day.day?.suggestion : nil
+        let tasks = WelcomeTask.suggestions(sharing: limited ? settingsModel.inferenceSettings.sharing : nil,
                                             frontApp: chat.frontApp, limit: !hasDay ? WelcomeTask.limit : fromDay == nil ? 2 : 1)
         return LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: Space.m)], spacing: Space.m) {
             if let fromDay {
