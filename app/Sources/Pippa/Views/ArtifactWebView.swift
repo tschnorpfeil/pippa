@@ -56,14 +56,18 @@ struct ArtifactWebView: NSViewRepresentable {
                 // Also not when the card is gone by now.
                 guard let rules = await Self.blockAll(), let page, page.measured != nil else { return }
                 page.configuration.userContentController.add(rules)
-                loading = true
-                page.loadHTMLString(html, baseURL: nil)
+                load(html, in: page)
             }
+        }
+
+        func load(_ html: String, in page: Page) {
+            loading = true
+            page.loadHTMLString(html, baseURL: nil)
         }
 
         /// Compiled once for all cards; a failure is tried again with the next card.
         private static var rules: Task<WKContentRuleList?, Never>?
-        private static func blockAll() async -> WKContentRuleList? {
+        static func blockAll() async -> WKContentRuleList? {
             let task = rules ?? Task { await compile() }
             rules = task
             let list = await task.value
@@ -176,6 +180,9 @@ struct ArtifactWebView: NSViewRepresentable {
                 super.scrollWheel(with: event)
             }
         }
+
+        /// Nothing to press before it is dressed: only then its links are gone.
+        override func hitTest(_ point: NSPoint) -> NSView? { ground == nil ? nil : super.hitTest(point) }
 
         /// WebKit's menu offers downloads, new windows and searches; Copy stays on ⌘C and in the card.
         override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) { menu.removeAllItems() }

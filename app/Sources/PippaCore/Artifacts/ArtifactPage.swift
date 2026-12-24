@@ -11,6 +11,10 @@ public enum ArtifactPage {
 
     /// `large`: in the panel, where a drawing takes all the room there is.
     public static func html(_ artifact: Artifact, large: Bool = false) -> String {
+        document(body: "<body><div id=\"\(rootID)\">\n\(inert(artifact.source))\n</div></body>", large: large && artifact.kind == .svg)
+    }
+
+    private static func document(body: String, large: Bool = false) -> String {
         """
         <!doctype html><html><head><meta charset="utf-8">
         <meta http-equiv="Content-Security-Policy" content="\(policy)">
@@ -25,10 +29,8 @@ public enum ArtifactPage {
         #\(rootID) > svg { display: block; margin: 0 auto; }
         table { border-collapse: collapse; } th, td { padding: 6px 10px; border-bottom: 1px solid var(--pippa-line); text-align: left; }
         x-script { display: none; }
-        \(large && artifact.kind == .svg ? largeDrawing : "")
-        </style></head><body><div id="\(rootID)">
-        \(inert(artifact.source))
-        </div></body></html>
+        \(large ? largeDrawing : "")
+        </style></head>\(body)</html>
         """
     }
 
@@ -45,30 +47,24 @@ public enum ArtifactPage {
                                     with: "<$1x-", options: [.regularExpression, .caseInsensitive])
     }
 
-    /// The drawing or page as a file of its own, as shut as in Pippa: opened in a browser, it runs and fetches nothing
-    /// either. A page brings its policy along. A drawing has no place for one, so what would run or load is renamed.
-    public static func file(_ artifact: Artifact) -> String {
-        guard artifact.kind == .svg else { return html(artifact) }
-        var source = inert(artifact.source)
-        for (pattern, replacement) in [
-            // Handlers ("onload="), addresses of pictures and of shared parts, and addresses in styles.
-            (#"(<[a-z][^<>]*?\s)(?=on[a-z]+\s*=)"#, "$1data-"),
-            (#"(<(?:image|feimage|use)(?![a-z])[^<>]*?\s)(?=(?:xlink:)?href\s*=\s*["']?\s*(?!["'\s]|#|data:))"#, "$1data-"),
-            (#"(url\(\s*["']?)\s*(?!["'\s]|#|data:)"#, "$1data:,"),
-            (#"@import"#, "@x-import"),
-        ] {
-            // Once per handler of a tag: each pass finds the next one.
-            for _ in 0..<20 {
-                let next = source.replacingOccurrences(of: pattern, with: replacement, options: [.regularExpression, .caseInsensitive])
-                if next == source { break }
-                source = next
-                if !pattern.contains("on[a-z]") { break }
-            }
-        }
-        // Other apps need the namespace a browser does without.
-        guard !source.contains("http://www.w3.org/2000/svg"), let tag = source.range(of: "<svg", options: .caseInsensitive) else { return source }
-        return source.replacingCharacters(in: tag, with: #"<svg xmlns="http://www.w3.org/2000/svg""#)
-    }
+    /// A drawing as a file of its own, as shut as in Pippa: opened in a browser, it runs and fetches nothing either. `nil`
+    /// where that cannot be promised (`CleanMarkup.svg`): then it leaves only as a picture or a document.
+    public static func file(svg artifact: Artifact) -> String? { CleanMarkup.svg(artifact.source) }
+
+    /// The same for a page, from what the shut web view made of it (`tree`). It brings its policy along as well.
+    public static func file(tree: String) -> String? { CleanMarkup.body(tree: Data(tree.utf8)).map { document(body: $0) } }
+
+    /// Pippa's own script: the page as `[name, is SVG, attributes, children]`, a text as a string. The page's elements
+    /// may be named like properties ("attributes"), so nothing is asked of them directly.
+    public static let tree = """
+    const own = (type, name) => { const get = Object.getOwnPropertyDescriptor(type.prototype, name).get; return (node) => get.call(node); };
+    const name = own(Element, 'localName'), space = own(Element, 'namespaceURI'), attributes = own(Element, 'attributes');
+    const children = own(Node, 'childNodes'), type = own(Node, 'nodeType'), data = own(CharacterData, 'data');
+    const walk = (node) => [name(node), space(node) === 'http://www.w3.org/2000/svg',
+        Object.fromEntries([...attributes(node)].map((a) => [a.namespaceURI === 'http://www.w3.org/1999/xlink' ? a.localName : a.name, a.value])),
+        [...children(node)].map((child) => type(child) === 1 ? walk(child) : type(child) === 3 ? data(child) : null).filter((child) => child !== null)];
+    return JSON.stringify(walk(document.body));
+    """
 
     // MARK: Dark windows
 
@@ -166,9 +162,10 @@ public enum ArtifactPage {
                      stroke: paint(stroke), strokeAlpha: alpha * (parseFloat(style.strokeOpacity) || 0), strokeFree: isOurs(stroke),
                      hidden: style.visibility === 'hidden' || style.display === 'none' || (box.width === 0 && box.height === 0) || alpha === 0 };
         }).filter((thing) => !thing.hidden);
-        // Arrowheads and symbols without a colour go with the lines on the page.
-        for (const el of svg.querySelectorAll('marker *')) if (getComputedStyle(el).fill === probe) mark(el, 'fill', inkOn(ground));
-        for (const el of svg.querySelectorAll('use')) if (getComputedStyle(el).fill === probe) mark(el, 'fill', inkOn(ground));
+        // Shapes and lines without a colour were drawn in one ink, so they keep one: a bar and its swatch in the key belong
+        // together, whatever each of them stands on. `[element, property, the ink that reads there]`.
+        const plain = [], arrows = [...svg.querySelectorAll('marker *')].filter((el) => getComputedStyle(el).fill === probe);
+        let isBlack = false;
         svg.style.fill = before;
         const covers = (shape, x, y) => {
             if (x < shape.box.left || x > shape.box.right || y < shape.box.top || y > shape.box.bottom) return false;
@@ -187,13 +184,14 @@ public enum ArtifactPage {
             }
             for (const shape of below.reverse()) {
                 if (shape.isImage) { under = [255, 255, 255, 1]; free = false; continue; }
-                under = over(shape.shown ?? shape.fill, under, shape.fillAlpha);
+                under = over(shape.fill, under, shape.fillAlpha);
                 if (shape.fill[3] * shape.fillAlpha > .75) free = false;
             }
             thing.under = under;
             const lostOnPage = (colour, alpha, least) => free && onPage && contrast(over(colour, under, alpha), under) < least;
             if (thing.isImage) {
                 if (free && onPage && thing.el.localName === 'image' && isInkOnly(thing.el)) lost++;
+                if (thing.el.localName === 'use' && thing.fillFree) plain.push([thing.el, 'fill', inkOn(under)]);
                 return;
             }
             if (thing.text) {
@@ -203,18 +201,23 @@ public enum ArtifactPage {
                 return;
             }
             const line = thing.stroke && thing.strokeAlpha > 0;
-            if (line && thing.strokeFree) mark(thing.el, 'stroke', inkOn(under));
+            if (line && thing.strokeFree) plain.push([thing.el, 'stroke', inkOn(under)]);
             const lineShows = line && (thing.strokeFree || !lostOnPage(thing.stroke, thing.strokeAlpha, 3));
             const filled = thing.fill && thing.fillAlpha > 0 && thing.box.width > 0 && thing.box.height > 0;
             if (!filled) { if (line && !lineShows) lost++; return; }
             const holds = things.slice(index + 1).some((other) => other.x > thing.box.left && other.x < thing.box.right && other.y > thing.box.top && other.y < thing.box.bottom && covers(thing, other.x, other.y));
             if (thing.fillFree) {
                 // Black because nobody said otherwise. With something on it, it has to stay black.
-                if (holds) { if (free && onPage && contrast([0, 0, 0], under) < 1.6) lost++; return; }
-                const ink = inkOn(under);
-                thing.shown = read(ink); mark(thing.el, 'fill', ink);
+                if (holds) { isBlack = true; if (free && onPage && contrast([0, 0, 0], under) < 1.6) lost++; return; }
+                plain.push([thing.el, 'fill', inkOn(under)]);
             } else if (!holds && !lineShows && lostOnPage(thing.fill, thing.fillAlpha, 1.6)) lost++;
         });
+        // On a light ground that is the dark one they were drawn in. On a dark one, two inks are one too many.
+        const wanted = new Set(plain.map(([, , ink]) => ink)), page = inkOn(ground);
+        if (wanted.size > 1 || (isBlack && wanted.has(inks.light))) { if (onPage && page === inks.light) lost++; }
+        const one = wanted.size === 1 ? [...wanted][0] : page === inks.dark ? page : null;
+        for (const [el, property, ink] of plain) mark(el, property, one ?? ink);
+        for (const el of arrows) mark(el, 'fill', one ?? page);
         return lost;
     }
 
@@ -259,6 +262,9 @@ public enum ArtifactPage {
         return lost;
     }
 
+    // Nothing leads out of it: pressing a link would already look its address up. An animation could bring one back.
+    for (const el of document.querySelectorAll('a, area, form, [formaction]')) for (const name of ['href', 'xlink:href', 'ping', 'action', 'formaction']) el.removeAttribute(name);
+    for (const el of document.querySelectorAll('set, animate')) if (/href/i.test(el.getAttribute('attributeName') ?? '')) el.remove();
     globalThis.pippaUndress?.();
     globalThis.pippaUndress = wipe;
     let name = dark ? 'dark' : 'light';

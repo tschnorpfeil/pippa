@@ -145,9 +145,9 @@ func runMarkdownChecks() {
 
     check("Artifact page: a policy without network or scripts, loading tags inert, text and drawing untouched") {
         let page = ArtifactPage.html(Artifact(kind: .html, source: "<LINK rel=preconnect><Script>x</script><meta/><p>a < b, linked</p><linearGradient id='g'/>", complete: true))
-        let named = ArtifactPage.file(Artifact(kind: .svg, source: "<svg viewBox='0 0 1 1'/>", complete: true))
+        let named = ArtifactPage.file(svg: Artifact(kind: .svg, source: "<svg viewBox='0 0 1 1'/>", complete: true))
         return page.contains("default-src 'none'") && page.contains("<x-LINK rel=preconnect><x-Script>x</x-script><x-meta/><p>a < b, linked</p><linearGradient id='g'/>")
-            && named == #"<svg xmlns="http://www.w3.org/2000/svg" viewBox='0 0 1 1'/>"#
+            && named == #"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1 1"/>"#
     }
 
     check("Markdown: every prefix in 37-character steps parses the same while streaming as in one go") {

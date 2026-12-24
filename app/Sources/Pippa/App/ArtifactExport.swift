@@ -10,7 +10,18 @@ import WebKit
 /// same shut web view that shows them (`ArtifactWebView.Page`).
 @MainActor
 struct ArtifactExport {
-    enum Kind { case answer, chart, numbers, svg, html, table, draft }
+    /// `drawing`: one that cannot be made safe as a file of its own (`ArtifactPage.file(svg:)`), so it leaves as a picture.
+    enum Kind { case answer, chart, numbers, svg, drawing, html, table, draft }
+
+    static func kind(_ artifact: Artifact, _ chart: ChartSpec?) -> Kind {
+        if let chart { return chart.drawing == nil ? .numbers : .chart }
+        guard artifact.kind == .svg else { return .html }
+        if let known = files.object(forKey: artifact.source as NSString) { return known.boolValue ? .svg : .drawing }
+        let isFile = ArtifactPage.file(svg: artifact) != nil
+        files.setObject(NSNumber(value: isFile), forKey: artifact.source as NSString)
+        return isFile ? .svg : .drawing
+    }
+    private static let files: NSCache<NSString, NSNumber> = { let cache = NSCache<NSString, NSNumber>(); cache.countLimit = 100; return cache }()
 
     enum Format: Hashable {
         case pdf, word, picture, excel, csv, svg, html
@@ -47,10 +58,11 @@ struct ArtifactExport {
     }
 
     enum Failure: LocalizedError {
-        case picture, tooLong
+        case picture, tooLong, file
         var errorDescription: String? {
             switch self {
             case .picture: T("The picture couldn’t be made. Please try again.", table: "Artifacts")
+            case .file: T("This can’t be saved in that format. Please choose PDF or Picture.", table: "Artifacts")
             case .tooLong: T("This is too long for one picture. Please choose PDF.", table: "Artifacts")
             }
         }
@@ -60,6 +72,8 @@ struct ArtifactExport {
     var title: String
     private var blocks: [MarkdownBlock]
     private var table: DocumentTable?
+    /// How the numbers in it are written.
+    private var decimalComma: Bool? = CellValue.regionUsesDecimalComma
     private var artifact: Artifact?
 
     static func formats(_ kind: Kind) -> [Format] {
@@ -68,22 +82,24 @@ struct ArtifactExport {
         case .chart: [.picture, .pdf, .word, .excel, .csv]
         case .numbers, .table: [.excel, .csv, .pdf, .word, .picture]
         case .svg: [.picture, .pdf, .word, .svg]
+        case .drawing: [.picture, .pdf, .word]
         case .html: [.picture, .pdf, .word, .html]
         }
     }
 
-    /// The whole answer, with its drafts as the person corrected them.
+    /// The whole answer.
     init(answer message: ChatMessage, title: String) {
         kind = .answer
         self.title = title
-        blocks = DraftEdit.apply(message.drafts ?? [], to: MarkdownBlock.parse(message.text))
+        blocks = MarkdownBlock.parse(message.text)
     }
 
     /// `sort`: a table leaves in the order it is looked at.
     init(table: RenderedTable, sort: LiveTable.Sort?, title: String) {
         kind = .table
         self.title = title
-        let order = table.live.order(sort)
+        let order = table.order(sort)
+        decimalComma = table.decimalComma
         blocks = [.table(table.source.header, order.map { table.source.rows[$0] })]
         self.table = table.live.sorted(sort)
     }
@@ -101,11 +117,10 @@ struct ArtifactExport {
         self.title = title
         self.artifact = artifact
         blocks = [.artifact(artifact)]
+        kind = Self.kind(artifact, chart)
         if let chart {
-            kind = chart.drawing == nil ? .numbers : .chart
             table = ChartNumbers.table(chart)
-        } else {
-            kind = artifact.kind == .svg ? .svg : .html
+            decimalComma = ArtifactChart.writesDecimalComma
         }
     }
 
@@ -113,8 +128,10 @@ struct ArtifactExport {
 
     func data(_ format: Format) async throws -> Data {
         switch format {
-        case .svg, .html: return Data((artifact.map(ArtifactPage.file) ?? "").utf8)
-        case .excel, .csv: return try DocumentExport.data(tables: table.map { [$0] } ?? [], format: format == .csv ? .csv : .xlsx)
+        case .svg, .html:
+            guard let artifact, let file = artifact.kind == .svg ? ArtifactPage.file(svg: artifact) : try await ArtifactPrinter.page(artifact) else { throw Failure.file }
+            return Data(file.utf8)
+        case .excel, .csv: return try DocumentExport.data(tables: table.map { [$0] } ?? [], format: format == .csv ? .csv : .xlsx, decimalComma: decimalComma)
         case .picture:
             // One drawing is its own picture; everything else is a sheet with it on.
             if let artifact, kind != .numbers { return try await Self.picture(artifact, slicing: false).first?.png ?? { throw Failure.picture }() }
@@ -189,7 +206,7 @@ struct ArtifactExport {
         } catch { Self.say(error) }
     }
 
-    var sharedFormat: Format { [.chart, .svg, .html].contains(kind) ? .picture : .pdf }
+    var sharedFormat: Format { [.chart, .svg, .drawing, .html].contains(kind) ? .picture : .pdf }
 
     private static let shareFolder = FileManager.default.temporaryDirectory.appendingPathComponent("Pippa-Share", isDirectory: true)
     private static var cleansUp = false
@@ -271,6 +288,13 @@ enum ArtifactPrinter {
                   let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { throw ArtifactExport.Failure.picture }
             return DocumentPicture(png: png, width: width, height: bottom - top, alt: name)
         }
+    }
+
+    /// A page as a file of its own, written anew from what the shut web view read (`CleanMarkup`).
+    static func page(_ artifact: Artifact) async throws -> String? {
+        let press = try await Press(artifact)
+        defer { press.close() }
+        return (try? await press.page.callAsyncJavaScript(ArtifactPage.tree, arguments: [:], in: nil, contentWorld: .defaultClient) as? String).flatMap(ArtifactPage.file(tree:))
     }
 
     /// The page in a window nobody sees, laid out and dressed for a light ground. It holds what the page itself does not
