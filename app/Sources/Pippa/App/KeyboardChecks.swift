@@ -235,13 +235,15 @@ enum KeyboardChecks {
         chat.startForCheck = { _, text, _ in sent.append(text) }
         let stage = SidePanelChecks.Stage(keyboard: true)
         defer { stage.close(); chat.startForCheck = nil; palette.close(focus: false); menu.closeForSnapshot(); sidebar.selection = []; chat.showSample([], current: nil, answering: false) }
+        var lastKeyTaken = false
         func key(_ characters: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = []) {
+            lastKeyTaken = false
             for type in [NSEvent.EventType.keyDown, .keyUp] {
                 guard let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
                                                    windowNumber: stage.window.windowNumber, context: nil, characters: characters,
                                                    charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code) else { continue }
                 // As the app does it: a shortcut in the window comes before the field.
-                if type == .keyDown, flags.contains(.command), stage.window.performKeyEquivalent(with: event) { continue }
+                if type == .keyDown, flags.contains(.command), stage.window.performKeyEquivalent(with: event) { lastKeyTaken = true; continue }
                 stage.window.sendEvent(event)
             }
         }
@@ -296,9 +298,12 @@ enum KeyboardChecks {
             check(await stage.holds { sent.isEmpty && !menu.isOpen && chat.along.mentions.count == 1 && chat.draft == "Wann ist zahn" } && opened, "\(name) in the open list chooses, and sends nothing: \(sent) “\(chat.draft)”")
             await empty()
             type("Wann ist @zahn")
-            // ⌘Return belongs to a button, which comes on with the first letter: one frame.
-            if name == "⌘Return" { try? await Task.sleep(for: .milliseconds(17)) }
-            press()
+            // ⌘Return belongs to a button, which comes on with the first letter: as soon as it takes the key.
+            for _ in 0..<(name == "⌘Return" ? 120 : 1) {
+                press()
+                if name != "⌘Return" || lastKeyTaken { break }
+                try? await Task.sleep(for: .milliseconds(8))
+            }
             check(await stage.holds { sent.isEmpty && chat.along.mentions.count == 1 && chat.draft == "Wann ist zahn" }, "\(name) before the list is there waits for it: \(sent) “\(chat.draft)”")
         }
         await empty()
