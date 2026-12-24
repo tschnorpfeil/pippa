@@ -13,7 +13,7 @@ extension SnapshotArea {
         @MainActor func forYou(_ matters: [ProactiveMatter], snoozed: [ProactiveMatter] = [], routines: [ProactiveRoutine]? = nil, couldNotRead: Bool = false) {
             ProactivityCoordinator.shared.configureForSnapshot(
                 enabled: true, openMatters: matters, snoozedMatters: snoozed, routines: routines ?? Snapshots.sampleRoutines(),
-                recentRuns: Snapshots.sampleRoutineRuns(), deliveredTodayCount: 1, nextScheduledSummary: "Evening Preview · 18:00",
+                recentRuns: Snapshots.sampleRoutineRuns(), deliveredTodayCount: 1, nextScheduledSummary: RoutineUI.language == "de" ? "Abendvorschau um 18:00" : "Evening Preview at 18:00",
                 suggestedTemplates: [.reminderRadar], couldNotRead: couldNotRead)
         }
         @MainActor func desk(_ name: String, width: CGFloat = 1240, height: CGFloat = 860, prepare: @escaping @MainActor () -> Void) -> SnapshotScene {

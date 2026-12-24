@@ -12,7 +12,7 @@ version.
   </picture>
 </p>
 
-One job needs no AI at all: drop photos, scans or PDFs and press **One PDF**. Everything else uses her AI: the local AI
+One job needs no AI at all: drop photos, scans or PDFs and press **Make one PDF**. Everything else uses her AI: the local AI
 she downloads once for your Mac, or an online AI you switch on in Settings under **AI**. Each conversation is kept in
 the window's sidebar, so you can search for it and pick it up later.
 
@@ -45,7 +45,7 @@ explicit Mac access.
 | What you need | How Pippa helps |
 |---|---|
 | **A letter you can act on** | Ask what it says, what you need to do and by when. She quotes the passage her answer comes from, and flags full dates (with a year, including nearby ones) in her answer that do not appear in what she read; dates without a year and deadlines measured from receipt still need checking against the original. A PDF or a phone photo works. |
-| **A PDF ready to send** | Drop photos or scans and press **One PDF**, or ask for one PDF in your own words. Pippa keeps your order, checks every page and reports the real file size. Give a size limit, such as 10 MB, and she aims for it. Your originals stay unchanged. |
+| **A PDF ready to send** | Drop photos or scans and press **Make one PDF**, or ask for one PDF in your own words. Pippa keeps your order, checks every page and reports the real file size. Give a size limit, such as 10 MB, and she aims for it. Your originals stay unchanged. |
 | **An appointment or a reminder** | Ask Pippa to add it to Calendar or Reminders, or to add the deadline from a letter. She can span appointments across up to 31 days, such as a trip from Friday to Sunday, and with the local AI or an online AI that has Mac access she can put an appointment in the calendar you name (otherwise she uses your default calendar). If a named calendar does not exist, is read-only or its name is ambiguous, she adds nothing and says so. A card under her answer shows what was actually added. |
 | **What's coming up** | Ask about today, this week or a range of dates. She reads your calendar, including who organized a meeting, who accepted, your own answer, meeting links and notes, and your open reminders with their notes and priority. |
 | **A file you can't find** | Ask "Where is the invoice for my helmet?" Pippa searches your Mac's Spotlight index by content, file name and folder, optionally by year or kind, and lists the newest first. |
@@ -79,7 +79,10 @@ A few more things she can do when you ask:
 - **The web.** Look something up online, after showing you the exact search text and getting your OK. When a page needs
   clicking through, she opens it in a browser panel in her window, asks before each new site and each click, typed text
   or choice, asks once for a whole form with every value on the card, reads long pages to the end, and leaves sign-ins,
-  passwords and codes to you.
+  passwords and codes to you. One yes can allow plain clicks on a site for the answer. You see what she does, and you can
+  take over the page at any time.
+- **Your own page.** The browser panel also works without a question: search in a page, change its size, show only its
+  text, save a file, or ask Pippa about it.
 - **The app in front.** Ask about what's open and she reads it; for apps that can't hand over their content, she reads
   the text its window hands to macOS Accessibility, read only, after you allow it.
 - **Working in other apps.** Off by default, under Settings → Permissions. "Put these three numbers into the open Numbers

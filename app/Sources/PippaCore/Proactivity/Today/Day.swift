@@ -177,7 +177,7 @@ struct Agenda {
     /// Anyone can send an invitation with a link in it, so only this kind of link gives a line the accent, the video symbol
     /// or a better place.
     private static func isCall(_ event: CalendarEvent) -> Bool {
-        !event.allDay && !event.isUnanswered && MeetingLink.find(in: event)?.isKnownService == true
+        !event.allDay && MeetingLink.find(in: event)?.isKnownService == true
     }
 
     /// At most two: what is on or next, and what follows. Tomorrow shows only when nothing more comes today.
@@ -195,7 +195,7 @@ struct Agenda {
             let isPressing = rank == 0 && !hasAccent && !event.isUnanswered && (link == nil || isCall)
             hasAccent = hasAccent || isPressing
             return DayLine(id: "event:\(event.id)|\(event.start.timeIntervalSince1970)", kind: event.allDay ? .allDay : isCall ? .call : .event,
-                           title: words.title(event.title), detail: [when, hasButton ? nil : DayWords.place(event)].compactMap(\.self).joined(separator: " · "),
+                           title: words.title(event.title), detail: [when, event.isUnanswered ? words.unanswered : hasButton ? nil : DayWords.place(event)].compactMap(\.self).joined(separator: " · "),
                            action: hasButton ? link.map(DayLine.Action.join) : nil, isPressing: isPressing, rank: rank)
         }
     }

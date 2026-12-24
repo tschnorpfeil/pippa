@@ -2,19 +2,16 @@ import PiRPC
 import PippaCore
 import SwiftUI
 
-/// "New conversation", the same wherever it shows: the pencil with ⌘N written beside it, since tooltips rarely show on
-/// the island.
+/// "New conversation", the same wherever it shows: the pencil; ⌘N stands in its tooltip.
 struct IslandNewConversationButton: View {
     @ObservedObject var island: Island
 
     var body: some View {
         Button { island.startsFresh = true } label: {
-            // One line of text: the symbol sits on the same baseline as ⌘N (side by side in an HStack the pencil's box
-            // hung below the letters).
-            Text("\(Image(systemName: "square.and.pencil"))\u{2009}⌘N")
-                .font(.system(size: 11, weight: .medium, design: .rounded))
-            .foregroundStyle(IslandStyle.white(IslandStyle.secondary))
-            .padding(.horizontal, 4).frame(height: 28).contentShape(Rectangle())
+            Image(systemName: "square.and.pencil")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(IslandStyle.white(IslandStyle.secondary))
+                .frame(width: 26, height: 28).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .keyboardShortcut("n", modifiers: .command)
@@ -24,9 +21,8 @@ struct IslandNewConversationButton: View {
 }
 
 
-/// Which AI answers, beside the field: on this Mac (a laptop) or online (a cloud), its name on hover and for VoiceOver,
-/// as the sidebar names it (`AIBadge`); a click opens Settings → AI. Only the symbol: with the name the field
-/// had no room left.
+/// An online AI answers: a cloud beside the field, its name on hover and for VoiceOver, as the sidebar names it
+/// (`AIBadge`); a click opens Settings → AI. The AI on this Mac is what the person expects and needs no sign here.
 struct IslandAIBadge: View {
     @ObservedObject var setup: SetupModel
 
@@ -46,24 +42,16 @@ struct IslandAIBadge: View {
     }
 }
 
-/// "Open Pippa" (⌘↩). Beside a question it shows without the hint, so the shortcut cannot read as Allow's. `compact`:
-/// beside the question field, a window and the shortcut instead of the words, which left the field no room.
+/// "Open Pippa", always in words. `hint`: ⌘↩ in the tooltip; not beside a question, so the shortcut cannot read as Allow's.
 struct IslandOpenButton: View {
     var hint: Bool
-    var compact = false
     var action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                if compact { Image(systemName: "macwindow").font(.system(size: 12, weight: .medium)) } else { Text(T("Open Pippa", table: "Island")) }
-                if hint { Text("⌘↩").foregroundStyle(IslandStyle.white(IslandStyle.secondary)) }
-            }
-        }
-        .buttonStyle(IslandButtonStyle())
-        .keyboardShortcut(.return, modifiers: .command)
-        .help(compact ? T("Open Pippa", table: "Island") + " (⌘↩)" : "")
-        .accessibilityLabel(T("Open Pippa", table: "Island"))
+        Button(T("Open Pippa", table: "Island"), action: action)
+            .buttonStyle(IslandButtonStyle())
+            .keyboardShortcut(.return, modifiers: .command)
+            .help(hint ? T("Open Pippa", table: "Island") + " (⌘↩)" : "")
     }
 }
 
@@ -71,8 +59,6 @@ struct IslandOpenButton: View {
 /// title and answers; "question\n\nsentence" may come in the title.
 struct IslandQuestionText: View {
     let request: PiUIRequest
-    /// More of the text lies below what shows (a long recipient list, a whole mail). No `@State`: no SwiftUI macros.
-    private let continues = State(initialValue: false)
 
     private var parts: ApprovalPresentation { ApprovalPresentation.parse(request) }
 
@@ -92,7 +78,7 @@ struct IslandQuestionText: View {
                 .fixedSize(horizontal: false, vertical: true)
             // Everything the person allows, never cut (recipients, a whole mail): a long text scrolls inside the island,
             // so the buttons below stay in reach.
-            ScrollView {
+            ReadToEnd(maxHeight: 220, surface: .black, arrow: IslandStyle.white(IslandStyle.primary)) {
                 VStack(alignment: .leading, spacing: IslandStyle.buttonGap) {
                     if let message = parts.summary, !message.isEmpty {
                         Text(ApprovalPresentation.formatted(message, baseFont: IslandStyle.small, valueFont: IslandStyle.small.weight(.semibold),
@@ -101,42 +87,19 @@ struct IslandQuestionText: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     if let detail = parts.detail, !detail.isEmpty {
-                        // In full, as on the chat's card: the command or address the person allows (bounded by its sender).
-                        Text(ApprovalPresentation.formatted(detail, baseFont: IslandStyle.detail, valueFont: IslandStyle.detail.weight(.semibold),
+                        // In full, as on the chat's card: the address or mail the person allows (bounded by its sender).
+                        Text(ApprovalPresentation.formatted(detail, baseFont: IslandStyle.small, valueFont: IslandStyle.small.weight(.semibold),
                                                             labelColor: IslandStyle.white(IslandStyle.secondary),
                                                             valueColor: IslandStyle.white(IslandStyle.primary)))
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                    if let command = parts.command {
+                        CommandFold(command: command, ink: IslandStyle.white(IslandStyle.primary), quiet: IslandStyle.white(IslandStyle.secondary))
+                    }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .scrollIndicators(.visible)
-            .onScrollGeometryChange(for: Bool.self) { $0.contentSize.height - $0.visibleRect.maxY > 1 } action: { _, more in continues.wrappedValue = more }
-            .frame(maxHeight: 220)
-            .fixedSize(horizontal: false, vertical: true)
-            // Until the end is in view, a fade and an arrow over the last line: the list never looks complete before
-            // it is, even where macOS hides the scroll bar.
-            .overlay(alignment: .bottom) { if continues.wrappedValue { IslandMoreBelow() } }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-/// "There is more below" over the bottom edge of a scrolling question text; clicks and VoiceOver pass through.
-struct IslandMoreBelow: View {
-    var body: some View {
-        ZStack(alignment: .bottom) {
-            LinearGradient(colors: [Color.black.opacity(0), Color.black], startPoint: .top, endPoint: .bottom)
-                .frame(height: 40)
-            Image(systemName: "chevron.down")
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(IslandStyle.white(IslandStyle.primary))
-                .frame(width: 22, height: 22)
-                .background(Circle().fill(IslandStyle.white(0.18)))
-        }
-        .frame(maxWidth: .infinity)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
     }
 }
 
@@ -163,8 +126,8 @@ struct IslandQuestionAnswers: View {
                 IslandOpenButton(hint: false, action: onOpen)
                 // The card's own words when it names them ("Don’t Send", "Send"), as in the chat.
                 let labels = Confirmations.confirmLabels(request)
-                button(labels.no, .confirmed(false))
-                button(labels.yes, .confirmed(true), prominent: true)
+                button(labels.no, .confirmed(false), prominent: Confirmations.advisesNo(request))
+                button(labels.yes, .confirmed(true), prominent: !Confirmations.advisesNo(request))
                 if let standing = Confirmations.standingLabel(request) { button(standing, .value(standing)) }
             }
         } else if request.method == "select" {

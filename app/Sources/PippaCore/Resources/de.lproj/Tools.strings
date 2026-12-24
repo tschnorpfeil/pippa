@@ -60,3 +60,36 @@
 "(empty)" = "(leer)";
 "Then: %@" = "Danach: %@";
 "Filled in the browser: %@" = "Im Browser ausgefüllt: %@";
+
+/* browse: the yes for a site, keys, the person's turn and files (PippaMCPBrowser.swift, BrowserSteps.swift, BrowserDownloads.swift) */
+"Return" = "Eingabetaste";
+"Esc" = "Esc";
+"Up Arrow" = "Pfeil nach oben";
+"Down Arrow" = "Pfeil nach unten";
+"Left Arrow" = "Pfeil nach links";
+"Right Arrow" = "Pfeil nach rechts";
+"Allow clicks on this site for this answer" = "Klicks auf dieser Website für diese Antwort erlauben";
+"Allow on %@ for This Answer" = "Auf %@ für diese Antwort erlauben";
+"For this answer: Pippa clicks and types here without asking, and the page may load and send. Forms, buying, booking, deleting and signing out still ask." = "Für diese Antwort: Pippa klickt und tippt hier ohne Nachfrage, und die Seite darf laden und senden. Vor Formularen, Käufen, Buchungen, Löschen und Abmelden fragt sie weiter.";
+"Allowing clicks on this site covers links, tabs, menus, further pages and refusing cookies. Everything else still asks." = "Klicks auf dieser Website: Das gilt für Links, Tabs, Menüs, weitere Seiten und das Ablehnen von Cookies. Bei allem anderen fragt Pippa weiter.";
+"On %@, Pippa clicked “%@”." = "Pippa hat auf %@ „%@“ angeklickt.";
+"On %@, Pippa pressed %@." = "Pippa hat auf %@ diese Taste gedrückt: %@.";
+"The page then wanted to send something." = "Danach wollte die Seite etwas abschicken.";
+"The page then wanted to load or send something. Pippa can’t tell which." = "Danach wollte die Seite etwas laden oder senden. Was von beidem, kann Pippa nicht erkennen.";
+"May the page send something?" = "Darf die Seite etwas senden?";
+"May the page load or send something?" = "Darf die Seite etwas laden oder senden?";
+"Pippa stopped it. With your yes, she does this step once more." = "Pippa hat das angehalten. Mit deinem Ja macht sie diesen Schritt noch einmal.";
+"Its address says “%@”. Opening it may do more than show a page." = "In der Adresse steht „%@“. Das Öffnen kann mehr tun, als nur eine Seite zu zeigen.";
+"You have the page. Tell me when I should go on." = "Du hast die Seite. Sag mir, wenn ich weitermachen soll.";
+"the page you’re using" = "die Seite, die du gerade benutzt";
+"May Pippa press this key?" = "Darf Pippa diese Taste drücken?";
+"On %@, Pippa wants to press %@." = "Pippa möchte auf %@ diese Taste drücken: %@.";
+"On %@, Pippa wants to press %@ in “%@”." = "Pippa möchte auf %@ diese Taste drücken: %@, in „%@“.";
+"On %@, Pippa wants to press %@ in “%@”. That sends this form." = "Pippa möchte auf %@ diese Taste drücken: %@, in „%@“. Damit wird dieses Formular abgeschickt.";
+"On %@, Pippa wants to press %@ in “%@”. That sends this form to %@." = "Pippa möchte auf %@ diese Taste drücken: %@, in „%@“. Damit wird dieses Formular abgeschickt an %@.";
+"Pressed %@ in the browser" = "Im Browser gedrückt: %@";
+"File: %@" = "Datei: %@";
+"Size: %@" = "Größe: %@";
+"Pippa wants to save a file from %@ in %@." = "Pippa möchte eine Datei von %@ im Ordner „%@“ sichern.";
+"This kind of file can start something on your Mac. Only save it if you trust the website." = "Solche Dateien können auf deinem Mac etwas starten. Sichere sie nur, wenn du der Website vertraust.";
+"May Pippa save this file?" = "Darf Pippa diese Datei sichern?";

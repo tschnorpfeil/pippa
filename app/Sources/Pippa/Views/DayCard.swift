@@ -29,7 +29,15 @@ struct DayCard: View {
             Text(Date().formatted(Date.FormatStyle(locale: RoutineUI.locale).weekday(.wide).day().month(.wide)))
                 .font(Typo.footnote).foregroundStyle(Theme.ink2).lineLimit(1)
             Spacer(minLength: Space.m)
-            GhostButton(title: T("Hide my day from the start page", table: "Today"), symbol: "eye.slash", compact: true) { today.setShowsDay(false) }
+            Menu {
+                Button(T("Hide My Day", table: "Today")) { today.setShowsDay(false) }
+            } label: {
+                Image(systemName: "ellipsis").font(Typo.footnote.weight(.semibold)).foregroundStyle(Theme.ink2)
+                    .frame(width: 24, height: 24).contentShape(Rectangle())
+            }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .help(T("More", table: "Today"))
+            .accessibilityLabel(T("More", table: "Today"))
         }
         .padding(.leading, Space.card).padding(.trailing, Space.m).padding(.vertical, Space.m)
     }
@@ -70,8 +78,8 @@ struct DayCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: Space.s) {
-                ActionPill(title: T("Show My Day", table: "Today"), primary: true) { today.setShowsDay(true) }
                 ActionPill(title: T("No Thanks", table: "Today")) { today.setShowsDay(false) }
+                ActionPill(title: T("Show My Day", table: "Today"), primary: true) { today.setShowsDay(true) }
             }
         }
         .padding(Space.card)

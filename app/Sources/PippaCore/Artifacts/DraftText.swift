@@ -46,6 +46,14 @@ public struct DraftText: Equatable, Sendable {
         return (text.isEmpty ? nil : text, isAddress(text) ? text : nil)
     }
 
+    public enum Action: Sendable { case openInMail, copy }
+
+    /// The buttons of a draft, the main one first: an email goes on in Mail, any other text is there to be copied.
+    public var actions: [Action] {
+        guard recipient?.isEmpty == false || !subject.isEmpty else { return body.isEmpty ? [] : [.copy] }
+        return body.isEmpty ? [.openInMail] : [.openInMail, .copy]
+    }
+
     /// Opens a new email with this text in the person's mail app. They review and send it there.
     public var mailURL: URL? {
         func encoded(_ text: String) -> String {

@@ -68,7 +68,8 @@ await focused("PIPPA_DOCUMENT_PASSWORD_CHECKS", "Document password") { await run
 await focused("PIPPA_DOWNLOAD_CHECKS", "Download") { await runDownloadChecks() }
 // The real AI runtime archive from GitHub releases (about 350 MB), with its speed: only on request, it needs the network.
 await focused("PIPPA_LIVE_DOWNLOAD_CHECKS", "Live download") { await runLiveDownloadChecks() }
-await focused("PIPPA_MARKDOWN_CHECKS", "Markdown") { runMarkdownChecks() }
+await focused("PIPPA_MARKDOWN_CHECKS", "Markdown") { runMarkdownChecks(); runAnswerStreamChecks(); runAnswerRevealChecks(); runSessionRewindChecks() }
+await focused("PIPPA_NEXT_STEP_CHECKS", "Next step") { await runNextStepChecks() }
 // Tables, checklists, drafts and versions in an answer, and the documents made from it.
 await focused("PIPPA_LIVE_ARTIFACT_CHECKS", "Live artifact") { runLiveArtifactChecks(); runTableSumChecks() }
 await focused("PIPPA_SHUT_PAGE_CHECKS", "Shut page") { await runShutPageChecks() }
@@ -100,6 +101,7 @@ await focused("PIPPA_MCP_CHECKS", "MCP") {
 }
 
 // The memory probe's window, access states and privacy; synthetic stand-ins only.
+await focused("PIPPA_BROWSER_CHECKS", "Browser") { await runMCPBrowserChecks(); await runMCPBrowserStepChecks(); await runComputeAndBudgetChecks() }
 await focused("PIPPA_MEMORY_PROBE_CHECKS", "Memory probe") { await runMemoryProbeChecks() }
 await focused("PIPPA_UPDATE_CHECKS", "Update action") { runUpdateActionChecks() }
 await focused("PIPPA_PROACTIVITY_CHECKS", "Proactivity") { await runProactivityChecks(); await runRoutineChecks() }
@@ -467,6 +469,10 @@ runMailSingularChecks()
 runAmountHintChecks()
 runErrorMessageChecks()
 runMarkdownChecks()
+runAnswerStreamChecks()
+runAnswerRevealChecks()
+runSessionRewindChecks()
+await runNextStepChecks()
 runLiveArtifactChecks()
 runTableSumChecks()
 await runShutPageChecks()
@@ -510,6 +516,7 @@ await runComputeAndBudgetChecks()
 await runFilesChecks()
 await runMCPAppleAppsChecks()
 await runMCPBrowserChecks()
+await runMCPBrowserStepChecks()
 await runAppUseChecks()
 await runAppUseGuardChecks()
 await runNativeReminderChecks()
@@ -524,6 +531,18 @@ await runProactivityChecks()
 await runRoutineChecks()
 await runTodayChecks()
 await runVoiceDictationChecks()
+
+// A group that only runs by its own switch would never turn the full run red.
+check("Checks: every group with a switch of its own is part of the full run") {
+    let source = try String(contentsOf: URL(fileURLWithPath: #filePath), encoding: .utf8)
+    func calls(_ text: Substring) -> Set<String> { Set(text.matches(of: /\b(run\w+Checks)\(\)/).map { String($0.1) }) }
+    guard let end = source.range(of: "\nfunc dir(") else { return false }
+    // The network, a script of its own (scripts/check-downloads.sh), and one that the installer checks contain.
+    let known: Set = ["runLiveDownloadChecks", "runDownloadChecks", "runTerminalAutostartChecks"]
+    let missing = calls(source[..<end.lowerBound]).subtracting(calls(source[end.lowerBound...])).subtracting(known)
+    if !missing.isEmpty { print("  only by a switch: \(missing.sorted().joined(separator: ", "))") }
+    return missing.isEmpty
+}
 
 print(failures == 0 ? "All checks passed." : "\(failures) check(s) failed.")
 exit(failures == 0 ? 0 : 1)

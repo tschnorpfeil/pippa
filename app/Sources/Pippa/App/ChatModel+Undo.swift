@@ -15,7 +15,9 @@ extension ChatModel {
         let key = Self.undoKey(messageID, index)
         guard !undoing.contains(key) else { return }
         undoing.insert(key)
-        let run = conversations.first(where: { $0.id == id })?.messages.first(where: { $0.id == messageID })?.run?.run
+        let answer = conversations.first(where: { $0.id == id })?.messages.first(where: { $0.id == messageID })?.run?.run
+        // A reminder the person made from a selected passage has a run of its own.
+        let run = receipt.turnID ?? answer
         Task {
             let result = await PippaMCPService.undo(receipt, run: run)
             undoing.remove(key)
@@ -24,7 +26,7 @@ extension ChatModel {
                 message.receipts[index] = result
             }
             if result.undo == "removed" { undoneNotes[id, default: []].append(result.name) }
-            if let run, let summary = await PippaMCPService.runSummary(run) {
+            if let run, run == answer, let summary = await PippaMCPService.runSummary(run) {
                 update(messageID, in: id) { $0.run = summary }
             }
             save(id)

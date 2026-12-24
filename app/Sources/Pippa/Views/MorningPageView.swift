@@ -333,7 +333,7 @@ private struct MatterCard: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 // The end of a file's name tells more than its middle.
-                Text(matter.title).font(Typo.callout.weight(.medium)).foregroundStyle(Theme.ink)
+                Text(matter.kind == .watchedFile ? WatchedFolderScanner.shortTitle(matter.title) : matter.title).font(Typo.callout.weight(.medium)).foregroundStyle(Theme.ink)
                     .truncationMode(matter.kind == .watchedFile ? .middle : .tail)
                 if let first = matter.summary.split(whereSeparator: \.isNewline).first {
                     Text(String(first)).font(Typo.footnote).foregroundStyle(Theme.ink2)
@@ -342,8 +342,12 @@ private struct MatterCard: View {
             .lineLimit(1)
             Spacer(minLength: Space.m)
             pill(actions.main)
-            // In a narrow window the title needs the room; Done is one click, key or swipe away.
-            if !isNarrow { ActionPill(title: T("Done", table: "Island")) { desk.done(matter) } }
+            // In a narrow window the title needs the room.
+            if isNarrow {
+                GhostButton(title: T("Done", table: "Island"), symbol: "checkmark", compact: true) { desk.done(matter) }
+            } else {
+                ActionPill(title: T("Done", table: "Island")) { desk.done(matter) }
+            }
         }
     }
 

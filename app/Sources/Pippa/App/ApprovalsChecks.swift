@@ -48,6 +48,16 @@ enum ApprovalsChecks {
               && kv?.label == "To" && kv?.value == "anna@example.test" && notURL == nil && notProse == nil,
               "approval parser splits select titles and detects structured metadata lines without matching URLs or prose")
 
+        // A shell command folds behind a click, whole; what a mail or a page says never does.
+        let shell = ApprovalPresentation.parse(PiUIRequest(id: "p3", method: "confirm", title: "May Pippa change your files?",
+                                                           message: "Pippa wants to copy files in Desktop.\n\nCommand:\ncp a b\n\ncp c d"))
+        let disguised = [("Hello\n\nCommand:\nrm x", ["Don’t Send", "Send"]), ("To: a\n\nSubject: b\n\nCommand:\nx", [])].map {
+            ApprovalPresentation.parse(PiUIRequest(id: "p4", method: "confirm", title: "Send?", message: $0.0, options: $0.1))
+        }
+        check(shell.summary == "Pippa wants to copy files in Desktop." && shell.detail == nil && shell.command == "cp a b\n\ncp c d"
+              && disguised.allSatisfy { $0.command == nil && $0.detail?.contains("Command:") == true },
+              "a shell command is kept whole behind its own button; a mail that says “Command:” stays in plain sight")
+
         // mail_send names its buttons; the chat's card, the island and the alert all take them from here.
         let named = Confirmations.confirmLabels(request("q-send", options: ["Don’t Send", "Send"]))
         let plain = Confirmations.confirmLabels(request("q-plain"))
@@ -779,13 +789,13 @@ enum ConversationStoreChecks {
             let mixed = RunReceiptRow.title(RunSummary(run: UUID(), changes: 3, checked: 3, undoable: 3, mailMoves: 2))
             let unclearOnly = RunReceiptRow.title(RunSummary(run: UUID(), changes: 1, unclear: 1, mailMoves: 1))
             let unclearSome = RunReceiptRow.title(RunSummary(run: UUID(), changes: 18, checked: 17, unclear: 1, undoable: 17, mailMoves: 18))
-            check(unclearOnly == (german ? "1 E-Mail bitte prüfen" : "1 email needs checking")
-                  && unclearSome == (german ? "17 E-Mails verschoben · 1 bitte prüfen" : "17 emails moved · 1 needs checking"),
+            check(unclearOnly == (german ? "1 Mail bitte prüfen" : "1 mail needs checking")
+                  && unclearSome == (german ? "17 Mails verschoben · 1 bitte prüfen" : "17 mails moved · 1 needs checking"),
                   "a mail move receipt calls only mails read back in the target moved; unclear ones are counted apart")
             let old = try? JSONDecoder().decode(RunSummary.self, from: Data(#"{"run":"6F1A0C2E-AAAA-4C55-9E0B-000000000001","changes":2,"checked":2,"unclear":0,"undoable":2,"undone":0,"left":0,"failed":0}"#.utf8))
-            check(moved == (german ? "18 E-Mails verschoben" : "18 emails moved")
+            check(moved == (german ? "18 Mails verschoben" : "18 mails moved")
                   && mixed == (german ? "3 Änderungen gespeichert" : "3 changes saved") && old?.mailMoves == nil && old?.changes == 2,
-                  "a run of mail moves reads \"18 emails moved\"; mixed runs count changes; older receipts load")
+                  "a run of mail moves reads \"18 mails moved\"; mixed runs count changes; older receipts load")
         }
         // "Writing…" follows what comes in right now, not whether the answer has text already.
         let events: [PiRPCEvent] = [.textDelta("\n\n"), .thinkingDelta("hm"), .textDelta("Ich schaue nach."),
@@ -1038,6 +1048,8 @@ private final class FixtureNavigationResponse: WKNavigationResponse {
     init(_ url: URL) { self.url = url; super.init(); Self.kept.append(self) }
     override var response: URLResponse { URLResponse(url: url, mimeType: "text/html", expectedContentLength: 0, textEncodingName: nil) }
     override var isForMainFrame: Bool { true }
+    /// WebKit shows HTML; without this the stand-in counts as a file to save.
+    override var canShowMIMEType: Bool { true }
 }
 
 extension ApprovalsChecks {
@@ -1173,7 +1185,7 @@ extension ApprovalsChecks {
             p.blockedNavigation = false
             let redirect = await pool.webView(child, decidePolicyFor: FixtureNavigationResponse(URL(string: address)!))
             let stayed = p.popupWebView === child
-            let navigation = await pool.webView(child, decidePolicyFor: FixtureNavigationAction(URL(string: address)))
+            let navigation = await pool.webView(child, decidePolicyFor: FixtureNavigationAction(URL(string: address)), preferences: WKWebpagePreferences()).0
             guarded = guarded && redirect == .cancel && stayed && navigation == .cancel && p.blockedNavigation && p.popupWebView == nil
         }
         check(guarded, "browser A24: in a popup, redirects and navigations to a file, 127.0.0.1, localhost or a private-DNS host are refused")

@@ -18,7 +18,7 @@ Pippa needs an M1 Mac or later with macOS 26.2 or newer. With at least 16 GB of 
 | Which emails still need an answer from me? | A list of people waiting for a reply and how long they’ve been waiting. Pippa skips emails you’ve already answered. |
 | Tell her Tuesday works, and put it in my calendar. | A reply saved as a draft in Mail and an appointment in Calendar. |
 | How much do I owe, and by when? | The amount and due date, with a quote from the letter. A photo taken on your phone works too. |
-| Make one PDF from these photos, under 10 MB. | One PDF in the order you chose. Pippa aims for 10 MB. If size doesn’t matter, **One PDF** works without AI. |
+| Make one PDF from these photos, under 10 MB. | One PDF in the order you chose. Pippa aims for 10 MB. If size doesn’t matter, **Make one PDF** works without AI. |
 | Does the total in this spreadsheet add up? | A fresh total and a list of any rows the calculation missed. |
 | Tidy up my Downloads. | Files sorted into folders. Moving a file never overwrites another one. |
 
@@ -37,7 +37,7 @@ You can type, dictate or drop files on Pippa. She can open a locked PDF without 
 | Without asking | With your approval |
 |---|---|
 | Move and rename files | Send an email |
-| Add appointments and reminders | Search the web, asked once per answer |
+| Add appointments and reminders | Search the web, asked before the first search in each conversation |
 | Save a reply as a draft | Fill out a web form |
 | Sort emails into existing folders | Run a command that changes your files or goes online |
 

@@ -6,13 +6,15 @@ import SwiftUI
 struct Scribble: View {
     var size: CGFloat
     var color: Color = IslandStyle.accent
+    /// Still beside words that are coming in: they move enough, and thirty drawings a second would cost more than they do.
+    var moves = true
 
     private static let alphas = [1.0, 0.6, 0.42]
     private let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduced)) { context in
-            canvas(time: reduced ? 2 : context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 10_000))
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduced || !moves)) { context in
+            canvas(time: reduced || !moves ? 2 : context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 10_000))
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)

@@ -71,7 +71,7 @@ struct ChatView: View {
             .toolbar(removing: .title)
             .overlay {
                 WindowTitle(text: title, leading: columnVisibilityState.wrappedValue == .detailOnly ? 144 : Layout.gutter,
-                            trailing: shownTab == nil ? 88 : Layout.gutter)
+                            trailing: shownTab == nil ? namesPanel ? 150 : 88 : Layout.gutter)
             }
             // SwiftUI also says `false` when the panel hides by itself (⌘N, a conversation without this tab). That closes
             // nothing: only a panel on screen can be closed.
@@ -154,6 +154,7 @@ struct ChatView: View {
             // The count stands beside the symbol: over its corner the bar's round glass cut it off.
             HStack(spacing: Space.xs) {
                 Image(systemName: "sidebar.right")
+                if namesPanel { Text(T("Details", table: "App")).font(Typo.footnote.weight(.medium)) }
                 if count > 0 {
                     Text(verbatim: "\(min(count, 99))")
                         .font(Typo.figure).foregroundStyle(Theme.ink2)
@@ -166,6 +167,9 @@ struct ChatView: View {
         .accessibilityLabel(T("Show or hide the panel", table: "App"))
         .accessibilityValue(count > 0 ? T("%lld read or changed", table: "App", count) : "")
     }
+
+    /// The panel's symbol in words, while it is closed, would open on Details, and the window has room.
+    private var namesPanel: Bool { shownTab == nil && isShowingTranscript && windowWidth >= PanelRoom.compactBelow && (panel.tab == .details || !offeredTabs.contains(panel.tab)) }
 
     /// The panel stands where the conversation was: the window is too small for both.
     private var isCovered: Bool { shownTab != nil && PanelRoom.covers(window: windowWidth, list: listWidth) }

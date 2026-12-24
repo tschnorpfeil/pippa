@@ -143,15 +143,20 @@ struct DraftCardView: View {
 
     private func actions(compact: Bool) -> some View {
         HStack(spacing: Space.s) {
-            if !shown.body.isEmpty {
-                ActionPill(title: copiedState.wrappedValue ? T("Copied", table: "App") : T("Copy text", table: "Views"), primary: true) {
-                    CopyButton.copy(shown.body, flag: copiedState)
+            let actions = shown.text.actions
+            ForEach(actions, id: \.self) { action in
+                switch action {
+                case .openInMail:
+                    ActionPill(title: T("Open in Mail", table: "Views"), primary: action == actions.first) {
+                        // With PIPPA_DEMO=1 nothing (no real apps).
+                        guard ProcessInfo.processInfo.environment["PIPPA_DEMO"] != "1", let url = shown.text.mailURL else { return }
+                        NSWorkspace.shared.open(url)
+                    }
+                case .copy:
+                    ActionPill(title: copiedState.wrappedValue ? T("Copied", table: "App") : T("Copy text", table: "Views"), primary: action == actions.first) {
+                        CopyButton.copy(shown.body, flag: copiedState)
+                    }
                 }
-            }
-            ActionPill(title: T("Open in Mail", table: "Views")) {
-                // With PIPPA_DEMO=1 nothing (no real apps).
-                guard ProcessInfo.processInfo.environment["PIPPA_DEMO"] != "1", let url = shown.text.mailURL else { return }
-                NSWorkspace.shared.open(url)
             }
             Spacer(minLength: 0)
             if edit.isChanged, !island {

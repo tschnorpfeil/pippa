@@ -108,7 +108,8 @@ struct ActiveBadge: View {
 /// or which online AI is active. The switch is in the row for this Mac.
 struct PrivacyModeBanner: View {
     enum Mode: Equatable {
-        case localOnly
+        /// `web`: web search is on for the AI on this Mac.
+        case localOnly(web: Bool)
         case online(serviceName: String)
         case onlineWithMacAccess(serviceName: String)
     }
@@ -193,8 +194,9 @@ struct PrivacyModeBanner: View {
 
     private var subtitle: String {
         switch mode {
-        case .localOnly:
-            T("Your questions, files, and notes never leave this Mac.", table: "Settings")
+        case .localOnly(let web):
+            T("The AI runs on this Mac. Your questions, files, and notes go to no online AI unless you send them there yourself.", table: "Settings")
+                + (web ? " " + T("Web searches and page visits go online.", table: "Settings") : "")
         case .online(let serviceName):
             T("Your questions go to %@. To share something from your Mac, review it first with +.", table: "Settings", serviceName)
         case .onlineWithMacAccess(let serviceName):
@@ -280,13 +282,18 @@ struct SettingsRow<Trailing: View>: View {
     var title: String
     var detail: String?
     var selectable = false
+    /// More about it behind an info button: the row itself says one sentence.
+    var info: String?
     @ViewBuilder var trailing: Trailing
 
     var body: some View {
         HStack(spacing: Space.l) {
             VStack(alignment: .leading, spacing: Space.xxs) {
-                Text(title).font(Typo.callout).foregroundStyle(Theme.ink)
-                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: Space.xxs) {
+                    Text(title).font(Typo.callout).foregroundStyle(Theme.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let info { InfoButton(title: title, text: info) }
+                }
                 if let detail {
                     Text(detail).font(Typo.footnote).foregroundStyle(Theme.ink2).monospacedDigit()
                         .fixedSize(horizontal: false, vertical: true)
@@ -299,6 +306,28 @@ struct SettingsRow<Trailing: View>: View {
             trailing.fixedSize()
         }
         .settingsBlock()
+    }
+}
+
+/// "i": what a row leaves out, in a popover.
+struct InfoButton: View {
+    var title: String
+    var text: String
+    private let openState = State(initialValue: false)
+
+    var body: some View {
+        Button { openState.wrappedValue.toggle() } label: {
+            Image(systemName: "info.circle").font(Typo.footnote).foregroundStyle(Theme.ink3)
+                .frame(width: 20, height: 16).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(T("More about this", table: "Settings"))
+        .accessibilityLabel(T("More about this", table: "Settings") + ": " + title)
+        .popover(isPresented: openState.projectedValue, arrowEdge: .bottom) {
+            Text(text).font(Typo.footnote).foregroundStyle(Theme.ink).lineSpacing(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(width: 280, alignment: .leading).padding(Space.xl)
+        }
     }
 }
 
@@ -319,9 +348,9 @@ extension View {
 enum ButtonKind {
     /// The page's one main action: accent fill, white text. At most one per page.
     case primary
-    /// A standard bordered button.
+    /// The grey capsule every other button is, Cancel included, like the chat's `ActionPill`.
     case secondary
-    /// A link: accent text, no border.
+    /// A link: accent text, no border; red when it deletes.
     case quiet
 }
 
@@ -329,7 +358,7 @@ extension View {
     @ViewBuilder func pippa(_ kind: ButtonKind) -> some View {
         switch kind {
         case .primary: buttonStyle(MainButtonStyle())
-        case .secondary: buttonStyle(.bordered)
+        case .secondary: buttonStyle(SecondaryButtonStyle())
         case .quiet: buttonStyle(LinkButtonStyle())
         }
     }
@@ -350,13 +379,27 @@ private struct MainButtonStyle: ButtonStyle {
     }
 }
 
+/// The one look of everything that is not the main action: a grey capsule.
+private struct SecondaryButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(Typo.callout.weight(.medium))
+            .foregroundStyle(!enabled ? Theme.ink3 : configuration.role == .destructive ? Theme.bad : Theme.ink)
+            .padding(.horizontal, Space.xl).frame(height: 28)
+            .background(enabled && configuration.isPressed ? Theme.fill3 : Theme.fill2, in: Capsule())
+            .contentShape(Capsule())
+    }
+}
+
 /// The one link look: accent text.
 private struct LinkButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .foregroundStyle(enabled ? Theme.accent : Theme.ink3)
+            .foregroundStyle(!enabled ? Theme.ink3 : configuration.role == .destructive ? Theme.bad : Theme.accent)
             .opacity(configuration.isPressed ? 0.6 : 1)
             .contentShape(Rectangle())
     }

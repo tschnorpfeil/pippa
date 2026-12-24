@@ -3,3 +3,35 @@
   Module Pippa, looked up with T("…", table: "Answers"): answers: streaming, next steps, the work row.
   Key = the English text itself. Format: "English key" = "Translation";
 */
+"What you could do next" = "What you could do next";
+"Asks Pippa this right away" = "Asks Pippa this right away";
+"Puts this into the message field; you send it" = "Puts this into the message field; you send it";
+"Adds the file to your next question" = "Adds the file to your next question";
+"Read %@" = "Read %@";
+"1 file" = "1 file";
+"%lld files" = "%lld files";
+"1 mail" = "1 mail";
+"%lld mails" = "%lld mails";
+"1 web page" = "1 web page";
+"%lld web pages" = "%lld web pages";
+"Running" = "Running";
+"Did not work" = "Did not work";
+"Done" = "Done";
+"Ask About This" = "Ask About This";
+"Add to Reminders" = "Add to Reminders";
+"Selected text" = "Selected text";
+"Ask About Selection" = "Ask About Selection";
+"Add Selection to Reminders" = "Add Selection to Reminders";
+"Pippa couldn’t add this reminder." = "Pippa couldn’t add this reminder.";
+"Read aloud" = "Read aloud";
+"Stop reading aloud" = "Stop reading aloud";
+"Copy with Formatting" = "Copy with Formatting";
+"Copy as Plain Text" = "Copy as Plain Text";
+"Copy as Markdown" = "Copy as Markdown";
+"More ways to copy" = "More ways to copy";
+"Sending replaces this question." = "Sending replaces this question.";
+"Sending replaces this question and its answer." = "Sending replaces this question and its answer.";
+"Sending replaces this question and the %lld answers below it." = "Sending replaces this question and the %lld answers below it.";
+"What Pippa changed on your Mac stays." = "What Pippa changed on your Mac stays.";
+"This Mac has no voice for the language of this answer. You can add one in System Settings › Accessibility › Spoken Content." = "This Mac has no voice for the language of this answer. You can add one in System Settings › Accessibility › Spoken Content.";
+"The question couldn’t be replaced. Check that this Mac has free space, then try again." = "The question couldn’t be replaced. Check that this Mac has free space, then try again.";

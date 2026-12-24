@@ -216,6 +216,9 @@ private func runMeetingLinkChecks() {
         open.selfStatus = .pending
         guard let note = UpcomingMeetingPrepBuilder.evaluate(events: [open], previousSnapshotJSON: nil, now: at(13, 45), calendar: cal, language: "en").draft,
               UpcomingMeetingPrepBuilder.extractJoinLineURL(from: note.summary) == nil else { return false }
+        open.location = "https://evil.example/x"
+        guard let place = UpcomingMeetingPrepBuilder.evaluate(events: [open], previousSnapshotJSON: nil, now: at(13, 45), calendar: cal, language: "en").draft,
+              place.summary == "• 14:00–15:00 · Invitation, not answered" else { return false }
         return join("https://bbb.evil.example/b/x") == nil && join("https://bbb.evil.example/b/x https://zoom.us/j/1")?.host() == "zoom.us"
     }
 }
@@ -262,7 +265,14 @@ private func runDayLineChecks() {
         }
         let host = "accounts.google.com.secure-login-session-4711-verify-your-identity.evil.example"
         let hostile = day([invitation("https://\(host)/x")], at: at(8, 55)).lines[0]
-        guard case .join(let link)? = hostile.action, !hostile.isPressing, link.shownHosts.allSatisfy({ $0.hasSuffix("evil.example") && !$0.contains("google") }) else { return false }
+        guard hostile.action == nil, !hostile.isPressing, hostile.kind == .event, hostile.detail == "09:00–10:00 · Invitation, not answered" else { return false }
+        // Not with a service everybody knows either, and nothing its sender wrote as a place.
+        var known = invitation("https://zoom.us/j/1", notes: "https://zoom.us/j/1")
+        known.location = "zoom.us.evil.example/j/1"
+        guard day([known], at: at(8, 55)).lines[0].action == nil, day([known], at: at(8, 55)).lines[0].detail == hostile.detail, MeetingLink.find(in: known) == nil,
+              IslandEvent(known).link == nil, IslandEvent(known).place == nil else { return false }
+        let own = day([invitation("https://\(host)/x", status: .accepted)], at: at(8, 55)).lines[0]
+        guard case .join(let link)? = own.action, link.shownHosts.allSatisfy({ $0.hasSuffix("evil.example") && !$0.contains("google") }) else { return false }
         guard day([invitation("https://\(host)/x")], at: at(8)).suggestion == nil else { return false }
         // Not answered: a known service changes nothing. Answered: an unknown link doesn't either.
         guard !day([invitation(nil, notes: "https://zoom.us/j/1")], at: at(8, 55)).lines[0].isPressing,
@@ -720,7 +730,7 @@ private func runQuestionDigestChecks() {
         let no = ["yes", "Danke!", "Hallo Pippa", "Good morning", "Guten Morgen, Pippa", "ok", "ok danke", "Summarize this email", "Was steht in diesem Brief?", "What does this mean?",
                   "Fass das zusammen", "What does it say?", "Try again", "Explain that to me", "Und nochmal bitte", "Was steht da drin?", "Translate the letter", "Fass die Mail zusammen",
                   "Was meint er damit?", "Is that right?", "Go on", "Mach weiter", "The second one please", "Übersetz das Dokument", "Schreib ihm eine Antwort",
-                  "Summarize the web page I have open in Safari.", "Summarize the email I have open in Mail and tell me if anything needs a reply.",
+                  "Summarize the web page I have open in Safari.", "Summarize the mail I have open in Mail and tell me if anything needs a reply.",
                   String(repeating: "long text ", count: 40), "12 34", ""]
         let yes = ["Weather tomorrow", "What's on my calendar this week?", "Was steht diese Woche an?", "Wetter morgen", "Gibt es neue Mails?", "Are there new emails?",
                    "Will it rain tomorrow?", "Wird es morgen regnen?", "Wie wird das Wetter morgen?", "Which emails are there that need a reply?", "Which trains go to the airport"]

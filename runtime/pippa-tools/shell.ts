@@ -282,6 +282,7 @@ export function folderNames(paths: string[], home: string, language = process.en
 		const rel = relative(home, path);
 		if (!rel || rel.startsWith("..") || isAbsolute(rel)) continue;
 		const parts = rel.split(sep);
+		if (rel.startsWith("Library/Mobile Documents")) { out.add("iCloud Drive"); continue; }
 		if (parts[0].startsWith(".") || parts[0] === "Library") continue;
 		const first = names[parts[0]] ?? parts[0];
 		out.add(parts.length > 2 ? `${first}/${parts[1]}` : first);
@@ -289,23 +290,59 @@ export function folderNames(paths: string[], home: string, language = process.en
 	return [...out].slice(0, 4);
 }
 
-/** The question for the person, in the app's language: everyday words first, the command only at the end. */
-export function grantAskText(grants: ReadonlySet<Grant>, command: string, folders: string[], language = process.env.PIPPA_LANGUAGE ?? ""): { title: string; message: string } {
-	const de = language.startsWith("de");
-	const parts: string[] = [];
-	if (grants.has("net")) parts.push(de ? "ins Internet gehen" : "go online");
-	if (grants.has("write")) {
-		const where = folders.length ? folders.join(", ") : (de ? "deinen Ordnern" : "your folders");
-		parts.push(de ? `Dateien in ${where} ändern (vorher legt Pippa Kopien an)` : `change files in ${where} (Pippa keeps copies first)`);
+/** Programs that change files in one plain way (English, German). Deleting and moving are missing: the sandbox refuses both. */
+const DEEDS: Record<string, [string, string]> = {
+	cp: ["copy files", "Dateien kopieren"], ditto: ["copy files", "Dateien kopieren"], mkdir: ["create folders", "Ordner anlegen"],
+	sips: ["convert or edit pictures", "Bilder umwandeln oder bearbeiten"], textutil: ["convert documents", "Dokumente umwandeln"],
+	zip: ["pack files", "Dateien packen"], unzip: ["unpack files", "Dateien auspacken"],
+};
+/** Programs that only read or print. */
+const READERS = new Set(["for", "done", "fi", "cd", "ls", "cat", "echo", "printf", "basename", "dirname", "date", "head", "tail", "wc", "grep", "stat", "file", "mdls", "true"]);
+
+/**
+ * What a command does to files, in plain words, or undefined when Pippa cannot tell: one unknown program, a program from
+ * an unusual folder, a file written with `>` or a changed PATH is enough. Only for the question, never for deciding.
+ */
+export function plainDeeds(command: string, language = process.env.PIPPA_LANGUAGE ?? ""): string | undefined {
+	if (/\bPATH=/.test(command) || />(?!\s*\/dev\/null|&\d)/.test(command)) return undefined;
+	const found = new Set<string>();
+	for (const word of programWords(command.replace(/(^|[;&|\n]\s*)(?:do|then|else|if|while)\s+/g, "$1"))) {
+		const name = word.replace(/^\/(?:usr\/)?bin\//, "");
+		if (Object.hasOwn(DEEDS, name)) found.add(DEEDS[name][language.startsWith("de") ? 1 : 0]);
+		else if (!READERS.has(name)) return undefined;
 	}
-	const list = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} ${de ? "und" : "and"} ${parts[parts.length - 1]}` : parts[0];
-	const shown = command.length > 300 ? command.slice(0, 299) + "…" : command;
-	// Going online holds for this one command; changing files for the rest of the answer.
-	return de
-		? { title: grants.has("net") ? "Darf Pippa ins Internet?" : "Darf Pippa deine Dateien ändern?",
-			message: `${grants.has("net") ? "Pippa möchte mit diesem einen Befehl" : "Für diese Antwort möchte Pippa mit einem Befehl"} ${list}.\n\nDetails:\n${shown}` }
-		: { title: grants.has("net") ? "May Pippa go online?" : "May Pippa change your files?",
-			message: `${grants.has("net") ? "Pippa wants to use this one command to" : "For this answer Pippa wants to use a command to"} ${list}.\n\nDetails:\n${shown}` };
+	return found.size ? [...found].join(language.startsWith("de") ? " und " : " and ") : undefined;
+}
+
+/**
+ * The question for the person, in the app's language: what the command does and where, as far as Pippa knows it from the
+ * command itself, and what a yes opens. The command follows whole after `Command:`; the app shows it on a click
+ * (`ApprovalPresentation.command`). `copies`: the command names every file it can change, and
+ * Pippa copies those first. Then nothing is said about copies: one can still fail, so it is no promise.
+ */
+export function grantAskText(grants: ReadonlySet<Grant>, command: string, folders: string[], language = process.env.PIPPA_LANGUAGE ?? "", copies = false): { title: string; message: string } {
+	const de = language.startsWith("de");
+	const net = grants.has("net");
+	const said: string[] = [];
+	if (net) {
+		const hosts = [...new Set([...command.matchAll(/https?:\/\/(?:[^\s/"'@]*@)?([\w.-]+)/gi)].map((match) => match[1].toLowerCase()))];
+		const names = [...hosts.slice(0, 3), ...folders].join(", ");
+		said.push(de ? "Pippa möchte mit einem Befehl ins Internet gehen." : "Pippa wants to go online with a command.");
+		if (names) said.push(de ? `Der Befehl nennt: ${names}.` : `The command names: ${names}.`);
+		said.push(de ? "Dein Ja gilt nur für diesen einen Befehl." : "Your yes covers only this one command.");
+	}
+	if (grants.has("write")) {
+		const deed = plainDeeds(command, language) ?? (de ? "Dateien ändern" : "change files");
+		const where = folders.length ? folders.join(", ") : (de ? "deinen Ordnern" : "your folders");
+		said.push(de ? `Pippa möchte in ${where} ${deed}.` : `Pippa wants to ${deed} in ${where}.`);
+		if (!copies) said.push(de ? "Nicht von allen Dateien kann sie vorher eine Kopie anlegen." : "She can’t keep a copy of every file first.");
+		said.push(de ? "Dein Ja gilt für diese ganze Antwort: Pippa kann dann in deinen Ordnern Dateien anlegen und ändern, aber nicht löschen."
+				: "Your yes covers this whole answer: Pippa can then create and change files in your folders, but not delete them.");
+	}
+	return {
+		title: net ? (de ? "Darf Pippa ins Internet?" : "May Pippa go online?") : (de ? "Darf Pippa deine Dateien ändern?" : "May Pippa change your files?"),
+		message: `${said.join(" ")}\n\n${de ? "Befehl" : "Command"}:\n${command}`,
+	};
 }
 
 export const SHELL_DECLINED_REASON = "Not run: the person said no. Do not try another way; tell them in one short sentence what you could not do.";
@@ -432,7 +469,11 @@ export function shellTool(create: (cwd: string, options?: any) => any, deps: She
 						if (!ctx?.hasUI || !ctx?.ui?.confirm) return false;
 						const candidates = named.length ? named : [real(cwd)];
 						const outside = candidates.filter((p) => !(p === where.work || p.startsWith(where.work + "/")));
-						const { title, message } = grantAskText(need, command, folderNames(outside, where.home, env.PIPPA_LANGUAGE ?? ""), env.PIPPA_LANGUAGE ?? "");
+						const files = named.length ? await filesToKeep(named, where) : [];
+						// Only when every file is named outright: a pattern, a variable or a script may stand for files nobody copies.
+						const copies = deps.keep !== undefined && files.length > 0 && !/[$`*?[]/.test(command) && plainDeeds(command) !== undefined
+							&& outside.every((p) => !existsSync(p) || files.includes(p));
+						const { title, message } = grantAskText(need, command, folderNames(outside, where.home, env.PIPPA_LANGUAGE ?? ""), env.PIPPA_LANGUAGE ?? "", copies);
 						return Boolean(await ctx.ui.confirm(title, message));
 					};
 					/** Grants of this one call: the answer's, plus `net` when the person allowed this command. */

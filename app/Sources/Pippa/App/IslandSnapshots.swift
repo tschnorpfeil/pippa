@@ -130,6 +130,12 @@ enum IslandSnapshots {
                 chat.showSample(Snapshots.sampleDraftText(), current: "text", answering: false)
                 island.showForSnapshot(status(flash: .answer), fresh: chat.conversations.first?.messages.last?.id)
             }),
+            // The steps the window offers under it, here too.
+            ("answer-steps", true, {
+                chat.showSample(Snapshots.sampleNextSteps(), current: "next", answering: false)
+                chat.offerNextSteps(in: "next")
+                island.showForSnapshot(status(flash: .answer), fresh: chat.conversations.first?.messages.last?.id)
+            }),
             // An answer not seen yet: the island shows what she found, without what she said on the way.
             ("open", true, {
                 chat.showSample(sample(.answered), current: "s1", answering: false)
@@ -537,11 +543,11 @@ enum IslandSnapshots {
         id: "island-snapshot-password", method: "password", title: "Passwort für „Kontoauszug-November.pdf“",
         message: "Bleibt auf diesem Mac. Die KI bekommt es nie zu sehen.", placeholder: "Passwort")
 
-    /// As shell.ts asks before a write (`grantAskText`), with a command near its 300-character limit.
+    /// As shell.ts asks before a write (`grantAskText`).
     static let commandQuestion = PiUIRequest(
         id: "island-snapshot-command", method: "confirm", title: "Darf Pippa deine Dateien ändern?",
-        message: "Für diese Antwort möchte Pippa mit einem Befehl Dateien in Dokumente/Steuer ändern (vorher legt Pippa Kopien an)."
-            + "\n\nDetails:\nfor f in ~/Documents/Steuer/2026/Belege/*.pdf; do n=$(basename \"$f\" .pdf); "
-            + "mv \"$f\" ~/Documents/Steuer/2026/Belege/\"$(date -r \"$f\" +%Y-%m-%d)-$n.pdf\"; done; "
-            + "ls -la ~/Documents/Steuer/2026/Belege | head -40; echo fertig mit allen Belegen aus dem Ordner Steuer 2026")
+        message: "Pippa möchte in Dokumente/Steuer Bilder umwandeln oder bearbeiten. Nicht von allen Dateien kann sie vorher eine Kopie anlegen. "
+            + "Dein Ja gilt für diese ganze Antwort: Pippa kann dann in deinen Ordnern Dateien anlegen und ändern, aber nicht löschen."
+            + "\n\nBefehl:\nfor f in ~/Documents/Steuer/2026/Belege/*.heic; do n=$(basename \"$f\" .heic); "
+            + "sips -s format jpeg \"$f\" --out ~/Documents/Steuer/2026/Belege/\"$n.jpg\"; done; ls -la ~/Documents/Steuer/2026/Belege | head -40")
 }

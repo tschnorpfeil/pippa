@@ -25,6 +25,8 @@ struct DayWords {
     func clock(_ moment: Date) -> String { time.string(from: moment) }
     func day(_ moment: Date) -> String { date.string(from: moment) }
 
+    /// Stands where the place and the button would: what its sender wrote there gets no room.
+    var unanswered: String { L("Invitation, not answered", table: "Today", language: language) }
     var allDay: String { L("All day", table: "Today", language: language) }
     var dueToday: String { L("Due today", table: "Today", language: language) }
     var inForYou: String { L("In For You", table: "Today", language: language) }
@@ -45,6 +47,7 @@ struct DayWords {
 
     /// The place, when it is one: not a web address, which Join shows with its host.
     static func place(_ event: CalendarEvent) -> String? {
+        guard !event.isUnanswered else { return nil }
         let clean = RoutineText.cleanLine(event.location ?? "", fallback: "", limit: 60)
         return clean.isEmpty || clean.contains("://") ? nil : clean
     }

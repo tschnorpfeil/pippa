@@ -94,14 +94,15 @@ struct GeneralSettings: View {
                 if island.isShown {
                     SettingsDivider()
                     SettingsRow(title: T("Next event in Pippa Island", table: "Settings"),
-                                detail: T("From ten minutes before it starts, with a button to join. Only if you show your day on the start page.", table: "Settings")) {
+                                detail: T("Shows it from ten minutes before it starts, if your day is on the start page.", table: "Settings")) {
                         Toggle(T("Next event in Pippa Island", table: "Settings"), isOn: $activities.showsEvents)
                             .labelsHidden()
                             .toggleStyle(.switch)
                     }
                     SettingsDivider()
                     SettingsRow(title: T("Names in the closed island", table: "Settings"),
-                                detail: T("Off: closed, it never names an event, a file or a search, because others may see your screen. macOS doesn’t tell Pippa when it is shared or recorded.", table: "Settings")) {
+                                detail: T("Shows names of events, files and searches while the island is closed.", table: "Settings"),
+                                info: T("Others may see your screen, and macOS doesn’t tell Pippa when it is shared or recorded.", table: "Settings")) {
                         Toggle(T("Names in the closed island", table: "Settings"), isOn: $activities.namesWhenClosed)
                             .labelsHidden()
                             .toggleStyle(.switch)
@@ -135,9 +136,9 @@ struct CalmNoticeSettings: View {
             ? T("Notices pause during quiet hours, Focus, and while your Mac is locked.", table: "Settings")
             : T("Off by default. Everything stays on this Mac.", table: "Settings")
         SettingsSection(title: T("Calm notices", table: "Settings"), footer: footer) {
-            SettingsRow(title: T("Calm notices", table: "Settings"),
+            SettingsRow(title: T("Show calm notices", table: "Settings"),
                         detail: T("Pippa prepares helpful updates quietly in the background.", table: "Settings")) {
-                Toggle(T("Calm notices", table: "Settings"), isOn: Binding(
+                Toggle(T("Show calm notices", table: "Settings"), isOn: Binding(
                     get: { settings.enabled },
                     set: { coordinator.setEnabled($0) }))
                     .labelsHidden()
@@ -404,7 +405,7 @@ struct AISettings: View {
     private var activeServiceName: String { OnlineServiceNames.activeLabel(for: settings.inferenceSettings) }
 
     private var bannerMode: PrivacyModeBanner.Mode {
-        guard usesOnlineAI else { return .localOnly }
+        guard usesOnlineAI else { return .localOnly(web: settings.inferenceSettings.capabilities.local.web) }
         return settings.hasMacAccess
             ? .onlineWithMacAccess(serviceName: activeServiceName)
             : .online(serviceName: activeServiceName)
@@ -692,9 +693,9 @@ struct SharingSettings: View {
         } else if allowed {
             detail = T("%@ can read Mail, your other apps and files directly when you ask.", table: "Settings", serviceName)
         } else if settings.inferenceSettings.macAccess != nil {
-            detail = T("Off for this model. Your previous permission belongs to a different model or account.", table: "Settings")
+            detail = T("Off, because your permission was for another AI or account.", table: "Settings")
         } else {
-            detail = T("Let %@ read Mail, your other apps and files when you ask. macOS permissions still apply.", table: "Settings", serviceName)
+            detail = T("Lets %@ read Mail, your other apps and files when you ask.", table: "Settings", serviceName)
         }
         return SettingsRow(title: title, detail: detail) {
             Toggle(title, isOn: Binding(get: { allowed }, set: { on in
@@ -764,9 +765,9 @@ private struct MacAccessConfirmationSheet: View {
 
             VStack(alignment: .leading, spacing: Space.m) {
                 bullet(symbol: "arrow.up.right.circle",
-                       text: T("What %@ reads from your apps, files, and saved details goes directly to %@.", table: "Settings", serviceName, serviceName))
+                       text: T("What %@ reads from your apps, files, and saved facts goes directly to %@.", table: "Settings", serviceName, serviceName))
                 bullet(symbol: "hand.raised",
-                       text: T("macOS permissions still apply. Sending an email always requires your confirmation.", table: "Settings"))
+                       text: T("macOS permissions still apply. Sending a mail always requires your confirmation.", table: "Settings"))
                 bullet(symbol: "person.crop.circle.badge.checkmark",
                        text: T("This replaces any previous grant and applies only to %@ on this account.", table: "Settings", destination.label))
             }
@@ -835,16 +836,16 @@ struct OptionalCapabilitySettings: View {
 
     private var memoryDetail: String {
         if memoryCount == 1 {
-            return T("1 saved detail", table: "Settings")
+            return T("1 saved fact", table: "Settings")
         }
-        return T("%lld saved details", table: "Settings", memoryCount)
+        return T("%lld saved facts", table: "Settings", memoryCount)
     }
 
     var body: some View {
         SettingsSection(title: T("What Pippa can use", table: "Settings"),
                         footer: failureState.wrappedValue ?? T("Changes apply from your next question.", table: "Settings")) {
             SettingsRow(title: T("Web search", table: "Settings"),
-                        detail: T("Look things up online when you ask. Pippa always asks first.", table: "Settings")) {
+                        detail: T("Looks things up online and asks you before the first search in each conversation.", table: "Settings")) {
                 if showsOnlineWeb {
                     VStack(alignment: .trailing, spacing: Space.xs) {
                         labeledToggle(T("On this Mac", table: "App"), title: T("Web search", table: "Settings"), online: false, \.web)

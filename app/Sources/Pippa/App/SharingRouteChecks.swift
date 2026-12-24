@@ -23,7 +23,7 @@ enum SharingRouteChecks {
 
         var retry = Conversation(id: "local-retry", title: "Fixture", updated: Date(), messages: [
             ChatMessage(role: .user, text: "Read the mail"), mailTurn])
-        retry.removeTurnForRetry()
+        retry.remove(from: 0)
         retry.messages.append(followUp)
         let reloaded = try? JSONDecoder().decode(Conversation.self, from: JSONEncoder().encode(retry))
         check(reloaded?.localSources(through: 0) == [.mail], "replacing a local turn for Retry preserves its sources after a reload")

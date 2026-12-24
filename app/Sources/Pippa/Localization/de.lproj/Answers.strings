@@ -3,3 +3,35 @@
   Module Pippa, looked up with T("…", table: "Answers"): answers: streaming, next steps, the work row.
   Key = the English text itself. Format: "English key" = "Translation";
 */
+"What you could do next" = "Was du als Nächstes tun kannst";
+"Asks Pippa this right away" = "Fragt Pippa das sofort";
+"Puts this into the message field; you send it" = "Kommt ins Eingabefeld, du schickst es ab";
+"Adds the file to your next question" = "Fügt die Datei deiner nächsten Frage hinzu";
+"Read %@" = "%@ gelesen";
+"1 file" = "1 Datei";
+"%lld files" = "%lld Dateien";
+"1 mail" = "1 Mail";
+"%lld mails" = "%lld Mails";
+"1 web page" = "1 Webseite";
+"%lld web pages" = "%lld Webseiten";
+"Running" = "Läuft";
+"Did not work" = "Hat nicht geklappt";
+"Done" = "Fertig";
+"Ask About This" = "Dazu fragen";
+"Add to Reminders" = "Zu Erinnerungen hinzufügen";
+"Selected text" = "Ausgewählter Text";
+"Ask About Selection" = "Zur Auswahl fragen";
+"Add Selection to Reminders" = "Auswahl zu Erinnerungen hinzufügen";
+"Pippa couldn’t add this reminder." = "Pippa konnte diese Erinnerung nicht anlegen.";
+"Read aloud" = "Vorlesen";
+"Stop reading aloud" = "Vorlesen stoppen";
+"Copy with Formatting" = "Mit Formatierung kopieren";
+"Copy as Plain Text" = "Als reinen Text kopieren";
+"Copy as Markdown" = "Als Markdown kopieren";
+"More ways to copy" = "Anders kopieren";
+"Sending replaces this question." = "Beim Senden wird diese Frage ersetzt.";
+"Sending replaces this question and its answer." = "Beim Senden werden diese Frage und ihre Antwort ersetzt.";
+"Sending replaces this question and the %lld answers below it." = "Beim Senden werden diese Frage und die %lld Antworten darunter ersetzt.";
+"What Pippa changed on your Mac stays." = "Was Pippa auf deinem Mac geändert hat, bleibt.";
+"This Mac has no voice for the language of this answer. You can add one in System Settings › Accessibility › Spoken Content." = "Auf diesem Mac gibt es keine Stimme für die Sprache dieser Antwort. Du kannst eine in den Systemeinstellungen unter Bedienungshilfen › Gesprochene Inhalte hinzufügen.";
+"The question couldn’t be replaced. Check that this Mac has free space, then try again." = "Die Frage konnte nicht ersetzt werden. Prüfe, ob auf diesem Mac noch Platz ist, und versuch es noch einmal.";

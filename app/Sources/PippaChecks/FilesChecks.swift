@@ -97,6 +97,11 @@ func runFilesChecks() async {
             && diff.rows.contains(.init(kind: .added, after: 26, text: "new")) && diff.rows.contains { $0.kind == .folded && $0.count == 18 }
             && big.rows.count == LineDiff.maxRows && big.cut == 60
     }
+    check("diff: in words, what is new and what is gone, without list marks unless only they changed") {
+        let list = LineDiff(before: "# Packliste\n- Zelt\n- Kocher\n", after: "# Packliste\n- Zelt\n\n- Regenjacke\n")
+        let marks = LineDiff(before: "- Zelt\n", after: "* Zelt\n")
+        return list.words == (["Regenjacke"], ["Kocher"]) && marks.words == (["* Zelt"], ["- Zelt"])
+    }
     check("search card: built from the tool's result, stems marked, named files first, nothing found: no card") {
         let notes = folder.appendingPathComponent("Zahnarzt Notiz.txt")
         write("Termin beim Zahnarzt am Montag, Rechnung folgt.", notes)

@@ -35,7 +35,7 @@ extension ChatModel {
     /// access, gets the text as marked data; any other online AI gets it only through the review the person knows.
     /// Returns the conversation, `nil` when nothing went out.
     @discardableResult
-    func ask(_ words: String, about quote: SelectedQuote, files: [URL] = [], in conversation: String? = nil) -> String? {
+    func ask(_ words: String, about quote: SelectedQuote, files: [URL] = [], in conversation: String? = nil, replacing: UUID? = nil) -> String? {
         guard !isAnswering, !words.isEmpty, !quote.text.isEmpty else { return nil }
         let settings = SettingsModel.shared.inferenceSettings
         let destination = ShareDestination.active(settings)
@@ -52,8 +52,9 @@ extension ChatModel {
         let id = conversation ?? UUID().uuidString.lowercased()
         let message = SelectionPrompt.message(words, task: quote.task, text: quote.text, app: quote.app)
         // The app in front needs no line of its own: the message says where the text is from.
-        let prompt = Self.prompt(message, files: files.map(\.path), frontApp: nil, undone: undoneNotes[id] ?? [], changed: changesForPi(in: id))
-        ask(words, files: files.map(\.path), outgoing: .local(prompt), in: id, destination: destination?.label, tells: news(in: id))
+        let news = news(in: id, before: replacing)
+        let prompt = Self.prompt(message, files: files.map(\.path), frontApp: nil, undone: news.undone, changed: news.notes)
+        ask(words, files: files.map(\.path), outgoing: .local(prompt), in: id, destination: destination?.label, tells: news, replacing: replacing)
         if let index = conversations.firstIndex(where: { $0.id == id }),
            let question = conversations[index].messages.last(where: { $0.role == .user })?.id {
             update(question, in: id) { $0.selection = quote }

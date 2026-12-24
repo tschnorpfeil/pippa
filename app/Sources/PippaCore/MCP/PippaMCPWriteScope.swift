@@ -47,7 +47,22 @@ public final class PippaMCPWriteScope: @unchecked Sendable {
         self.turnID = turnID; self.origin = origin; self.allowsNativeWrites = allowsNativeWrites; self.conversation = conversation
     }
 
-    public func cancel() { lock.withLock { cancelled = true } }
+    /// Also tells what is running right now (`onStop`), once.
+    public func cancel() {
+        let told = lock.withLock { defer { cancelled = true }; return cancelled ? [] : Array(stops.values) }
+        for stop in told { stop() }
+    }
+    private var stops: [UUID: @Sendable () -> Void] = [:]
+    /// Calls `stop` the moment the answer is stopped, until `forget`. `nil`: it is stopped already.
+    func onStop(_ stop: @escaping @Sendable () -> Void) -> UUID? {
+        lock.withLock {
+            guard !cancelled else { return nil }
+            let id = UUID()
+            stops[id] = stop
+            return id
+        }
+    }
+    func forget(_ stop: UUID) { lock.withLock { stops[stop] = nil } }
     /// Future final outcomes, delivered after journaling and outside the lock, including after the answer ends.
     public func observeReceipts(_ observer: @escaping @Sendable (PippaMCPWriteReceipt) -> Void) {
         lock.withLock { self.observer = observer }

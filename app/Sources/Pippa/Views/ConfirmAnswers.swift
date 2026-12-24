@@ -6,6 +6,11 @@ extension Confirmations {
     static func standingLabel(_ request: PiUIRequest) -> String? {
         request.method == "confirm" && request.options.count == 3 ? request.options[2] : nil
     }
+
+    /// The card advises the no (`prefill` names it), such as for a file that can start something: then no is the main button.
+    static func advisesNo(_ request: PiUIRequest) -> Bool {
+        request.method == "confirm" && request.prefill != nil && request.prefill == request.options.first
+    }
 }
 
 /// No and yes, and the longer yes when the card offers one. Only a click says yes; Escape says no.
@@ -16,10 +21,10 @@ struct ConfirmAnswers: View {
 
     var body: some View {
         // A card may name its buttons in plain words (no, yes): "Don’t Send", "Send".
-        let labels = Confirmations.confirmLabels(request)
+        let labels = Confirmations.confirmLabels(request), advisesNo = Confirmations.advisesNo(request)
         let short = HStack(spacing: Space.m) {
-            ActionPill(title: labels.no, shortcut: escape) { answer(.confirmed(false)) }
-            ActionPill(title: labels.yes, primary: true) { answer(.confirmed(true)) }
+            ActionPill(title: labels.no, primary: advisesNo, shortcut: escape) { answer(.confirmed(false)) }
+            ActionPill(title: labels.yes, primary: !advisesNo) { answer(.confirmed(true)) }
         }
         if let standing = Confirmations.standingLabel(request) {
             let long = ActionPill(title: standing) { answer(.value(standing)) }

@@ -28,7 +28,7 @@ enum PDFWriter {
         return NSFont(name: name, size: size) ?? (bold ? .boldSystemFont(ofSize: size) : .systemFont(ofSize: size))
     }
 
-    private static let linkKey = NSAttributedString.Key("PippaLink")
+    static let linkKey = NSAttributedString.Key("PippaLink")
 
     /// `printed`: for the page, where a link whose words do not show its address gets it written behind them.
     static func attributed(_ markdown: String, size: Double, bold: Bool = false, color: NSColor? = nil, printed: Bool = false) -> NSAttributedString {

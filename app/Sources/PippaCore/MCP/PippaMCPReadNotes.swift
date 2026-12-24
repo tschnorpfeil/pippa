@@ -45,7 +45,7 @@ extension PippaMCPTools {
             line = switch (query.isEmpty, data["unread"] as? Bool == true) {
             case (false, _): L("Searched Mail for “%@”: %lld found", table: "MCP", short(query), total)
             case (true, true): L("Read Mail: %lld unread", table: "MCP", total)
-            case (true, false): L("Read Mail: newest emails", table: "MCP")
+            case (true, false): L("Read Mail: newest mails", table: "MCP")
             }
         case "mail_folders": line = L("Read Mail: folders", table: "MCP")
         case "photos_search":
@@ -92,6 +92,7 @@ extension PippaMCPTools {
             case "fill": L("Typed in the browser: “%@”", table: "Tools", detail)
             case "select": L("Chose in the browser: “%@”", table: "Tools", detail)
             case "form": L("Filled in the browser: %@", table: "Tools", detail)
+            case "press": L("Pressed %@ in the browser", table: "Tools", detail)
             case "close": L("Closed the browser", table: "Tools")
             default: L("Viewed in the browser: %@", table: "Tools", detail)
             }

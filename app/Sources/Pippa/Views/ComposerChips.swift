@@ -17,7 +17,7 @@ struct ComposerChips: View {
         if frontApp != nil || skill != nil || chat.along.hasMacContent {
             FlowRow(spacing: Space.s, maxItemWidth: 300) {
                 if let frontApp {
-                    ContextChip(symbol: "macwindow", text: T("Looking at %@", table: "App", frontApp)) { chat.frontApp = nil }
+                    ContextChip(symbol: "macwindow", text: T("You were in %@", table: "App", frontApp)) { chat.frontApp = nil }
                 }
                 if let skill { ContextChip(symbol: "wand.and.stars", text: skill.title) { chat.along.skill = nil } }
                 ForEach(chat.along.quotes, id: \.self) { quote in

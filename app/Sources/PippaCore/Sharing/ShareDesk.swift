@@ -10,8 +10,10 @@ public struct ShareComposer: Sendable, Equatable {
     public var text: String
     public var files: [URL]
     public var context: QuestionContext
-    public init(text: String = "", files: [URL] = [], context: QuestionContext = QuestionContext()) {
-        self.text = text; self.files = files; self.context = context
+    /// The question these words are an edit of: sending them replaces it and all below it.
+    public var replaces: UUID?
+    public init(text: String = "", files: [URL] = [], context: QuestionContext = QuestionContext(), replaces: UUID? = nil) {
+        self.text = text; self.files = files; self.context = context; self.replaces = replaces
     }
     public var isEmpty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && files.isEmpty && context.isEmpty }
 }
@@ -154,7 +156,7 @@ public struct ShareDesk: Sendable, Equatable {
         var restored: ShareComposer?
         if draft.conversation == conversation, composer == draft.composer,
            draft.plan.question != composer.text.trimmingCharacters(in: .whitespacesAndNewlines) {
-            restored = ShareComposer(text: draft.plan.question, files: composer.files, context: composer.context)
+            restored = ShareComposer(text: draft.plan.question, files: composer.files, context: composer.context, replaces: composer.replaces)
             draft.composer = restored!
         }
         park(draft)

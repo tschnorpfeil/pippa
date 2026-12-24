@@ -21,19 +21,19 @@ struct LearnedRoutineBar: View {
                 .font(Typo.caption.weight(.semibold)).foregroundStyle(Theme.accent)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
-                Text(T("You asked this on three days. Should Pippa bring the question back regularly? One click asks it.", table: "Today"))
+                Text(T("You asked this on three days. Should Pippa bring the question back regularly?", table: "Today"))
                     .font(Typo.footnote).foregroundStyle(Theme.ink)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(ProactiveTrigger.schedule(offer.schedule).humanSummary(language: RoutineUI.language))
                     .font(Typo.caption).foregroundStyle(Theme.ink2).monospacedDigit().lineLimit(1)
             }
             Spacer(minLength: Space.s)
+            ActionPill(title: T("No Thanks", table: "Today")) { withAnimation(Theme.leave) { today.closeOffer() } }
+                .help(T("Pippa won’t offer this question again", table: "Today"))
             ActionPill(title: T("Make It a Routine…", table: "Today")) {
                 openRoutineEditor(.learned(offer.question, offer.schedule))
                 today.closeOffer()
             }
-            ActionPill(title: T("No Thanks", table: "Today")) { withAnimation(Theme.leave) { today.closeOffer() } }
-                .help(T("Pippa won’t offer this question again", table: "Today"))
         }
         .padding(.horizontal, Space.l).padding(.vertical, Space.m)
         .background(Theme.fill, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
