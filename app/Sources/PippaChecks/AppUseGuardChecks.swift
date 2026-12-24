@@ -44,7 +44,7 @@ func runAppUseGuardChecks() async {
     check("App use guard: filling in, selecting, scrolling, tabs and unfolding are covered, and nothing asks there") {
         let free: [(AppStep, AppElement)] = [(.set("1"), element(.textField, "Strom")), (.set("1"), element(.searchField, "Suche")), (.set("1"), element(.cell, "Betrag")), (.set("1"), element(.textArea, "Notiz", value: "")),
                                              (.press, element(.row, "Rechnung senden", selects: true)), (.press, element(.cell, "Entwurf", selects: true)), (.press, element(.tab, "Allgemein")), (.press, element(.disclosure, "Details")),
-                                             (.scroll(down: true), element(.scrollArea, "")), (.set("1"), element(.textField, "An", inDialog: true)), (.press, element(.tab, "Allgemein", inDialog: true))]
+                                             (.scroll(down: true), element(.scrollArea, "")), (.press, element(.tab, "Allgemein", inDialog: true))]
         return free.allSatisfy { step, element in
             let found = reasons(step, element)
             if !found.isEmpty { print("  asks: \(step) on \(element.role) \(found)") }
@@ -68,6 +68,16 @@ func runAppUseGuardChecks() async {
             guard r.data["dialog"] as? Bool == true, w.stepCards.count == 1, w.stepCards[0].message.contains(Reason.dialog.sentence!) else { print("  no dialog: \(role) \(subrole ?? "")"); return false }
         }
         return true
+    }
+    await checkAsync("App use guard: a field in a dialog asks with its text, also after a yes for the answer: there an app may ask for a recipient") {
+        let to = Node(41, AppNode(role: "AXTextField", name: "An", value: "", settable: ["AXValue"])), same = Node(42, AppNode(role: "AXTextField", name: "Betrag", value: "", settable: ["AXValue"]))
+        let w = World(DemoAppOperator(root: World.window([Node(40, AppNode(role: "AXSheet"), [to]), same])))
+        let r = await w.see()
+        await w.act("set", r.ref("“Betrag”"), "12")
+        guard w.stepCards.isEmpty else { return false }
+        await w.act("set", (await w.see()).ref("“An”"), "anna@example.org")
+        return w.stepCards.count == 1 && (w.stepCards[0].title + w.stepCards[0].message).contains("anna@example.org") && !w.stepCards[0].message.contains(Reason.dialog.sentence!)
+            && w.app.steps == ["set 42=12", "set 41=anna@example.org"]
     }
     check("App use guard: a link that leaves the app asks and says that it opens a page") {
         reasons(.press, element(.button, "Next", opens: "example.org")) == [.command, .link] && reasons(.press, element(.link, "Hilfe", opens: "example.org")).contains(.link)
@@ -191,7 +201,7 @@ func runAppUseGuardChecks() async {
 
     // MARK: 1c. No more cards than needed, and each says what happens
 
-    await checkAsync("App use guard: twelve cells take one card, three checkboxes four, a PDF export five") {
+    await checkAsync("App use guard: twelve cells take one card, three checkboxes four, a PDF export six") {
         func table(_ columns: [String]) -> Node {
             World.window([Node(300, AppNode(role: "AXTable", name: "Tabelle", columns: columns), (0..<4).map { row in
                 Node(310 + row * 10, AppNode(role: "AXRow", index: row), (0..<3).map { Node(311 + row * 10 + $0, AppNode(role: "AXCell", value: "", settable: ["AXValue"])) })
@@ -201,7 +211,7 @@ func runAppUseGuardChecks() async {
         for row in 1...4 { for column in 1...3 { await cells.act("set", r.ref("(row \(row), column \(column))"), "\(row * column)") } }
         let boxes = World(DemoAppOperator(root: World.window(["Töne abspielen", "Mitteilungen", "Kennzeichen"].enumerated().map { Node(41 + $0.offset, AppNode(role: "AXCheckBox", name: $0.element, value: "0", actions: ["AXPress"])) }))), b = await boxes.see()
         for name in ["Töne abspielen", "Mitteilungen", "Kennzeichen"] { await boxes.act("press", b.ref(name)) }
-        // The menu command, the quality, Next, a file name that needs no card, and Export.
+        // The app itself, the menu command, the quality, Next, the file name (a field in a dialog), and Export.
         let export = World(DemoAppOperator()), e = await export.see()
         export.app.onStep { app, step, id in
             if case .pick(let path) = step, path.last == "PDF …" { app.change(1) { $0.children = [Node(50, AppNode(role: "AXSheet"), [Node(51, AppNode(role: "AXPopUpButton", name: "Bildqualität", value: "Gut", actions: ["AXPress"])), World.button(52, "Weiter …")])] } }
@@ -212,7 +222,7 @@ func runAppUseGuardChecks() async {
         await export.act("set", three.ref("Sichern unter"), "Haushalt 2026"); await export.act("press", (await export.use(["action": "see"])).ref("Exportieren"))
         let counts = [cells, boxes, export].map(\.cards.value.count)
         print("  cards: twelve cells \(counts[0]), three checkboxes \(counts[1]), PDF export \(counts[2])")
-        return counts == [1, 4, 5] && cells.app.steps.count == 12 && boxes.app.steps.count == 3 && export.app.steps.count == 5 && !two.isError
+        return counts == [1, 4, 6] && cells.app.steps.count == 12 && boxes.app.steps.count == 3 && export.app.steps.count == 5 && !two.isError
     }
     await checkAsync("App use guard: the title says what happens, the generic sentence is gone, and a reason stands there only when it is special") {
         let w = World(DemoAppOperator(root: World.window([

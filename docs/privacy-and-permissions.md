@@ -250,7 +250,7 @@ Instead of the App Sandbox, Pippa has her own controls:
     scrolling, opening a tab or a disclosure triangle, and the menu commands Copy, Find, Select All and Zoom. Undo
     always asks, because the last change in that app may be your own.
   - Every button, every other menu command, checkbox, choice in a pop-up menu, link and key asks each time, also in an app
-    you allowed. So do replacing longer text, tabs whose name sounds like sharing or signing out, and formulas: a formula
+    you allowed. So do fields in a dialog, where an app may ask for a recipient, replacing longer text, tabs whose name sounds like sharing or signing out, and formulas: a formula
     in a table can send the content of other cells to a website. The title of the card says what happens, such as
     "Turn on “Play sounds” in Numbers?". Below it stands the window, for a button in a table the row, and a reason where
     there is a special one.

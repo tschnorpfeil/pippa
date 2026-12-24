@@ -57,10 +57,11 @@ public enum AppUseRules {
 
     /// The whole list of what a yes for the answer covers: text in a plain field, selecting a row or cell in a list or
     /// table, a tab, a disclosure triangle, scrolling, and a few menu commands macOS knows. Everything else asks, whatever
-    /// it is called. A pop-up often acts at once, so its choices ask too; so does a field that is half a pop-up.
+    /// it is called. A pop-up often acts at once, so its choices ask too; so does a field that is half a pop-up, and one in a
+    /// dialog: an app that shares something asks there for the recipient.
     static func covers(_ step: AppStep, on element: AppElement, menu: AppMenuItem?) -> Bool {
         switch step {
-        case .set: [.textField, .searchField, .textArea, .cell].contains(element.role)
+        case .set: !element.inDialog && [.textField, .searchField, .textArea, .cell].contains(element.role)
         case .pick: menu.map(isHarmless) ?? false
         case .press: element.selects || element.role == .tab || element.role == .disclosure
         case .scroll: true
@@ -103,8 +104,8 @@ public enum AppUseRules {
         if !covers(step, on: element, menu: menu) { reasons.insert(.command) }
         // Scroll areas have no name in any app, and scrolling does nothing a name could tell.
         if menu == nil, element.called.isEmpty, step.kind != .scroll { reasons.insert(.unnamed) }
-        // Choosing and filling in take effect only with the dialog's button; whatever else can be pressed there may be it.
-        if element.inDialog, reasons.contains(.command) { reasons.insert(.dialog) }
+        // Filling in takes effect only with the dialog's button; whatever else can be pressed there may be it.
+        if element.inDialog, step.kind != .set, reasons.contains(.command) { reasons.insert(.dialog) }
         switch step {
         case .press where !element.selects:
             if commits(element.name) { reasons.insert(.commits) }
