@@ -351,7 +351,8 @@ a second, `AnswerReveal` and `AnswerPace` (`PippaCore/Markdown`) decide how many
 quotes are one `NSTextStorage` per run (`AnswerTextView`): a new word is appended, nothing above it is laid out again.
 Tables, code and artifacts are SwiftUI hosts between those texts (`AnswerBody`). `ReadingPlace` holds the one rule about
 scrolling: the end is followed until the reader moves up. The limits are 4 ms of main thread per update on average at
-10,000 characters and 300 ms behind; `--bench-answer` prints both and fails above them. Run it on a quiet Mac.
+10,000 characters and 300 ms behind; `--bench-answer` prints both and fails above them. Run it on a quiet Mac: with other
+builds running, the same build measured two to three times as much.
 `PIPPA_BENCH_PATTERN=0` to `3` runs one pattern.
 
 `AnswerNextSteps` turns cards, receipts and checked dates into at most three steps; `FollowUpQuestions` checks what

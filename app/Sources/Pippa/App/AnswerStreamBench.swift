@@ -165,7 +165,8 @@ enum AnswerStreamBench {
 
     nonisolated static func now() -> Double { ProcessInfo.processInfo.systemUptime }
 
-    /// Processor time of this thread in seconds: other work on this Mac does not count.
+    /// Processor time of this thread in seconds. Waiting for a core does not count, but on a busy Mac the same work took
+    /// up to three times as long: compare two builds in turns, and judge the limits on a quiet Mac.
     nonisolated static func threadTime() -> Double { Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) / 1e9 }
 
     nonisolated static func percentile(_ values: [Double], _ share: Double) -> Double {
