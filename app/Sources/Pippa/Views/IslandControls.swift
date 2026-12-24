@@ -163,8 +163,9 @@ struct IslandQuestionAnswers: View {
                 IslandOpenButton(hint: false, action: onOpen)
                 // The card's own words when it names them ("Don’t Send", "Send"), as in the chat.
                 let labels = Confirmations.confirmLabels(request)
-                button(labels.no, .confirmed(false))
-                button(labels.yes, .confirmed(true), prominent: true)
+                button(labels.no, .confirmed(false), prominent: Confirmations.advisesNo(request))
+                button(labels.yes, .confirmed(true), prominent: !Confirmations.advisesNo(request))
+                if let standing = Confirmations.standingLabel(request) { button(standing, .value(standing)) }
             }
         } else if request.method == "select" {
             // Every choice in sight, one row each and in full: a pop-up menu hid them behind a click and opened over
