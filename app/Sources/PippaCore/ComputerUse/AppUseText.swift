@@ -25,6 +25,12 @@ public enum AppUseText {
         return cut(out, limit)
     }
 
+    /// The app's words inside a sentence or on a line of Pippa's. They always stand between quotation marks there, so they hold
+    /// none that could end the quotation and go on as Pippa.
+    static func cited(_ text: String, _ limit: Int = nameLimit) -> String {
+        line(String(text.map { "“”„«»\"‟〝〞＂".contains($0) ? "'" : $0 }), limit)
+    }
+
     static func cut(_ text: String, _ limit: Int) -> String {
         text.count > limit ? String(text.prefix(max(1, limit - 1))) + "…" : text
     }
@@ -97,23 +103,7 @@ public struct AppUseDestination: Sendable, Equatable {
 }
 
 /// **The one place where the text of a set-text step is resolved, and the one redaction of what comes back**
-/// (`PippaMCPHost.appUseText`). The Vault takes both over; its own cards, its unlock and its `clean(_:from:surface:)`
-/// stay what they are:
-///
-///     struct VaultAppUseText: AppUseTextResolving {
-///         let vault: VaultResolver, confirm: VaultResolver.Confirm?
-///         func inspect(_ text: String) -> AppUseTextKind { VaultResolver.mentions(text) ? .secret : .plain }
-///         func resolve(_ text: String, for place: AppUseDestination, turn: UUID?, isLive: @escaping @Sendable () -> Bool) async -> Result<String, AppUseRefusal> {
-///             let field = VaultField(name: place.field, text: text, role: place.isSearch ? .search : .text, singleLine: place.isSingleLine)
-///             return await vault.resolve([field], to: .init(.app(bundleID: place.app.bundleID, name: place.app.name)), turn: turn, isLive: isLive, confirm: confirm)
-///                 .map { $0.texts[0] }.mapError { AppUseRefusal(status: $0.status, tell: $0.tell, error: $0.error) }
-///         }
-///         func clean(_ texts: [String], from app: AppUseApp) async -> [String]? {
-///             await vault.clean(texts, from: .app(bundleID: app.bundleID, name: app.name))
-///         }
-///     }
-///
-/// `front_read` then needs nothing here: the Vault cleans its result for the same app.
+/// (`PippaMCPHost.appUseText`). The Vault takes both over.
 public protocol AppUseTextResolving: Sendable {
     /// Decided from the text alone, without the value.
     func inspect(_ text: String) -> AppUseTextKind
@@ -129,11 +119,11 @@ public enum AppUseTextKind: Sendable, Equatable {
     case plain
     /// Stands for something the AI must never see.
     case secret
-    /// `tell`: one sentence for the person.
+    /// `tell`: one sentence for the person. The AI repeats it word for word, so it holds no text of a window.
     case refused(tell: String)
 }
 
-/// Why nothing was filled in. `status` is one of the statuses every tool reports.
+/// Why nothing was filled in. `status` is one of the statuses every tool reports; `tell` as in `AppUseTextKind.refused`.
 public struct AppUseRefusal: Error, Sendable, Equatable {
     public var status: String
     public var tell: String?

@@ -86,11 +86,9 @@ for the person's own events. An answer may use the tool 60 times (`APP_CALLS` in
 other tools; then the chat says so and offers **Continue**. Limits and loop brake reset on `before_agent_start`, once per
 message of the person: Pi sends `agent_start` again inside one answer after a rate limit or a compaction. The declaration costs 648 bytes and only while the switch is on.
 
-`scripts/check-app-use.sh` proves the guards in a real window. It builds an invented app (`scripts/app-use-test/`), drives
-only that one through `SystemAppOperator` and prints PASS or FAIL per guard. Script and test app run in an empty home
-folder (`CheckHome`); the run stops if it has none. It needs an unlocked screen and Accessibility for the app it is
-started from. `PippaChecks` runs the same script against an invented twin; `PIPPA_APP_USE_CHECKS=1` runs
-the `app_use` checks alone.
+`scripts/check-app-use.sh` proves the guards in a real window, in a test app of its own (`scripts/app-use-test/`). It needs an
+unlocked screen and hands off the keyboard: [check-app-use.md](check-app-use.md). `PippaChecks` runs the same guards
+against an invented twin; `PIPPA_APP_USE_CHECKS=1` runs the `app_use` checks alone.
 
 **Run journal.** `app/Sources/PippaCore/RunJournal.swift` writes one row per action into `journal.sqlite` before the
 action starts, as `dispatched`, and after it reads the object back from its source (a mail by Message-ID in the target

@@ -35,7 +35,7 @@ public enum PippaMCPMailSend {
         return [["name": name, "title": title,
                  "description": "Send saved mail_draft (draft=id) if asked; Pippa previews and asks.",
                  "inputSchema": ["type": "object", "properties": ["draft": ["type": "string"]], "required": ["draft"]],
-                 "annotations": PippaActionClasses.annotations(name, title: title)]]
+                 "annotations": PippaActionClasses.annotations(name)]]
     }
 }
 

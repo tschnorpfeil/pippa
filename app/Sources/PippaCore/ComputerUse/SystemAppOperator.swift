@@ -1,7 +1,6 @@
 import AppKit
 import ApplicationServices
 import Foundation
-import Security
 import os
 
 /// The real layer: one window of another app through Accessibility. It reads attributes, performs an element's own
@@ -48,26 +47,9 @@ public final class SystemAppOperator: AppOperating, @unchecked Sendable {
     private static func declared(_ url: URL, pid: pid_t) -> AppUseRules.Block? {
         let key = "\(pid) \(url.path)"
         if let known = known.withLock({ $0[key] }) { return known }
-        let block = AppUseRules.declared(bundle(url))
+        let block = AppUseRules.declared(SystemSelectionAccess.bundle(url), path: url.path)
         known.withLock { $0[key] = .some(block) }
         return block
-    }
-
-    /// Info.plist, the kinds of extensions inside, and the names of the entitlements it is signed with.
-    public static func bundle(_ url: URL) -> AppUseRules.Bundle {
-        func info(_ url: URL) -> [String: Any] { CFBundleCopyInfoDictionaryInDirectory(url as CFURL) as? [String: Any] ?? [:] }
-        let parts = ["PlugIns", "Extensions"].flatMap { folder in
-            (try? FileManager.default.contentsOfDirectory(at: url.appendingPathComponent("Contents/\(folder)"), includingPropertiesForKeys: nil)) ?? []
-        }
-        let points = parts.filter { $0.pathExtension == "appex" }.compactMap { part in
-            let info = info(part)
-            return (info["NSExtension"] as? [String: Any])?["NSExtensionPointIdentifier"] as? String
-                ?? (info["EXAppExtensionAttributes"] as? [String: Any])?["EXExtensionPointIdentifier"] as? String
-        }
-        var code: SecStaticCode?, signed: CFDictionary?
-        if SecStaticCodeCreateWithPath(url as CFURL, [], &code) == errSecSuccess, let code { SecCodeCopySigningInformation(code, [], &signed) }
-        let entitlements = (signed as? [String: Any])?[kSecCodeInfoEntitlementsDict as String] as? [String: Any] ?? [:]
-        return AppUseRules.Bundle(path: url.path, info: info(url), extensions: Set(points), entitlements: Set(entitlements.keys))
     }
 
     /// Before every look and step: allowed by macOS, still that app in that process, and a screen the person can see.
@@ -105,12 +87,12 @@ public final class SystemAppOperator: AppOperating, @unchecked Sendable {
     /// `path`: only the way down to one element, with everything that says where it stands. In tables, lists and other wide
     /// containers the neighbours are left out; what they say belongs to other elements.
     private static func walk(_ window: AXUIElement, path: [AXUIElement] = [], stop: () -> Bool) -> AppUseWalk.Result {
-        let front = front(of: window), standard = defaultButton(front, window)
+        let front = front(of: window)
         return AppUseWalk.collect(front, in: .init(inDialog: isDialog(front) || isDialog(window)), facts: facts, children: { element in
             if let index = path.firstIndex(where: { CFEqual($0, element) }), index + 1 < path.count,
                AppUseWalk.wide.contains(element.value("AXRole") as? String ?? "") { return [path[index + 1]] }
             return children(element)
-        }, handle: handle, isDefault: { same($0, standard) }, stop: stop)
+        }, handle: handle, stop: stop)
     }
 
     private static func frontWindow(_ app: AXUIElement) -> AXUIElement? {
@@ -119,8 +101,6 @@ public final class SystemAppOperator: AppOperating, @unchecked Sendable {
         let windows = app.elements("AXWindows").filter(isWindow)
         return windows.first { $0.value("AXMinimized") as? Bool != true } ?? windows.first
     }
-
-    private static func same(_ one: AXUIElement, _ other: AXUIElement?) -> Bool { other.map { CFEqual(one, $0) } ?? false }
 
     /// The sheet in front of a window, or the window.
     private static func front(of window: AXUIElement) -> AXUIElement {
@@ -133,10 +113,6 @@ public final class SystemAppOperator: AppOperating, @unchecked Sendable {
     }
 
     private static func title(_ window: AXUIElement) -> String { AppUseText.line(window.value("AXTitle") as? String ?? "", 200) }
-
-    private static func defaultButton(_ front: AXUIElement, _ window: AXUIElement) -> AXUIElement? {
-        front.element("AXDefaultButton") ?? window.element("AXDefaultButton")
-    }
 
     private static func isDialog(_ element: AXUIElement) -> Bool {
         AppUseWalk.isDialog(AppNode(role: element.value("AXRole") as? String ?? "", subrole: element.value("AXSubrole") as? String,
@@ -230,7 +206,7 @@ public final class SystemAppOperator: AppOperating, @unchecked Sendable {
             try Self.ready(view.app)
             let app = AXUIElementCreateApplication(view.app.pid), window = try Self.element(view.window)
             let windows = app.elements("AXWindows")
-            guard windows.contains(where: { CFEqual($0, window) }) || Self.same(window, app.element("AXFocusedWindow")),
+            guard windows.contains(where: { CFEqual($0, window) }) || app.element("AXFocusedWindow").map({ CFEqual(window, $0) }) == true,
                   Self.title(window) == view.title,
                   // A modal window of the app that opened since then is what the person would see now.
                   !windows.contains(where: { !CFEqual($0, window) && $0.value("AXModal") as? Bool == true }) else { throw AppUseError.stale }

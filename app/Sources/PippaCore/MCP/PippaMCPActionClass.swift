@@ -14,10 +14,10 @@ public enum PippaActionClass: String, Sendable, CaseIterable {
     /// `irreversible` and `external` run only after the person pressed a button on a card (`PippaMCPHost.confirmAction`).
     public var needsConfirmation: Bool { self == .irreversible || self == .external }
 
-    /// MCP annotations follow the class, so they cannot drift from what the gate does.
+    /// MCP annotations follow the class, so they cannot drift from what the gate does. Without `idempotentHint`: `false` is
+    /// what MCP assumes, and for a tool that only reads it means nothing.
     public var annotations: [String: Any] {
-        ["readOnlyHint": self == .read, "destructiveHint": self == .irreversible,
-         "idempotentHint": self == .read, "openWorldHint": self == .external]
+        ["readOnlyHint": self == .read, "destructiveHint": self == .irreversible, "openWorldHint": self == .external]
     }
 }
 
@@ -67,10 +67,9 @@ public enum PippaActionClasses {
 
     public static func of(_ tool: String) -> PippaActionClass? { table[tool] }
 
-    /// MCP annotations for a listed tool, from its class. Without a class: no hints, and the call is refused.
-    static func annotations(_ tool: String, title: String) -> [String: Any] {
-        (of(tool)?.annotations ?? [:]).merging(["title": title]) { a, _ in a }
-    }
+    /// MCP annotations for a listed tool, from its class. Without a class: no hints, and the call is refused. The title is
+    /// not repeated here: every request to the AI carries the list, and clients read the tool's own `title` first.
+    static func annotations(_ tool: String) -> [String: Any] { of(tool)?.annotations ?? [:] }
 }
 
 /// What the card shows before an `irreversible` or `external` tool runs, built by the server from the call's

@@ -143,5 +143,5 @@ let delegate = MainActor.assumeIsolated { Delegate() }
 app.delegate = delegate
 app.setActivationPolicy(.regular)
 // Never left behind, whatever becomes of the driver.
-DispatchQueue.main.asyncAfter(deadline: .now() + 300) { exit(0) }
+DispatchQueue.main.asyncAfter(deadline: .now() + 200) { exit(0) }
 app.run()

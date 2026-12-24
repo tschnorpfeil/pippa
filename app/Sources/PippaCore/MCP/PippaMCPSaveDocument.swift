@@ -22,7 +22,7 @@ public struct PippaMCPSaveDocument: Sendable {
           "inputSchema": ["type": "object", "additionalProperties": false, "required": ["name", "content"], "properties": [
             "name": ["type": "string"], "content": ["type": "string"], "folder": ["type": "string"],
           ]],
-          "annotations": PippaActionClasses.annotations(name, title: "Save document")]]
+          "annotations": PippaActionClasses.annotations(name)]]
     }
 
     public func call(_ raw: [String: Any]) async -> PippaMCPToolResult {

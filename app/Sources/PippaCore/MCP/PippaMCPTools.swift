@@ -112,7 +112,7 @@ public struct PippaMCPTools: Sendable {
             let tools = ownTools + appTools + extraTools.map { extra in
                 ["name": extra.name, "title": extra.name, "description": "Check only.",
                  "inputSchema": ["type": "object", "properties": [String: Any]()],
-                 "annotations": (extra.actionClass?.annotations ?? [:]).merging(["title": extra.name]) { a, _ in a }] as [String: Any]
+                 "annotations": extra.actionClass?.annotations ?? [:]] as [String: Any]
             }
             return Self.result(id: id, ["tools": tools])
         case "tools/call":

@@ -36,7 +36,7 @@ public struct PippaMCPComputeTool: Sendable {
             "inputSchema": ["type": "object", "additionalProperties": false, "required": ["op"],
                             "properties": ["op": ["enum": (arithmetic.union(dateOps)).sorted()], "numbers": ["type": "array"],
                                            "date": string, "to": string, "n": ["type": "integer"]]] as [String: Any],
-            "annotations": PippaActionClasses.annotations(name, title: title),
+            "annotations": PippaActionClasses.annotations(name),
         ]]
     }
 

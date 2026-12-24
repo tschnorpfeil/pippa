@@ -6,7 +6,11 @@ public enum AppUseRules {
 
     /// A password field, by its role or, where an app shows it as an ordinary field, by its name.
     static func isSecret(role: String, subrole: String?, name: String) -> Bool {
-        if role == "AXSecureTextField" || subrole == "AXSecureTextField" { return true }
+        role == "AXSecureTextField" || subrole == "AXSecureTextField" || namesSecret(name)
+    }
+
+    /// The name of a field for a password or a code. Selected text asks the same (`SelectionRules.isSecret`).
+    static func namesSecret(_ name: String) -> Bool {
         let words = words(name)
         if words.contains(where: { ["pin", "puk", "tan", "otp", "cvv", "cvc", "cvv2", "cvc2", "2fa", "totp"].contains($0) }) { return true }
         let text = words.joined(separator: " ")
@@ -31,8 +35,6 @@ public enum AppUseRules {
         case link
         /// In a dialog, a sheet, an alert or a popover.
         case dialog
-        /// The button Return presses.
-        case defaultButton
         /// Return sends or confirms in many fields.
         case submits
         /// Longer text that is there already would be replaced.
@@ -49,7 +51,6 @@ public enum AppUseRules {
             case .commits: L("The name sounds like sending, deleting, paying, sharing or signing out.", table: "Computer")
             case .link: L("This opens a web page.", table: "Computer")
             case .dialog: L("This is in a dialog and may complete it.", table: "Computer")
-            case .defaultButton: L("This is the window’s main button.", table: "Computer")
             case .submits: L("Return can send or confirm something here.", table: "Computer")
             case .replaces: L("This replaces text that is already there.", table: "Computer")
             case .command: nil
@@ -118,7 +119,6 @@ public enum AppUseRules {
         if element.inDialog, reasons.contains(.command) { reasons.insert(.dialog) }
         switch step {
         case .press where !element.selects:
-            if element.isDefault { reasons.insert(.defaultButton) }
             if commits(element.name) { reasons.insert(.commits) }
             if element.opens != nil { reasons.insert(.link) }
         case .pick:
@@ -171,7 +171,7 @@ public enum AppUseRules {
     /// `now` is the same element of macOS; `AppOperating.recheck` sees to that.
     static func same(_ seen: AppElement, _ now: AppElement, for step: AppStep) -> Bool {
         guard seen.role == now.role, seen.name == now.name, seen.opens == now.opens,
-              seen.inDialog == now.inDialog, seen.isDefault == now.isDefault, seen.selects == now.selects else { return false }
+              seen.inDialog == now.inDialog, seen.selects == now.selects else { return false }
         // Scrolling does the same whatever the list shows by now.
         if case .scroll = step { return true }
         // The same button beside another row, a switch that was turned meanwhile, a text someone typed since.

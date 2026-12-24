@@ -130,8 +130,8 @@ export interface LoopCount { runs: number; failures: number; successes: number; 
 const NATIVE_NO_EFFECT = new Set(["invalid_arguments", "cancelled", "needs_access", "denied", "unavailable", "failed",
 	"not_dispatched", "not_checked", "busy", "nothing_selected", "no_message_id", "not_found", "ambiguous", "search_incomplete", "not_created",
 	"stale_ref", "needs_calendar", "reply_needs_mail", "stays_on_mac",
-	// app_use (PippaMCPAppUse.swift): the person uses the app themselves, or a password field is theirs.
-	"paused", "handoff_required",
+	// app_use (PippaMCPAppUse.swift): the person uses the app themselves.
+	"paused",
 	// mail_move (PippaMCPMailMove.swift): refused before anything moved, or read back and nothing moved.
 	"plan_required", "stale_plan", "cross_account", "not_inbox", "unknown_folder", "ambiguous_folder", "target_not_allowed", "same_folder",
 	"folders_incomplete", "not_moved", "move_running",

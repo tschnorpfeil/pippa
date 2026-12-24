@@ -166,7 +166,7 @@ public struct PippaMCPBrowserTool: Sendable {
                     "fields": ["type": "array", "maxItems": maxFormFields, "items": ["type": "object"]], "submit": ref,
                     "from": ["type": "integer", "minimum": 0],
                   ]],
-                  "annotations": PippaActionClasses.annotations(name, title: "Browser")]]
+                  "annotations": PippaActionClasses.annotations(name)]]
     }
 
     // MARK: Addresses

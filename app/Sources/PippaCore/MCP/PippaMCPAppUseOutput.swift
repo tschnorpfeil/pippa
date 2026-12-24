@@ -28,7 +28,7 @@ extension PippaMCPAppUseTool {
     /// so a label cannot pass for Pippa's words. Title and first paragraph are kept with the conversation; the text to type
     /// stands below them. `path`: the menu item's, as the app has it.
     static func stepCard(_ step: AppStep, on element: AppElement, path: [String] = [], window: String, app: String, reasons: Set<AppUseRules.Reason>, standing: Bool) -> AppUseCard {
-        func quoted(_ text: String) -> String { L("“%@”", table: "Computer", AppUseText.line(text, AppUseText.nameLimit)) }
+        func quoted(_ text: String) -> String { L("“%@”", table: "Computer", AppUseText.cited(text)) }
         func named(_ text: String) -> String { text.isEmpty ? L("no name", table: "Computer") : quoted(text) }
         let name = element.called, short = titled(name)
         /// What the title does not say, or not whole.
@@ -49,7 +49,7 @@ extension PippaMCPAppUseTool {
             let choice = (path.isEmpty ? option : path).last ?? ""
             if element.role == .popUp, !name.isEmpty { title = L("Set “%@” to “%@” in %@?", table: "Computer", short, titled(choice), app) }
             else { title = L("Choose “%@” in %@?", table: "Computer", titled(choice), app); tellsName = false }
-            if !path.isEmpty { facts.append("\(L("Menu", table: "Computer")): \(path.map { AppUseText.line($0, AppUseText.nameLimit) }.joined(separator: " › "))") }
+            if !path.isEmpty { facts.append("\(L("Menu", table: "Computer")): \(L("“%@”", table: "Computer", path.map { AppUseText.cited($0) }.joined(separator: " › ")))") }
             else if titled(choice) != choice { facts.append("\(L("Choice", table: "Computer")): \(quoted(choice))") }
         case .scroll: title = L("Scroll in %@?", table: "Computer", app); tellsName = name.isEmpty
         case .key(let key): title = L("Press %@ in %@?", table: "Computer", key.title, app); tellsName = false
@@ -62,9 +62,9 @@ extension PippaMCPAppUseTool {
             if !tellsState, let state = state(element) { facts.append("\(L("Now", table: "Computer")): \(state)") }
         }
         facts.append("\(L("Window", table: "Computer")): \(named(window))")
-        if let host = element.opens { facts.append("\(L("Opens", table: "Computer")): \(host)") }
+        if let host = element.opens { facts.append("\(L("Opens", table: "Computer")): \(quoted(host))") }
         var details: [String] = []
-        if case .set(let text) = step { details.append("\(L("Text", table: "Computer")): \(text.isEmpty ? L("empty", table: "Computer") : AppUseText.shown(text))") }
+        if case .set(let text) = step { details.append("\(L("Text", table: "Computer")): \(text.isEmpty ? L("empty", table: "Computer") : L("“%@”", table: "Computer", AppUseText.shown(text)))") }
         // One sentence: the first that applies says the most.
         details += AppUseRules.Reason.allCases.filter(reasons.contains).compactMap(\.sentence).prefix(1)
         if standing { details.append(standingNote(app)) }
@@ -72,16 +72,14 @@ extension PippaMCPAppUseTool {
                           decline: L("Don’t Allow", table: "Computer"), allow: L("Allow Once", table: "Computer"), standing: standing ? self.standing(app) : nil)
     }
 
-    /// The app's words inside a sentence of Pippa's: short, and without quotation marks that could end the quotation.
-    private static func titled(_ text: String) -> String {
-        AppUseText.line(String(text.map { "“”„«»\"‟〝〞＂".contains($0) ? "'" : $0 }), 40)
-    }
+    /// Short enough for a title.
+    private static func titled(_ text: String) -> String { AppUseText.cited(text, 40) }
 
     /// On or off, the chosen option, the selected rows. A field's text stands in its own window and not on the card.
     private static func state(_ element: AppElement) -> String? {
         switch element.role {
         case .checkBox, .radioButton: ["1": L("on", table: "Computer"), "0": L("off", table: "Computer"), "2": L("partly on", table: "Computer")][element.value ?? ""]
-        case .popUp, .slider, .table, .list: element.value.flatMap { $0.isEmpty ? nil : L("“%@”", table: "Computer", AppUseText.line($0, AppUseText.nameLimit)) }
+        case .popUp, .slider, .table, .list: element.value.flatMap { $0.isEmpty ? nil : L("“%@”", table: "Computer", AppUseText.cited($0)) }
         default: nil
         }
     }
@@ -97,9 +95,9 @@ extension PippaMCPAppUseTool {
     /// What the step uses, for the line beside the frame: the element's name, the option or the key.
     static func label(_ step: AppStep, _ element: AppElement, _ path: [String] = []) -> String {
         switch step {
-        case .pick(let option): AppUseText.line((path.isEmpty ? option : path).last ?? "", 40)
+        case .pick(let option): titled((path.isEmpty ? option : path).last ?? "")
         case .key(let key): key.title
-        default: AppUseText.line(element.called.isEmpty ? element.role.title : element.called, 40)
+        default: titled(element.called.isEmpty ? element.role.title : element.called)
         }
     }
 
@@ -146,7 +144,6 @@ extension PippaMCPAppUseTool {
             if !element.enabled { marks.append("off") }
             if element.selected { marks.append("selected") }
             if element.focused, element.role.isText { marks.append("focused") }
-            if element.isDefault { marks.append("default") }
             if let host = element.opens { marks.append("opens \(host)") }
             if element.role == .passwordField { marks.append("the person fills this in") }
             if !marks.isEmpty { parts.append("(\(marks.joined(separator: ", ")))") }

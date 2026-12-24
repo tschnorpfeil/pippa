@@ -24,7 +24,6 @@ public final class DemoAppOperator: AppOperating, @unchecked Sendable {
     private var noMenu: Set<Int> = []
     private var options: [Int: [String]] = [:]
     private var beforeAction: (@Sendable (DemoAppOperator) -> Void)?
-    private var defaultID: Int?
     private var menuDisabled: Set<String> = []
     private var beforeStep: (@Sendable (DemoAppOperator) -> Void)?
     private var afterStep: (@Sendable (DemoAppOperator, AppStep, Int) -> Void)?
@@ -33,8 +32,8 @@ public final class DemoAppOperator: AppOperating, @unchecked Sendable {
     public static let numbers = AppUseApp(name: "Numbers", bundleID: "com.apple.iWork.Numbers", pid: 4242)
 
     public init(root: Node = DemoAppOperator.budget, apps: [AppUseApp] = [DemoAppOperator.numbers],
-                menus: [String: [String]] = DemoAppOperator.exampleMenus, defaultID: Int? = nil, access: IntegrationAccess = .granted) {
-        self.root = root; self.apps = apps; self.menus = menus; self.defaultID = defaultID; granted = access
+                menus: [String: [String]] = DemoAppOperator.exampleMenus, access: IntegrationAccess = .granted) {
+        self.root = root; self.apps = apps; self.menus = menus; granted = access
     }
 
     // MARK: What checks look at and change
@@ -47,8 +46,8 @@ public final class DemoAppOperator: AppOperating, @unchecked Sendable {
         func visit(_ node: inout Node) { if node.id == id { body(&node) }; for index in node.children.indices { visit(&node.children[index]) } }
         lock.withLock { visit(&root) }
     }
-    public func replace(_ root: Node, window: Int? = nil, defaultID: Int? = nil) {
-        lock.withLock { self.root = root; self.defaultID = defaultID; if let window { windowID = window } }
+    public func replace(_ root: Node, window: Int? = nil) {
+        lock.withLock { self.root = root; if let window { windowID = window } }
     }
     public func quit() { lock.withLock { dead = true } }
     /// Runs when a step has passed its last question and before it is checked again.
@@ -82,7 +81,7 @@ public final class DemoAppOperator: AppOperating, @unchecked Sendable {
     }
 
     private func view(_ app: AppUseApp) -> AppWindowView {
-        let result = AppUseWalk.collect(root, facts: \.fact, children: \.children, handle: { AppHandle($0.id) }, isDefault: { $0.id == self.defaultID })
+        let result = AppUseWalk.collect(root, facts: \.fact, children: \.children, handle: { AppHandle($0.id) })
         return AppWindowView(app: app, window: AppHandle("window \(windowID)"), title: AppUseText.line(root.fact.name), items: result.items,
                              menus: menus.keys.filter { !$0.contains(">") }.sorted(), clipped: result.clipped)
     }
@@ -90,7 +89,7 @@ public final class DemoAppOperator: AppOperating, @unchecked Sendable {
     public func recheck(_ element: AppElement, in view: AppWindowView) async throws -> AppElement {
         lock.withLock { beforeStep }?(self)
         return try lock.withLock {
-            guard !dead else { throw AppUseError.notOpen }
+            guard !dead, apps.contains(view.app) else { throw AppUseError.notOpen }
             let now = self.view(view.app)
             guard now.window == view.window, now.title == view.title else { throw AppUseError.stale }
             if element.handle == AppUseSession.menuBar { return element }

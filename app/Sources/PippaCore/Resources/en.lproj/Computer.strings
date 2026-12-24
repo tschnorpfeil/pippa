@@ -42,7 +42,6 @@
 "%@ has no open window. Please open what you want to work on." = "%@ has no open window. Please open what you want to work on.";
 "Pippa couldn’t look at %@ just now. Please try again." = "Pippa couldn’t look at %@ just now. Please try again.";
 "You’re using %@ yourself, so Pippa stopped there. Tell her when she can go on." = "You’re using %@ yourself, so Pippa stopped there. Tell her when she can go on.";
-"Pippa never fills in passwords. Please do that yourself in %@." = "Pippa never fills in passwords. Please do that yourself in %@.";
 "%@ is no longer open." = "%@ is no longer open.";
 "Your Mac is locked, so you couldn’t see what Pippa does in %@. Unlock it and ask again." = "Your Mac is locked, so you couldn’t see what Pippa does in %@. Unlock it and ask again.";
 "May Pippa use %@?" = "May Pippa use %@?";
@@ -98,7 +97,6 @@
 "The name sounds like sending, deleting, paying, sharing or signing out." = "The name sounds like sending, deleting, paying, sharing or signing out.";
 "This opens a web page." = "This opens a web page.";
 "This is in a dialog and may complete it." = "This is in a dialog and may complete it.";
-"This is the window’s main button." = "This is the window’s main button.";
 "Return can send or confirm something here." = "Return can send or confirm something here.";
 "This replaces text that is already there." = "This replaces text that is already there.";
 "“For this answer” covers filling in fields, selecting rows and scrolling in %@. For anything else she still asks." = "“For this answer” covers filling in fields, selecting rows and scrolling in %@. For anything else she still asks.";

@@ -54,7 +54,7 @@ extension MCPCheckContext {
             let browse = (list?["tools"] as? [[String: Any]] ?? []).filter { $0["name"] as? String == PippaMCPBrowserTool.name }
             let a = browse.first?["annotations"] as? [String: Any] ?? [:]
             return browse.count == 1 && a["openWorldHint"] as? Bool == true && a["destructiveHint"] as? Bool == false
-                && a["readOnlyHint"] as? Bool == false && a["idempotentHint"] as? Bool == false
+                && a["readOnlyHint"] as? Bool == false && a["idempotentHint"] == nil
         }
         await checkAsync("MCP: unknown tool is a protocol error, unknown arguments a tool error") {
             let s = setup()

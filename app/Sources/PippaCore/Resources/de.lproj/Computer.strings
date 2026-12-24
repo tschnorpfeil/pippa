@@ -42,7 +42,6 @@
 "%@ has no open window. Please open what you want to work on." = "%@ hat kein offenes Fenster. Bitte öffne, woran du arbeiten willst.";
 "Pippa couldn’t look at %@ just now. Please try again." = "Pippa konnte %@ gerade nicht ansehen. Bitte versuch es noch einmal.";
 "You’re using %@ yourself, so Pippa stopped there. Tell her when she can go on." = "Du benutzt %@ gerade selbst. Darum hat Pippa dort aufgehört. Sag ihr, wann sie weitermachen kann.";
-"Pippa never fills in passwords. Please do that yourself in %@." = "Pippa trägt nie Passwörter ein. Bitte mach das selbst in %@.";
 "%@ is no longer open." = "%@ ist nicht mehr offen.";
 "Your Mac is locked, so you couldn’t see what Pippa does in %@. Unlock it and ask again." = "Dein Mac ist gesperrt. Du könntest nicht sehen, was Pippa in %@ tut. Entsperre ihn und frag noch einmal.";
 "May Pippa use %@?" = "Darf Pippa %@ benutzen?";
@@ -98,7 +97,6 @@
 "The name sounds like sending, deleting, paying, sharing or signing out." = "Der Name klingt nach Senden, Löschen, Bezahlen, Freigeben oder Abmelden.";
 "This opens a web page." = "Das öffnet eine Webseite.";
 "This is in a dialog and may complete it." = "Das steht in einem Dialog und kann ihn abschließen.";
-"This is the window’s main button." = "Das ist die Haupttaste des Fensters.";
 "Return can send or confirm something here." = "Die Eingabetaste kann hier etwas senden oder bestätigen.";
 "This replaces text that is already there." = "Das ersetzt Text, der schon dasteht.";
 "“For this answer” covers filling in fields, selecting rows and scrolling in %@. For anything else she still asks." = "„Für diese Antwort“ gilt für Ausfüllen, Auswählen von Zeilen und Scrollen in %@. Bei allem anderen fragt sie weiterhin.";

@@ -82,7 +82,7 @@ public enum SelectionRules {
                    "com.codeweavers.", "codes.rambo.virtualbuddy", "com.isaacmarovitz.", "com.bluestacks.", "com.genymotion.", "com.genymobile."]),
     ]
 
-    private static func block(bundleID id: String) -> Block? {
+    static func block(bundleID id: String) -> Block? {
         guard !id.isEmpty else { return .unknown }
         return blocked.first { $0.1.contains(where: id.hasPrefix) }?.0
     }
@@ -130,14 +130,6 @@ public enum SelectionRules {
         if field.role == "AXSecureTextField" || field.subrole == "AXSecureTextField" || field.isProtected { return true }
         // A name says something about a field, not about a whole page or a paragraph.
         guard singleLine.contains(field.role) || field.role == "AXTextArea" else { return false }
-        return field.names.contains { name in
-            let words = name.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: Locale(identifier: "en_US_POSIX"))
-                .split { !$0.isLetter && !$0.isNumber }.map(String.init)
-            if words.contains(where: { ["pin", "puk", "tan", "otp", "cvv", "cvc", "cvv2", "cvc2", "2fa", "totp"].contains($0) }) { return true }
-            let text = words.joined(separator: " ")
-            return ["passwor", "passcode", "passphrase", "kennwort", "security code", "sicherheitscode", "verification code", "bestatigungscode",
-                    "one time code", "einmalcode", "recovery key", "recovery phrase", "wiederherstellungsschlussel", "secret key", "private key",
-                    "mot de passe", "contrasena", "wachtwoord"].contains { text.contains($0) }
-        }
+        return field.names.contains(where: AppUseRules.namesSecret)
     }
 }

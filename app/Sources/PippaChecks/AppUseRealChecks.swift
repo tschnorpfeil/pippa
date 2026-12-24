@@ -21,8 +21,8 @@ protocol AppUseTarget: Sendable {
     func menuIsOpen() async -> Bool
 }
 
-/// One check per guard that only a window can prove. Prints pass or fail for each; the number that failed.
-func runAppUseScript(_ target: any AppUseTarget, quiet: Bool = false) async -> Int {
+/// One check per guard that only a window can prove. Prints pass or fail for each.
+func runAppUseScript(_ target: any AppUseTarget, quiet: Bool = false) async -> (failed: Int, of: Int) {
     typealias Reason = AppUseRules.Reason
     /// One answer: its own turn, cards and stage. `meanwhile`: what the app does while the card for a step is open.
     struct Answer {
@@ -47,9 +47,10 @@ func runAppUseScript(_ target: any AppUseTarget, quiet: Bool = false) async -> I
         var asked: [AppUseCard] { Array(cards.value.dropFirst()) }
         func says(_ reason: Reason) -> Bool { reason.sentence.map { asked.last?.message.contains($0) == true } ?? false }
     }
-    var failed = 0
+    var failed = 0, count = 0
     func guardCheck(_ name: String, _ body: () async -> (Bool, Any)) async {
         let (ok, found) = await body()
+        count += 1
         if !ok { failed += 1 }
         if !quiet || !ok { print("\(ok ? "PASS" : "FAIL") \(name)\(ok ? "" : "\n     found: \(found)")") }
     }
@@ -206,7 +207,7 @@ func runAppUseScript(_ target: any AppUseTarget, quiet: Bool = false) async -> I
         return (anchor != nil && anchor?.place(in: target.windows()) == nil && done.isError && done.json["dispatched"] as? Bool == false && events.isEmpty, (frame.text, done.text, events))
     }
     await target.tell("reset")
-    return failed
+    return (failed, count)
 }
 
 // MARK: - The real test app
@@ -285,24 +286,41 @@ private final class RealTestApp: AppUseTarget, @unchecked Sendable {
     }
 }
 
-/// `PIPPA_APP_USE_REAL=<Testapp.app>`. 0: all passed, 1: a guard failed, 2: could not run.
+/// `PIPPA_APP_USE_REAL=<Testapp.app>`, only through scripts/check-app-use.sh. 0: passed, 1: a guard failed, 75: not run.
 func runAppUseRealChecks(_ bundle: String) async -> Int32 {
+    func notRun(_ why: String) -> Int32 { print("NOT RUN: \(why) No window was opened."); return 75 }
     // The person's Pippa stays closed: this run and the test app it starts live in an empty home folder (`CheckHome`).
-    guard NSHomeDirectory().hasSuffix("/pippa-check-home-\(getpid())") else { print("Not run: this run has no home folder of its own."); return 2 }
-    guard !SystemAppOperator.isLocked else {
-        print("Not run: the screen is locked. macOS shows no windows to other apps then. Unlock the Mac and run it again.")
-        return 2
-    }
+    guard NSHomeDirectory().hasSuffix("/pippa-check-home-\(getpid())") else { return notRun("this run has no home folder of its own.") }
+    guard !SystemAppOperator.isLocked else { return notRun("the screen is locked.") }
     guard SystemAppOperator().access() == .granted else {
-        print("Not run: the app that started this (Terminal, T3 Code …) may not use Accessibility. Allow it in System Settings → Privacy & Security → Accessibility.")
-        return 2
+        return notRun("the app this was started from (T3 Code, Terminal …) may not use Accessibility. Allow it in System Settings → Privacy & Security → Accessibility.")
     }
-    guard let app = try? RealTestApp(URL(fileURLWithPath: bundle)) else { print("Not run: the test app did not start."); return 2 }
+    guard let app = try? RealTestApp(URL(fileURLWithPath: bundle)) else { return notRun("the test app did not start.") }
     defer { app.process.terminate() }
-    guard await app.wait(for: "ready"), await app.operating.runningApps().count == 1 else { print("Not run: the test app did not come up."); return 2 }
-    let failed = await runAppUseScript(app)
-    print(failed == 0 ? "All guards passed in a real window." : "\(failed) guard(s) failed.")
+    let watch = stopForThePerson(app.process)
+    defer { watch.cancel() }
+    guard await app.wait(for: "ready"), await app.operating.runningApps().count == 1 else { print("NOT RUN: the test app did not come up."); return 75 }
+    let (failed, count) = await runAppUseScript(app)
+    print(failed == 0 ? "PASS: all \(count) guards held in a real window." : "FAIL: \(failed) of \(count) guards did not hold. They are marked FAIL above.")
     return failed == 0 ? 0 : 1
+}
+
+/// Ends the run at the first key, click or movement, and when the screen locks. macOS counts here only what a keyboard or
+/// mouse sends; the keys of `app_use` go straight to the test app and are none.
+private func stopForThePerson(_ testApp: Process) -> DispatchSourceTimer {
+    let start = Date(), timer = DispatchSource.makeTimerSource(queue: .global(qos: .userInteractive))
+    timer.schedule(deadline: .now(), repeating: .milliseconds(50))
+    timer.setEventHandler {
+        let input = CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: CGEventType(rawValue: ~0)!) < Date().timeIntervalSince(start)
+        guard input || SystemAppOperator.isLocked else { return }
+        print("NOT RUN TO THE END: \(input ? "someone used the mouse or keyboard" : "the screen was locked"). The run stopped there.")
+        // No guard reports a failure only because its app is gone.
+        flockfile(stdout)
+        testApp.terminate()
+        exit(75)
+    }
+    timer.resume()
+    return timer
 }
 
 // MARK: - Its invented twin

@@ -31,7 +31,7 @@ public struct PippaMCPAppUseTool: Sendable {
                     "action": ["enum": ["see", "act"]], "app": string, "do": ["enum": AppStepKind.allCases.map(\.rawValue)],
                     "ref": string, "text": string,
                  ]],
-                 "annotations": PippaActionClasses.annotations(name, title: "Apps")]]
+                 "annotations": PippaActionClasses.annotations(name)]]
     }
 
     // MARK: Call
@@ -103,6 +103,7 @@ public struct PippaMCPAppUseTool: Sendable {
         return nil
     }
 
+    /// The AI repeats `tell` word for word: at most the app's own name, never a title, a label or a text of its window.
     private func refused(_ app: String?, _ status: String, tell: String? = nil, error: String? = nil, next: String = stop,
                          repair: PermissionRepairTarget? = nil, extra: [String: Any] = [:]) -> Outcome {
         Outcome(result: Self.notDone(status, tell: tell, error: error, next: next, repair: repair, extra: extra), line: Self.notDoneLine(app))
@@ -151,7 +152,6 @@ public struct PippaMCPAppUseTool: Sendable {
         await host.appUseStage?.show(AppUseMoment(phase: .looking, app: app, answered: answered))
         do {
             let view = try await apps.look(at: app)
-            guard view.app == app, AppUseRules.block(view.app) == nil else { return refused(title, "not_found") }
             let shown = await shown(view)
             await host.appUseStage?.show(AppUseMoment(phase: .done, app: app))
             guard let shown else {
@@ -203,11 +203,6 @@ public struct PippaMCPAppUseTool: Sendable {
         }
         let element = seen.element, view = seen.view
         let app = view.app, title = AppUseText.line(app.name, 40)
-        // The app as it is now, not as it was when she looked: another one may have taken its place.
-        let running = await apps.runningApps().first { $0.pid == app.pid }
-        if let block = running.flatMap(AppUseRules.block) { return refused(title, "blocked", tell: block.tell(title), next: block.next) }
-        guard running == app else { return await failed(AppUseError.notOpen, ref, app) }
-        guard element.role != .passwordField else { return password(title) }
         guard element.can.contains(kind) else {
             return refused(title, "invalid_arguments", error: "\(ref) is a \(element.role.rawValue). It can: \(element.can.map(\.rawValue).sorted().joined(separator: ", ")).", next: "Nothing was done.")
         }
@@ -276,7 +271,6 @@ public struct PippaMCPAppUseTool: Sendable {
             }
             // The card or a pause may have taken minutes: everything once more, and nothing new to ask about.
             let second = try await check(seen, step, secret: secret, after: first, apps)
-            if let ended = ended(title) { return ended }
 
             let line = Self.doneLine(step, shown.element, shown.path, app: title)
             let row: PippaMCPRunRow?
@@ -429,11 +423,6 @@ public struct PippaMCPAppUseTool: Sendable {
     private func paused(_ app: String) -> Outcome {
         refused(app, "paused", tell: L("You’re using %@ yourself, so Pippa stopped there. Tell her when she can go on.", table: "Computer", app),
                 next: "Nothing was done. The person is using the app. Say the sentence in tell and end your answer.")
-    }
-
-    /// Passwords are the person's, always.
-    private func password(_ app: String) -> Outcome {
-        refused(app, "handoff_required", tell: L("Pippa never fills in passwords. Please do that yourself in %@.", table: "Computer", app))
     }
 
     private func failed(_ error: any Error, _ ref: String, _ running: AppUseApp) async -> Outcome {

@@ -34,7 +34,7 @@ public struct PippaMCPContactsTool: Sendable {
                 "required": ["query"],
                 "properties": ["query": ["type": "string"], "limit": ["type": "integer"], "id": ["type": "string"]],
             ],
-            "annotations": (PippaActionClasses.of(name) ?? .read).annotations.merging(["title": title]) { a, _ in a },
+            "annotations": PippaActionClasses.annotations(name),
         ]]
     }
 

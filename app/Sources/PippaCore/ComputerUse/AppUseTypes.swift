@@ -135,8 +135,6 @@ public struct AppElement: Sendable, Equatable {
     public var selected: Bool
     /// In a dialog, a sheet or an alert.
     public var inDialog: Bool
-    /// The window's or sheet's default button: Return presses it.
-    public var isDefault: Bool
     /// `press` only selects it (a row or cell without an action of its own).
     public var selects: Bool
     /// On screen, from the top left of the main display, as Accessibility counts.
@@ -144,10 +142,10 @@ public struct AppElement: Sendable, Equatable {
 
     public init(handle: AppHandle, role: AppRole, name: String, near: String = "", value: String? = nil, fingerprint: Int? = nil, place: AppPlace? = nil,
                 opens: String? = nil, can: Set<AppStepKind> = [], enabled: Bool = true, focused: Bool = false, selected: Bool = false,
-                inDialog: Bool = false, isDefault: Bool = false, selects: Bool = false, frame: CGRect? = nil) {
+                inDialog: Bool = false, selects: Bool = false, frame: CGRect? = nil) {
         self.handle = handle; self.role = role; self.name = name; self.near = near; self.value = value; self.fingerprint = fingerprint
         self.place = place; self.opens = opens; self.can = can; self.enabled = enabled; self.focused = focused
-        self.selected = selected; self.inDialog = inDialog; self.isDefault = isDefault; self.selects = selects; self.frame = frame
+        self.selected = selected; self.inDialog = inDialog; self.selects = selects; self.frame = frame
     }
 
     /// Its name, or for a cell and the field in it the place in the table: that tells the person as much. Empty: neither.

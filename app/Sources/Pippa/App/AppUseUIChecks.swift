@@ -30,10 +30,10 @@ enum AppUseUIChecks {
         check(PippaMCPService.currentHost.appUse == nil, "the app's host has no app layer until a server starts for a Pi that may use apps")
 
         // The words.
-        check(AppUseWords.accessibilityWhy(on: false) == T("Reads text in the open app when you ask. Never clicks, types, or reads passwords.", table: "Settings")
+        check(AppUseWords.accessibilityWhy(on: false) == T("Reads text in the open app when you ask. Changes selected text only when you press Replace. Never reads passwords.", table: "Settings")
               && AppUseWords.accessibilityWhy(on: true) != AppUseWords.accessibilityWhy(on: false)
               && AppUseWords.permissionsFooter(on: true) != AppUseWords.permissionsFooter(on: false),
-              "\"Never clicks, types\" stays for people who leave the switch off and goes for those who turn it on")
+              "what Pippa does with Accessibility is told anew only to people who turn the switch on")
         let labels = AppStepKind.allCases.map { AppUseWords.step(["action": "act", "do": $0.rawValue, "ref": "@a3", "text": "geheim 4711"], app: "Numbers") }
         check(Set(labels).count == labels.count && labels.allSatisfy { $0.contains("Numbers") && !$0.contains("4711") && !$0.contains("@a") }
               && AppUseWords.step(["action": "see", "app": "Numbers"], app: nil) == T("Looking at %@", table: "Computer", "Numbers")

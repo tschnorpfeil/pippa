@@ -73,7 +73,7 @@ public enum AppUseWalk {
     }
 
     public static func collect<Node>(_ root: Node, in context: Context = Context(), facts: (Node) -> AppNode, children: (Node) -> [Node], handle: (Node) -> AppHandle,
-                                     isDefault: (Node) -> Bool = { _ in false }, stop: () -> Bool = { false }) -> Result {
+                                     stop: () -> Bool = { false }) -> Result {
         var visited = 0, clipped = false, found = 0
         /// `wide`: holds something too large to be one thing.
         typealias Found = (items: [AppWindowView.Item], wide: Bool)
@@ -94,7 +94,7 @@ public enum AppUseWalk {
                 let text = AppUseText.line(fact.value.flatMap { $0.isEmpty ? nil : $0 } ?? fact.name, maxValue)
                 if !text.isEmpty { found += 1; return ([.text(text)], false) }
             }
-            var element = element(fact, handle: handle(node), context: context, isDefault: isDefault(node))
+            var element = element(fact, handle: handle(node), context: context)
             var below: [AppWindowView.Item] = []
             var wide = wide.contains(fact.role)
             // Below a control are only parts of it: a button's caption, a field's own text.
@@ -173,7 +173,7 @@ public enum AppUseWalk {
                                        .passwordField, .link, .slider, .disclosure]
 
     /// `nil`: nothing to use (a group, a picture). The same function judges an element when it is seen and before each step.
-    static func element(_ fact: AppNode, handle: AppHandle, context: Context, isDefault: Bool) -> AppElement? {
+    static func element(_ fact: AppNode, handle: AppHandle, context: Context) -> AppElement? {
         guard var role = role(fact) else { return nil }
         var name = AppUseText.line(fact.name, 400)
         // The two halves of a stepper have no name of their own.
@@ -182,7 +182,7 @@ public enum AppUseWalk {
             if AppUseRules.isSecret(role: fact.role, subrole: fact.subrole, name: name) { role = .passwordField }
         }
         var element = AppElement(handle: handle, role: role, name: name, enabled: fact.enabled, focused: fact.focused, selected: fact.selected,
-                                 inDialog: context.inDialog, isDefault: isDefault, frame: fact.frame)
+                                 inDialog: context.inDialog, frame: fact.frame)
         if let row = context.row {
             element.place = AppPlace(row: row + 1, column: context.column)
         }
