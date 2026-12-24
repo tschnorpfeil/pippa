@@ -1,0 +1,57 @@
+# Building a part of Pippa 2
+
+The working rules for everyone who builds a stream of [pippa-10x.md](pippa-10x.md). They come from the first wave, in
+which every stream reported green checks and every independent review still found a blocker.
+
+## Before you build
+
+Read [pippa-10x.md](pippa-10x.md): your stream, "What does not change" and "Design direction" bind you. Then `CLAUDE.md`,
+`CONTRIBUTING.md` and the parts of [development.md](development.md) you touch.
+
+## What the first wave taught
+
+- **Ask what happens to the person's data**, not only whether the feature works: another file encoding, a change they made
+  in between, a restart, a second window, a closed page, a stopped answer.
+- **Allow lists, not deny lists.** A list of dangerous words or apps is never complete.
+- **When in doubt, do less and say so.** A cell kept as text beats a wrong number. No suggestion beats a poor one.
+- **A check that never failed proves nothing.** Break the behaviour once and see the check turn red. Test through the real
+  view or model, not only through a helper.
+- **A filter can leak.** If the AI or a page can tell from the result what was removed, it learned something.
+- **Look at the picture.** Empty, one, many, too long, German, light, dark, 640 pt and 1800 pt.
+
+## Seams you can use
+
+- Side panel: `SidePanelModel.shared.show(.details | .artifact(id) | .browser)`; artifacts: `ArtifactRegistry.shared.register(PanelArtifact(…))`.
+- Motion: `Theme.arrive`, `leave`, `move`, `press`, `stream`. Nothing else.
+- Snapshots: `Snapshots+<Area>.swift` and one line in `Snapshots.areas`. Limit a run with `PIPPA_SNAPSHOT_ONLY=<area>`.
+- Strings: the table of your area (`Answers`, `Artifacts`, `Browser`, `Composer`, `Today`, …), English and German.
+- Documents and tables: `DocumentExport`, `DocumentTable` in `PippaCore/Documents/`.
+- Short helper texts on the device: `LocalReflexModel` (Apple's model; every use has a fallback without it).
+
+## Commands
+
+```sh
+swift build --package-path app -j 3                      # other builds run on this Mac
+app/.build/debug/PippaChecks                              # about 3 minutes
+swift run --package-path app PiRPCChecks
+app/.build/debug/Pippa --check-approvals                  # checks inside the app
+python3 scripts/check-strings.py
+node --experimental-strip-types --test $(ls runtime/pippa-tools/*.test.mjs | grep -v /real-pi-)
+PIPPA_SNAPSHOT_ONLY=<area> app/.build/debug/Pippa --snapshot <folder outside the repo>
+```
+
+`PIPPA_SNAPSHOT_LIVE=1` draws real glass, one run at a time, and only while the screen is unlocked. Look at the pictures
+with your image reader; never judge a layout from code.
+
+## Limits
+
+- English everywhere in the repo, except the German string tables and German product content.
+- Stay in your files. In someone else's file, change a few lines and name them in the report. No new dependency.
+- Made-up data only. No mail, no real calendar, no files, accounts or online AI of the person, no `Pippa --ask`.
+- Nothing outside your worktree and temporary folders. No push, no pull request, no subagents.
+- Commit on your worktree's branch in sensible steps, each message ending with a `Co-Authored-By` line for your model.
+
+## Report
+
+At most 300 words: branch and final SHA; what a person can do now that they could not do before; decisions you took;
+the gate's result per command; what you did not check; the paths of the five most telling pictures.
