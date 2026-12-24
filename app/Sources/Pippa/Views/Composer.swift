@@ -185,7 +185,7 @@ struct Composer: View {
                       text: $chat.draft, axis: .vertical)
                 .textFieldStyle(.plain).font(Typo.body).lineSpacing(4).lineLimit(1...10)
                 .focused($focused)
-                .pickKeys(active: menu.isOpen, step: menu.step, run: { _ in chooseOrSend() }, close: menu.dismiss)
+                .pickKeys(active: menu.isOpen, step: menu.step, run: { _ in returnPressed() }, close: menu.dismiss)
                 .onKeyPress(.upArrow) { recallLastQuestion() }
                 .fixedSize(horizontal: false, vertical: true)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
@@ -202,7 +202,7 @@ struct Composer: View {
                     }
                     updateOffersRoutine()
                 }
-                .onSubmit(submit)
+                .onSubmit(returnPressed)
                 .padding(.horizontal, Space.xs)
             if let problem = chat.problem {
                 Text(problem).font(Typo.footnote).foregroundStyle(Theme.need).fixedSize(horizontal: false, vertical: true)
@@ -224,6 +224,7 @@ struct Composer: View {
             }
         }
         .padding(.horizontal, Space.ml).padding(.top, 13).padding(.bottom, Space.ml)
+        .background { returnShortcut }
         .glass(Radius.chat, lifted: focused)
         .animation(Theme.quick, value: focused)
         .animation(Theme.quick, value: canSteer)
@@ -249,17 +250,24 @@ struct Composer: View {
         }
     }
 
-    /// Return in the field.
+    /// What Return does without a list.
     private func submit() { if canSend || canQueue { chat.send() } else if canSteer { chat.steer() } }
 
-    /// Return while the list is open: for what stands in the field now, not for the list of a moment ago.
-    private func chooseOrSend() -> Bool {
+    /// Every Return ends here: Return, ⇧Return and Enter on the keypad, through the list's keys or the field itself, and ⌘Return.
+    /// It counts for what stands in the field now, not for the list of a moment ago.
+    private func returnPressed() {
         menu.update(chat.draft, cursor: Self.typing(in: chat.draft))
-        return menu.submit(otherwise: submit)
+        menu.submit(otherwise: submit)
     }
 
-    /// ⌘Return and ⌘. of the buttons; none while a list is open, whose keys these are then.
-    private func shortcut(_ key: KeyEquivalent) -> KeyboardShortcut? { underPalette || menu.isOpen ? nil : KeyboardShortcut(key, modifiers: .command) }
+    /// ⌘Return, also while the keyboard is elsewhere in the window; there it only sends. Not on the Send button itself: a
+    /// click there sends, a key in the field asks the list first.
+    private var returnShortcut: some View {
+        Button { focused || menu.isOpen ? returnPressed() : submit() } label: { Color.clear.frame(width: 1, height: 1) }
+            .keyboardShortcut(underPalette ? nil : KeyboardShortcut(.return, modifiers: .command))
+            .disabled(!(canSend || canQueue || canSteer || menu.isOpen))
+            .buttonStyle(.plain).opacity(0).focusable(false).accessibilityHidden(true)
+    }
 
     /// The field's text view while it has the keyboard: it knows where in the text the person types.
     private static func typing(in text: String) -> Int? {
@@ -518,7 +526,7 @@ struct Composer: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .keyboardShortcut(shortcut(stops ? "." : .return))
+        .keyboardShortcut(stops && !underPalette && !menu.isOpen ? KeyboardShortcut(".", modifiers: .command) : nil)
         .disabled(!stops && !sends)
         .animation(Theme.quick, value: sends)
         .animation(Theme.quick, value: stops)
@@ -539,7 +547,6 @@ struct Composer: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .keyboardShortcut(shortcut(.return))
         .help(T("Send while Pippa works", table: "App") + " (⌘↩)")
         .accessibilityLabel(T("Send while Pippa works", table: "App"))
     }

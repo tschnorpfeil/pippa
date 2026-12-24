@@ -69,22 +69,19 @@ final class ComposerMenu: ObservableObject {
         row.run()
     }
 
-    /// Return. What was typed in the last moment counts: a list still on its way is waited for. An open list keeps the key:
-    /// it takes what is chosen, or nothing. Only where nothing matched is it the question's own Return: `false`, or `send`
-    /// once that is known.
-    func submit(otherwise send: @escaping () -> Void) -> Bool {
-        guard let asked = trigger else { return false }
-        if answered == asked {
-            guard isOpen else { return false }
-            run()
-            return true
+    /// Return, whichever key and whichever way it came (`ReturnKey`).
+    func submit(otherwise send: @escaping () -> Void) {
+        switch ReturnKey.meaning(asked: trigger, answered: answered, hasList: isOpen) {
+        case .choose: run()
+        case .send: send()
+        case .wait:
+            let asked = trigger
+            Task {
+                while trigger == asked, answered != asked, let updating { await updating.value }
+                guard trigger == asked else { return }
+                if isOpen { run() } else { send() }
+            }
         }
-        Task {
-            while trigger == asked, answered != asked, let updating { await updating.value }
-            guard trigger == asked else { return }
-            if isOpen { run() } else { send() }
-        }
-        return true
     }
 
     private func refresh() {
