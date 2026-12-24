@@ -140,6 +140,14 @@ func runAppUseGuardChecks() async {
         }
         return true
     }
+    await checkAsync("App use guard: while the app names another window beside the one that is read, no menu is offered, and the look says so") {
+        let w = World(answer: { _ in .once }), old = await w.see()
+        w.app.cover()
+        let r = await w.see(), done = await w.act("pick", old.menuRef, "Ablage > Löschen")
+        w.app.cover(false)
+        let back = await w.see()
+        return !r.isError && r.menuRef.isEmpty && r.text.contains("None to use now") && done.isError && w.app.steps.isEmpty && !back.menuRef.isEmpty
+    }
     await checkAsync("App use guard: a menu command runs only while the window and the sheet that were seen are in front, before the card and right before the press") {
         let sheet = Node(50, AppNode(role: "AXSheet"), [World.button(51, "Weiter")])
         let changes: [@Sendable (DemoAppOperator) -> Void] = [{ $0.cover() }, { $0.change(1) { $0.children.insert(sheet, at: 0) } }]

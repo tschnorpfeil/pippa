@@ -83,7 +83,7 @@ public final class SystemAppOperator: AppOperating, @unchecked Sendable {
             let deadline = Date().addingTimeInterval(Self.lookLimit)
             let result = Self.walk(window, stop: { Date() > deadline })
             return AppWindowView(app: app, window: Self.handle(window), front: Self.handle(Self.front(of: window)), title: Self.title(window), items: result.items,
-                                 menus: Self.menus(element).map(\.title), clipped: result.clipped)
+                                 menus: Self.takesCommands(Self.handle(window), element) ? Self.menus(element).map(\.title) : [], clipped: result.clipped)
         }
     }
 
@@ -98,9 +98,22 @@ public final class SystemAppOperator: AppOperating, @unchecked Sendable {
         }, handle: handle, stop: stop)
     }
 
+    private static func isWindow(_ element: AXUIElement) -> Bool { element.value("AXRole") as? String == "AXWindow" }
+
+    /// The windows an app names itself; one that never was active names none.
+    private static func named(_ app: AXUIElement) -> (focused: AXUIElement?, main: AXUIElement?) {
+        func window(_ name: String) -> AXUIElement? { app.element(name).flatMap { isWindow($0) ? $0 : nil } }
+        return (window("AXFocusedWindow"), window("AXMainWindow"))
+    }
+
+    private static func takesCommands(_ window: AppHandle, _ app: AXUIElement) -> Bool {
+        let named = named(app)
+        return AppUseMenu.goes(to: window, focused: named.focused.map(handle), main: named.main.map(handle))
+    }
+
     private static func frontWindow(_ app: AXUIElement) -> AXUIElement? {
-        func isWindow(_ element: AXUIElement) -> Bool { element.value("AXRole") as? String == "AXWindow" }
-        for name in ["AXFocusedWindow", "AXMainWindow"] { if let window = app.element(name), isWindow(window) { return window } }
+        let named = named(app)
+        if let window = named.focused ?? named.main { return window }
         let windows = app.elements("AXWindows").filter(isWindow)
         return windows.first { $0.value("AXMinimized") as? Bool != true } ?? windows.first
     }
@@ -117,7 +130,8 @@ public final class SystemAppOperator: AppOperating, @unchecked Sendable {
 
     /// The window that was seen, with the sheet or without one as it was seen, is where a menu command would go now.
     private static func isInFront(_ view: AppWindowView, _ app: AXUIElement) -> Bool {
-        frontWindow(app).map { handle($0) == view.window && handle(front(of: $0)) == view.front } ?? false
+        guard let window = frontWindow(app), takesCommands(view.window, app) else { return false }
+        return handle(window) == view.window && handle(front(of: window)) == view.front
     }
 
     private static func title(_ window: AXUIElement) -> String { AppUseText.line(window.value("AXTitle") as? String ?? "", 200) }

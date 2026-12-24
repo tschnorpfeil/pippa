@@ -157,7 +157,8 @@ extension PippaMCPAppUseTool {
             .filter { line in words.isEmpty || { let text = AppUseText.folded(line); return words.allSatisfy(text.contains) }() }
         var data = head(view)
         if view.isDialog { data["dialog"] = true }
-        if let menu = session.ref(AppUseSession.menuBar) { data["menus"] = "\(menu) menu bar: \(view.menus.prefix(20).joined(separator: ", "))" }
+        data["menus"] = session.ref(AppUseSession.menuBar).map { "\($0) menu bar: \(view.menus.prefix(20).joined(separator: ", "))" }
+            ?? "None to use now: the app has none, or another of its windows is in front."
         let empty = lines.isEmpty ? (words.isEmpty ? "The app shows nothing Pippa can use here. Say so." : "Nothing fits the filter; see without text shows everything.") : nil
         return bounded(["done": true, "data": data], key: "elements", lines, clipped: view.clipped, bytes: maxLookBytes,
                        next: empty ?? "Use a ref with act. A ref ends when it is gone from the window.",

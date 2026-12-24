@@ -48,7 +48,7 @@ struct AppUseReply {
     var data: [String: Any] { json["data"] as? [String: Any] ?? [:] }
     var elements: [String] { data["elements"] as? [String] ?? [] }
     var changed: [String] { data["changed"] as? [String] ?? [] }
-    var menuRef: String { String((data["menus"] as? String ?? "").prefix { $0 != " " }) }
+    var menuRef: String { (data["menus"] as? String).flatMap { $0.hasPrefix("@") ? String($0.prefix { $0 != " " }) : nil } ?? "" }
     /// The ref in front of the first line that contains `text`.
     func ref(_ text: String) -> String {
         (elements + changed).first { $0.hasPrefix("@") && $0.contains(text) }.map { String($0.prefix { $0 != " " }) } ?? "@a999999"

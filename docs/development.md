@@ -107,6 +107,11 @@ message of the person: Pi sends `agent_start` again inside one answer after a ra
 610 bytes and only while the switch is on. A `tell` names at most the app; what the app wrote stands on a card between
 quotation marks (`AppUseText.cited`).
 
+A menu command goes to the window with the keyboard or to the main window, and an app in the background may name two
+different ones: a window it opens itself becomes `AXMainWindow` while `AXFocusedWindow` stays with the old one. The menu
+bar is therefore offered, and a command run, only while every window the app names is the one that was seen
+(`AppUseMenu.goes`).
+
 `scripts/check-app-use.sh` proves the guards in a real window, in a test app of its own (`scripts/app-use-test/`). It needs an
 unlocked screen and hands off the keyboard: [check-app-use.md](check-app-use.md). `PippaChecks` runs the same guards
 against an invented twin; `PIPPA_APP_USE_CHECKS=1` runs the `app_use` checks alone.
