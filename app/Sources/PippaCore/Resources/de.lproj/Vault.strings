@@ -11,7 +11,7 @@
 "On %@: %@" = "Auf %@: %@";
 "If the website shows the complete number, Pippa hides it from the AI, but not parts of it such as the last digits." = "Zeigt die Website die ganze Nummer, verbirgt Pippa sie vor der KI, Teile davon wie die letzten Ziffern aber nicht.";
 "Once the website shows it, the AI may read it." = "Sobald die Website das anzeigt, kann die KI es lesen.";
-"Pippa hides the complete number of %@ from the AI. It may read %@ once the website shows it." = "Die ganze Nummer von %@ verbirgt Pippa vor der KI. %@ kann sie lesen, sobald die Website das anzeigt.";
+"Pippa hides the complete number of %@ from the AI. It may read %@ once the website shows it." = "Die ganze Nummer von %@ verbirgt Pippa vor der KI. %@ kann die KI lesen, sobald die Website das anzeigt.";
 "fill in “%@” from your Vault" = "„%@“ aus deinem Tresor einzusetzen";
 "Nothing filled in: the Vault stayed locked." = "Nichts eingesetzt: Der Tresor blieb gesperrt.";
 "The Vault needs a password for your Mac. You can set one in System Settings." = "Der Tresor braucht ein Passwort für deinen Mac. Du kannst es in den Systemeinstellungen festlegen.";
