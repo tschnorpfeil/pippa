@@ -9,9 +9,10 @@
  *   Both return facts (facts.mjs): at most 20 entries with name, full path, kind, size, full modification time and a
  *   Markdown file's front-matter `updated`; sorted, the newest file marked, the rest counted; JSON that always fits
  *   the result cap (budget.ts).
- * - `move_files`: rename or move one item (`from`, `to`; `to: "trash"` moves it to the macOS Trash), or sort many
- *   files into (new) subfolders in one call (`folder`, `groups: [{into, files}]`). Never overwrites, never deletes for
- *   good; every move can be undone (pippa-assist.ts `changesOf`).
+ * - `move_files`: rename or move one item (`from`, `to`; `to: "trash"` moves it to the macOS Trash), sort many files
+ *   into (new) folders in one call (`folder`, `groups: [{into, files}]`), or do what a script worked out for up to 1,000
+ *   (`list`: a file with one `from<TAB>to` per line, all or nothing). Never overwrites, never deletes for good; every
+ *   move and every new folder can be undone (pippa-assist.ts `changesOf`).
  * - `read`: Pi's own read, with documents (PDF, Word, …) returned as text in the same call (document.ts). A document
  *   too long for one result comes back as notes on all of it, taken part by part by the model (digest.ts; notes kept
  *   in PIPPA_DIGEST_DIR, set by the app).
@@ -32,17 +33,17 @@
  * provider request, and a cap on each tool result from the model's context window.
  */
 import { constants } from "node:fs";
-import { access, mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { basename, dirname } from "node:path";
+import { access, mkdir, readFile, writeFile } from "node:fs/promises";
+import { basename } from "node:path";
 import { isUtf8 } from "node:buffer";
 import { createHash } from "node:crypto";
 import { Type } from "@earendil-works/pi-ai";
 import { createBashToolDefinition, createEditToolDefinition, createReadToolDefinition, createWriteToolDefinition, detectSupportedImageMimeTypeFromFile } from "@earendil-works/pi-coding-agent";
 import { backupDirectory, backUp } from "./pippa-assist.ts";
 import { capResult, FACT_RESULT_CHARS, resultLimit, shortenParameters } from "./budget.ts";
-import { exists, folderLabel, isTrash, moveArguments, moveOne, planMoves, resolvePath, trashOne } from "./files.ts";
+import { exists, isTrash, moveArguments, moveOne, movesText, planList, planMoves, readList, resolvePath, runMoves, trashOne } from "./files.ts";
 import { search } from "./search.mjs";
-import { shellTool } from "./shell.ts";
+import { places, shellTool } from "./shell.ts";
 import { listFolder } from "./list-folder.ts";
 import { readTool } from "./document.ts";
 import { askTool } from "./ask.ts";
@@ -241,13 +242,14 @@ export default function (pi: ExtensionAPI) {
 	if (!readOnlyGuard) pi.registerTool(guarded({
 		name: "move_files",
 		label: "Dateien einsortieren",
-		description: "Rename or move one item: from, to (new name, folder, or \"trash\" for the Trash). Sort many: folder (where they are now), groups (its subfolders, created if missing). Never overwrites.",
+		description: "Rename or move one item: from, to (new name, folder, or \"trash\" for the Trash). Sort many: folder (where they are now), groups (its subfolders or whole paths, created if missing). Rename many: list, a file in your working folder with one from<TAB>to per line, written by a script. Never overwrites.",
 		parameters: Type.Object({
 			from: Type.Optional(Type.String()),
 			to: Type.Optional(Type.String()),
 			folder: Type.Optional(Type.String()),
 			// Grouped by target: each subfolder name is written once (output tokens). Typed objects, not a map (files.ts planMoves).
 			groups: Type.Optional(Type.Array(Type.Object({ into: Type.String(), files: Type.Array(Type.String()) }))),
+			list: Type.Optional(Type.String()),
 		}),
 		annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
 		executionMode: "sequential",
@@ -256,42 +258,21 @@ export default function (pi: ExtensionAPI) {
 			const cwd = ctx?.cwd ?? process.cwd();
 			const check = (path: string) => assertMovableEntry(path, where);
 			// What is not understood must not change what is: `from` and `to` beside it could be a whole folder.
-			const unknown = Object.keys(params ?? {}).filter((key) => !["from", "to", "folder", "groups"].includes(key));
-			if (unknown.length) throw new Error(`Unknown arguments: ${unknown.join(", ")}. Use from and to for one item, or folder and groups for many. Nothing was changed.`);
-			if (params?.from && isTrash(params?.to) && !params?.groups) return trashOne(params.from, cwd, check);
-			if (params?.from && params?.to && !params?.groups) return moveOne(params.from, params.to, cwd, check);
-			const plan = await planMoves(params?.folder, params?.groups, cwd);
-			if (!(await exists(plan.folder))) throw new Error(`There is no folder at ${plan.folder}. folder is where the files are now; groups name its subfolders, new ones too. Nothing was changed.`);
-			const moved: { from: string; to: string }[] = [];
-			const failed: { name: string; error: string }[] = [];
-			for (const item of plan.items) {
-				if (item.error) { failed.push({ name: item.name, error: item.error }); continue; }
-				try {
-					// Checked again right before the move: never overwrite, even if something appeared since planning.
-					if (await exists(item.to)) throw new Error(`'${basename(item.to)}' already exists there`);
-					check(item.from);
-					check(item.to);
-					if (isProtected(item.into, where)) throw new Error(PROTECTED_REASON);
-					await mkdir(item.into, { recursive: true });
-					check(item.from);
-					check(item.to);
-					await rename(item.from, item.to);
-					moved.push({ from: item.from, to: item.to });
-				} catch (error) {
-					failed.push({ name: item.name, error: String((error as Error)?.message ?? error) });
-				}
-			}
-			const counts = new Map<string, number>();
-			for (const m of moved) {
-				const label = folderLabel(dirname(m.to), plan.folder);
-				counts.set(label, (counts.get(label) ?? 0) + 1);
-			}
-			const summary = [...counts].map(([label, n]) => `${n} → ${label}`).join(", ");
-			const errors = failed.map((f) => `${f.name}: ${f.error}`).join("; ");
-			const text = [moved.length ? `${moved.length} moved in ${folderLabel(plan.folder, plan.folder)}: ${summary}.` : "", failed.length ? `Not moved: ${errors}.` : ""].filter(Boolean).join(" ");
+			const unknown = Object.keys(params ?? {}).filter((key) => !["from", "to", "folder", "groups", "list"].includes(key));
+			if (unknown.length) throw new Error(`Unknown arguments: ${unknown.join(", ")}. Use from and to for one item, folder and groups or list for many. Nothing was changed.`);
+			const one = params?.from !== undefined || params?.to !== undefined, groups = params?.groups?.length ? params.groups : undefined;
+			if (params?.list && (one || groups)) throw new Error("Use list alone, or with folder when its names are relative. Nothing was changed.");
+			if (params?.from && isTrash(params?.to) && !groups) return trashOne(params.from, cwd, check);
+			if (params?.from && params?.to && !groups) return moveOne(params.from, params.to, cwd, check);
+			const plan = params?.list
+				? await planList(await readList(params.list, cwd, places(cwd).temporary, checked), params.folder, cwd, check)
+				: await planMoves(params?.folder, groups, cwd, check);
+			if (!(await exists(plan.folder))) throw new Error(`There is no folder at ${plan.folder}. folder is where the files are now; groups name its subfolders, new ones too, or whole paths. Nothing was changed.`);
+			const done = await runMoves(plan.items, check);
+			const text = movesText(done, plan.folder);
 			// Nothing moved: an error, so the receipt says "not moved" (partial success stays a normal result).
-			if (moved.length === 0) throw new Error(`${text || "No files given."} Nothing was changed.`);
-			return { content: [{ type: "text", text }], details: { folder: plan.folder, moved, failed } };
+			if (done.moved.length === 0) throw new Error(`${text || "No files given."} Nothing was changed.`);
+			return { content: [{ type: "text", text }], details: { folder: plan.folder, ...done } };
 		},
 	}, () => where));
 }

@@ -149,6 +149,13 @@ import PiRPC
     }
     check("Only the word trash means the Trash; a folder whose name contains it is a move",
           receipt.records.map(\.action) == ["move", "trash"])
+    var many = PiTurnReceipt()
+    for (id, arguments) in ["file": #"{"list":"namen.tsv"}"#, "folder": #"{"list":"namen.tsv","folder":"~/Pictures/Urlaub"}"#, "lines": #"{"list":"a\tb\nc\td"}"#].sorted(by: { $0.key < $1.key }) {
+        many.observe(.toolStarted(id: id, name: "move_files", arguments: arguments))
+        many.observe(.toolEnded(id: id, name: "move_files", isError: false, result: "120 renamed.", outcome: .done, fileAccessFailure: nil))
+    }
+    check("A list for move_files is one move line, named by its file or folder, never by its lines",
+          many.records.map(\.action) == ["move", "move", "move"] && many.records.map(\.name) == ["namen.tsv", "Urlaub", nil])
 }
 
 @MainActor func runCommandLifetimeChecks(executable: URL, temporary: URL) async throws {

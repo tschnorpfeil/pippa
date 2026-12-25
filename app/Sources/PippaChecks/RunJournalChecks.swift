@@ -300,6 +300,48 @@ func runRunJournalChecks() async {
             && !FileManager.default.fileExists(atPath: to.path) && names.contains("report.txt") && !names.contains("Report.txt")
     }
 
+    // What pippa-assist.ts `changesOf` notes for a list of 120 renames and 5 files in new folders.
+    let renamed = dir("run-list-" + UUID().uuidString)
+    func moves(_ pairs: [(String, String)], folders: [String]) throws -> String {
+        for (from, to) in pairs { write("photo " + from, renamed.appendingPathComponent(to)) }
+        let changes = folders.map { ["kind": "folder", "file": renamed.appendingPathComponent($0).path] }
+            + pairs.map { ["kind": "move", "from": renamed.appendingPathComponent($0.0).path, "to": renamed.appendingPathComponent($0.1).path] }
+        return String(decoding: try JSONSerialization.data(withJSONObject: ["v": 1, "tool": "move_files", "changes": changes]), as: UTF8.self)
+    }
+    func tree() -> [String] { ((try? fm.subpathsOfDirectory(atPath: renamed.path)) ?? []).sorted() }
+    await checkAsync("Run undo: 120 renames of a list and the folders made for them are one receipt and go back in one Undo") {
+        let f = try RunFixture()
+        let photos = (1...120).map { ("IMG_\($0).jpg", "2026-05-01 IMG_\($0).jpg") }
+        let more = (1...5).map { ("Alt_\($0).jpg", "Doppelte/2026/Alt_\($0).jpg") }
+        for path in ["Doppelte/2026"] { try fm.createDirectory(at: renamed.appendingPathComponent(path), withIntermediateDirectories: true) }
+        try await f.journal.recordFileChanges(run: f.run, entry: moves(photos, folders: []))
+        let list = await f.host.runSummaries([f.run])[f.run], lines = await f.host.runChanges(f.run)
+        try await f.journal.recordFileChanges(run: f.run, entry: moves(more, folders: ["Doppelte", "Doppelte/2026"]))
+        let both = await f.host.runSummaries([f.run])[f.run]
+        // Finder writes this when the person looks into the folder.
+        write("finder", renamed.appendingPathComponent("Doppelte/2026/.DS_Store"))
+        let report = try await f.host.undoRun(f.run)
+        return list == RunSummary(run: f.run, changes: 120, checked: 120, undoable: 120) && lines.count == 120
+            && both == RunSummary(run: f.run, changes: 125, checked: 125, undoable: 125)
+            && report.undone.count == 127 && report.left.isEmpty && report.failed.isEmpty && tree() == (photos + more).map(\.0).sorted()
+            && (try? String(contentsOf: renamed.appendingPathComponent("IMG_77.jpg"), encoding: .utf8)) == "photo IMG_77.jpg"
+    }
+    await checkAsync("Run undo: a new folder with anything else in it stays, with that file; the folder inside it goes") {
+        let f = try RunFixture()
+        for old in tree() { try? fm.removeItem(at: renamed.appendingPathComponent(old)) }
+        try fm.createDirectory(at: renamed.appendingPathComponent("Neu/Tief"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: renamed.appendingPathComponent("Weg"), withIntermediateDirectories: true)
+        try await f.journal.recordFileChanges(run: f.run, entry: moves([("a.jpg", "Neu/a.jpg"), ("b.jpg", "Neu/Tief/b.jpg"), ("c.jpg", "Weg/c.jpg")], folders: ["Neu", "Neu/Tief", "Weg"]))
+        write("mine", renamed.appendingPathComponent("Neu/Von mir.txt"))
+        // Not the folder Pippa made any more: another one of that name, empty or not, is not hers.
+        try fm.moveItem(at: renamed.appendingPathComponent("Weg"), to: renamed.appendingPathComponent("Weggelegt"))
+        try fm.createDirectory(at: renamed.appendingPathComponent("Weg"), withIntermediateDirectories: true)
+        let report = try await f.host.undoRun(f.run)
+        let after = await f.host.runSummaries([f.run])[f.run]
+        return tree() == ["Neu", "Neu/Von mir.txt", "Weg", "Weggelegt", "Weggelegt/c.jpg", "a.jpg", "b.jpg"]
+            && report.left.map(\.label) == ["c.jpg", "Weg", "Neu"] && after == RunSummary(run: f.run, changes: 3, checked: 3, undone: 2, left: 1) && after?.undoFinished == true
+    }
+
     await checkAsync("Run undo: one lock per answer for both Undo kinds; each sees the other's outcome, marked in its own run only") {
         let f = try RunFixture()
         let first = await f.event("Single one", 9), second = await f.event("Single two", 10)

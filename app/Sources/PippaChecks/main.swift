@@ -102,6 +102,7 @@ await focused("PIPPA_MCP_CHECKS", "MCP") {
 
 // The memory probe's window, access states and privacy; synthetic stand-ins only.
 await focused("PIPPA_BROWSER_CHECKS", "Browser") { await runMCPBrowserChecks(); await runMCPBrowserStepChecks(); await runComputeAndBudgetChecks() }
+await focused("PIPPA_FILES_CHECKS", "Files") { await runFilesChecks(); await runRunJournalChecks(); await runComputeAndBudgetChecks() }
 await focused("PIPPA_MEMORY_PROBE_CHECKS", "Memory probe") { await runMemoryProbeChecks() }
 // The Vault with made-up numbers: the filter, every road out of a page, and filling in.
 await focused("PIPPA_VAULT_CHECKS", "Vault") { await runVaultChecks() }

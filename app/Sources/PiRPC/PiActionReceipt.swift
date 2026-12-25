@@ -188,6 +188,8 @@ public struct PiTurnReceipt: Sendable {
     /// Action and names from the tool call's own arguments.
     static func fallback(tool: String, arguments: String) -> (action: String, name: String?, toName: String?) {
         let args = (try? JSONSerialization.jsonObject(with: Data(arguments.utf8))) as? [String: Any]
+        // A list is named by its folder or its file; the lines themselves are no name.
+        let list = (args?["list"] as? String).flatMap { $0.contains(where: { $0 == "\t" || $0.isNewline }) ? nil : $0 }
         let path = (args?["path"] ?? args?["from"]) as? String
         let name = path.map { URL(fileURLWithPath: $0).lastPathComponent }
         switch tool {
@@ -198,7 +200,7 @@ public struct PiTurnReceipt: Sendable {
                to.trimmingCharacters(in: .whitespaces).lowercased() == "trash" { return ("trash", name, nil) }
             if let to = args?["to"] as? String, args?["groups"] == nil { return ("move", name, URL(fileURLWithPath: to).lastPathComponent) }
             let into = ((args?["groups"] as? [[String: Any]]) ?? []).compactMap { $0["into"] as? String }
-            return ("move", (args?["folder"] as? String).map { URL(fileURLWithPath: $0).lastPathComponent },
+            return ("move", (args?["folder"] as? String ?? list).map { URL(fileURLWithPath: $0).lastPathComponent },
                     into.isEmpty ? nil : into.joined(separator: ", "))
         case "bash": return ("command", nil, nil)
         // Pippa's memory: what was kept (`add`) and what was let go (`forget`), one line each, shortened.

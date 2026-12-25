@@ -26,17 +26,18 @@
  *   same (prompt cache). The line is saved with the message, so earlier turns never change.
  * - Safety net, without asking: before `edit` or `write` changes an existing file, a copy goes to Pippa's backup
  *   folder (APFS clone, free on the same disk) and the tool result says where; copies older than `BACKUP_DAYS` go.
- * - Undo: every change the app can take back (an old version kept, a new file, a move, the Trash) becomes a session
+ * - Undo: every change the app can take back (an old version kept, a new file, a new folder, a move, the Trash) becomes a session
  *   entry `pippa-change` with the tool that made it; the app adds them to the answer's run journal, so Undo for the
  *   whole answer takes them back.
  */
-import { constants } from "node:fs";
+import { constants, statSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { copyFile, link, mkdir, readdir, rm, stat, utimes } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { promisify } from "node:util";
 import { basename, join, dirname } from "node:path";
 import { homedir } from "node:os";
+import { resolvePath } from "./files.ts";
 
 type ExtensionAPI = any;
 
@@ -161,6 +162,15 @@ function nativeChangeOutcome(tool: string, parsed: ResultText, isError: boolean,
 	if (result?.done === true && !isError) return "success";
 	if (result?.done === false && result.dispatched !== true && NATIVE_NO_EFFECT.has(result.status)) return "failure";
 	return "uncertain";
+}
+
+/** `move_files` names a list by its file: written anew it is another call, so it counts with its size and time. */
+export function countedInput(tool: string, input: any, cwd = process.cwd()): unknown {
+	if (tool !== "move_files" || typeof input?.list !== "string") return input;
+	try {
+		const { size, mtimeMs } = statSync(resolvePath(input.list, cwd));
+		return { ...input, list: [input.list, size, mtimeMs] };
+	} catch { return input; }
 }
 
 /**
@@ -294,12 +304,14 @@ export async function pruneBackups(directory: string, days = BACKUP_DAYS, now = 
 }
 
 /** One change Pippa can take back (app: Executor.recordFileChanges). `restore`: copy `copy` back over `file`;
- * `create`: the file is new, undo moves it to the Trash; `move`/`trash`: put `to` back at `from`. `external`: a shell
+ * `create`: the file is new, undo moves it to the Trash; `folder`: the folder is new, undo removes it once it is empty;
+ * `move`/`trash`: put `to` back at `from`. `external`: a shell
  * command the person allowed online; it gets a row, but nothing to take back (`unclear` when it failed or was stopped). */
 export type Change =
 	| { kind: "restore"; file: string; copy: string; sha256?: string }
 	| { kind: "external"; label: string; unclear?: true }
 	| { kind: "create"; file: string; sha256?: string }
+	| { kind: "folder"; file: string }
 	| { kind: "move" | "trash"; from: string; to: string };
 
 /** What a finished tool call changed, from its own result (never from the model's text). */
@@ -327,9 +339,12 @@ export function changesOf(tool: string, details: any, isError: boolean): Change[
 	}
 	if (tool === "move_files") {
 		const moved: any[] = Array.isArray(details?.moved) ? details.moved : details?.from && details?.to ? [details] : [];
+		// New folders first: undo goes backwards and comes to them when what moved there is back.
+		const created: any[] = Array.isArray(details?.created) ? details.created : [];
 		// The Trash: undo needs the place inside it; without one there is nothing to take back.
-		return moved.filter((m) => typeof m?.from === "string" && typeof m?.to === "string")
-			.map((m) => ({ kind: m.trash === true ? "trash" : "move", from: m.from, to: m.to }));
+		return [...created.filter((file) => typeof file === "string").map((file): Change => ({ kind: "folder", file })),
+			...moved.filter((m) => typeof m?.from === "string" && typeof m?.to === "string")
+				.map((m): Change => ({ kind: m.trash === true ? "trash" : "move", from: m.from, to: m.to }))];
 	}
 	return [];
 }
@@ -373,7 +388,7 @@ export default function (pi: ExtensionAPI) {
 		// Once per answer: the chat says why she stopped and offers Continue.
 		if (app && appCalls === APP_CALLS + 1) pi.appendEntry("pippa-loop-stop", { v: 1, tool: event.toolName, steps: APP_CALLS });
 		const reason = overApp ?? (app || event.parentToolCallId ? undefined : overBudget(++calls, callBudget()))
-			?? loopBrake(counts, keys, event.toolCallId, event.toolName, event.input, CHANGES.has(event.toolName));
+			?? loopBrake(counts, keys, event.toolCallId, event.toolName, countedInput(event.toolName, event.input, ctx?.cwd), CHANGES.has(event.toolName));
 		// One script counts once toward ending the answer: it may batch many items and stop several of them at once.
 		if (reason && !(event.parentToolCallId && stoppedScripts.has(event.parentToolCallId))) {
 			if (event.parentToolCallId) stoppedScripts.add(event.parentToolCallId);

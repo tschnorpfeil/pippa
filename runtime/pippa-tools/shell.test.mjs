@@ -9,7 +9,7 @@
 import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -311,6 +311,35 @@ test("real sandbox: without developer tools even `env python3` and scripts fail,
 		assert.equal(result.details.pippaExecution, "attempted", command);
 	}
 	assert.equal(asks, 0, "a placeholder's failure is not a question about files");
+});
+
+test("real sandbox: a refused rename leads to a list for move_files; the question about writing stays, and a yes does not open renaming", {
+	skip: !onMac && "macOS sandbox only", timeout: 60_000,
+}, async () => {
+	const { planList, readList, runMoves } = await import("./files.ts");
+	const { home, work } = scratch("move-real");
+	const docs = join(home, "Documents"), env = { PATH: "/usr/bin:/bin", HOME: home, PIPPA_LANGUAGE: "en" };
+	for (const name of ["a.jpg", "b.jpg"]) writeFileSync(join(docs, name), name);
+	const loop = `cd ${docs} && for f in *.jpg; do mv "$f" "2026 $f"; done`;
+	const words = (result) => result.content.map((part) => part.text).join("\n");
+	for (const answer of [false, true]) {
+		const asked = [], tool = shellTool(pipedBash(env), { home, env, developerTools: () => true }).definition(work);
+		const ctx = { ...plain(work), hasUI: true, ui: { confirm: async (title) => { asked.push(title); return answer; } } };
+		for (const command of answer ? [loop, loop] : [loop, `${loop}; echo done`, `perl -e 'rename("${docs}/a.jpg", "${docs}/c.jpg") or die $!'`]) {
+			const result = await tool.execute("mv", { command }, undefined, undefined, ctx);
+			assert.match(words(result), /Operation not permitted/, command);
+			assert.ok(words(result).endsWith(shell.MOVE_NOTE), words(result));
+		}
+		assert.deepEqual(asked, answer ? ["pippa:answer\nMay Pippa change your files?"] : Array(2).fill("pippa:answer\nMay Pippa change your files?"));
+	}
+	const quiet = shellTool(pipedBash(env), { home, env, developerTools: () => true }).definition(work);
+	assert.doesNotMatch(words(await quiet.execute("cp", { command: `cp ${docs}/a.jpg ${docs}/c.jpg` }, undefined, undefined, plain(work))), /move_files with list/, "a copy is no rename");
+	// The same loop, only computing: no question, and Pippa does the moving.
+	const script = `cd ${docs} && for f in *.jpg; do printf '%s\\t%s\\n' "$PWD/$f" "2026 $f"; done > ${work}/liste.tsv`;
+	assert.equal((await quiet.execute("list", { command: script }, undefined, undefined, plain(work))).isError, undefined);
+	const plan = await planList(await readList("liste.tsv", work, [], realpathSync), undefined, work);
+	assert.equal((await runMoves(plan.items, () => {})).moved.length, 2);
+	assert.deepEqual(readdirSync(docs).sort(), ["2026 a.jpg", "2026 b.jpg"]);
 });
 
 /** Stand-in for /usr/bin/sandbox-exec off a Mac: records the profile, runs the command without a sandbox. */
