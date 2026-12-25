@@ -29,6 +29,34 @@ gate each release, not the start of new work ([pippa-1.0.md](pippa-1.0.md#tools-
 payment totals and receipt-based deadlines remain open model-quality limits ([plan-0.6.md](plan-0.6.md),
 [omlx-switch.md](omlx-switch.md)).
 
+### Right after the overhaul: her own tools
+
+Decided on 2026-12-25. The overhaul ([pippa-10x.md](pippa-10x.md)) ships first; it already gives her a language on every
+Mac (the bundled Node), a check of what she wrote, and no lost text. Then Pippa keeps small programs she wrote and
+uses them again. This replaces the earlier decisions to leave out tiny apps and saved skills, for this one purpose.
+
+Why: a local AI miscounts, a program does not. "Do this every month with my bank statements" should be thought through
+once and then run the same way each time.
+
+What the person gets: they say what should happen again and again, see a trial run, and start the tool afterwards with a
+button or a routine. They change it by saying what should be different and never need to read code.
+
+What must hold:
+
+1. **It says what it guarantees, and Pippa checks it.** Before a run stands, for example, "48 files stay 48, none is
+   overwritten, the total stays the same". The app checks this, not the AI, first on copies. If it does not hold there,
+   the tool does not run; if it fails in the real run, the whole run is undone.
+2. **It reaches only what it was given:** the folders the person chose, no internet, nothing of Pippa's own.
+3. **A trial run first.** Before the first real run, and after each change of the tool, the person sees what it would do.
+4. **Undo for the whole run**, through the same journal as everything else.
+5. **It deletes and sends nothing by itself.** What cannot be undone or leaves the Mac still asks each time.
+
+JavaScript on the bundled Node, no second language: nothing to install, and the AI sees its errors at once. Languages
+with proofs such as Rattle were looked at (2026-12-25): x86-64 Linux only, a research preview, not for untrusted code.
+
+To settle in the plan: how a guarantee is written so that the app can check it, where the tools live and how they are
+found again without filling the prompt, and what a Mac with 16 to 24 GB can do.
+
 ### Pippa 1.1: less to carry, more apps
 
 Gate: the five acceptance tasks on a 16 GB Mac with Ornith 1.5 9B on oMLX (find a file in iCloud, evaluate mail
