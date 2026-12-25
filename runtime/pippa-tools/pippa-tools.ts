@@ -42,7 +42,7 @@ import { Type } from "@earendil-works/pi-ai";
 import { createBashToolDefinition, createEditToolDefinition, createReadToolDefinition, createWriteToolDefinition, detectSupportedImageMimeTypeFromFile } from "@earendil-works/pi-coding-agent";
 import { backupDirectory, backUp } from "./pippa-assist.ts";
 import { capResult, FACT_RESULT_CHARS, resultLimit, shortenParameters } from "./budget.ts";
-import { exists, isTrash, moveArguments, moveOne, movesText, noteMoves, planList, planMoves, putBackMoves, readList, resolvePath, runMoves, trashOne } from "./files.ts";
+import { exists, isTrash, moveArguments, moveOne, movesNote, movesPutBack, movesText, planList, planMoves, putBackMoves, readList, resolvePath, runMoves, trashOne } from "./files.ts";
 import { search } from "./search.mjs";
 import { places, shellTool } from "./shell.ts";
 import { listFolder } from "./list-folder.ts";
@@ -125,7 +125,14 @@ export default function (pi: ExtensionAPI) {
 	});
 	const backups = backupDirectory();
 	if (!readOnlyGuard) {
-		if (backups) void putBackMoves(backups, movableGuard(where));
+		if (backups) {
+			const back = putBackMoves(backups, movableGuard(where)).catch(() => {});
+			pi.on("before_agent_start", async () => {
+				await back;
+				const content = await movesPutBack(backups);
+				return content ? { message: { customType: "pippa-moves-back", content, display: false } } : undefined;
+			});
+		}
 		const shell = shellTool(createBashToolDefinition, { keep: backups ? (file) => backUp(file, backups) : undefined, protection: where });
 		pi.on("agent_start", () => shell.resetAnswer());
 		pi.registerTool(shell.definition(process.cwd()));
@@ -283,9 +290,9 @@ export default function (pi: ExtensionAPI) {
 				? await planList(await readList(params.list, cwd, places(cwd).temporary, checked), params.folder, cwd, check)
 				: await planMoves(params?.folder, groups, cwd, check);
 			if (!(await exists(plan.folder))) throw new Error(`There is no folder at ${plan.folder}. folder is where the files are now; groups name its subfolders, new ones too, or whole paths. Nothing was changed.`);
-			// A full disk must not keep anybody from tidying up: then without a note.
-			const note = backups && !signal?.aborted ? await noteMoves(backups, plan.items).catch(() => undefined) : undefined;
-			const done = await runMoves(plan.items, check, params?.list ? "all" : "each", signal);
+			if (backups) await mkdir(backups, { recursive: true }).catch(() => {});
+			const note = backups && movesNote(backups);
+			const done = await runMoves(plan.items, check, params?.list ? "all" : "each", signal, note);
 			const text = movesText(done, plan.folder);
 			// Nothing changed: an error, so the receipt says "not moved" (partial success stays a normal result, and so does a
 			// new folder that could not go again: Undo needs it).

@@ -12,7 +12,7 @@
 import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { constants, existsSync } from "node:fs";
-import { access, mkdir, open, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, open, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, join, parse } from "node:path";
 import { serverConfig } from "./pippa-mcp.ts";
 import { checkedFile, fileToolPath, isProtected, real, type Protection } from "./protected.ts";
@@ -77,8 +77,9 @@ export async function checkWritten(file: string, look?: PageLook, signal?: Abort
 }
 
 /** Saves a text whole or not at all, so that a full disk costs nobody the old version: written into a copy beside the file,
- * which then takes its name. The copy brings mode, rules, tags and dates along. Where nothing can be made beside the file
- * it is written in place, as Pi itself does. `check` runs right before the names change. */
+ * which then takes its name. The copy brings mode, rules, tags and dates along. Where the copy or the change of names is
+ * refused (a folder that is shut, a file that may be written but not replaced), or the file is somebody else's and a copy
+ * would be ours, it is written in place, as Pi itself does. `check` runs right before the file changes. */
 export async function saveText(file: string, text: string, check: () => void = () => {}): Promise<void> {
 	if (!existsSync(file)) {
 		const made = await open(file, "wx");
@@ -86,14 +87,28 @@ export async function saveText(file: string, text: string, check: () => void = (
 		return;
 	}
 	await access(file, constants.W_OK);
-	if (!(await access(dirname(file), constants.W_OK).then(() => true, () => false))) return writeFile(file, text, "utf8");
 	const beside = join(dirname(file), `.pippa-${randomUUID()}`);
-	try {
-		await new Promise<void>((done, fail) => execFile("/bin/cp", ["-p", file, beside], (error, _out, said) => { if (error) fail(new Error(said.trim() || error.message)); else done(); }));
+	if ((await stat(file)).uid === process.getuid?.()) try {
+		await run("/bin/cp", ["-p", file, beside]);
 		await writeFile(beside, text, "utf8");
 		check();
-		await rename(beside, file);
-	} finally { await rm(beside, { force: true }); }
+		return await rename(beside, file);
+	} catch (error: any) {
+		// The rules of the file came along and may keep the copy from going, too. What went wrong first is what is told.
+		await rm(beside, { force: true }).catch(async () => { await run("/bin/chmod", ["-N", beside]); await rm(beside); }).catch(() => {});
+		if (!["EACCES", "EPERM", "ENOTSUP"].includes(error?.code)) throw error;
+	}
+	check();
+	await writeFile(file, text, "utf8");
+}
+
+/** A system command; its error has the code its last words stand for. */
+function run(program: string, args: string[]): Promise<void> {
+	return new Promise((done, fail) => execFile(program, args, { env: { LC_ALL: "C" } }, (error, _out, said) => {
+		if (!error) return done();
+		const code = /denied\s*$/.test(said) ? "EACCES" : /not permitted\s*$/.test(said) ? "EPERM" : /not supported\s*$/.test(said) ? "ENOTSUP" : undefined;
+		fail(Object.assign(new Error(said.trim() || error.message), { code }));
+	}));
 }
 
 /** Where such texts wait, below the working folder: each in a folder of its own, named after the place it was meant for. */

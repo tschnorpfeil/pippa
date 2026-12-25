@@ -478,7 +478,7 @@ export default function (pi: ExtensionAPI) {
 		outcome(event.toolCallId, event.isError === true, nativeChangeOutcome(event.toolName, parsed, event.isError === true, steps.has(event.toolCallId)));
 		const changes = changesOf(event.toolName, event.details, event.isError === true);
 		if (changes.length) pi.appendEntry("pippa-change", { v: 1, tool: event.toolName, changes });
-		// Now Undo knows them (files.ts `noteMoves`).
+		// Now Undo knows them (files.ts `movesNote`).
 		if (event.toolName === "move_files" && typeof event.details?.note === "string") await rm(event.details.note, { force: true });
 		if (backup?.copy) {
 			const note = `The previous version of ${basename(backup.file)} is kept locally.`;

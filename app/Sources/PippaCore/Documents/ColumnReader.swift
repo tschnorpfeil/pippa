@@ -105,4 +105,15 @@ public enum NumberConvention {
     }
 
     public static func decimalComma(in markdown: String) -> Bool? { decimalComma(in: MarkdownBlock.parse(markdown)) }
+
+    /// The same for a column of CSV text, where the mark between the cells speaks as well: commas go with a decimal point,
+    /// semicolons are there because the comma is taken. Without a comma in the column, the cells between commas have a
+    /// decimal point whatever the `words` say. With one, mark and words may disagree; then nobody can say, unless a cell of
+    /// the column is a number in one of the two ways only.
+    static func decimalComma(of cells: [String], separator: String?, words: Bool?) -> Bool? {
+        guard separator == "," || separator == ";" else { return words }
+        guard cells.contains(where: { $0.contains(",") }) else { return separator == "," ? false : words }
+        let decides = cells.contains { (CellValue.number($0, comma: true) == nil) != (CellValue.number($0, comma: false) == nil) }
+        return words == (separator == ",") && !decides ? nil : words
+    }
 }

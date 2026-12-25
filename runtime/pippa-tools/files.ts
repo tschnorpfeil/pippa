@@ -1,7 +1,7 @@
 /** File helpers for Pippa's narrow file tools (pippa-tools.ts). */
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { constants } from "node:fs";
+import { appendFileSync, constants, type Stats } from "node:fs";
 import { access, copyFile, lstat, mkdir, readdir, readFile, realpath, rename, rmdir, stat, unlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, resolve } from "node:path";
@@ -375,8 +375,9 @@ export interface MovesDone {
 
 /** Carries out a plan. Everything is checked again right before each move: never overwrite, even if something appeared since.
  * `one` may also go to another disk. With `each` what fails stays and the rest moves; with `all`, for a list, the first
- * failure stops it and takes back what moved. After Stop (`signal`) every line that is left fails. */
-export async function runMoves(items: PlannedMove[], guard: Guard, mode: "one" | "each" | "all" = "each", signal?: AbortSignal): Promise<MovesDone> {
+ * failure stops it and takes back what moved. After Stop (`signal`) every line that is left fails. In `note` each
+ * step is written down right before and after it (`movesNote`). */
+export async function runMoves(items: PlannedMove[], guard: Guard, mode: "one" | "each" | "all" = "each", signal?: AbortSignal, note?: string): Promise<MovesDone> {
 	const done: MovesDone = { moved: [], failed: [], created: [] };
 	for (const { name, from, to, error } of items) {
 		if (error) { done.failed.push({ name, error }); continue; }
@@ -387,17 +388,21 @@ export async function runMoves(items: PlannedMove[], guard: Guard, mode: "one" |
 			for (const dir of missing) {
 				await mkdir(dir);
 				done.created.push(dir);
+				if (note) jot(note, { folder: dir, id: identity(await lstat(dir)).id, at: Date.now() });
 			}
 			const taken = (await exists(to)) && !(await sameEntry(from, to));
+			if (note) jot(note, { from, to, ...identity(await lstat(from)), at: Date.now() });
 			// Right before the move: a link may have taken the place of a folder.
 			guard(from);
 			guard(to);
 			if (taken) throw new Error(`'${basename(to)}' already exists there`);
 			await rename(from, to).catch((problem) => { if (mode !== "one" || problem?.code !== "EXDEV") throw problem; return copyAcross(from, to, guard); });
+			jot(note, { to, state: "done" });
 			done.moved.push({ from, to });
 		} catch (problem) {
+			jot(note, { to, state: "failed" });
 			done.failed.push({ name, error: String((problem as Error)?.message ?? problem) });
-			if (mode === "all") { await takeBack(done, guard); break; }
+			if (mode === "all") { await takeBack(done, guard, note); break; }
 		}
 	}
 	// A folder made for something that then did not move goes again; `rmdir` leaves one with anything in it.
@@ -409,42 +414,88 @@ async function removeEmpty(done: MovesDone): Promise<void> {
 	for (const dir of [...done.created].reverse()) await rmdir(dir).then(() => { done.created = done.created.filter((made) => made !== dir); }, () => {});
 }
 
-async function entryID(path: string): Promise<string | undefined> {
-	return lstat(path).then((info) => `${info.dev}:${info.ino}`, () => undefined);
+const DAY = 24 * 3_600_000;
+
+/** Which entry it is, and what a rename leaves as it is and a change by the person does not. */
+function identity(info: Stats): { id: string; content: string } {
+	return { id: `${info.dev}:${info.ino}`, content: `${info.size}:${info.mtimeMs}` };
 }
 
-/** Writes down in `dir` what is about to move. Undo learns of moves only when all are done: should Pi end before that,
- * `putBackMoves` finds the note at the next start. Whoever hands the moves on removes it. */
-export async function noteMoves(dir: string, items: PlannedMove[]): Promise<string> {
-	const moves: { from: string; to: string; id?: string }[] = [], created = new Set<string>();
-	for (const { from, to, error } of items) if (!error) moves.push({ from, to, id: await entryID(from) });
-	for (const folder of new Set(moves.map(({ to }) => dirname(to)))) for (const missing of await missingFolders(folder)) created.add(missing);
-	const note = join(dir, `.moves-${process.pid}-${randomUUID()}.json`);
-	await mkdir(dir, { recursive: true });
-	await writeFile(note, JSON.stringify({ moves, created: [...created].sort() }));
-	return note;
+/** The file in `dir` where `runMoves` writes down what it does. Undo learns of moves only when all are done: should Pi end
+ * before that, `putBackMoves` finds it at the next start. Whoever hands the moves on removes it. */
+export function movesNote(dir: string): string {
+	return join(dir, `.moves-${process.pid}-${randomUUID()}.jsonl`);
 }
 
-/** Puts back the moves of a Pi that ended in the middle of them: each only while the same file is still where it went and
- * its old place is free. */
+/** At once, so that the line is there when Pi ends with the next one. A full disk must not keep anybody from tidying up. */
+function jot(note: string | undefined, line: object): void {
+	if (note) try { appendFileSync(note, `${JSON.stringify(line)}\n`); } catch { /* then without a note */ }
+}
+
+/** Puts back the moves of a Pi that ended in the middle of them: only what she moved herself, as its note says line by
+ * line, only while it is still where and what it was then, and nothing after a day. `movesPutBack` tells of it. */
 export async function putBackMoves(dir: string, guard: Guard): Promise<void> {
 	for (const name of await readdir(dir).catch(() => [] as string[])) {
-		const pid = Number(/^\.moves-(\d+)-/.exec(name)?.[1]);
+		const pid = Number(/^\.moves-(\d+)-/.exec(name)?.[1]), note = join(dir, name);
 		if (!pid) continue;
 		try { process.kill(pid, 0); continue; } catch (error: any) { if (error.code !== "ESRCH") continue; }
-		try {
-			const { moves, created } = JSON.parse(await readFile(join(dir, name), "utf8")), done: MovesDone = { moved: [], failed: [], created };
-			for (const { from, to, id } of moves) if (id && (await entryID(to)) === id) done.moved.push({ from, to });
-			await takeBack(done, guard);
-			await removeEmpty(done);
-		} catch { /* Ended while it was written: nothing had moved. */ }
-		await unlink(join(dir, name)).catch(() => {});
+		const moves = new Map<string, any>(), done: MovesDone = { moved: [], failed: [], created: [] }, back: string[] = [], left: string[] = [];
+		const look = (path: string) => lstat(path).catch(() => undefined);
+		for (const line of (await readFile(note, "utf8").catch(() => "")).split("\n")) {
+			let read: any;
+			try { read = JSON.parse(line); } catch { continue; /* the end, or cut off */ }
+			if (read.from) moves.set(read.to, read);
+			else if (read.to) Object.assign(moves.get(read.to) ?? {}, read);
+			else {
+				const info = await look(read.folder);
+				if (info && identity(info).id === read.id && Date.now() - read.at < DAY) done.created.push(read.folder);
+			}
+		}
+		for (const { from, to, id, content, at, state } of moves.values()) {
+			if (state === "back") back.push(from);
+			const info = state === "back" || state === "failed" ? undefined : await look(to);
+			if (!info || identity(info).id !== id) continue;
+			// The one under way when Pi ended: hers if it came there at once. Later it was the person.
+			if (!state && (info.ctimeMs > at + 2_000 || ((await exists(from)) && !(await sameEntry(to, from))))) continue;
+			if (Date.now() - at > DAY || identity(info).content !== content) left.push(to);
+			else done.moved.push({ from, to });
+		}
+		const hers = done.moved.map(({ from }) => from);
+		await takeBack(done, guard, note);
+		await removeEmpty(done);
+		const stuck = new Set(done.moved.map(({ from }) => from));
+		back.push(...hers.filter((from) => !stuck.has(from)));
+		left.push(...done.moved.map(({ to }) => to));
+		const where = (paths: string[]) => {
+			const counts = new Map<string, number>();
+			for (const path of paths) counts.set(dirname(path), (counts.get(dirname(path)) ?? 0) + 1);
+			return [...counts].slice(0, 5).map(([folder, count]) => `${count} in ${folderLabel(folder, folder)}`).join(", ") + (counts.size > 5 ? " and other folders" : "");
+		};
+		const told = [back.length ? `Put back where they were: ${where(back)}.` : "",
+			left.length ? `Left where they are now (changed since, their old place is taken, or it was more than a day ago): ${where(left)}.` : ""].filter(Boolean).join(" ");
+		if (told) await writeFile(join(dir, `${TOLD}${randomUUID()}.txt`), told).catch(() => {});
+		await unlink(note).catch(() => {});
 	}
 }
 
-/** After the failed line of a list, or an end in the middle: every move before it goes back, the last one first, and never over anything. One that
- * cannot stays in `moved`, so Undo knows it, and is told with the place it is at. */
-async function takeBack(done: MovesDone, guard: Guard): Promise<void> {
+const TOLD = ".moved-back-";
+
+/** What `putBackMoves` did, for the next answer, once: the app shows nothing of what happens at Pi's start. Numbers and
+ * folders, no file names: another AI may answer by now. */
+export async function movesPutBack(dir: string): Promise<string | undefined> {
+	const told: string[] = [];
+	for (const name of await readdir(dir).catch(() => [] as string[])) {
+		if (!name.startsWith(TOLD)) continue;
+		told.push(await readFile(join(dir, name), "utf8").catch(() => ""));
+		await unlink(join(dir, name)).catch(() => {});
+	}
+	const text = told.filter(Boolean).join(" ");
+	return text ? `Pippa was cut off while she was moving files for the person. ${text} Say so first, in one or two short sentences, then answer.` : undefined;
+}
+
+/** After the failed line of a list, or an end in the middle: every move before it goes back, the last one first, and never
+ * over anything. One that cannot stays in `moved`, so Undo knows it, and is told with the place it is at. */
+async function takeBack(done: MovesDone, guard: Guard, note?: string): Promise<void> {
 	const before = done.moved.length, stuck: { from: string; to: string; error: string }[] = [];
 	for (const { from, to } of done.moved.reverse()) {
 		try {
@@ -452,6 +503,7 @@ async function takeBack(done: MovesDone, guard: Guard): Promise<void> {
 			guard(from);
 			if ((await exists(from)) && !(await sameEntry(to, from))) throw new Error(`'${basename(from)}' already exists there`);
 			await rename(to, from);
+			jot(note, { to, state: "back" });
 		} catch (problem) { stuck.unshift({ from, to, error: String((problem as Error)?.message ?? problem) }); }
 	}
 	done.moved = stuck.map(({ from, to }) => ({ from, to }));

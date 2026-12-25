@@ -32,8 +32,9 @@ public enum CSVWriter {
     /// inside this one. "5,- €" is a price.
     private static let inside = try! NSRegularExpression(pattern: #"([;,\t\r\n][\s\x{A0}"]*)(?!- ?€?\z)([=+@-])"#)
 
-    /// "+49 (0)30 123-45": no spreadsheet finds more in it than digits, and an apostrophe would be in the way of a call.
-    private static func isPhoneNumber(_ value: String) -> Bool { value.wholeMatch(of: /\ *\+(?=.*[0-9])[0-9 ()\/\-]+/) != nil }
+    /// "+49 30 1234567", "+49 (0)30 1234567": digits in groups, nothing a spreadsheet could calculate, and an apostrophe would
+    /// be in the way of a call. "+49-30-1234567" and "+49/30/1234567" are sums to it.
+    private static func isPhoneNumber(_ value: String) -> Bool { value.wholeMatch(of: /\ *\+[0-9]+(?:\ (?:\(0\)\ ?)?[0-9]+)*/) != nil }
 
     static func field(_ raw: String, separator: String) -> String {
         var value = isFormula(raw) && !isPhoneNumber(raw) ? "'" + raw : raw

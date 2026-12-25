@@ -20,15 +20,18 @@ const cli = process.env.PIPPA_PI_CLI || (payload && join(payload, "release/node_
 const node = process.env.PIPPA_PI_NODE || (payload && existsSync(join(payload, "bin/node")) ? join(payload, "bin/node") : process.execPath);
 const here = fileURLToPath(new URL(".", import.meta.url));
 
-/** The real Pi makes exactly these tool calls. What came of each, and what Pippa noted for Undo. `started`: called with
+/** The real Pi makes exactly these tool calls. What came of each, what Pippa noted for Undo and what the AI was asked. `started`: called with
  * the process when the first call starts. */
 async function run(root, work, tools, calls, imports = [], extra = {}, started = undefined) {
 	const agent = join(root, "agent");
 	await mkdir(agent, { recursive: true });
 	let requests = 0;
+	const asked = [];
 	const server = createServer((req, res) => {
-		req.on("data", () => {});
+		let body = "";
+		req.on("data", (data) => { body += data; });
 		req.on("end", () => {
+			asked.push(body);
 			res.writeHead(200, { "Content-Type": "text/event-stream" });
 			const chunk = (delta, finish_reason) => `data: ${JSON.stringify({ id: "x", object: "chat.completion.chunk", created: 0, model: "m",
 				choices: [{ index: 0, delta, finish_reason }] })}\n\n`;
@@ -71,7 +74,7 @@ async function run(root, work, tools, calls, imports = [], extra = {}, started =
 			});
 			child.stdin.write(JSON.stringify({ id: "1", type: "prompt", message: "Go." }) + "\n");
 		});
-		return { ended, changes };
+		return { ended, changes, asked };
 	} finally {
 		// Gone before the next one starts or its files are removed.
 		if (child.exitCode === null && child.signalCode === null) { const over = once(child, "exit"); child.kill(); await over; }
@@ -344,10 +347,17 @@ test("real Pi: Stop and an end in the middle of many moves leave nothing without
 		const killed = await run(root, work, "move_files", [list], [], {}, midway((child) => child.kill("SIGKILL")));
 		assert.deepEqual([killed.ended.size, killed.changes], [0, []]);
 		const left = await there();
-		assert.ok(left > 20 && left < 1000, `${left} moved, and nobody knows`);
-		// This one may end before it is through; then the one after it goes on.
-		for (let i = 0; i < 20 && existsSync(join(photos, "Neu")); i++) await run(root, work, "list_folder", [["list_folder", { path: photos }]]);
-		assert.deepEqual((await readdir(photos)).sort(), [...names].sort());
+		assert.ok(left > 20 && left < 998, `${left} moved, and nobody knows`);
+		// The person goes on by hand. The next answer hears what went back.
+		const hand = names.slice(-2);
+		for (const name of hand) await rename(join(photos, name), join(photos, "Neu", name));
+		const next = await run(root, work, "list_folder", [["list_folder", { path: photos }]]);
+		assert.deepEqual([(await readdir(photos)).sort(), (await readdir(join(photos, "Neu"))).sort()], [[...names.slice(0, -2), "Neu"].sort(), hand]);
+		assert.ok(next.asked[0].includes(`Put back where they were: ${left} in ~/Pictures/.`), next.asked[0].slice(-1500));
+		const after = await run(root, work, "list_folder", [["list_folder", { path: photos }]]);
+		assert.doesNotMatch(after.asked[0], /Put back/, "told once");
+		for (const name of hand) await rename(join(photos, "Neu", name), join(photos, name));
+		await rm(join(photos, "Neu"), { recursive: true });
 		assert.deepEqual((await readdir(join(root, "backups"))).filter((name) => name.startsWith(".moves")), []);
 		// What has its receipt stays where it is at the next start.
 		const whole = await run(root, work, "move_files", [list]);

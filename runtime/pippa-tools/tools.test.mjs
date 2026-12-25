@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 const here = fileURLToPath(new URL(".", import.meta.url));
 await mkdir(join(here, "../../.build"), { recursive: true });
 const root = await mkdtemp(join(here, "../../.build/pippa-tools-test-"));
-const { exists, folderLabel, MAX_LIST_LINES, moveOne, movesText, noteMoves, planList, planMoves, putBackMoves, readList, runMoves, trashOne } = await import("./files.ts");
+const { exists, folderLabel, MAX_LIST_LINES, moveOne, movesNote, movesPutBack, movesText, planList, planMoves, putBackMoves, readList, runMoves, trashOne } = await import("./files.ts");
 const { execFileSync } = await import("node:child_process");
 const free = () => {};
 const { capResult, resultLimit, shortenParameters } = await import("./budget.ts");
@@ -419,29 +419,81 @@ test("move_files: Stop is a failed line, so a list goes back; groups say what mo
 	assert.ok(await exists(join(dir, "f3.txt")));
 });
 
-test("moves nobody heard of go back at the next start, only what is still as it was left", async () => {
-	const dir = await mkdtemp(join(root, "note-")), notes = await mkdtemp(join(root, "notes-"));
-	const names = ["a.txt", "b.txt", "c.txt", "d.txt", "E.txt", "g.txt"];
-	for (const f of names) await writeFile(join(dir, f), f);
-	const { rename } = await import("node:fs/promises"), { spawnSync } = await import("node:child_process");
-	const plan = await planList("a.txt\tNeu/Tief/a.txt\nb.txt\tNeu/b.txt\nc.txt\tNeu/c.txt\nd.txt\tAuch/d.txt\nE.txt\te.txt\ng.txt\tG.txt", dir, dir);
-	const note = await noteMoves(notes, plan.items);
-	// As a Pi that ended before the last line leaves it.
-	await runMoves(plan.items.slice(0, 5), free, "all");
-	await putBackMoves(notes, free);
-	assert.ok(await exists(join(dir, "Neu/b.txt")) && await exists(note), "the process that wrote it still runs");
-	const over = spawnSync(process.execPath, ["-e", ""]).pid;
-	await rename(note, note.replace(`-${process.pid}-`, `-${over}-`));
-	await writeFile(join(notes, `.moves-${over}-half.json`), '{"moves":[{"from":"/a');
+test("moves nobody heard of go back at the next start: hers alone, never what the person moved or touched, and it is told once", async () => {
+	const dir = await mkdtemp(join(root, "note-")), notes = await mkdtemp(join(root, "notes-")), neu = join(dir, "Neu");
+	const { rename, rm, rmdir } = await import("node:fs/promises"), { spawnSync } = await import("node:child_process");
+	const over = spawnSync(process.execPath, ["-e", ""]).pid, note = () => movesNote(notes).replace(`-${process.pid}-`, `-${over}-`);
+	const tree = async () => (await readdir(dir, { recursive: true })).sort(), make = async (...names) => { for (const name of names) await writeFile(join(dir, name), name); };
+	const plan = async (names) => (await planList(names.map((name) => `${name}\tNeu/${name}`).join("\n"), dir, dir)).items;
 	await writeFile(join(notes, "2026-05-01 10.00.00 Brief.txt"), "a kept copy");
-	// The person took one away and wrote another in the place of the next.
-	await rename(join(dir, "Neu/b.txt"), join(dir, "mine.txt"));
-	await writeFile(join(dir, "Neu/b.txt"), "theirs");
-	await writeFile(join(dir, "c.txt"), "new");
+	// Ended after b; the person sorts c and d the same way.
+	await make("a", "b", "c", "d");
+	const four = await plan(["a", "b", "c", "d"]), mine = movesNote(notes);
+	await runMoves(four.slice(0, 2), free, "all", undefined, mine);
 	await putBackMoves(notes, free);
-	assert.deepEqual((await readdir(dir, { recursive: true })).sort(), ["E.txt", "Neu", "Neu/b.txt", "Neu/c.txt", "a.txt", "c.txt", "d.txt", "g.txt", "mine.txt"]);
-	assert.deepEqual([await readFile(join(dir, "c.txt"), "utf8"), await readFile(join(dir, "Neu/c.txt"), "utf8")], ["new", "c.txt"]);
-	assert.deepEqual(await readdir(notes), ["2026-05-01 10.00.00 Brief.txt"], "once only, and nothing else there is touched");
+	assert.deepEqual(await tree(), ["Neu", "Neu/a", "Neu/b", "c", "d"], "the process that wrote the note still runs");
+	await rename(mine, note());
+	for (const name of ["c", "d"]) await rename(join(dir, name), join(neu, name));
+	await putBackMoves(notes, free);
+	assert.deepEqual(await tree(), ["Neu", "Neu/c", "Neu/d", "a", "b"]);
+	const said = await movesPutBack(notes);
+	assert.ok(said.includes(`Put back where they were: 2 in ${folderLabel(dir, dir)}.`) && !said.includes("Left"), said);
+	assert.equal(await movesPutBack(notes), undefined, "once");
+	assert.deepEqual(await readdir(notes), ["2026-05-01 10.00.00 Brief.txt"]);
+
+	// Everything the person can do to what she moved; "untouched" and the folder "Ordner" go back.
+	await rm(neu, { recursive: true });
+	await make("away", "replaced", "taken", "edited", "untouched", "failed", "Gross");
+	for (const name of ["Ordner", "Voll"]) { await mkdir(join(dir, name)); await make(`${name}/x`); }
+	const names = ["away", "replaced", "taken", "edited", "untouched", "Ordner", "Voll"], second = note();
+	const items = [...await plan(names), ...(await planList("Gross\tgross", dir, dir)).items];
+	await runMoves(items, free, "all", undefined, second);
+	await runMoves([{ name: "failed", from: join(dir, "failed"), to: join(neu, "failed") }], (path) => { if (path.endsWith("failed")) throw new Error("no"); }, "each", undefined, second);
+	await rename(join(dir, "failed"), join(neu, "failed"));
+	await rename(join(neu, "away"), join(dir, "mine"));
+	await rm(join(neu, "replaced"));
+	await make("Neu/replaced", "Neu/Voll/y");
+	await writeFile(join(dir, "taken"), "new");
+	await writeFile(join(neu, "edited"), "longer than before");
+	await putBackMoves(notes, free);
+	assert.deepEqual(await tree(), ["Gross", "Neu", "Neu/Voll", "Neu/Voll/x", "Neu/Voll/y", "Neu/edited", "Neu/failed", "Neu/replaced", "Neu/taken", "Ordner", "Ordner/x", "a", "b", "mine", "taken", "untouched"]);
+	assert.equal(await readFile(join(dir, "taken"), "utf8"), "new");
+	const text = await movesPutBack(notes);
+	assert.ok(text.includes(`Put back where they were: 3 in ${folderLabel(dir, dir)}.`) && text.includes(`Left where they are now (changed since, their old place is taken, or it was more than a day ago): 3 in ${folderLabel(neu, neu)}.`), text);
+
+	// The line under way when Pi ended: hers if it arrived at once, the person's if later. A line cut off says nothing.
+	await rm(neu, { recursive: true });
+	await make("now", "later", "case");
+	const third = note(), lines = [];
+	for (const [name, ago] of [["now", 0], ["later", 60_000]]) {
+		const one = note();
+		await runMoves(await plan([name]), free, "all", undefined, one);
+		const begun = (await readFile(one, "utf8")).split("\n").map((line) => line && JSON.parse(line)).find((line) => line?.from);
+		lines.push(JSON.stringify({ ...begun, at: begun.at - ago }));
+		await rm(one);
+	}
+	await writeFile(third, `${lines.join("\n")}\n{"from":"/a`);
+	await putBackMoves(notes, free);
+	assert.deepEqual((await tree()).filter((name) => /now|later/.test(name)), ["Neu/later", "now"]);
+	await movesPutBack(notes);
+
+	// A folder she made and the person made anew stays; after a day nothing goes back, and that is told.
+	const fourth = note();
+	await runMoves(await plan(["now"]), free, "all", undefined, fourth);
+	await writeFile(fourth, (await readFile(fourth, "utf8")).replace(/"at":(\d+)/g, (_, at) => `"at":${at - 25 * 3_600_000}`));
+	await putBackMoves(notes, free);
+	assert.ok(await exists(join(neu, "now")));
+	assert.match(await movesPutBack(notes), /Left where they are now.*: 1 in /);
+	await make("last");
+	const fifth = note(), empty = join(dir, "Leer");
+	await runMoves((await planList("last\tLeer/last", dir, dir)).items, free, "all", undefined, fifth);
+	await rename(join(empty, "last"), join(dir, "last"));
+	await rmdir(empty);
+	await writeFile(join(dir, "between"), "");
+	await mkdir(empty);
+	await putBackMoves(notes, free);
+	assert.ok(await exists(empty));
+	assert.deepEqual([await movesPutBack(notes), await readdir(notes)], [undefined, ["2026-05-01 10.00.00 Brief.txt"]]);
 });
 
 test("move_files list: folder does not matter when every name is a whole path", async () => {

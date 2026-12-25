@@ -49,18 +49,50 @@ func runFilesChecks() async {
         let text = String(decoding: CSVWriter.data([table], semicolon: true), as: UTF8.self)
         return text == "\u{FEFF}A;B\r\n\"'=HYPERLINK(\"\"x\"\")\";-12,50\r\n+49 170;'@SUM\r\n\"a;b\";-\r\n"
     }
-    check("csv: a phone number stays as it is; whatever else starts with a plus is still guarded") {
+    check("csv: a phone number a spreadsheet takes for text or digits stays as it is; one it would calculate is guarded, like every formula") {
         func written(_ cell: String) -> String { String(decoding: CSVWriter.data([DocumentTable(header: ["A"], rows: [[cell]])], semicolon: true), as: UTF8.self).components(separatedBy: "\r\n")[1] }
-        return ["+49 30 1234567", "+49 (0)30/123-45", "+49170", " +43 1 58858"].allSatisfy { written($0) == $0 }
-            && ["+A1", "+49 30 A1", "+1+1", "+1*2", "+1=1", "+cmd|x", "+", "+ (", "=1", "-1-1", "+49 30 1,=A1", "+SUM(1)", "+1.5e3 "].allSatisfy { written($0).drop { $0 == "\"" }.hasPrefix("'") }
+        return ["+49 30 1234567", "+49 (0)30 1234567", "+49 (0) 30 1234567", "+49170", " +43 1 58858"].allSatisfy { written($0) == $0 }
+            && ["+1-555-010-0000", "+49-30-1234567", "+49/30/1234567", "+49 30/1234567", "+49 (0)30/123-45", "+49 30 123-45", "+(1)", "+49 (30) 1", "+49(0)", "+49 ", "+49  30",
+                "+A1", "+49 30 A1", "+1+1", "+1*2", "+1=1", "+cmd|x", "+", "+ (", "=1", "-1-1", "+49 30 1,=A1", "+SUM(1)", "+1.5e3 "].allSatisfy { written($0).drop { $0 == "\"" }.hasPrefix("'") }
     }
-    check("xlsx: beside commas between the cells a point is the decimal sign, whatever language the words are") {
-        func cells(_ text: String) throws -> String { String(decoding: ZipReader(try DocumentExport.data(markdown: text, format: .xlsx))!.read("xl/worksheets/sheet1.xml")!, as: UTF8.self) }
-        let words = "Zutat,Menge in Kilogramm\nWeizenmehl,1.250\n"
-        let sure = try cells(words + "Zucker und Zimt,0.5\n"), alone = try cells(words + "Zucker und Zimt,2.125\n"), quoted = try cells("Zutat,Menge in Gramm\nWeizenmehl,\"1.250,50\"\nZucker und Zimt,\"20,00\"\n")
-        let semicolon = try cells("Zutat;Menge in Gramm\nWeizenmehl;1.250,50\nZucker und Zimt;20,00\n")
-        return sure.contains("<v>1.25</v>") && sure.contains("<v>0.5</v>") && !alone.contains("<v>1250</v>") && !alone.contains("<v>2125</v>") && alone.contains("1.250")
-            && quoted.contains("<v>1250.5</v>") && semicolon.contains("<v>1250.5</v>")
+    // The mark between the cells and the language of the words each say how a number is written; where they disagree, and
+    // nothing in the column decides, "1,250" stays the text it is.
+    let english = ["Ingredient", "Weight in kilograms", "Wheat flour", "Sugar and cinnamon", "Butter and milk"], german = ["Zutat", "Menge in Kilogramm", "Weizenmehl", "Zucker und Zimt", "Butter und Milch"]
+    /// For comma, semicolon and tab, each with German and with English words; "-": every cell is text.
+    let written: [(cells: [String], stored: [String])] = [
+        (["1.250", "2.125"], ["-", "-", "1250 2125", "-", "1250 2125", "-"]),
+        (["1.250", "0.5"], ["1.25 0.5", "1.25 0.5", "-", "1.25 0.5", "-", "1.25 0.5"]),
+        (["99.90", "12.50"], ["99.9 12.5", "99.9 12.5", "-", "99.9 12.5", "-", "99.9 12.5"]),
+        (["1.250.000", "1.250"], Array(repeating: "1250000 1250", count: 6)),
+        (["1,250", "2,125"], ["-", "1250 2125", "-", "-", "-", "1250 2125"]),
+        (["27,350 km", "8,125 km"], ["-", "27350 8125", "-", "-", "-", "27350 8125"]),
+        (["1,250", "0,5"], ["1.25 0.5", "-", "1.25 0.5", "-", "1.25 0.5", "-"]),
+        (["99,90", "12,50"], Array(repeating: "99.9 12.5", count: 6)),
+        (["1,250,000", "1,250"], Array(repeating: "1250000 1250", count: 6)),
+        (["1.250,50", "20,00"], Array(repeating: "1250.5 20", count: 6)),
+        (["1,250.50", "120.00"], Array(repeating: "1250.5 120", count: 6)),
+        (["1.250", "0,5"], Array(repeating: "1250 0.5", count: 6)),
+        (["1,250", "0.5"], Array(repeating: "1250 0.5", count: 6)),
+        // As in an answer (`runTableSumChecks`): where nothing disagrees, the language reads both marks.
+        (["1.250", "1,250"], ["-", "1.25 1250", "1250 1.25", "-", "1250 1.25", "1.25 1250"]),
+        (["12.500", "1,250"], ["-", "12.5 1250", "12500 1.25", "-", "12500 1.25", "12.5 1250"]),
+        (["1,250", "3.50"], ["-", "1250 3.5", "-", "1250 3.5", "-", "1250 3.5"]),
+        (["1,250", "300"], ["-", "1250 300", "-", "-", "-", "1250 300"]),
+        (["1.250", "300"], ["-", "-", "1250 300", "-", "1250 300", "-"]),
+    ]
+    check("xlsx from CSV text: a number is the one its writer meant, for every mark between the cells, both languages and both decimal signs, or it stays text") {
+        var wrong = 0
+        for (cells, expected) in written {
+            for (index, stored) in expected.enumerated() {
+                let mark = [",", ";", "\t"][index / 2], words = index % 2 == 0 ? german : english
+                func row(_ cells: [String]) -> String { cells.map { $0.contains(mark) ? "\"\($0)\"" : $0 }.joined(separator: mark) }
+                let text = ([row([words[0], words[1]])] + cells.enumerated().map { row([words[$0 + 2], $1]) }).joined(separator: "\n")
+                let sheet = String(decoding: ZipReader(try DocumentExport.data(markdown: text, format: .xlsx))!.read("xl/worksheets/sheet1.xml")!, as: UTF8.self)
+                let values = sheet.components(separatedBy: "<v>").dropFirst().map { $0.components(separatedBy: "</v>")[0] }.joined(separator: " ")
+                if (values.isEmpty ? "-" : values) != stored { wrong += 1; print("    \(text.debugDescription): \(values), not \(stored)") }
+            }
+        }
+        return wrong == 0
     }
     check("xlsx: numbers are numbers, formula-like text is a string, sheet reads back") {
         let table = DocumentTable(title: "Kosten: 2026/27", header: ["Posten", "Betrag", "Tag"],

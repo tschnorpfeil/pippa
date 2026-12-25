@@ -3,7 +3,7 @@ import Foundation
 /// A workbook with one sheet per table. Numbers are numbers and dates are dates where the text allows one reading
 /// (`ColumnReader`, the same as on screen); every other cell is a string. No cell is ever written as a formula.
 public enum XLSXWriter {
-    public static func data(_ tables: [DocumentTable], decimalComma: Bool? = nil) -> Data {
+    public static func data(_ tables: [DocumentTable], decimalComma: Bool? = nil, separator: String? = nil) -> Data {
         var formats: [String] = []   // custom number formats, ids from 164
         var styles: [(format: Int, bold: Bool)] = [(0, false), (0, true)]
         func style(_ code: String) -> Int {
@@ -21,7 +21,10 @@ public enum XLSXWriter {
         var sheets: [String] = []
         for table in tables {
             let columns = table.columnCount
-            let values = (0..<columns).map { column in Self.values(table.rows.map { column < $0.count ? $0[column] : "" }, decimalComma: decimalComma) }
+            let values = (0..<columns).map { column in
+                let cells = table.rows.map { column < $0.count ? $0[column] : "" }
+                return Self.values(cells, decimalComma: NumberConvention.decimalComma(of: cells, separator: separator, words: decimalComma))
+            }
             var widths = [Int](repeating: 8, count: columns)
             var xml: [String] = []
             let header = table.header.isEmpty ? [] : [table.header]

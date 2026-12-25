@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, readdir, readFile, rm, symlink, utimes, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -97,6 +97,24 @@ test("saving replaces a file whole and keeps what belongs to it; on a full disk 
 	await symlink(page, link);
 	// The guard ran out between the copy and the change of names.
 	await assert.rejects(saveText(page, "anders", () => { throw new Error("protected"); }), /protected/);
+	// Rules that let a file be written and not replaced: written in place, and no copy with the same rules stays beside it.
+	const fixed = join(dir, "Fest.html"), inode = async () => (await stat(fixed)).ino;
+	for (const rule of ["everyone deny delete", "everyone deny delete,writeattr,writeextattr"]) {
+		await writeFile(fixed, "alt");
+		sh("/bin/chmod", "+a", rule, fixed);
+		const same = await inode();
+		await saveText(fixed, "neu");
+		assert.deepEqual([await readFile(fixed, "utf8"), await inode()], ["neu", same], rule);
+		await assert.rejects(saveText(fixed, "anders", () => { throw new Error("protected"); }), /^Error: protected$/, "the first error is told, not the one of tidying up");
+		assert.equal(await readFile(fixed, "utf8"), "neu");
+		sh("/bin/chmod", "-N", fixed);
+	}
+	// Somebody else's file stays theirs: a copy would be ours.
+	const same = await inode(), me = process.getuid;
+	process.getuid = () => me() + 1;
+	try { await saveText(fixed, "geteilt"); } finally { process.getuid = me; }
+	assert.deepEqual([await readFile(fixed, "utf8"), await inode()], ["geteilt", same]);
+	await rm(fixed);
 	await chmod(page, 0o440);
 	await assert.rejects(saveText(page, "anders"), /EACCES/, "a read-only file stays one");
 	sh("/usr/bin/chflags", "uchg", page);
