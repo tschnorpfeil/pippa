@@ -33,10 +33,27 @@ Pippa.app (Swift, SwiftUI)
 |---|---|
 | Pi | `read` (documents come back as text in the same call), `bash`, `write` |
 | pi-web-access (`runtime/pippa-web`) | `web_search`, `fetch_content` |
-| `runtime/pippa-tools/pippa-tools.ts` | `search_files` (Spotlight), Pi's `write` and `edit` behind the guard with a copy of the old file (the app shows the diff), `list_folder`, `move_files` (`to: "trash"` moves to the Trash), `ask` (one question to the person) |
+| `runtime/pippa-tools/pippa-tools.ts` | `search_files` (Spotlight), Pi's `write` and `edit` behind the guard with a copy of the old file (the app shows the diff), `list_folder`, `move_files` (one item, groups by folder, or a list a script wrote; `to: "trash"` moves to the Trash), `ask` (one question to the person) |
 | `runtime/pippa-tools/pippa-memory.ts` | `remember` (facts in `memory.md`, at most 30 lines) |
-| App MCP server (`mcp__pippa__*`) | `calendar_read`, `reminders_read`, `mail_search`, `mail_read`, `mail_folders`, `photos_search`, `front_read`, `read_document`, `calendar_add`, `reminder_add`, `mail_draft`, `mail_move`, `mail_send`, `prepare_files`, `save_document` (a new PDF, Word, RTF, CSV or Excel file; writers in `PippaCore/Documents`) |
+| App MCP server (`mcp__pippa__*`) | `calendar_read`, `reminders_read`, `mail_search`, `mail_read`, `mail_folders`, `photos_search`, `front_read`, `read_document`, `calendar_add`, `reminder_add`, `mail_draft`, `mail_move`, `mail_send`, `prepare_files`, `save_document` (a new PDF, Word, RTF, CSV or Excel file, or a text as it is; writers in `PippaCore/Documents`) |
 | Pi, Mac-access route only | `codemode`: a short script that calls the same tools through the same hooks and gates |
+
+`move_files` takes one item (`from`, `to`), many files by target folder (`folder`, `groups`) or a `list`: a file in her
+working folder with one `from<TAB>to` per line, at most 1,000. The script that writes it only computes, so it needs no
+consent; Pippa does the moving (`files.ts`). A list is checked as a whole first and moves everything or nothing: a missing
+source, a taken or repeated target, a protected place, another disk or a line that is not understood is named with its
+reason. Chains and swaps are refused too: each line must be possible as things are. `groups` still moves what it can and
+names the rest. Its targets lie below `folder`, or anywhere as a whole path. Missing folders are made; for `from` and `to`
+only the last one. Folder names only Finder shows (`~/Dokumente`) are refused with the name on disk. When the sandbox
+refuses a rename in `bash`, the result says how to hand over a list; a yes to changing files never opens renaming. The
+loop brake counts a list written anew under the same name as another call.
+
+`save_document` goes by the ending of `name` (`DocumentFormat`): Markdown becomes PDF, Word or RTF; a Markdown table or CSV
+text becomes CSV or Excel; HTML, Markdown, plain text, ICS, VCF, SVG, JSON, XML, CSS, JavaScript, TSV and YAML are saved
+as written, ICS and VCF with CRLF. The endings are an allow list by one rule: a text a person opens, nothing macOS runs or
+follows on a double click. CSV text keeps its cells and its separator and is written like every table: byte order mark,
+CRLF and an apostrophe before a cell a spreadsheet would run. It counts as CSV only when every row has the same number of
+cells, two or more (`CSVReader`); anything else is refused with the row that differs.
 
 `mail_folders` lists an account's folders with counts and sample mails. `mail_move` moves inbox mails into one existing
 folder of the same account per call, never into Trash, Junk, Sent or Drafts: a dry run first, then batches, each
@@ -197,9 +214,12 @@ tool is registered (`PiNativeReadiness`).
 
 **Cards and receipts.** Pi's `tool_execution_start` and `tool_execution_end` events say what ran. `PiTurnReceipt`
 turns them into one line per call that changed something, never from model text: `move_files` to the Trash is a
-trash line, any other destination a move. Cards for mail, expandable unsent Mail drafts (`MailDraftCardView`, with
-preview, Copy and **Open in Mail**, never direct send), events, reminders, photos and prepared PDFs come from the
-in-process MCP server's own read and write notes (`PippaMCPService`). In a window where the side panel covers the
+trash line, any other destination a move, a list one move line. In the run journal every moved file has a row of its own;
+the receipt under the answer counts them ("120 changes saved") and undoes them all. A folder made for them has a row
+(`file.folder`) that is not counted: Undo removes it once it is empty and leaves one that holds anything else.
+Cards for mail, expandable unsent Mail drafts (`MailDraftCardView`, with preview, Copy and **Open in Mail**, never direct
+send), events, reminders, photos and prepared PDFs come from the in-process MCP server's own read and write notes
+(`PippaMCPService`). In a window where the side panel covers the
 conversation, it steps aside until a question there is answered, and Escape is a no only once the answers have been in
 sight for a second (`QuestionCard`). Answered approvals and `ask` choices stay as
 dimmed read-only `AnsweredQuestion` rows on `ChatMessage`.
@@ -273,7 +293,7 @@ You's item in hand, its keys and Undo (`ProactiveMatterStore.applyUndoable` and 
   (`ask.ts`; one question with 2-4 choices shown as direct selectable rows plus an inline free-text field in the chat
   and on Pippa Island through Pi's `select`/`input`; a closed card or a run without the app tells the model to
   go on with the most likely reading and name it; `--ask` declines it, so it ends as `needs_input`), `list_folder` (`list-folder.ts`), `move_files`
-  (`files.ts`; never overwrites; the Trash through `/usr/bin/trash`). It also shortens the parameter texts of Pi's
+  (`files.ts`; never overwrites; up to 1,000 renames from a list; the Trash through `/usr/bin/trash`). It also shortens the parameter texts of Pi's
   built-in tools and caps each result to the context window (`budget.ts`), and wraps `bash` in a macOS sandbox
   (`shell.ts`). Without Apple's developer tools (`xcode-select -p`), `/usr/bin/python3`, `git`, `make` and the other
   placeholders that would open the install dialog are refused before a command starts and denied in the profile.
