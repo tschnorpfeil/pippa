@@ -182,6 +182,8 @@ enum WindowLifecycleChecks {
         foregroundCheck("Returning to chat clears its unread signal", ChatModel.shared.unseen == nil)
 
         let priorKey = NSApp.keyWindow
+        // Over an app that fills the display a question does not open the island: whatever is in front on this Mac.
+        IslandActivities.shared.stageForCheck = .desktop
         Island.shared.start()
         await settle()
         let island = Island.shared.presenter?.panel

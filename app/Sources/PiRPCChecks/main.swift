@@ -226,9 +226,10 @@ var failures = 0
     if !passed { failures += 1 }
 }
 
-let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("pippa-rpc-checks-\(UUID().uuidString)", isDirectory: true)
+nonisolated(unsafe) let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("pippa-rpc-checks-\(UUID().uuidString)", isDirectory: true)
 try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: true)
-atexit { try? FileManager.default.removeItem(at: temporary) } // `exit` below runs no `defer`
+nonisolated func removeTemporary() { try? FileManager.default.removeItem(at: temporary) } // `exit` below runs no `defer`
+atexit(removeTemporary)
 let executable = URL(fileURLWithPath: CommandLine.arguments[0]).standardizedFileURL
 let client = PiRPCClient(configuration: PiRPCConfiguration(executable: executable, workingDirectory: temporary))
 try await client.start()

@@ -23,6 +23,9 @@ extension AnswerChecks {
     /// A table longer than the window, in an answer: its heading stays at the top while its rows go by.
     private static func headingStays(_ check: (Bool, String) -> Void) async {
         let rows = (1...20).map { "| Posten \($0) | \($0 * 7),00 € |" }.joined(separator: "\n"), more = Array(repeating: "Danach steht noch etwas Text.", count: 30).joined(separator: "\n\n")
+        // What scrolls under a bar with the system's fading can't be drawn into an image, so without it here.
+        Theme.drawsGlass = false
+        defer { Theme.drawsGlass = true }
         let stage = Stage([asked("Welche Posten?", 60), answered("Hier sind alle Posten der Abrechnung:\n\n| Bezeichnung | Betrag |\n|---|---:|\n" + rows + "\n\n" + more)], answering: false, height: 460)
         defer { stage.close() }
         await stage.wait(1.4)
