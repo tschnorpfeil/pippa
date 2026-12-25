@@ -2,6 +2,7 @@ import Foundation
 
 /// CSV text as a table, or nothing: a text is only CSV when a comma, semicolon or tab gives every row the same number of
 /// cells, two or more, over two rows or more. Prose stays prose, and a comma that splits an amount is told, not guessed.
+/// So is an uneven table with semicolons or tabs: read with commas it would only cut its amounts in two.
 public enum CSVReader {
     public struct Read: Equatable, Sendable {
         public var table: DocumentTable
@@ -27,6 +28,8 @@ public enum CSVReader {
             guard let rows = rows(text, separator: mark), let first = rows.first?.count, rows.filter({ !$0.isEmpty }).count >= 2 else { continue }
             if let other = rows.firstIndex(where: { !$0.isEmpty && $0.count != first }) {
                 uneven = uneven ?? Uneven(row: other + 1, cells: rows[other].count, first: first)
+                // In a heading alone it may be a part of the words.
+                if mark != ",", rows.dropFirst().contains(where: { $0.count > 1 }) { break }
                 continue
             }
             return Read(table: DocumentTable(header: rows[0], rows: Array(rows.dropFirst())), separator: String(mark))

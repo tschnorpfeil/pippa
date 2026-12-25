@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 const here = fileURLToPath(new URL(".", import.meta.url));
 await mkdir(join(here, "../../.build"), { recursive: true });
 const root = await mkdtemp(join(here, "../../.build/pippa-tools-test-"));
-const { exists, folderLabel, MAX_LIST_LINES, moveOne, movesText, planList, planMoves, readList, runMoves } = await import("./files.ts");
+const { exists, folderLabel, MAX_LIST_LINES, moveOne, movesText, noteMoves, planList, planMoves, putBackMoves, readList, runMoves, trashOne } = await import("./files.ts");
 const { execFileSync } = await import("node:child_process");
 const free = () => {};
 const { capResult, resultLimit, shortenParameters } = await import("./budget.ts");
@@ -369,9 +369,9 @@ test("move_files list: what cannot go back is told with its place, stays undoabl
 	const dir = await mkdtemp(join(root, "stuck-"));
 	for (const f of ["a.txt", "b.txt", "c.txt"]) await writeFile(join(dir, f), f);
 	const plan = await planList("a.txt\tNeu/a.txt\nb.txt\tAuch/b.txt\nc.txt\tNeu/c.txt", dir, dir);
-	// While the last line moves, another app writes a new a.txt and a file where c.txt should go.
+	// While the second line moves, another app writes a new a.txt and a file where c.txt should go.
 	const guard = (path) => {
-		if (path !== join(dir, "c.txt") || existsSync(join(dir, "a.txt"))) return;
+		if (path !== join(dir, "Auch/b.txt") || existsSync(join(dir, "a.txt"))) return;
 		writeFileSync(join(dir, "a.txt"), "theirs");
 		writeFileSync(join(dir, "Neu/c.txt"), "theirs too");
 	};
@@ -396,6 +396,61 @@ test("move_files list: of many that cannot go back, every one is named with its 
 	assert.deepEqual([done.moved.length, (await readdir(join(dir, "Neu"))).length], [30, 30]);
 	for (const f of names) assert.ok(text.includes(join(dir, "Neu", f)), f);
 	assert.match(text, /0 of the 30 moves before it were taken back/);
+});
+
+test("move_files: Stop is a failed line, so a list goes back; groups say what moved until then", async () => {
+	const dir = await mkdtemp(join(root, "stop-")), names = Array.from({ length: 5 }, (_, i) => `f${i}.txt`);
+	for (const f of names) await writeFile(join(dir, f), f);
+	const text = names.map((f) => `${f}\tNeu/${f}`).join("\n");
+	/** Stops while the third file is on its way: it still goes. */
+	const stopping = () => { const stop = new AbortController(); return [(path) => { if (path === join(dir, "f2.txt")) stop.abort(); }, "all", stop.signal]; };
+	const list = await runMoves((await planList(text, dir, dir)).items, ...stopping());
+	assert.deepEqual([list.moved, list.created], [[], []]);
+	assert.match(movesText(list, dir), /^Not moved: line 4 \(f3\.txt\): stopped; the list stopped there and the 3 moves before it were taken back\.$/);
+	assert.deepEqual((await readdir(dir)).sort(), names);
+	// Before the first one: nothing at all.
+	assert.deepEqual((await runMoves((await planList(text, dir, dir)).items, free, "all", AbortSignal.abort())).moved, []);
+	const [guard, , signal] = stopping();
+	const groups = await runMoves((await planMoves(dir, [{ into: "Neu", files: names }], dir)).items, guard, "each", signal);
+	assert.deepEqual([groups.moved.length, groups.created], [3, [join(dir, "Neu")]]);
+	assert.match(movesText(groups, dir), /^3 moved in .*Not moved: f3\.txt: stopped; f4\.txt: stopped\.$/);
+	await assert.rejects(moveOne("f3.txt", "Neu/", dir, free, false, AbortSignal.abort()), /stopped/);
+	await assert.rejects(trashOne("f3.txt", dir, free, AbortSignal.abort()), /[Ss]topped/);
+	assert.ok(await exists(join(dir, "f3.txt")));
+});
+
+test("moves nobody heard of go back at the next start, only what is still as it was left", async () => {
+	const dir = await mkdtemp(join(root, "note-")), notes = await mkdtemp(join(root, "notes-"));
+	const names = ["a.txt", "b.txt", "c.txt", "d.txt", "E.txt", "g.txt"];
+	for (const f of names) await writeFile(join(dir, f), f);
+	const { rename } = await import("node:fs/promises"), { spawnSync } = await import("node:child_process");
+	const plan = await planList("a.txt\tNeu/Tief/a.txt\nb.txt\tNeu/b.txt\nc.txt\tNeu/c.txt\nd.txt\tAuch/d.txt\nE.txt\te.txt\ng.txt\tG.txt", dir, dir);
+	const note = await noteMoves(notes, plan.items);
+	// As a Pi that ended before the last line leaves it.
+	await runMoves(plan.items.slice(0, 5), free, "all");
+	await putBackMoves(notes, free);
+	assert.ok(await exists(join(dir, "Neu/b.txt")) && await exists(note), "the process that wrote it still runs");
+	const over = spawnSync(process.execPath, ["-e", ""]).pid;
+	await rename(note, note.replace(`-${process.pid}-`, `-${over}-`));
+	await writeFile(join(notes, `.moves-${over}-half.json`), '{"moves":[{"from":"/a');
+	await writeFile(join(notes, "2026-05-01 10.00.00 Brief.txt"), "a kept copy");
+	// The person took one away and wrote another in the place of the next.
+	await rename(join(dir, "Neu/b.txt"), join(dir, "mine.txt"));
+	await writeFile(join(dir, "Neu/b.txt"), "theirs");
+	await writeFile(join(dir, "c.txt"), "new");
+	await putBackMoves(notes, free);
+	assert.deepEqual((await readdir(dir, { recursive: true })).sort(), ["E.txt", "Neu", "Neu/b.txt", "Neu/c.txt", "a.txt", "c.txt", "d.txt", "g.txt", "mine.txt"]);
+	assert.deepEqual([await readFile(join(dir, "c.txt"), "utf8"), await readFile(join(dir, "Neu/c.txt"), "utf8")], ["new", "c.txt"]);
+	assert.deepEqual(await readdir(notes), ["2026-05-01 10.00.00 Brief.txt"], "once only, and nothing else there is touched");
+});
+
+test("move_files list: folder does not matter when every name is a whole path", async () => {
+	const dir = await mkdtemp(join(root, "whole-")), gone = join(dir, "Doppelte");
+	for (const f of ["a.jpg", "b.jpg"]) await writeFile(join(dir, f), f);
+	const lines = ["a.jpg", "b.jpg"].map((f) => `${join(dir, f)}\t${join(gone, f)}`).join("\n");
+	await runMoves((await planList(lines, gone, dir)).items, free, "all");
+	assert.deepEqual((await readdir(gone)).sort(), ["a.jpg", "b.jpg"]);
+	await assert.rejects(planList(`${join(gone, "a.jpg")}\tc.jpg`, join(dir, "fehlt"), dir), /There is no folder at/, "here it could mean something");
 });
 
 test("move_files list: a line that names the same twice is no move, for a folder too", async () => {
@@ -426,15 +481,24 @@ test("move_files: nothing vanishes in a folder Finder shows as a file, by its en
 	assert.deepEqual(groups.items.map(({ error }) => Boolean(error)), [true, true, true, false, false, false]);
 	assert.match(groups.items[1].error, shown("Markiert"));
 	assert.deepEqual((await readdir(dir, { recursive: true })).sort(), before);
-	// Out of one, inside one, and the package itself: as before.
-	await runMoves((await planList("Brief.pages/Data/bild.jpg\tBrief.pages/Data/foto.jpg\nneu.pages\tFotos 2026.12/", dir, dir)).items, free, "all");
-	await moveOne("Brief.pages/Data/foto.jpg", join(dir, "foto.jpg"), dir, free);
+	// Nor is anything taken out of one, renamed in it or thrown away from it, also through a link.
+	const part = "Brief.pages/Data/bild.jpg", kept = /it is a part of 'Brief\.pages', which Finder shows as one file; what is inside stays as it is/;
+	for (const to of ["Ordner/", "./bild.jpg", "Brief.pages/Data/foto.jpg"]) {
+		await assert.rejects(planList(`b.jpg\tOrdner/b.jpg\n${part}\t${to}`, dir, dir).then(() => assert.fail(`list took ${to}`)), kept, to);
+		await assert.rejects(moveOne(part, join(dir, to), dir, free).then(() => assert.fail(`from/to took ${to}`)), kept, to);
+	}
+	assert.match((await planMoves(dir, [{ into: "Ordner", files: ["Link/Data/bild.jpg"] }], dir)).items[0].error, kept);
+	process.env.PIPPA_TRASH_DIR = join(dir, "Papierkorb");
+	try { await assert.rejects(trashOne(part, dir, free).then(() => assert.fail("the Trash took it")), kept); } finally { delete process.env.PIPPA_TRASH_DIR; }
+	assert.deepEqual((await readdir(dir, { recursive: true })).sort(), before);
+	// The package itself moves, and a folder with a dot in its name is a folder.
+	await runMoves((await planList("neu.pages\tFotos 2026.12/", dir, dir)).items, free, "all");
 	await moveOne("Brief.pages", "Ordner", dir, free);
-	assert.ok(await exists(join(dir, "Ordner/Brief.pages/Data")) && await exists(join(dir, "foto.jpg")) && await exists(join(dir, "Fotos 2026.12/neu.pages")));
+	assert.ok(await exists(join(dir, "Ordner", part)) && await exists(join(dir, "Fotos 2026.12/neu.pages")));
 });
 
 test("move_files to \"trash\": into the Trash (never deleted), with the place for undo; only that exact word", async () => {
-	const { isTrash, trashOne } = await import("./files.ts");
+	const { isTrash } = await import("./files.ts");
 	const { existsSync, mkdirSync, writeFileSync } = await import("node:fs");
 	const dir = await mkdtemp(join(root, "trash-"));
 	writeFileSync(join(dir, "alt.pdf"), "x");

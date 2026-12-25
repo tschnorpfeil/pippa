@@ -1,7 +1,8 @@
 /** File helpers for Pippa's narrow file tools (pippa-tools.ts). */
 import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { access, copyFile, lstat, mkdir, readdir, readFile, realpath, rename, rmdir, stat, unlink } from "node:fs/promises";
+import { access, copyFile, lstat, mkdir, readdir, readFile, realpath, rename, rmdir, stat, unlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, resolve } from "node:path";
 import { fold } from "./protected.ts";
@@ -155,9 +156,12 @@ async function realFolder(dir: string): Promise<string> {
 	return realpath(dir).catch(async () => (dirname(dir) === dir ? dir : join(await realFolder(dirname(dir)), basename(dir))));
 }
 
-/** The same text for two paths of one entry. APFS also takes ß and ss, or ﬁ and fi, for the same letters, but not ı and i. */
-async function entryKey(path: string): Promise<string> {
-	return fold(fold(join(await realFolder(dirname(path)), basename(path))).replace(/[^ı]+/g, (part) => part.toUpperCase()));
+/** The same text for two paths of one entry. APFS also takes ß and ss, or ﬁ and fi, for the same letters, but not ı and i.
+ * `folders`: the real ones found so far. */
+async function entryKey(path: string, folders: Map<string, string>): Promise<string> {
+	const dir = dirname(path), folder = folders.get(dir) ?? await realFolder(dir);
+	folders.set(dir, folder);
+	return fold(fold(join(folder, basename(path))).replace(/[^ı]+/g, (part) => part.toUpperCase()));
 }
 
 /** For osascript: whether Finder shows each folder as one file; for one that is not there yet its ending decides. */
@@ -181,21 +185,28 @@ async function packages(folders: string[]): Promise<Set<string>> {
 	return found;
 }
 
-/** Refuses what would vanish inside a package: the person sees one file there, not a folder. Moves within one are fine.
- * Asked once for all items, and only about folders they do not lie in already. */
+/** Refuses what would vanish inside a package, and what is a part of one (a photo library's pictures, a picture in an
+ * .rtfd): the person sees one file there, not a folder. Asked once for all items. */
 async function refusePackages(items: PlannedMove[]): Promise<void> {
-	const ways = new Map<PlannedMove, string[]>(), ask = new Set<string>();
-	for (const item of items) {
-		if (item.error) continue;
-		const from = `${await realFolder(dirname(item.from))}/`, way: string[] = [];
-		for (let at = await realFolder(dirname(item.to)); at !== dirname(at) && !from.startsWith(`${at}/`); at = dirname(at)) way.unshift(at);
-		ways.set(item, way);
-		for (const folder of way) if (extname(folder) || (await exists(folder))) ask.add(folder);
-	}
+	const home = `${await realFolder(homedir())}/`, ways = new Map<string, string[]>(), ask = new Set<string>();
+	/** The folders above an entry, the topmost first; the person's home and what is above it are none. */
+	const way = async (path: string): Promise<string[]> => {
+		const dir = dirname(path), known = ways.get(dir);
+		if (known) return known;
+		const above: string[] = [];
+		for (let at = await realFolder(dir); !home.startsWith(at === "/" ? at : `${at}/`); at = dirname(at)) above.unshift(at);
+		for (const folder of above) if (extname(folder) || (await exists(folder))) ask.add(folder);
+		ways.set(dir, above);
+		return above;
+	};
+	const open = items.filter((item) => !item.error);
+	for (const { from, to } of open) { await way(from); await way(to); }
 	const shown = await packages([...ask]);
-	for (const [item, way] of ways) {
-		const hit = way.find((folder) => shown.has(folder));
-		if (hit) item.error = `Finder shows '${basename(hit)}' as one file, so nothing goes inside; choose another name or folder`;
+	const hit = async (path: string) => { const found = (await way(path)).find((folder) => shown.has(folder)); return found && basename(found); };
+	for (const item of open) {
+		const out = await hit(item.from), into = await hit(item.to);
+		if (out) item.error = `it is a part of '${out}', which Finder shows as one file; what is inside stays as it is`;
+		else if (into) item.error = `Finder shows '${into}' as one file, so nothing goes inside; choose another name or folder`;
 	}
 }
 
@@ -247,7 +258,7 @@ export async function planMoves(rawFolder: unknown, rawGroups: unknown, cwd: str
 	const target = await besideTarget(rawFolder, groups, cwd);
 	if (target) groups = groups.map(([, files]) => [target, files]);
 	const folder = target ? dirname(target) : resolvePath(rawFolder || base(resolvePath(groups.flatMap(([, names]) => names)[0], cwd), cwd), cwd);
-	const items: PlannedMove[] = [], targets = new Set<string>();
+	const items: PlannedMove[] = [], targets = new Set<string>(), folders = new Map<string, string>();
 	for (const [rawTarget, rawNames] of groups) {
 		const intoText = String(rawTarget ?? "").trim();
 		const into = resolvePath(intoText, folder);
@@ -264,7 +275,7 @@ export async function planMoves(rawFolder: unknown, rawGroups: unknown, cwd: str
 				for (const other of inside ? [cwd] : [cwd, dirname(into)]) if (resolvePath(name, other) !== from && (await exists(resolvePath(name, other)))) item.error = `there are two files of this name, in ${folder} and ${other}; give the whole path`;
 			}
 			if (item.error) continue;
-			const key = await entryKey(item.to);
+			const key = await entryKey(item.to, folders);
 			if (targets.has(key)) item.error = `'${basename(item.to)}' already exists there`;
 			else item.error = await obstacle(item, guard, false);
 			if (!item.error) targets.add(key);
@@ -299,12 +310,14 @@ export const MAX_LIST_LINES = 1000;
  * possible as things are now, then their order does not matter.
  */
 export async function planList(text: string, rawFolder: unknown, cwd: string, guard: Guard = () => {}): Promise<{ folder: string; items: PlannedMove[] }> {
+	// Models name the target as folder too; where every name is a whole path, it means nothing.
+	if (text.split(/\r?\n/).every((line) => !line.trim() || line.split("\t").every((name) => /^(\/|~\/)/.test(name)))) rawFolder = undefined;
 	const folder = resolvePath(rawFolder || ".", cwd);
 	if (!(await isFolder(folder))) throw new Error(`There is no folder at ${folder}. Nothing was changed.`);
 	const lines = text.replace(/^\uFEFF/, "").split(/\r?\n/).map((line, index) => ({ line, number: index + 1 })).filter(({ line }) => line.trim());
 	if (!lines.length) throw new Error("The list is empty: write one from<TAB>to per line. Nothing was changed.");
 	if (lines.length > MAX_LIST_LINES) throw new Error(`The list has ${lines.length} lines; one call takes ${MAX_LIST_LINES}. Split it into several files. Nothing was changed.`);
-	const items: PlannedMove[] = [], keys: { from: string; to: string }[] = [], sources = new Map<string, number>(), targets = new Map<string, number>();
+	const items: PlannedMove[] = [], keys: { from: string; to: string }[] = [], sources = new Map<string, number>(), targets = new Map<string, number>(), folders = new Map<string, string>();
 	for (const [index, { line, number }] of lines.entries()) {
 		const [name, to, ...more] = line.split("\t");
 		const item: PlannedMove = { name: `line ${number} (${name.slice(0, 120)})`, from: place(name, folder), to: "" };
@@ -323,7 +336,7 @@ export async function planList(text: string, rawFolder: unknown, cwd: string, gu
 		} catch (error) { item.error = (error as Error).message; }
 		// A script also writes lines for files that have their name already: no moves, unless there is no such file.
 		if (item.error || item.from === item.to) continue;
-		const key = keys[index] = { from: await entryKey(item.from), to: await entryKey(item.to) };
+		const key = keys[index] = { from: await entryKey(item.from, folders), to: await entryKey(item.to, folders) };
 		const twice = sources.get(key.from) ?? targets.get(key.to);
 		if (twice !== undefined) item.error = `the same ${sources.has(key.from) ? "file" : "target"} as line ${lines[twice].number}`;
 		else { sources.set(key.from, index); targets.set(key.to, index); }
@@ -362,21 +375,24 @@ export interface MovesDone {
 
 /** Carries out a plan. Everything is checked again right before each move: never overwrite, even if something appeared since.
  * `one` may also go to another disk. With `each` what fails stays and the rest moves; with `all`, for a list, the first
- * failure stops it and takes back what moved. */
-export async function runMoves(items: PlannedMove[], guard: Guard, mode: "one" | "each" | "all" = "each"): Promise<MovesDone> {
+ * failure stops it and takes back what moved. After Stop (`signal`) every line that is left fails. */
+export async function runMoves(items: PlannedMove[], guard: Guard, mode: "one" | "each" | "all" = "each", signal?: AbortSignal): Promise<MovesDone> {
 	const done: MovesDone = { moved: [], failed: [], created: [] };
 	for (const { name, from, to, error } of items) {
 		if (error) { done.failed.push({ name, error }); continue; }
 		try {
-			guard(from);
-			guard(to);
-			for (const dir of await missingFolders(dirname(to))) {
+			if (signal?.aborted) throw new Error("stopped");
+			const missing = await missingFolders(dirname(to));
+			if (missing.length) { guard(from); guard(to); }
+			for (const dir of missing) {
 				await mkdir(dir);
 				done.created.push(dir);
 			}
-			if ((await exists(to)) && !(await sameEntry(from, to))) throw new Error(`'${basename(to)}' already exists there`);
+			const taken = (await exists(to)) && !(await sameEntry(from, to));
+			// Right before the move: a link may have taken the place of a folder.
 			guard(from);
 			guard(to);
+			if (taken) throw new Error(`'${basename(to)}' already exists there`);
 			await rename(from, to).catch((problem) => { if (mode !== "one" || problem?.code !== "EXDEV") throw problem; return copyAcross(from, to, guard); });
 			done.moved.push({ from, to });
 		} catch (problem) {
@@ -385,13 +401,48 @@ export async function runMoves(items: PlannedMove[], guard: Guard, mode: "one" |
 		}
 	}
 	// A folder made for something that then did not move goes again; `rmdir` leaves one with anything in it.
-	if (done.failed.length) for (const dir of [...done.created].reverse()) {
-		await rmdir(dir).then(() => { done.created = done.created.filter((made) => made !== dir); }, () => {});
-	}
+	if (done.failed.length) await removeEmpty(done);
 	return done;
 }
 
-/** After the failed line of a list: every move before it goes back, the last one first, and never over anything. One that
+async function removeEmpty(done: MovesDone): Promise<void> {
+	for (const dir of [...done.created].reverse()) await rmdir(dir).then(() => { done.created = done.created.filter((made) => made !== dir); }, () => {});
+}
+
+async function entryID(path: string): Promise<string | undefined> {
+	return lstat(path).then((info) => `${info.dev}:${info.ino}`, () => undefined);
+}
+
+/** Writes down in `dir` what is about to move. Undo learns of moves only when all are done: should Pi end before that,
+ * `putBackMoves` finds the note at the next start. Whoever hands the moves on removes it. */
+export async function noteMoves(dir: string, items: PlannedMove[]): Promise<string> {
+	const moves: { from: string; to: string; id?: string }[] = [], created = new Set<string>();
+	for (const { from, to, error } of items) if (!error) moves.push({ from, to, id: await entryID(from) });
+	for (const folder of new Set(moves.map(({ to }) => dirname(to)))) for (const missing of await missingFolders(folder)) created.add(missing);
+	const note = join(dir, `.moves-${process.pid}-${randomUUID()}.json`);
+	await mkdir(dir, { recursive: true });
+	await writeFile(note, JSON.stringify({ moves, created: [...created].sort() }));
+	return note;
+}
+
+/** Puts back the moves of a Pi that ended in the middle of them: each only while the same file is still where it went and
+ * its old place is free. */
+export async function putBackMoves(dir: string, guard: Guard): Promise<void> {
+	for (const name of await readdir(dir).catch(() => [] as string[])) {
+		const pid = Number(/^\.moves-(\d+)-/.exec(name)?.[1]);
+		if (!pid) continue;
+		try { process.kill(pid, 0); continue; } catch (error: any) { if (error.code !== "ESRCH") continue; }
+		try {
+			const { moves, created } = JSON.parse(await readFile(join(dir, name), "utf8")), done: MovesDone = { moved: [], failed: [], created };
+			for (const { from, to, id } of moves) if (id && (await entryID(to)) === id) done.moved.push({ from, to });
+			await takeBack(done, guard);
+			await removeEmpty(done);
+		} catch { /* Ended while it was written: nothing had moved. */ }
+		await unlink(join(dir, name)).catch(() => {});
+	}
+}
+
+/** After the failed line of a list, or an end in the middle: every move before it goes back, the last one first, and never over anything. One that
  * cannot stays in `moved`, so Undo knows it, and is told with the place it is at. */
 async function takeBack(done: MovesDone, guard: Guard): Promise<void> {
 	const before = done.moved.length, stuck: { from: string; to: string; error: string }[] = [];
@@ -406,7 +457,7 @@ async function takeBack(done: MovesDone, guard: Guard): Promise<void> {
 	done.moved = stuck.map(({ from, to }) => ({ from, to }));
 	const back = before - stuck.length, was = back === 1 ? "was" : "were";
 	const which = !stuck.length ? (before === 1 ? "the move" : `the ${before} moves`) : `${back} of the ${before} moves`;
-	if (before) done.failed[0].error += `; the list stopped there and ${which} before it ${was} taken back`;
+	if (before && done.failed.length) done.failed[0].error += `; the list stopped there and ${which} before it ${was} taken back`;
 	for (const { from, to, error } of stuck.slice(0, 10)) done.failed.push({ name: from, error: `could not go back and is now ${to}: ${error}` });
 	// Every one is named, however many: this is where the person's files are.
 	if (stuck.length > 10) done.failed.push({ name: stuck.slice(10).map(({ to }) => to).join(", "), error: "there now, could not go back either" });
@@ -447,7 +498,7 @@ export function movesText({ moved, failed, created }: MovesDone, folder: string)
 
 /** One file or folder renamed or moved (`move_files` with `from`, `to`); validates both, never overwrites. `deep`: all
  * missing folders are made, as `write` would have done for a text it could not save (written.ts). */
-export async function moveOne(rawFrom: string, rawTo: string, cwd: string, guard: Guard, deep = false) {
+export async function moveOne(rawFrom: string, rawTo: string, cwd: string, guard: Guard, deep = false, signal?: AbortSignal) {
 	const from = resolvePath(rawFrom, cwd);
 	if (!(await exists(from))) throw new Error(`Not found: ${from}`);
 	const item: PlannedMove = { name: from, from, to: from };
@@ -457,7 +508,7 @@ export async function moveOne(rawFrom: string, rawTo: string, cwd: string, guard
 		await refusePackages([item]);
 	} catch (error) { item.error = (error as Error).message; }
 	if (item.error) throw new Error(`Not moved to ${item.to === from ? rawTo : item.to}: ${item.error}. Nothing was changed.`);
-	const { failed, created } = await runMoves([item], guard, "one");
+	const { failed, created } = await runMoves([item], guard, "one", signal);
 	if (failed.length) throw new Error(`Not moved to ${item.to}: ${failed[0].error}`);
 	return { content: [{ type: "text", text: `Moved to ${item.to}.${created.length ? ` ${basename(created[0])} is a new folder.` : ""}` }], details: { from, to: item.to, created } };
 }
@@ -500,9 +551,14 @@ export async function moveToTrash(path: string, check?: Guard): Promise<string |
 
 /** `move_files` with `to: "trash"`: one file or folder to the Trash, never deleted for good. `details.to` is its place
  * in the Trash (for undo), when the system names it. */
-export async function trashOne(rawFrom: string, cwd: string, check: (path: string) => void) {
+export async function trashOne(rawFrom: string, cwd: string, check: (path: string) => void, signal?: AbortSignal) {
 	const from = resolvePath(rawFrom, cwd);
 	if (!(await exists(from))) throw new Error(`Not found: ${from}`);
+	check(from);
+	const item: PlannedMove = { name: from, from, to: from };
+	await refusePackages([item]);
+	if (signal?.aborted) item.error = "stopped";
+	if (item.error) throw new Error(`Not moved to the Trash: ${item.error}. Nothing was changed.`);
 	const to = await moveToTrash(from, check);
 	return { content: [{ type: "text", text: `Moved ${from} to the Trash.` }], details: { from, trash: true, ...(to ? { to } : {}) } };
 }
