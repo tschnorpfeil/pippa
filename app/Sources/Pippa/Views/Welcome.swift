@@ -96,6 +96,12 @@ struct Welcome: View {
                     .padding(.horizontal, Layout.gutter)
                     .transition(.opacity)
             }
+            if setup.offersUpgrade {
+                SetupCard(setup: setup, showsOnlineOption: false, showsPDFHint: false, postpone: setup.postponeUpgrade)
+                    .frame(maxWidth: Layout.cardMax)
+                    .padding(.horizontal, Layout.gutter)
+                    .transition(.opacity)
+            }
             if setup.canAnswer && !setup.needsAttention {
                 // Keep the field in place while typing. A shortcut must never replace a draft or send its files.
                 let idle = chat.composer.isEmpty && !chat.isAnswering && chat.review == nil
@@ -111,6 +117,7 @@ struct Welcome: View {
             }
         }
         .animation(Theme.arrive, value: setup.needsAttention)
+        .animation(Theme.arrive, value: setup.offersUpgrade)
         .animation(Theme.arrive, value: hidesComposer)
         .animation(Theme.arrive, value: chat.attachments.isEmpty)
         .animation(Theme.arrive, value: showsDay)

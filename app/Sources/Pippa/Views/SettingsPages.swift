@@ -488,6 +488,9 @@ struct AISettings: View {
                 accountOptionsDisclosure
             }
         }
+        if setup.upgrade != nil && !usesOnlineAI {
+            SetupCard(setup: setup, showsOnlineOption: false, showsPDFHint: false)
+        }
     }
 
     @ViewBuilder private var localAIRow: some View {

@@ -11,7 +11,13 @@ final class SetupModel: ObservableObject {
     @Published var showsOnlineSetup = false
     static let shared = SetupModel()
 
-    @Published private(set) var state: PiSetupState = .preparing(adoptingFrom: nil)
+    @Published private var status = PiSetupStatus()
+    var state: PiSetupState { status.state }
+    /// An update brought a stronger AI for this Mac: the offer, its download, or what went wrong. The earlier one keeps
+    /// answering, so `state` stays `.ready`. `nil`: nothing to offer.
+    var upgrade: PiSetupState? { status.upgrade }
+    /// The person put the stronger AI off: the start page stays free of it, Settings keeps the offer.
+    @Published private(set) var isUpgradePostponed = false
     /// True while the initial local-setup check is running on a Mac that isn't already ready, so Welcome doesn't
     /// briefly flash an inactive composer before `.askDownload` settles.
     @Published private(set) var isCheckingInitialState = false
@@ -37,7 +43,7 @@ final class SetupModel: ObservableObject {
     /// True once the person consented to download (loaded from saved consent or clicked "Set Up on This Mac").
     private var hadDownloadConsent = false
 
-    var isReady: Bool { if case .ready = state { true } else { false } }
+    var isReady: Bool { status.isReady }
     /// An online AI is switched on in Settings: Pippa can answer without the download.
     /// Reads the settings in memory (`SettingsModel`), never from disk: SwiftUI asks this on every redraw.
     var usesOnlineAI: Bool {
@@ -47,6 +53,10 @@ final class SetupModel: ObservableObject {
     var canAnswer: Bool { isReady || usesOnlineAI }
     /// The setup card shows: a question, a download or a problem, and no online AI in use already.
     var needsAttention: Bool { FirstRunSetup.needsAttention(state, usesOnlineAI: usesOnlineAI) }
+    /// What the setup card draws: the stronger AI while there is one to load, otherwise the setup itself.
+    var shown: PiSetupState { status.shown }
+    /// The start page offers the stronger AI below the composer.
+    var offersUpgrade: Bool { upgrade != nil && !isUpgradePostponed && !usesOnlineAI }
     /// Online leads on the card only when this Mac can't run the AI itself.
     var lead: FirstRunSetup.Lead { FirstRunSetup.lead(state) }
 
@@ -54,12 +64,13 @@ final class SetupModel: ObservableObject {
     private(set) var detailsOpenForSnapshot = false
 
     /// Snapshots only.
-    func showForSnapshot(_ state: PiSetupState, detailsOpen: Bool = false) {
+    func showForSnapshot(_ state: PiSetupState, upgrade: PiSetupState? = nil, detailsOpen: Bool = false) {
         isSnapshot = true
         stopPathMonitor()
         readyFlashTask?.cancel()
         readyFlashTask = nil
-        self.state = state
+        status = PiSetupStatus(state: state, upgrade: upgrade)
+        isUpgradePostponed = false
         detailsOpenForSnapshot = detailsOpen
         isCheckingInitialState = false
         isWaitingForNetwork = false
@@ -70,7 +81,7 @@ final class SetupModel: ObservableObject {
     private init() {
         let env = ProcessInfo.processInfo.environment
         guard let payload = PiPayload.locate(environment: env) else {
-            state = .failed(PiSetupProblem(.payloadMissing(env["PIPPA_PI_PAYLOAD"] ?? "Contents/Resources/pi-payload")))
+            status = PiSetupStatus(state: .failed(PiSetupProblem(.payloadMissing(env["PIPPA_PI_PAYLOAD"] ?? "Contents/Resources/pi-payload"))))
             return
         }
         let roots = PiInstallRoots.forApp(payload: payload, environment: env)
@@ -79,7 +90,7 @@ final class SetupModel: ObservableObject {
         switch ModelSelector.choose(physicalMemory: ProcessInfo.processInfo.physicalMemory) {
         case .success(let fits): choice = fits
         case .failure(let error):
-            state = .failed(PiSetupProblem(message: error.localizedDescription, details: "No local model fits this Mac", canRetry: false))
+            status = PiSetupStatus(state: .failed(PiSetupProblem(message: error.localizedDescription, details: "No local model fits this Mac", canRetry: false)))
             return
         }
         self.roots = roots
@@ -90,11 +101,13 @@ final class SetupModel: ObservableObject {
             resumeConsent = true
             hadDownloadConsent = true
         }
-        let alreadyReady = localFlow.installer.state.steps[PiInstallStep.ready.rawValue]?.status == "done"
+        isUpgradePostponed = saved.postponedModel == choice.model.key
+        let wasReady = localFlow.installer.state.steps[PiInstallStep.ready.rawValue]?.status == "done"
             && localFlow.runtime?.isInstalled == true
-            && localFlow.installer.modelDirectory(choice.model).map { ModelDownloader(directory: $0).isInstalled(choice.model) } == true
-        isCheckingInitialState = !usesOnlineAI && !alreadyReady
-        startObservers(monitorNetwork: !alreadyReady && !usesOnlineAI)
+        let isInstalled = localFlow.installer.modelDirectory(choice.model).map { ModelDownloader(directory: $0).isInstalled(choice.model) } == true
+        // After an update that brought a stronger AI the earlier one answers: no "Getting Pippa ready…" page either.
+        isCheckingInitialState = !usesOnlineAI && !(wasReady && (isInstalled || localFlow.installedEarlierModel != nil))
+        startObservers(monitorNetwork: !(wasReady && isInstalled) && !usesOnlineAI)
     }
 
     deinit {
@@ -151,10 +164,10 @@ final class SetupModel: ObservableObject {
         let attempt = UUID()
         attemptID = attempt
         isWaitingForNetwork = false
-        state = .preparing(adoptingFrom: nil)
+        status.show(.preparing(adoptingFrom: nil))
         task = Task { [weak self] in
             let source = await Task.detached(priority: .userInitiated) { flow.adoptionSource() }.value
-            if let source, self?.attemptID == attempt { self?.state = .preparing(adoptingFrom: source) }
+            if let source, self?.attemptID == attempt { self?.status.show(.preparing(adoptingFrom: source)) }
             let result = await Task.detached(priority: .userInitiated) { flow.prepare() }.value
             self?.finish(result, attempt: attempt)
         }
@@ -170,16 +183,27 @@ final class SetupModel: ObservableObject {
         begin()
     }
 
+    /// "Not Now" on the start page.
+    func postponeUpgrade() {
+        isUpgradePostponed = true
+        guard !isSnapshot, let flow, let roots else { return }
+        try? PippaSettings.savePostponedModel(flow.model.key, to: roots.support)
+    }
+
     /// "Load": the one consent, kept so an interrupted download continues at the next start.
     func load() {
         guard let flow, task == nil else { return }
         hadDownloadConsent = true
-        if let roots { try? PippaSettings.saveDownloadConsent(flow.model.key, to: roots.support) }
+        isUpgradePostponed = false
+        if let roots {
+            try? PippaSettings.saveDownloadConsent(flow.model.key, to: roots.support)
+            try? PippaSettings.savePostponedModel(nil, to: roots.support)
+        }
         if !isSnapshot { isExpensiveNetwork = NetworkWatch.shared.expensive }
         let attempt = UUID()
         attemptID = attempt
         isWaitingForNetwork = false
-        state = .downloading(progress: 0, remaining: nil)
+        status.show(.downloading(progress: 0, remaining: nil))
         task = Task { [weak self] in
             if !NetworkWatch.shared.online {
                 self?.setWaitingForNetwork(true, attempt: attempt)
@@ -197,7 +221,7 @@ final class SetupModel: ObservableObject {
 
     /// "Pause": pauses the download (what came stays) and returns to the setup card.
     func stopDownload() {
-        guard case .downloading = state else { return }
+        guard case .downloading = shown else { return }
         let stopped = task
         stopped?.cancel()
         isWaitingForNetwork = false
@@ -208,7 +232,7 @@ final class SetupModel: ObservableObject {
         // attempt never inspects or writes the same file alongside it. A fresh attempt ID drops its late progress.
         let attempt = UUID()
         attemptID = attempt
-        state = .preparing(adoptingFrom: nil)
+        status.show(.preparing(adoptingFrom: nil))
         task = Task { [weak self] in
             await stopped?.value
             guard let self, self.attemptID == attempt else { return }
@@ -223,21 +247,23 @@ final class SetupModel: ObservableObject {
     }
 
     private func progress(_ value: Double, _ remaining: TimeInterval?, attempt: UUID) {
-        guard attempt == attemptID, case .downloading(let shown, _) = state else { return }
-        guard value >= 1 || (abs(value - shown) >= 0.002 && Date().timeIntervalSince(lastProgressAt) >= 0.5) else { return }
+        guard attempt == attemptID, case .downloading(let last, _) = shown else { return }
+        guard value >= 1 || (abs(value - last) >= 0.002 && Date().timeIntervalSince(lastProgressAt) >= 0.5) else { return }
         lastProgressAt = Date()
-        state = .downloading(progress: value, remaining: remaining)
+        status.show(.downloading(progress: value, remaining: remaining))
     }
 
     private func finish(_ result: PiSetupState, attempt: UUID) {
         // A stopped download ends late with its own result; the newer attempt owns the state by then.
         guard attempt == attemptID else { return }
         let wasDownloading: Bool
-        if case .downloading = state { wasDownloading = true } else { wasDownloading = false }
+        if case .downloading = shown { wasDownloading = true } else { wasDownloading = false }
         task = nil
         isCheckingInitialState = false
         isWaitingForNetwork = false
-        state = result
+        let wasReady = isReady
+        status.finish(result, earlierAnswers: flow?.earlierModel != nil)
+        if isReady, upgrade != nil, !wasReady { PiSession.shared.settingsChanged() }
         if case .askDownload = result, resumeConsent { resumeConsent = false; load() }
         if case .ready = result {
             hadDownloadConsent = false

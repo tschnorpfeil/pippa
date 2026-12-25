@@ -54,7 +54,7 @@ struct FileCardActions: View {
     var body: some View {
         let url = URL(fileURLWithPath: path)
         HStack(spacing: Space.m) {
-            if let note {
+            if let note = Self.note(undo, isNew: preview) {
                 Label(note, systemImage: undo == "removed" ? "arrow.uturn.backward" : "exclamationmark.triangle")
                     .font(Typo.footnote).foregroundStyle(undo == "removed" ? Theme.ink2 : Theme.need)
                     .fixedSize(horizontal: false, vertical: true)
@@ -78,9 +78,10 @@ struct FileCardActions: View {
         .onChange(of: undo) { workingState.wrappedValue = false }
     }
 
-    private var note: String? {
+    /// How Undo ended, on the card and said aloud by VoiceOver. `isNew`: Pippa made the file, so it goes to the Trash.
+    static func note(_ undo: String?, isNew: Bool) -> String? {
         switch undo {
-        case "removed": preview ? T("Moved to the Trash", table: "Files") : T("Change undone", table: "Files")
+        case "removed": isNew ? T("Moved to the Trash", table: "Files") : T("Change undone", table: "Files")
         case "changed": T("Not undone: it was changed since, so it stays.", table: "Files")
         case "partly": T("Last change undone. An earlier one stays, because you saved the file in between.", table: "Files")
         case "failed": T("Not undone: that didn’t work.", table: "Files")

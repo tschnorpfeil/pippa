@@ -714,6 +714,15 @@ extension ApprovalsChecks {
               "after Undo of a whole answer, the next question tells the model what was taken back")
         check(chat.conversations.first?.messages.first?.run == RunSummary(run: run, changes: 1, checked: 1, undone: 1, appSteps: 1),
               "Undo of a whole answer leaves its steps in other apps counted, and never as taken back")
+        // A file card's own Undo: nothing recorded for it, so it says that it did not work.
+        let file = SavedDocumentCard(run: UUID(), path: "/nowhere/Offer.docx", folder: "Downloads", bytes: 1)
+        var other = ChatMessage(role: .assistant, text: "Saved.")
+        other.cards = [.savedDocument(file)]
+        chat.showSample([Conversation(id: id, title: "Synthetic", updated: Date(), messages: [other])], current: id, answering: false)
+        said = []
+        chat.undoFile(card: file.path, run: file.run)
+        for _ in 0..<200 where said.isEmpty { try? await Task.sleep(for: .milliseconds(10)) }
+        check(said == [T("Not undone: that didn’t work.", table: "Files")], "how Undo on a file card ended is announced \(said)")
         chat.showSample(saved.0, current: saved.1, answering: false)
 
         let partly = RunSummary(run: run, changes: 3, checked: 3, undoable: 2, undone: 1)

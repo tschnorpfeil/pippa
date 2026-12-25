@@ -25,16 +25,18 @@ extension ChatModel {
             let outcome = await PippaMCPService.undoFile(path, run: run)
             undoing.remove(key)
             let summary = await PippaMCPService.runSummary(message.run?.run)
+            var spoken: String?
             update(message.id, in: id) { message in
                 for index in message.cards.indices where Self.shows(message.cards[index], path: path, run: run) {
                     switch message.cards[index] {
-                    case .fileChange(var card): card.undo = outcome ?? card.undo ?? "failed"; message.cards[index] = .fileChange(card)
-                    case .savedDocument(var card): card.undo = outcome ?? card.undo ?? "failed"; message.cards[index] = .savedDocument(card)
+                    case .fileChange(var card): card.undo = outcome ?? card.undo ?? "failed"; message.cards[index] = .fileChange(card); spoken = FileCardActions.note(card.undo, isNew: false)
+                    case .savedDocument(var card): card.undo = outcome ?? card.undo ?? "failed"; message.cards[index] = .savedDocument(card); spoken = FileCardActions.note(card.undo, isNew: true)
                     default: break
                     }
                 }
                 if let summary { message.run = summary }
             }
+            if let spoken { Spoken.say(spoken) }
             if outcome == "removed" { undoneNotes[id, default: []].append((path as NSString).lastPathComponent) }
             save(id)
         }

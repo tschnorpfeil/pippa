@@ -173,15 +173,17 @@ export function keepText(path: unknown, text: unknown, where: Protection, cwd = 
 
 /** A name for a text without one of its own, after what it most likely is. A letter, a list, a README with code in it and
  * a program in another language get none: a script begins with code or a comment, and Python has blocks after a colon. */
-function nameFor(text: string): string | undefined {
+function nameFor(written: string): string | undefined {
+	const text = written.replace(/\r\n?/g, "\n");
 	const first = text.trimStart().split("\n", 1)[0], has = (sign: RegExp) => sign.test(text);
 	if (/^(?:<\?xml[^>]*>\s*)?<svg\b/i.test(text.trimStart())) return "drawing.svg";
 	if (/^<[!a-z]/i.test(first)) {
 		const title = /<title>([^<]+)/i.exec(text)?.[1].replace(/&#?\w+;/g, " ").replace(/[^\p{L}\p{N}_-]+/gu, " ").trim().slice(0, 60).trim();
 		return title ? `${title}.html` : "page.html";
 	}
-	const run = /^#!.*?(python|node|sh\b)/.exec(first)?.[1];
-	if (run) return { sh: "script.sh", python: "script.py", node: "script.js" }[run];
+	// The program itself, not a folder on the way to it: "#!/opt/sh/bin/python3", "#!/usr/bin/env -S node --test".
+	const run = /^#!\s*(?:\S*\/env\s+(?:-\S+\s+)*)?(?:\S*\/)?(python|node|(?:ba|z|da|k)?sh)[\d.]*(?:\s|$)/.exec(first)?.[1];
+	if (run) return run === "python" ? "script.py" : run === "node" ? "script.js" : "script.sh";
 	if (text.includes("```")) return undefined;
 	if (/^(?:#|"""|import |from |def |class |\w+ = )/.test(first) && has(/^(?:import [\w.]+(?: as \w+)?$|from [\w.]+ import |def \w+\()/m)
 		&& has(/^\s*(?:def|class|if|for|while|with|try)\b.*:\s*(?:#.*)?$/m)) return "script.py";

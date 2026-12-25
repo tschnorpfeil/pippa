@@ -32,6 +32,12 @@ extension SnapshotArea {
             firstRun("first-run-choice", .askDownload(bytes: 5_400_000_000)),
             firstRun("first-run-downloading", .downloading(progress: 0.42, remaining: 380)),
             firstRun("first-run-unsupported", tooSmall),
+            // After an update that brought a stronger AI: the composer works, the offer stands below it.
+            .chat("setup-stronger") { setup.showForSnapshot(.ready(adoptedFrom: nil), upgrade: .askDownload(bytes: 31_300_000_000)) },
+            .chat("setup-stronger-loading") { setup.showForSnapshot(.ready(adoptedFrom: nil), upgrade: .downloading(progress: 0.42, remaining: 2400)) },
+            .chat("setup-stronger-space") {
+                setup.showForSnapshot(.ready(adoptedFrom: nil), upgrade: .failed(PiSetupProblem(.notEnoughSpace(bytes: 12_000_000_000))))
+            },
             sheet("online-setup-choose", picked: nil),
             sheet("online-setup-sign-in", picked: "anthropic"),
             sheet("online-setup-activate", picked: "openai"),

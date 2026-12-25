@@ -194,7 +194,8 @@ test("a program that could not be saved waits in the working folder: long ones o
 	// Without a path: named after its kind, and what is no program gets Pi's own error (real-pi-edit.test.mjs has the rest).
 	await rm(waiting, { recursive: true, force: true });
 	const kinds = { "drawing.svg": "<?xml version=\"1.0\"?>\n<svg></svg>", "script.py": "# Uhr\nimport os\nfor x in os.listdir():\n    print(x)", "script.js": "// Uhr\nconst uhr = 1;", "script.sh": "#!/bin/bash\necho 1" };
-	for (const [name, text] of Object.entries(kinds)) assert.throws(() => withPath({ content: `${text}\n${long}` }, where), (error) => error.message.endsWith(`/Downloads/${name}.`), name);
+	const other = [["script.py", "# Uhr\r\nimport os\r\nfor x in os.listdir():\r\n    print(x)"], ["script.py", "#!/opt/sh/bin/python3.12\nprint(1)"], ["script.js", "#!/usr/bin/env -S node --test\n1;"], ["script.sh", "#!/usr/bin/env zsh\necho 1"]];
+	for (const [name, text] of [...Object.entries(kinds), ...other]) assert.throws(() => withPath({ content: `${text}\n${long}` }, where), (error) => error.message.endsWith(`/Downloads/${name}.`), name);
 	const none = ["# Mein Projekt\n\n```js\nconst uhr = 1;\n```", "import Foundation\nlet uhr = 1\nfor x in 1...3 { print(x) }", "// Uhr\nimport SwiftUI\nlet uhr = 1", "Dear Ms Miller,\nimport duties from \"abroad\" are due.\nfunction rooms (two) are free."];
 	for (const text of none) assert.doesNotThrow(() => withPath({ content: `${text}\n${long}` }, where), text);
 	for (const args of [{ content: `Von mir an dich, import und export.\n${long}` }, { content: "<p>kurz</p>" }, { content: `<p>Kennwort: x</p>${long}` }, { content: `<p>{{vault:IBAN}}</p>${long}` }, { content: `<p>${long}`, path: "a.html" }, {}, undefined]) assert.equal(withPath(args, where), args);

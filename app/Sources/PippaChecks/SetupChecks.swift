@@ -838,6 +838,70 @@ func runSetupFlowChecks() async {
         return ok
     }
 
+    await checkAsync("Setup: after an update that brings a stronger AI, Pippa keeps answering with the earlier one: while asked, without room, during and after a failed download") {
+        let home = fakeHome("flow-earlier"); defer { discard(home) }
+        let payload = try fakePayload(in: home.appendingPathComponent("src"))
+        let r = roots(home, payload)
+        let runtime = installedRuntime(r), catalog = ModelCatalog.bundled()
+        // What Pippa 1.3.0 left on a Mac with 32 GB: her AI installed and listed, with the entry that version wrote.
+        let inkling = "inkling-2-mini-oQ3e"
+        _ = try installFakeBundledModel(support: r.support, key: inkling)
+        let before = PiSetupFlow(roots: r, model: catalog.model(inkling)!, contextWindow: 32768, searchRoots: [], runtime: runtime)
+        guard before.prepare() == .ready(adoptedFrom: nil), before.earlierModel == nil else { return false }
+        var old = catalog.model(inkling)!
+        old.maxTokens = 1024
+        var kept = before.options
+        kept.providerModels = [PiProviderModel(model: old, contextWindow: 32768)]
+        guard before.installer.perform(.provider, kept).isDone else { return false }
+        func answerLimit() -> Int? {
+            let root = (try? JSONSerialization.jsonObject(with: Data(contentsOf: r.modelsJSON))) as? [String: Any]
+            let provider = (root?["providers"] as? [String: Any])?[PiInstaller.providerKey] as? [String: Any]
+            return (provider?["models"] as? [[String: Any]])?.first?["maxTokens"] as? Int
+        }
+        let limitBefore = answerLimit()
+
+        let (model, data) = dummyModel()
+        func flow(_ free: Int64 = .max, fails: Bool = false) -> PiSetupFlow {
+            PiSetupFlow(roots: r, model: model, contextWindow: 32768, searchRoots: [], runtime: runtime,
+                        download: stubDownload(data, fail: fails ? URLError(.networkConnectionLost) : nil), freeSpace: { _ in free })
+        }
+        func usesInkling() -> Bool {
+            PiInstaller.providerModelIDs(modelsJSON: r.modelsJSON) == [inkling]
+                && (try? PiLocalServer.plan(roots: r, modelID: inkling, runtime: runtime)) != nil
+        }
+        var status = PiSetupStatus()
+        // Asked: she is ready, and the question is only an offer.
+        let next = flow(), question = next.prepare()
+        status.finish(question, earlierAnswers: next.earlierModel != nil)
+        let asked = status == PiSetupStatus(state: .ready(adoptedFrom: nil), upgrade: .askDownload(bytes: Int64(data.count))) && usesInkling()
+            && limitBefore == 1024 && answerLimit() == PiProviderModel(model: catalog.model(inkling)!, contextWindow: 32768).maxTokens
+        status.show(.downloading(progress: 0.4, remaining: 60))
+        let during = status.isReady && status.shown == .downloading(progress: 0.4, remaining: 60)
+        // No room for it, and a download that breaks off.
+        let crowded = flow(0), full = crowded.prepare()
+        status.finish(full, earlierAnswers: crowded.earlierModel != nil)
+        var refused = false
+        if case .failed(let problem)? = status.upgrade, case .notEnoughSpace? = problem.failure { refused = status.isReady && usesInkling() }
+        let broken = flow(fails: true)
+        _ = broken.prepare()
+        status.finish(await broken.download { _, _ in }, earlierAnswers: broken.earlierModel != nil)
+        var brokeOff = false
+        if case .failed? = status.upgrade { brokeOff = status.isReady && usesInkling() }
+        // There: the stronger one answers, nothing is offered any more.
+        status.finish(await next.download { _, _ in }, earlierAnswers: next.earlierModel != nil)
+        let done = status == PiSetupStatus(state: .ready(adoptedFrom: nil)) && next.earlierModel == nil
+            && PiInstaller.providerModelIDs(modelsJSON: r.modelsJSON) == [model.key]
+        // A first setup has nothing to fall back on: asking still means not ready.
+        let fresh = fakeHome("flow-earlier-none"); defer { discard(fresh) }
+        let rFresh = roots(fresh, payload)
+        let first = PiSetupFlow(roots: rFresh, model: model, contextWindow: 4096, searchRoots: [], runtime: installedRuntime(rFresh), freeSpace: { _ in .max })
+        var firstStatus = PiSetupStatus()
+        firstStatus.finish(first.prepare(), earlierAnswers: first.earlierModel != nil)
+        let ok = asked && during && refused && brokeOff && done && !firstStatus.isReady && firstStatus.upgrade == nil
+        if !ok { print("   ", asked, limitBefore ?? 0, answerLimit() ?? 0, during, refused, brokeOff, done, status, firstStatus) }
+        return ok
+    }
+
     await checkAsync("Setup: the download question includes the runtime; it installs from its archive (hash checked), older versions go") {
         let home = fakeHome("flow-runtime"); defer { discard(home) }
         let payload = try fakePayload(in: home.appendingPathComponent("src"))

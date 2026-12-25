@@ -4,20 +4,24 @@ import SwiftUI
 
 /// First run, one focused card: private AI on this Mac with one primary button, and a quiet link to connect an online
 /// AI (ChatGPT or Claude) instead. A Mac that can't run the local AI leads calmly with the online option.
+/// After an update that brought a stronger AI, the same card offers it while the earlier one keeps answering.
 struct SetupCard: View {
     @ObservedObject var setup: SetupModel
     var showsOnlineOption = true
     var showsPDFHint = true
+    /// "Not Now" for the stronger AI; without it the card stays (Settings).
+    var postpone: (() -> Void)?
     private let detailsState: State<Bool>
     private let copiedState = State(initialValue: false)
 
     /// Settings > General > Storage, where the person sees what takes up room and can free some.
     static let storageSettingsURL = URL(string: "x-apple.systempreferences:com.apple.settings.Storage")!
 
-    init(setup: SetupModel, showsOnlineOption: Bool = true, showsPDFHint: Bool = true) {
+    init(setup: SetupModel, showsOnlineOption: Bool = true, showsPDFHint: Bool = true, postpone: (() -> Void)? = nil) {
         self.setup = setup
         self.showsOnlineOption = showsOnlineOption
         self.showsPDFHint = showsPDFHint
+        self.postpone = postpone
         detailsState = State(initialValue: setup.detailsOpenForSnapshot)
     }
 
@@ -25,6 +29,9 @@ struct SetupCard: View {
         if case .payloadMissing? = problem.failure { return true }
         return false
     }
+
+    /// The card is about a stronger AI while the earlier one answers.
+    private var isUpgrade: Bool { setup.upgrade != nil }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.l) {
@@ -35,11 +42,11 @@ struct SetupCard: View {
                     .background(tintFill, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
                     .accessibilityHidden(true)
                 Text(headline).font(Typo.headline).foregroundStyle(Theme.ink)
-                if case .askDownload = setup.state {
+                if case .askDownload = setup.shown {
                     RecommendedBadge()
                 }
                 Spacer()
-                if case .downloading(let progress, _) = setup.state, !setup.isWaitingForNetwork {
+                if case .downloading(let progress, _) = setup.shown, !setup.isWaitingForNetwork {
                     let locale = Locale(identifier: Bundle.module.preferredLocalizations.first ?? "en")
                     Text(progress, format: .percent.precision(.fractionLength(0)).locale(locale))
                         .font(Typo.figure).foregroundStyle(Theme.ink2)
@@ -47,7 +54,7 @@ struct SetupCard: View {
                         .animation(Theme.quick, value: progress)
                 }
             }
-            switch setup.state {
+            switch setup.shown {
             case .preparing(let source):
                 HStack(spacing: Space.m) {
                     ProgressView().controlSize(.small)
@@ -55,7 +62,8 @@ struct SetupCard: View {
                 }
             case .askDownload(let bytes):
                 VStack(alignment: .leading, spacing: Space.xs) {
-                    Text(T("The AI runs on your Mac. No account needed.", table: "App"))
+                    Text(isUpgrade ? T("It runs on your Mac, too. Until it is there, Pippa keeps answering with the one you have.", table: "App")
+                         : T("The AI runs on your Mac. No account needed.", table: "App"))
                         .foregroundStyle(Theme.ink2)
                         .fixedSize(horizontal: false, vertical: true)
                     Text(T("One-time download of %1$@ (%2$@).", table: "App",
@@ -73,7 +81,10 @@ struct SetupCard: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                ActionPill(title: T("Set Up on This Mac", table: "App"), primary: true) { setup.load() }
+                HStack(spacing: Space.m) {
+                    ActionPill(title: isUpgrade ? T("Load It", table: "App") : T("Set Up on This Mac", table: "App"), primary: true) { setup.load() }
+                    notNow
+                }
                 if showsOnlineOption {
                     SettingsDivider()
                     Button(T("Use ChatGPT or Claude instead…", table: "App")) { openOnline() }
@@ -103,7 +114,8 @@ struct SetupCard: View {
                         Spacer()
                         ActionPill(title: T("Pause", table: "Views")) { setup.stopDownload() }
                     }
-                    Text(T("You can keep using your Mac — progress stays visible at the top of your screen.", table: "App"))
+                    Text(isUpgrade ? T("Pippa keeps answering meanwhile.", table: "App")
+                         : T("You can keep using your Mac — progress stays visible at the top of your screen.", table: "App"))
                         .font(Typo.footnote).foregroundStyle(Theme.ink3)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -131,11 +143,13 @@ struct SetupCard: View {
                 Text(problem.message)
                     .foregroundStyle(Theme.ink2)
                     .fixedSize(horizontal: false, vertical: true)
+                stillAnswers
                 FlowRow(spacing: Space.m, maxItemWidth: 260) {
                     ActionPill(title: T("Check Again", table: "App")) { setup.begin() }
                     ActionPill(title: T("Open Storage Settings…", table: "App"), primary: true) {
                         NSWorkspace.shared.open(Self.storageSettingsURL)
                     }
+                    notNow
                 }
                 if showsOnlineOption {
                     SettingsDivider()
@@ -147,8 +161,12 @@ struct SetupCard: View {
                 Text(problem.message)
                     .foregroundStyle(Theme.ink2)
                     .fixedSize(horizontal: false, vertical: true)
-                if problem.canRetry {
-                    ActionPill(title: T("Try Again", table: "App"), primary: true) { setup.retry() }
+                stillAnswers
+                HStack(spacing: Space.m) {
+                    if problem.canRetry {
+                        ActionPill(title: T("Try Again", table: "App"), primary: true) { setup.retry() }
+                    }
+                    notNow
                 }
                 if showsOnlineOption {
                     SettingsDivider()
@@ -168,6 +186,15 @@ struct SetupCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .raised(Radius.panel)
         .animation(Theme.arrive, value: stage)
+    }
+
+    /// What went wrong concerns the stronger AI only.
+    @ViewBuilder private var stillAnswers: some View {
+        if isUpgrade { Text(T("Pippa keeps answering meanwhile.", table: "App")).font(Typo.footnote).foregroundStyle(Theme.ink3) }
+    }
+
+    @ViewBuilder private var notNow: some View {
+        if isUpgrade, let postpone { ActionPill(title: T("Not Now", table: "App"), action: postpone) }
     }
 
     private func openOnline() { setup.showsOnlineSetup = true }
@@ -223,7 +250,7 @@ struct SetupCard: View {
 
     /// Which of the card's states shows, for animating between them (not the progress inside one).
     private var stage: Int {
-        switch setup.state {
+        switch setup.shown {
         case .preparing: 0
         case .askDownload: 1
         case .downloading: setup.isWaitingForNetwork ? 5 : 2
@@ -233,7 +260,14 @@ struct SetupCard: View {
     }
 
     private var headline: String {
-        switch setup.state {
+        if isUpgrade {
+            if case .downloading(let progress, _) = setup.shown, setup.isWaitingForNetwork || progress < 0.99 {
+                return T("Downloading the stronger AI", table: "App")
+            }
+            if case .downloading = setup.shown { return T("Finishing setup…", table: "App") }
+            return T("A stronger AI for your Mac", table: "App")
+        }
+        switch setup.shown {
         case .askDownload:
             return T("Private on this Mac", table: "App")
         case .downloading(let progress, let remaining):
@@ -249,7 +283,7 @@ struct SetupCard: View {
     }
 
     private var tint: Color {
-        switch setup.state {
+        switch setup.shown {
         case .askDownload:
             return Theme.accent
         case .failed(let problem) where setup.lead == .online && !isPayloadMissing(problem):
@@ -266,7 +300,7 @@ struct SetupCard: View {
     }
 
     private var tintFill: Color {
-        switch setup.state {
+        switch setup.shown {
         case .askDownload:
             return Theme.accentTint
         case .failed(let problem) where setup.lead == .online && !isPayloadMissing(problem):
@@ -283,9 +317,9 @@ struct SetupCard: View {
     }
 
     private var symbol: String {
-        switch setup.state {
+        switch setup.shown {
         case .askDownload:
-            return "lock.shield"
+            return isUpgrade ? "arrow.up.circle" : "lock.shield"
         case .downloading:
             return setup.isWaitingForNetwork ? "wifi.slash" : "arrow.down.circle"
         case .failed(let problem) where setup.lead == .online && !isPayloadMissing(problem):

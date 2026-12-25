@@ -11,9 +11,9 @@ enum HeadlessAsk {
         setup.begin()
         var last = ""
         while true {
-            let line = String(describing: setup.state)
+            let line = String(describing: setup.shown)
             if line != last, !line.hasPrefix("downloading") || line.count < 60 { print(line); last = line }
-            switch setup.state {
+            switch setup.shown {
             case .ready: return 0
             case .failed(let problem): print("FAILED: \(problem.message) — \(problem.details)"); return 1
             case .askDownload: setup.load()
