@@ -1,6 +1,6 @@
 import Foundation
 
-/// `save_document`: what Pi wrote, as a finished file (`DocumentExport`). Always a new file, never in a protected
+/// `save_document`: what Pi wrote, as a finished file or as it is (`DocumentExport`, `DocumentFormat`). Always a new file, never in a protected
 /// place, read back before it counts, and journaled so Undo moves it to the Trash while it is unchanged.
 public struct PippaMCPSaveDocument: Sendable {
     public static let name = "save_document"
@@ -18,7 +18,7 @@ public struct PippaMCPSaveDocument: Sendable {
 
     public static func toolList() -> [[String: Any]] {
         [["name": name, "title": "Save document",
-          "description": "Markdown→new file; name ends in .pdf/.docx/.rtf, tables .csv/.xlsx. folder: ~/Documents.",
+          "description": "New file by the ending of name: Markdown→.pdf/.docx/.rtf, table or CSV→.csv/.xlsx, text as is→.html/.md/.txt/.ics/.vcf/.svg/.json/.xml/.css/.js. folder: ~/Documents.",
           "inputSchema": ["type": "object", "additionalProperties": false, "required": ["name", "content"], "properties": [
             "name": ["type": "string"], "content": ["type": "string"], "folder": ["type": "string"],
           ]],
@@ -33,10 +33,10 @@ public struct PippaMCPSaveDocument: Sendable {
             guard let turn, scope.turnID == turn.id, host.turns.active === turn else { throw CancellationError() }
             guard Set(raw.keys).isSubset(of: ["name", "content", "folder"]), let asked = raw["name"] as? String,
                   let content = raw["content"] as? String, raw["folder"] == nil || raw["folder"] is String else {
-                return Self.failure("invalid_arguments", "Use name (with .pdf, .docx, .rtf, .csv or .xlsx), content (Markdown) and optionally folder.")
+                return Self.failure("invalid_arguments", "Use name (with its ending), content and optionally folder.")
             }
             guard let fileName = DocumentExport.fileName(asked), let format = DocumentFormat(fileName: fileName) else {
-                return Self.failure("invalid_arguments", "name must be a file name ending in .pdf, .docx, .rtf, .csv or .xlsx.")
+                return Self.failure("invalid_arguments", "Nothing was saved. name must end in \(Self.endings { !$0.isText && !$0.isTable }) (content: Markdown), \(Self.endings(\.isTable)) (a Markdown table or CSV text) or \(Self.endings(\.isText)) (the text as it is). Any other text file: write.")
             }
             guard content.count <= Self.maxCharacters else { return Self.failure("invalid_arguments", "content is too long for one document.") }
             guard let folder = folder(raw["folder"] as? String) else {
@@ -49,7 +49,10 @@ public struct PippaMCPSaveDocument: Sendable {
             let title = (fileName as NSString).deletingPathExtension
             let data: Data
             do { data = try DocumentExport.data(markdown: content, format: format, title: title) }
-            catch DocumentExport.Failure.noTable { return Self.failure("invalid_arguments", "csv and xlsx need a Markdown table (| a | b | with a |---| line) in content.") }
+            catch DocumentExport.Failure.noTable(let uneven) {
+                let near = uneven.map { " Row \($0.row) has \($0.cells) cells, the first has \($0.first): put a cell that holds the separator in \"quotes\"." } ?? ""
+                return Self.failure("invalid_arguments", "Nothing was saved: content is neither a Markdown table (| a | b | with a |---| line) nor CSV text (two rows or more, each with the same number of cells, separated by ; or , or a tab).\(near)")
+            }
             catch DocumentExport.Failure.empty { return Self.failure("invalid_arguments", "content is empty.") }
 
             try lease.check()
@@ -115,6 +118,10 @@ public struct PippaMCPSaveDocument: Sendable {
         if parts.contains(where: { $0.hasPrefix(".") || $0.lowercased().hasSuffix(".app") }) { return nil }
         if inside, parts.first?.lowercased() == "library", !(parts.count > 1 && ["mobile documents", "cloudstorage"].contains(parts[1].lowercased())) { return nil }
         return resolved
+    }
+
+    private static func endings(_ kind: (DocumentFormat) -> Bool) -> String {
+        DocumentFormat.allCases.filter(kind).map { ".\($0.rawValue)" }.joined(separator: ", ")
     }
 
     private static func failure(_ status: String, _ why: String) -> PippaMCPToolResult {

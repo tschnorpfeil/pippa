@@ -11,6 +11,8 @@ public struct DocumentTable: Equatable, Sendable {
     }
 
     public var columnCount: Int { max(header.count, rows.map(\.count).max() ?? 0) }
+    /// Without the empty lines of a CSV text.
+    var rowCount: Int { rows.filter { !$0.isEmpty }.count }
 
     /// The Markdown tables of `markdown`, each titled by the heading above it.
     public static func tables(in markdown: String) -> [DocumentTable] {
@@ -31,7 +33,11 @@ public struct DocumentTable: Equatable, Sendable {
 
 public enum DocumentFormat: String, CaseIterable, Sendable {
     case pdf, docx, rtf, csv, xlsx
+    /// Saved as written (`isText`). A list of what is allowed, by one rule: a text a person opens to read, see or import.
+    /// Never one macOS runs or follows on a double click (.command, .sh, .py, .app, .terminal, .workflow, .webloc, .mobileconfig).
+    case html, htm, md, markdown, txt, ics, vcf, svg, json, xml, css, js, tsv, yaml, yml
 
+    public var isText: Bool { ![.pdf, .docx, .rtf, .csv, .xlsx].contains(self) }
     public init?(fileName: String) { self.init(rawValue: (fileName as NSString).pathExtension.lowercased()) }
     public var isTable: Bool { self == .csv || self == .xlsx }
 }

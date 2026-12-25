@@ -376,6 +376,15 @@ export function limitsNote(grants: ReadonlySet<Grant>, work: string, noDeveloper
 	return `Note: bash runs in Pippa's sandbox: ${no.join("; ")}. Do not retry the same command.`;
 }
 
+export const MOVE_NOTE = "To rename or move the person's files, which bash never may, let a script write one from<TAB>to per line into a file in the working folder and call move_files with list: that file (or with from and to for one).";
+
+/** Whether a command could not rename or move something: no yes to a question opens that, `move_files` does it. */
+export function moveRefused(command: string, output: string): boolean {
+	const refused = output.split(/\r?\n/).filter((line) => WRITE_FAILURE.test(line));
+	// `mv: rename a to b: …`; Python and Node name both paths; in a script file only the output tells.
+	return refused.some((line) => /\bmv:|\brename\b| -> /.test(line)) || (refused.length > 0 && /\b(?:mv|rename|shutil\.move)\b/.test(command));
+}
+
 /** Existing files of up to `limit` bytes among `paths`, under the person's folders: what gets a copy before a `write` run. */
 export async function filesToKeep(paths: string[], where: Places, limit = 1024 ** 3): Promise<string[]> {
 	const keep: string[] = [];
@@ -545,6 +554,7 @@ export function shellTool(create: (cwd: string, options?: any) => any, deps: She
 					}
 					let result = await run();
 					let allowedNow = false, reran = false;
+					const moving = moveRefused(command, textOf(result));
 					if (result?.isError) {
 						const missing = missingGrants(command, textOf(result), now);
 						if (!signal?.aborted && result.details?.pippaExecution !== "uncertain" && missing.size && (await ask(missing)) && !signal?.aborted) {
@@ -569,6 +579,8 @@ export function shellTool(create: (cwd: string, options?: any) => any, deps: She
 						// A command stopped by its time limit or by the person fails for that reason, not for the sandbox.
 						if (result?.isError && !halted && (!allowedNow || reran)) result = withNote(result, limitsNote(now, where.work, locked.length > 0));
 					}
+					// Also when the command went on and ended well: what it should have moved is still where it was.
+					if (moving && !halted) result = withNote(result, MOVE_NOTE);
 					// The person allowed this command online and it ran: the app records it in the answer's run journal
 					// (pippa-assist.ts `changesOf`), by the command alone, never its output. A failed or stopped run may
 					// have sent something anyway: `failed` makes its row unclear.

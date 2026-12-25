@@ -433,6 +433,9 @@ test("what an answer changed is told to the app from the tools' own results, so 
 	assert.deepEqual(changesOf("write", { pippaBefore: { file: "/u/new.txt", created: true } }, true), [], "failed: no confirmed new file to remove");
 	assert.deepEqual(changesOf("move_files", { moved: [{ from: "/d/a.pdf", to: "/d/X/a.pdf" }], failed: [] }, false), [{ kind: "move", from: "/d/a.pdf", to: "/d/X/a.pdf" }]);
 	assert.deepEqual(changesOf("move_files", { from: "/d/a.pdf", to: "/e/a.pdf" }, false), [{ kind: "move", from: "/d/a.pdf", to: "/e/a.pdf" }]);
+	assert.deepEqual(changesOf("move_files", { moved: [{ from: "/d/a.pdf", to: "/d/X/Y/a.pdf" }], created: ["/d/X", "/d/X/Y"] }, false),
+		[{ kind: "folder", file: "/d/X" }, { kind: "folder", file: "/d/X/Y" }, { kind: "move", from: "/d/a.pdf", to: "/d/X/Y/a.pdf" }], "undo goes backwards: the files first, then the folders from the inside");
+	assert.deepEqual(changesOf("move_files", { from: "/d/a.pdf", to: "/e/a.pdf", created: ["/e"] }, false), [{ kind: "folder", file: "/e" }, { kind: "move", from: "/d/a.pdf", to: "/e/a.pdf" }]);
 	assert.deepEqual(changesOf("move_files", { from: "/d/a.pdf", to: "/T/a.pdf", trash: true }, false), [{ kind: "trash", from: "/d/a.pdf", to: "/T/a.pdf" }]);
 	assert.deepEqual(changesOf("move_files", { from: "/d/a.pdf", trash: true }, false), [], "unknown place in the Trash: nothing to take back");
 	assert.deepEqual(changesOf("bash", { pippaKept: [{ file: "/u/a.txt", copy: "/b/a.txt" }] }, false), [{ kind: "restore", file: "/u/a.txt", copy: "/b/a.txt" }]);
@@ -572,4 +575,27 @@ test("tool names: a prefixed or unprefixed real name is renamed before Pi runs i
 	assist({ registerTool: () => {}, on: (name, fn) => handlers[name] = fn, getActiveTools: () => active, getAllTools: () => tools, appendEntry() {} });
 	assert.equal(handlers.message_end({ message }).message.content[1].name, "fetch_content");
 	assert.equal(handlers.message_end({ message: { role: "toolResult", content: [] } }), undefined);
+});
+
+test("loop brake: a list written anew under the same name is another call; the same list twice is not", async () => {
+	const { countedInput, loopBrake } = await import("./pippa-assist.ts");
+	const { mkdtemp, writeFile } = await import("node:fs/promises");
+	const { tmpdir } = await import("node:os");
+	const { join } = await import("node:path");
+	const dir = await mkdtemp(join(tmpdir(), "pippa-brake-"));
+	const counts = new Map(), keys = new Map();
+	const call = async (id, text, failed = false) => {
+		if (text) await writeFile(join(dir, "liste.tsv"), text);
+		const stop = loopBrake(counts, keys, id, "move_files", countedInput("move_files", { list: "liste.tsv" }, dir), true);
+		if (!stop) counts.get(keys.get(id))[failed ? "failures" : "successes"]++;
+		return stop;
+	};
+	assert.equal(await call("1", "a\tb", true), undefined);
+	assert.equal(await call("2", "a\tbb", true), undefined);
+	assert.equal(await call("3", "a\tbbb", true), undefined, "corrected twice: still her work, not a loop");
+	assert.equal(await call("4", "a\tbbbb"), undefined);
+	assert.match(await call("5"), /already worked in this answer/);
+	assert.equal(await call("6", "c\tddddd"), undefined, "the next batch in the same file");
+	assert.deepEqual(countedInput("move_files", { list: "nichts.tsv" }, dir), { list: "nichts.tsv" });
+	assert.deepEqual(countedInput("bash", { list: "liste.tsv" }, dir), { list: "liste.tsv" });
 });

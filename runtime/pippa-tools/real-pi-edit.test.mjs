@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, realpathSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -220,11 +220,43 @@ test("real Pi: some files of a folder move, never the folder, however the list i
 			["move_files", { from, files: ["d.pdf"], to: other }],
 		]);
 		assert.deepEqual((await readdir(join(from, "Rechnungen"))).sort(), ["a.pdf", "b.pdf", "c.pdf"], JSON.stringify([...ended.values()]));
-		assert.deepEqual((await readdir(from)).sort(), ["Rechnungen", "bleibt.txt", "d.pdf"]);
-		assert.deepEqual(await readdir(other), []);
-		assert.deepEqual([0, 1, 2, 3, 4].map((index) => ended.get(`call_${index}`).isError), [false, false, true, true, true]);
+		assert.deepEqual((await readdir(from)).sort(), ["Rechnungen", "bleibt.txt"]);
+		assert.deepEqual(await readdir(other), ["d.pdf"], "another folder, named by its whole path");
+		assert.deepEqual([0, 1, 2, 3, 4].map((index) => ended.get(`call_${index}`).isError), [false, false, true, true, false]);
 		assert.match(JSON.stringify(ended.get("call_3").result), /Unknown arguments: only/);
-		assert.equal(changes.length, 3);
+		assert.deepEqual(changes.map((change) => change.kind), ["folder", "move", "move", "move", "move"]);
+	} finally {
+		await rm(root, { recursive: true, force: true });
+	}
+});
+
+test("real Pi: a script writes the list, one call renames 120 photos, and Undo learns of every one", {
+	skip: !cli && "PIPPA_PI_PAYLOAD or PIPPA_PI_CLI not set", timeout: 90_000,
+}, async () => {
+	const root = await realpath(await mkdtemp(join(tmpdir(), "pippa-list-realpi-")));
+	const work = join(root, "work"), photos = join(root, "Pictures"), agent = join(root, "agent");
+	for (const dir of [work, photos, agent]) await mkdir(dir, { recursive: true });
+	await writeFile(join(agent, "secret.tsv"), "KEY-12345\n");
+	for (let i = 1; i <= 120; i++) await writeFile(join(photos, `IMG_${i}.jpg`), `${i}`);
+	try {
+		const { ended, changes } = await run(root, work, "bash,move_files", [
+			["bash", { command: `cd ${photos} && for f in *.jpg; do printf '%s\\t%s\\n' "$PWD/$f" "2026-05-01 $f"; done > ${work}/namen.tsv` }],
+			["move_files", { list: "namen.tsv" }],
+			["move_files", { list: join(agent, "secret.tsv") }],
+			["move_files", { list: `${photos}/2026-05-01 IMG_1.jpg\t${agent}/models.json` }],
+			["move_files", { list: "namen.tsv", from: photos }],
+			["move_files", { folder: photos, groups: [{ into: join(root, "Doppelte"), files: ["2026-05-01 IMG_1.jpg", "2026-05-01 IMG_2.jpg"] }] }],
+		]);
+		const said = (index) => JSON.stringify(ended.get(`call_${index}`).result);
+		assert.equal((await readdir(photos)).filter((name) => /^2026-05-01 IMG_\d+\.jpg$/.test(name)).length, 118, said(1));
+		assert.match(said(1), /120 renamed in /);
+		assert.deepEqual((await readdir(join(root, "Doppelte"))).sort(), ["2026-05-01 IMG_1.jpg", "2026-05-01 IMG_2.jpg"], said(5));
+		assert.deepEqual([0, 1, 2, 3, 4, 5].map((index) => ended.get(`call_${index}`).isError), [false, false, true, true, true, false]);
+		assert.match(said(2), /this path is protected/);
+		assert.match(said(3), /this path is protected/);
+		assert.doesNotMatch(said(2) + said(3), /KEY-12345/, "no line of a protected file comes back in an error");
+		assert.deepEqual([changes.length, changes.filter((change) => change.kind === "move").length], [123, 122]);
+		assert.deepEqual(changes[120], { kind: "folder", file: join(root, "Doppelte") });
 	} finally {
 		await rm(root, { recursive: true, force: true });
 	}

@@ -805,6 +805,10 @@ enum ConversationStoreChecks {
             check(moved == (german ? "18 Mails verschoben" : "18 mails moved")
                   && mixed == (german ? "3 Änderungen gespeichert" : "3 changes saved") && old?.mailMoves == nil && old?.changes == 2,
                   "a run of mail moves reads \"18 mails moved\"; mixed runs count changes; older receipts load")
+            let list = RunSummary(run: UUID(), changes: 120, checked: 120, undoable: 120), back = RunSummary(run: UUID(), changes: 120, checked: 120, undone: 119, left: 1)
+            check(RunReceiptRow.title(list) == (german ? "120 Änderungen gespeichert" : "120 changes saved")
+                  && RunReceiptRow.title(back) == (german ? "119 Änderungen rückgängig gemacht, 1 bleibt, weil sie seitdem geändert wurde" : "119 changes undone, 1 left because it changed since"),
+                  "120 renames of one list are one line, before and after Undo: \(RunReceiptRow.title(list)) / \(RunReceiptRow.title(back))")
         }
         // "Writing…" follows what comes in right now, not whether the answer has text already.
         let events: [PiRPCEvent] = [.textDelta("\n\n"), .thinkingDelta("hm"), .textDelta("Ich schaue nach."),

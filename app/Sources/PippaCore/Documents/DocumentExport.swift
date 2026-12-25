@@ -1,19 +1,20 @@
 import AppKit
 import PDFKit
 
-/// Pippa's finished documents: Markdown to PDF, Word or RTF, tables to CSV or Excel, and saving them as new files.
+/// Pippa's finished documents: Markdown to PDF, Word or RTF, tables to CSV or Excel, plain text as it is, and saving them as new files.
 /// Used by the `save_document` tool and for exporting tables and answers.
 public enum DocumentExport {
     public enum Failure: Error, Equatable {
-        /// A table format was asked for and the content holds no Markdown table.
-        case noTable
+        /// A table format was asked for and the content is neither a Markdown table nor CSV text. `uneven`: nearly.
+        case noTable(uneven: CSVReader.Uneven? = nil)
         case empty
         case notWritten
         /// What was read back is not what was written.
         case notVerified
     }
 
-    /// The file's bytes. Table formats take the Markdown's tables.
+    /// The file's bytes. Table formats take the Markdown's tables or CSV text. CSV text keeps its cells and the mark
+    /// between them; like every table it is written so that Excel reads umlauts and runs no cell (`CSVWriter`).
     public static func data(markdown: String, format: DocumentFormat, title: String? = nil, paper: PaperSize = .of()) throws -> Data {
         guard !markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw Failure.empty }
         switch format {
@@ -21,10 +22,28 @@ public enum DocumentExport {
         case .docx: return DOCXWriter.data(markdown: markdown, paper: paper)
         case .rtf: return try rtf(text(MarkdownBlock.parse(markdown)), paper: paper)
         case .csv, .xlsx:
-            let tables = DocumentTable.tables(in: markdown)
-            guard !tables.isEmpty else { throw Failure.noTable }
-            return try data(tables: tables, format: format, decimalComma: NumberConvention.decimalComma(in: markdown))
+            let found = try tables(in: markdown)
+            if format == .csv, let separator = found.separator { return CSVWriter.data(found.tables, separator: separator) }
+            return try data(tables: found.tables, format: format, decimalComma: NumberConvention.decimalComma(in: markdown))
+        default: return text(markdown, format: format)
         }
+    }
+
+    /// The Markdown tables of `content`, or CSV text as one table with its `separator`.
+    static func tables(in content: String) throws -> (tables: [DocumentTable], separator: String?) {
+        let tables = DocumentTable.tables(in: content)
+        if !tables.isEmpty { return (tables, nil) }
+        let read: CSVReader.Read?
+        do { read = try CSVReader.read(content) } catch { throw Failure.noTable(uneven: error) }
+        guard let read else { throw Failure.noTable() }
+        return ([read.table], read.separator)
+    }
+
+    /// The text as it is. Calendar and contact files end their lines with CRLF (RFC 5545, RFC 6350).
+    static func text(_ content: String, format: DocumentFormat) -> Data {
+        guard format == .ics || format == .vcf else { return Data(content.utf8) }
+        let lines = content.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+        return Data((lines.hasSuffix("\n") ? lines : lines + "\n").replacingOccurrences(of: "\n", with: "\r\n").utf8)
     }
 
     /// `decimalComma`: what the text around the tables says (`NumberConvention`).
@@ -33,7 +52,7 @@ public enum DocumentExport {
         switch format {
         case .csv: return CSVWriter.data(tables)
         case .xlsx: return XLSXWriter.data(tables, decimalComma: decimalComma)
-        case .pdf, .docx, .rtf:
+        default:
             let markdown = tables.map { table in
                 func line(_ cells: [String]) -> String { "| " + cells.map { $0.replacingOccurrences(of: "|", with: "\\|").replacingOccurrences(of: "\n", with: "<br>") }.joined(separator: " | ") + " |" }
                 let head = table.header.isEmpty ? Array(repeating: "", count: table.columnCount) : table.header
@@ -177,11 +196,12 @@ public enum DocumentExport {
             guard let read = try? NSAttributedString(data: data, options: [.documentType: type], documentAttributes: nil), holds(read.string) else { throw Failure.notVerified }
             return (nil, nil)
         case .csv:
-            return (nil, DocumentTable.tables(in: markdown).reduce(0) { $0 + $1.rows.count })
+            return (nil, try tables(in: markdown).tables.reduce(0) { $0 + $1.rowCount })
         case .xlsx:
-            let tables = DocumentTable.tables(in: markdown)
+            let tables = try tables(in: markdown).tables
             guard let book = XLSXReader.workbook(data), book.truncated || book.sheets.count <= tables.count, !book.text.isEmpty else { throw Failure.notVerified }
-            return (nil, tables.reduce(0) { $0 + $1.rows.count })
+            return (nil, tables.reduce(0) { $0 + $1.rowCount })
+        default: return (nil, nil)
         }
     }
 }

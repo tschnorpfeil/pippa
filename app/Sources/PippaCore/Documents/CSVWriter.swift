@@ -5,7 +5,10 @@ import Foundation
 /// leading apostrophe.
 public enum CSVWriter {
     public static func data(_ tables: [DocumentTable], semicolon: Bool = usesDecimalComma()) -> Data {
-        let separator = semicolon ? ";" : ","
+        data(tables, separator: semicolon ? ";" : ",")
+    }
+
+    static func data(_ tables: [DocumentTable], separator: String) -> Data {
         var lines: [String] = []
         for (index, table) in tables.enumerated() {
             if index > 0 { lines.append("") }

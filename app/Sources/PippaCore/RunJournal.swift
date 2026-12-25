@@ -209,8 +209,9 @@ public struct RunSummary: Codable, Sendable, Equatable {
 }
 
 private extension RunAction {
-    /// It did, or may have done, something. A row found never carried out (`not_moved`) changed nothing.
-    var happened: Bool { state != .planned && note != "not_moved" }
+    /// It did, or may have done, something. A row found never carried out (`not_moved`) changed nothing. A folder made for
+    /// files that moved is part of their moves: 120 files in a new folder are 120 changes.
+    var happened: Bool { state != .planned && note != "not_moved" && object.kind != RunFileRecipes.folderKind }
 }
 
 /// One change of an answer, for the list under its receipt: what it touched, how it stands and where to look at it.
@@ -354,8 +355,8 @@ extension Executor {
         }
     }
 
-    /// File changes Pi made (`pippa-change` from pippa-assist.ts: a write with a kept copy, a new file, a move, the
-    /// Trash). Pi changed them before Pippa heard of it, so each is recorded done or unclear after reading it back.
+    /// File changes Pi made (`pippa-change` from pippa-assist.ts: a write with a kept copy, a new file, a new folder, a
+    /// move, the Trash). Pi changed them before Pippa heard of it, so each is recorded done or unclear after reading it back.
     @discardableResult
     public func recordFileChanges(run: UUID, entry json: String) throws -> [RunAction] {
         guard let record = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any],
@@ -380,7 +381,7 @@ extension Executor {
             case "restore":
                 guard let target = path("file"), let copy = path("copy") else { continue }
                 file = target; extra = ["copy": copy]; before = ["copy": copy]
-            case "create":
+            case "create", "folder":
                 file = path("file"); extra = [:]; before = nil
             case "move", "trash":
                 guard let from = path("from") else { continue }
@@ -656,11 +657,15 @@ extension Executor {
 /// and what Pippa recorded (path, inode, hash); anything else, including one that is gone or was moved away, stays and
 /// counts as changed: Undo never recreates what the person removed.
 public enum RunFileRecipes {
+    /// A folder Pippa made for what she moved there.
+    static let folderKind = "file.folder"
+
     public static func recipe(_ kind: String) -> RunUndoRecipe? {
         switch kind {
         case "file.create": return { row in undoCreate(row) }
         case "file.restore": return { row in undoRestore(row) }
         case "file.move", "file.trash": return { row in undoMove(row) }
+        case folderKind: return { row in undoFolder(row) }
         // `file.move.otherVolume`: copied across volumes; it has a row, but no Undo.
         default: return nil
         }
@@ -708,6 +713,18 @@ public enum RunFileRecipes {
         if let stop = unchanged(row) { return stop }
         do { try moveToTrash(URL(fileURLWithPath: row.object.fields["path"]!)); return .undone }
         catch { return .failed }
+    }
+
+    /// The folder goes once it is empty again: Undo goes backwards, so what was moved there is back already. With anything
+    /// else in it, it stays. Finder's own `.DS_Store` is nothing of the person's.
+    static func undoFolder(_ row: RunAction) -> RunUndoOutcome {
+        if let stop = unchanged(row) { return stop }
+        let path = row.object.fields["path"]!, finder = ".DS_Store"
+        guard let inside = try? FileManager.default.contentsOfDirectory(atPath: path) else { return .failed }
+        guard inside.allSatisfy({ $0 == finder }) else { return .changed }
+        if !inside.isEmpty { unlink((path as NSString).appendingPathComponent(finder)) }
+        // Refuses a folder that got something in it meanwhile.
+        return rmdir(path) == 0 ? .undone : .failed
     }
 
     /// The old version comes back from the kept copy; the version Pi wrote goes to the Trash (never deleted).
