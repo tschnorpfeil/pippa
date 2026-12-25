@@ -7,7 +7,7 @@ decided on 2026-11-19 and shipped in 1.0.0. Older plans and measurements are in 
 
 ## Where Pippa stands
 
-The last release is 1.3.0. Pippa is a plain native chat front end for Pi: Pippa Island and one chat window with a
+The last release is 1.5.0. Pippa is a plain native chat front end for Pi: Pippa Island and one chat window with a
 conversation sidebar, a first-run card offering local or online AI, optional **For You** (Morning Brief and one
 watched folder, off by default), and settings for the AI (on this Mac, or an online
 AI with per-source sharing review and optional Mac access), optional abilities, the shortcut, login item, permissions
@@ -29,7 +29,7 @@ gate each release, not the start of new work ([pippa-1.0.md](pippa-1.0.md#tools-
 payment totals and receipt-based deadlines remain open model-quality limits ([plan-0.6.md](plan-0.6.md),
 [omlx-switch.md](omlx-switch.md)).
 
-### Right after the overhaul: her own tools
+### Next: her own tools
 
 Decided on 2026-12-25. The overhaul ([pippa-10x.md](pippa-10x.md)) ships first; it already gives her a language on every
 Mac (the bundled Node), a check of what she wrote, and no lost text. Then Pippa keeps small programs she wrote and
@@ -92,6 +92,8 @@ Contract: [Vision, section 5](VISION.md#5-calm-proactivity-12). Opt-in, one or t
   real menu bar); motion and drag and drop at the real notch still need a look.
 - **Real-portal browser sign-in matrix.** Multi-tab local browsing and OAuth child popups are implemented; manual
   AutoFill/Passkey testing across 5 real portals on macOS 26.2 remains open.
+
+Released in 1.5.0: the overhaul ([pippa-10x.md](pippa-10x.md)). Answers that arrive evenly, sortable tables, checklists, editable drafts and PDF/Word export; an artifact panel; file cards, text edits with a visible comparison, new documents and tables, many moves at once, all or none; written pages and scripts checked after saving; a browser panel with visible steps, Take Over and Stop; optional use of other apps (`app_use`); selected text rewritten in place; the Vault for websites; Command-K, `@` and `/`; the day on the start page and next steps under answers; Qwen 4 35B from 32 GB; VoiceOver and Increase Contrast.
 
 Released in 1.3.0: on-device dictation in the composer and Pippa Island (Apple `SpeechAnalyzer`); simpler first run, Settings and For You (**Ready** and **Routines**), a view of what Pippa remembers; at most four suggestions in a new chat, led by the open email or page; `mail_search` with `read_status: unanswered` and a mail card that keeps only the mails the answer names; locked PDFs opened with a password asked on a card the AI never sees; Mac access shown per question and drafts kept per conversation; `read_document` matching any query word and `fetch_content` with a focus topic; oMLX 0.8.8 (one 337 MB runtime download after the update); less in the idle island and a fix for its cut-off text.
 
