@@ -57,16 +57,20 @@ test("hard-linked files cannot alias a credential through an open folder", async
 	} finally { await rm(home, { recursive: true, force: true }); }
 });
 
-test("system hard links on a different volume stay usable, and the working directory itself cannot move", async () => {
+test("a program of the system with several names stays usable, a link anywhere else does not; the working directory itself cannot move", async () => {
 	const { home, support, where } = await fixture();
+	const shared = join("/private/tmp", `pippa-protected-${process.pid}`);
 	try {
-		const program = "/usr/bin/grep";
-		if (existsSync(program) && statSync(program).dev !== statSync(support).dev) {
-			assert.equal(isProtected(program, where), false);
+		// /usr/bin/python3, git and 76 others are one file on a Mac.
+		for (const program of ["/usr/bin/python3", "/usr/bin/git", "/usr/bin/grep"]) if (existsSync(program)) assert.equal(isProtected(program, where), false, program);
+		// Root's folder too, but anybody may put a link there.
+		if (existsSync("/private/tmp")) {
+			await link(join(home, ".pi/agent/auth.json"), shared);
+			assert.equal(isProtected(shared, where), true);
 		}
 		assert.throws(() => assertMovableEntry(join(support, "pi-work"), where), /protected/);
 		assert.doesNotThrow(() => assertMovableEntry(join(support, "pi-work", "note.txt"), where));
-	} finally { await rm(home, { recursive: true, force: true }); }
+	} finally { await rm(shared, { force: true }); await rm(home, { recursive: true, force: true }); }
 });
 
 test("the app's list adds places; the defaults stay without it; a working folder that holds a protected one is not open", () => {

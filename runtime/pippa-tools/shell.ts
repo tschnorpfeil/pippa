@@ -1,6 +1,6 @@
 /**
  * Pippa's `bash` runs inside a macOS sandbox the system enforces (`sandbox-exec`). The model can use local utilities (sips, qpdf, ffmpeg, mdfind, …, python where Apple's developer tools are installed)
- * and, on every Mac, `node`: the Node Pi itself runs on, last on the command's PATH (`withNode`). It gets nothing a shell command does not get;
+ * and, on every Mac, `node`: the app puts the folder of the Node Pi runs on first on the PATH (PiInstaller+Launch.swift). It gets nothing a shell command does not get;
  * the sandbox bounds ordinary shell execution; explicit app-control calls are refused before execution.
  * This is not a sandbox around Pi's built-in file tools or all capabilities of a standard task. Wired up in pippa-tools.ts.
  *
@@ -38,7 +38,7 @@ import { accessSync, constants, existsSync, mkdirSync, readdirSync, realpathSync
 import { stat } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { invalidWorkTarget, isProtected, PROTECTED_REASON, protection, sandboxRules, type Protection } from "./protected.ts";
+import { invalidWorkTarget, isProtected, PROTECTED_REASON, protection, real as realTarget, sandboxRules, type Protection } from "./protected.ts";
 
 export type Grant = "net" | "write";
 
@@ -177,6 +177,25 @@ export function sandboxProfile(grants: ReadonlySet<Grant>, where: Places, shims:
 	return lines.join("\n") + "\n";
 }
 
+/** Whether a yes for the person's files opens this place: the `write` rules of `sandboxProfile`, for a real path. */
+function yesOpens(path: string, { home, protect }: Places): boolean {
+	const target = realTarget(path), inside = (folder: string) => target === folder || target.startsWith(folder + "/");
+	if (protect && isProtected(target, protect)) return false;
+	if (["/Volumes", "/Users/Shared", join(home, "Library/Mobile Documents"), join(home, "Library/CloudStorage")].some(inside)) return true;
+	return inside(home) && !inside(join(home, "Library")) && !target.startsWith(`${home}/.`);
+}
+
+/** The places a line of a failed command names: `cp: /a b/c: Operation not permitted`, `mv: rename a to /b: …`, `open '/a'`
+ * from Node and Python. A relative one counts from the last `cd`. */
+function refusedPlaces(line: string, command: string, work: string): string[] {
+	const cd = [...command.matchAll(/\bcd\s+(?:"([^"]+)"|'([^']+)'|((?:\\.|[^\s;&|])+))/g)].at(-1);
+	const base = resolve(work, cd?.[1] ?? cd?.[2] ?? cd?.[3]?.replace(/\\(.)/g, "$1") ?? "");
+	const quoted = [...line.matchAll(/'([^']+)'/g)].map((match) => match[1]);
+	const said = line.replace(/: Operation not permitted.*$/i, "").replace(/^.*?: (?=\/|[^:]*$|rename )/, "");
+	const named = quoted.length ? quoted : /^rename (.+) to (.+)$/.exec(said)?.slice(1) ?? [said];
+	return named.map((place) => resolve(base, place));
+}
+
 /** `'…'` for bash. */
 export function quote(text: string): string {
 	return `'${text.replace(/'/g, `'\\''`)}'`;
@@ -187,9 +206,10 @@ export function sandboxedCommand(command: string, grants: ReadonlySet<Grant>, wh
 	return `exec ${sandbox} -p ${quote(sandboxProfile(grants, where, shims, shimDir))} /bin/bash -c ${quote(command)}`;
 }
 
-/** The first word of every part of a pipe or chain, and of `$( … )`, as written (with its folder, if any). */
+/** The first word of every part of a pipe or chain, and of `$( … )`, as written (with its folder, if any). A name right
+ * before a bracket is a call in Python or JavaScript, `open("a.txt")`: bash starts no program that way. */
 function programWords(command: string): string[] {
-	return command.split(/[;&|\n`()]|\$\(/).map((part) => {
+	return command.replace(/[\w.]+\(/g, "(").split(/[;&|\n`()]|\$\(/).map((part) => {
 		const words = part.trim().split(/\s+/).filter(Boolean);
 		while (words.length && (/^\w+=/.test(words[0]) || ["sudo", "env", "command", "exec", "nohup", "time", "nice", "xargs"].includes(words[0]))) words.shift();
 		return (words[0] ?? "").replace(/^["'\\]+|["']+$/g, "");
@@ -246,6 +266,9 @@ export const APP_CONTROL_REASON = "Not run: app control is not available in Pipp
 export function noDeveloperToolsReason(name: string): string {
 	return `Not run: ${name} is not on this Mac. It comes with Apple's developer tools, which are not installed, and starting it would only open an install dialog. Use node, bash, awk, sed, sips, textutil or Pippa's own tools instead, or tell the person in one short sentence what you could not do. Do not install anything.`;
 }
+/** Homebrew writes where no yes opens anything: a question about the internet would be for nothing. */
+const BREW = /\bbrew\s+(?:install|reinstall|upgrade|update|uninstall|remove|tap|untap|link|unlink|cleanup)\b/;
+const BREW_REASON = "Not run: Pippa's shell may not change Homebrew's programs, whatever the person allows. Use what is there, or tell them in one short sentence which command to run in Terminal themselves.";
 // A placeholder the profile forbids to start: `/bin/bash: /usr/bin/python3: Operation not permitted`, `env: python3: Operation not permitted`, `xargs: git: Operation not permitted`,
 // and as a script's interpreter `/bin/bash: ./x.py: /usr/bin/python3: bad interpreter: Operation not permitted`.
 const SHIM_FAILURE = /(?:\/usr\/bin\/|\b(?:env|xargs|find): )[\w+.-]+: (?:bad interpreter: )?Operation not permitted/;
@@ -255,13 +278,14 @@ const MACH_OR_AX_FAILURE = /^\s*(?:(?:Sandbox:\s+\S+\(\d+\)|sandbox-exec:)\s+den
 const SIGNAL_FAILURE = /(?:^|[\s/])p?kill(?:all)?: /;
 const WRITE_FAILURE = /Operation not permitted/i;
 
-/** Grants a failed command lacked, judged from its output. */
-export function missingGrants(command: string, output: string, grants: ReadonlySet<Grant>): Set<Grant> {
+/** Grants a failed command lacked, judged from its output. With `where`, a place that a yes would not open is no reason to ask. */
+export function missingGrants(command: string, output: string, grants: ReadonlySet<Grant>, where?: Places): Set<Grant> {
 	const missing = new Set<Grant>();
 	if (!grants.has("net") && NETWORK_FAILURE.test(output)) missing.add("net");
 	if (APPS_FAILURE.test(output) || SHIM_FAILURE.test(output) || programs(command).some((word) => APPS.has(word))) return missing;
 	const hasWriteFailure = output.split(/\r?\n/).some(
-		(line) => WRITE_FAILURE.test(line) && !APPS_FAILURE.test(line) && !SHIM_FAILURE.test(line) && !MACH_OR_AX_FAILURE.test(line) && !SIGNAL_FAILURE.test(line),
+		(line) => WRITE_FAILURE.test(line) && !APPS_FAILURE.test(line) && !SHIM_FAILURE.test(line) && !MACH_OR_AX_FAILURE.test(line) && !SIGNAL_FAILURE.test(line)
+			&& (!where || refusedPlaces(line, command, where.work).every((path) => path.startsWith(`${where.work}/`) || yesOpens(path, where))),
 	);
 	if (!grants.has("write") && !missing.size && hasWriteFailure) missing.add("write");
 	return missing;
@@ -370,6 +394,7 @@ export function limitsNote(grants: ReadonlySet<Grant>, work: string, noDeveloper
 	const no: string[] = [];
 	if (!grants.has("write")) no.push(`write only in ${work} and temporary folders (save results there, then move_files them where they belong; for one text file use write)`);
 	no.push("never delete, rename or move files outside that folder (use move_files; to \"trash\" moves to the Trash)");
+	no.push("no yes of the person opens ~/Library (caches too), hidden folders such as ~/.cache, /opt/homebrew or other programs' folders");
 	if (!grants.has("net")) no.push("no internet");
 	no.push("no app control (Pippa’s native tools cover Mail, Calendar, Reminders and Photos)");
 	if (noDeveloperTools) no.push("no developer tools (python3, git, make, …): use node, bash, awk, sed");
@@ -448,11 +473,6 @@ export interface ShellDeps {
 const SHELL_ENV = new Set(["PATH", "HOME", "TMPDIR", "TMP", "TEMP", "USER", "LOGNAME", "SHELL", "LANG", "LANGUAGE", "LC_ALL",
 	"LC_COLLATE", "LC_CTYPE", "LC_MESSAGES", "LC_MONETARY", "LC_NUMERIC", "LC_TIME", "TERM", "TERM_PROGRAM", "TZ"]);
 
-/** The command's PATH with the folder of the Node Pi runs on (in the app Contents/Helpers) at its end, unless it is there. */
-export function withNode(path = "/usr/bin:/bin:/usr/sbin:/sbin", node = dirname(process.execPath)): string {
-	return path.split(":").includes(node) ? path : `${path}:${node}`;
-}
-
 /**
  * Pi's own bash tool (`create` = `createBashToolDefinition`), run through the sandbox. `write` holds for one answer
  * (`resetAnswer` at each agent start), `net` for one command. The model sees the same tool, the transcript the person's command unchanged.
@@ -490,6 +510,7 @@ export function shellTool(create: (cwd: string, options?: any) => any, deps: She
 					const locked = lockedShims();
 					const shim = locked.length ? shimStarted(command, locked, env, shimDir) : undefined;
 					if (shim) return notRun(noDeveloperToolsReason(shim));
+					if (programs(command).includes("brew") && BREW.test(command)) return notRun(BREW_REASON);
 					// Named outright: refused without a question (the sandbox would deny it anyway, and a write question
 					// after its failure could grant nothing there).
 					const named = namedPaths(command, cwd, where.home);
@@ -528,7 +549,7 @@ export function shellTool(create: (cwd: string, options?: any) => any, deps: She
 							try { mkdirSync(own, { recursive: true, mode: 0o700 }); } catch { /* the command then says what it lacks */ }
 							return {
 								...spawn,
-								env: { ...Object.fromEntries(Object.entries(spawn.env).filter(([key]) => SHELL_ENV.has(key))), PATH: withNode(spawn.env.PATH), TMPDIR: own, XDG_CACHE_HOME: own },
+								env: { ...Object.fromEntries(Object.entries(spawn.env).filter(([key]) => SHELL_ENV.has(key))), TMPDIR: own, XDG_CACHE_HOME: own },
 								command: sandboxedCommand(spawn.command, now, where, sandbox, locked, shimDir),
 							};
 						} });
@@ -556,7 +577,7 @@ export function shellTool(create: (cwd: string, options?: any) => any, deps: She
 					let allowedNow = false, reran = false;
 					const moving = moveRefused(command, textOf(result));
 					if (result?.isError) {
-						const missing = missingGrants(command, textOf(result), now);
+						const missing = missingGrants(command, textOf(result), now, where);
 						if (!signal?.aborted && result.details?.pippaExecution !== "uncertain" && missing.size && (await ask(missing)) && !signal?.aborted) {
 							allowedNow = true;
 							if (missing.has("net")) {

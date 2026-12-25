@@ -129,8 +129,8 @@ public final class PageCheck: NSObject, WKURLSchemeHandler, WKScriptMessageHandl
     }
 
     /// Runs in the page before its own scripts. A page in no window gets no frames to draw in: a timer takes their place.
-    /// `stand`: in the place of what is shut or missing here, a refusal as from a person who says no. It is named as not
-    /// loaded, and what follows from it is no mistake of the page.
+    /// In the place of what is shut or missing here, and of what only a person can give, stands a refusal (`no`). It is named
+    /// as not loaded, and what follows from it is no mistake of the page.
     private static let listen = """
     (() => {
         const tell = (kind, text, line) => webkit.messageHandlers.pippaCheck.postMessage([kind, String(text).slice(0, 300), Number(line) || 0]);
@@ -162,6 +162,15 @@ public final class PageCheck: NSObject, WKURLSchemeHandler, WKScriptMessageHandl
         stand(Element.prototype, { requestFullscreen: ask('full screen') });
         stand(window, { speechSynthesis: { speak: () => { no('speech'); }, cancel: idle, pause: idle, resume: idle, getVoices: () => [], addEventListener: idle },
             SpeechSynthesisUtterance: class extends EventTarget { constructor(text) { super(); this.text = text; } } });
+        // Without a person `prompt` and `confirm` answer at once, for ever the same: a page that asks until it likes the answer would never end.
+        put(window, { prompt: () => { throw no('prompt'); }, confirm: () => { throw no('confirm'); } });
+        // In no window WebKit loads no film and no sound, and says nothing about it.
+        const source = (media) => [media.src, media.querySelector('source')?.src].find((address) => address && !/^(data|blob):/.test(address));
+        const name = (media) => { const address = source(media); if (address) tell('shut', address, 0); return media; };
+        const { Audio } = window;
+        put(window, { Audio: Object.assign(function (...from) { return name(new Audio(...from)); }, { prototype: Audio.prototype }) });
+        put(HTMLMediaElement.prototype, { async play() { throw no(source(this) ?? 'sound or film'); } });
+        addEventListener('load', () => setTimeout(() => document.querySelectorAll('video, audio').forEach(name), 300));
         for (const name of ['RTCPeerConnection', 'WebTransport', 'SharedWorker']) stand(window, { [name]: function () { throw no(name); } });
     })();
     """

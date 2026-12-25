@@ -11,10 +11,11 @@
  */
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { basename, dirname, extname, join } from "node:path";
+import { basename, dirname, extname, join, parse } from "node:path";
 import { serverConfig } from "./pippa-mcp.ts";
-import { checkedFile, fileToolPath, real, type Protection } from "./protected.ts";
+import { checkedFile, fileToolPath, isProtected, real, type Protection } from "./protected.ts";
 import { places, sandboxedCommand } from "./shell.ts";
 
 /** Opens a page and says what came of it. */
@@ -110,6 +111,12 @@ export async function keepText(path: unknown, text: unknown, where: Protection, 
 		if (dirname(file) !== folder) return "";
 		await mkdir(folder, { recursive: true });
 		await writeFile(file, text, "utf8");
-		return `\nThe text is not lost: it is kept in ${file}. Do not write it again; bring it to the right place with move_files (from: that file, to: the new file with its name).`;
+		const kept = `\nThe text is not lost: it is kept in ${file}. Do not write it again`;
+		if (!existsSync(meant) || isProtected(meant, where)) return `${kept}; bring it to the right place with move_files (from: that file, to: the new file with its name).`;
+		// move_files replaces nothing either.
+		const { dir, name, ext } = parse(meant);
+		let free = 2;
+		while (existsSync(join(dir, `${name}-${free}${ext}`))) free++;
+		return `${kept}. The file that is there stays as it is. To save the text beside it, call move_files with from: ${file}, to: ${join(dir, `${name}-${free}${ext}`)}.`;
 	} catch { return ""; }
 }

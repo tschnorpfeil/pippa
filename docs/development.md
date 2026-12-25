@@ -297,9 +297,10 @@ You's item in hand, its keys and Undo (`ProactiveMatterStore.applyUndoable` and 
   built-in tools and caps each result to the context window (`budget.ts`), and wraps `bash` in a macOS sandbox
   (`shell.ts`). Without Apple's developer tools (`xcode-select -p`), `/usr/bin/python3`, `git`, `make` and the other
   placeholders that would open the install dialog are refused before a command starts and denied in the profile.
-  `node` is there on every Mac: the folder of the Node Pi runs on stands last on the command's PATH, and a script in
-  it gets what any command gets. A command can end only programs it started itself: a signal opens the debugger of any
-  Node, Pi's own included, and from there a script allowed online could run code outside the sandbox.
+  `node` is there on every Mac: the app puts the folder of the Node Pi runs on first on Pi's PATH
+  (`PiInstaller.baseEnvironment`), and a script in it gets what any command gets. A command can end only programs it
+  started itself: a signal opens the debugger of any Node, Pi's own included, and from there a script allowed online
+  could run code outside the sandbox.
   Without a yes a command writes in the working folder, in `$TMPDIR/pippa-shell` (its own TMPDIR and cache folder) and
   in `/tmp`, nowhere else. Everything else that a command could write is loaded or run by something outside the
   sandbox: the Mac's temporary folder (Pi's compiled extensions in `jiti/`, Node's `node-compile-cache/`, `xcrun_db`,
@@ -308,7 +309,8 @@ You's item in hand, its keys and Undo (`ProactiveMatterStore.applyUndoable` and 
   2.4 instead of 0.8 seconds. In `/tmp` the names of those two caches are shut, for a Pi or Node started without
   TMPDIR. The working folder itself was tried with extensions, settings, skills, an MCP server, `node_modules` and
   `.env` of its own: nothing of it runs at Pi's start. launchd takes no job from inside the sandbox, `launchctl` is
-  shut all the same. What a yes for the person's files opens includes a `node_modules` in the home folder and a
+  shut all the same. Where no yes opens anything, nobody is asked, and `brew install` is refused before the question
+  about the internet. What a yes for the person's files opens includes a `node_modules` in the home folder and a
   Pippa.app that lies there instead of in Applications.
   A PDF or Word text too long for one result comes back from `read` as notes on the whole document, taken part by
   part by the model and kept per document in `PIPPA_DIGEST_DIR` (`digest.ts`).
@@ -317,19 +319,20 @@ You's item in hand, its keys and Undo (`ProactiveMatterStore.applyUndoable` and 
   page goes to the app (`pippa/check_page` on the MCP server, which is no tool and is listed to nobody), and
   `PageCheck` in PippaCore opens it in no window with its scripts on. A second after it has loaded, the line names
   uncaught errors and `console.error` with their line in the file, says whether the picture of the page is more than
-  one color, and names what the page wanted to load. An empty page is looked at again for up to four seconds, with its
-  animations brought to their end; that it stays empty is said, but never as a mistake. A page that has not come to an
-  end after 6 seconds is named, and every page is ended with its process. WebGL does not show in such a picture, so
-  the line says that this was not checked. The words of the page stand in quotation marks, short, and are marked as
-  data. Three guards shut the page in: its own policy, WebKit's switches (no calls, no early connections, no speech,
-  no camera, no clipboard) and a proxy that does not exist; the navigation delegate refuses every other page. What the
-  switches take away is replaced by a refusal, which is named and not counted as an error. The switches and the end of
-  the process have no public name in WebKit; where one is missing, the line is "Not checked". The line never changes
-  what was saved. A page or script of 1,000 characters to 1 MB that could not be saved waits in a folder of its own in
-  `pi-work/unsaved` for a week, and the error names the file for `move_files`, which makes the folder it belongs in.
-  Old ones are deleted from inside the shell's sandbox, so a link in that place leads to nothing. Nothing is kept that
-  has a word for a secret or a run of 20 letters and digits in it, and no other kind of file: no rule tells a letter
-  from a list of passwords.
+  one color, and names what the page wanted to load, films and sounds too. An empty page is looked at again for up to
+  four seconds, with its animations brought to their end; that it stays empty is said, but never as a mistake. A page
+  that has not come to an end after 6 seconds is named, and every page is ended with its process. WebGL does not show
+  in such a picture, so the line says that this was not checked. The words of the page stand in quotation marks,
+  short, and are marked as data. Three guards shut the page in: its own policy, WebKit's switches (no calls, no early
+  connections, no speech, no camera, no clipboard) and a proxy that does not exist; the navigation delegate refuses
+  every other page. What the switches take away, and what only a person can give (an answer to `prompt` or `confirm`,
+  a film that plays), is replaced by a refusal, which is named and not counted as an error. The switches and the end
+  of the process have no public name in WebKit; where one is missing, the line is "Not checked". The line never
+  changes what was saved. A page or script of 1,000 characters to 1 MB that could not be saved waits in a folder of
+  its own in `pi-work/unsaved` for a week, and the error names the file for `move_files`, which makes the folder it
+  belongs in; over a file that stays as it is, it names a free name beside it. Old ones are deleted from inside the
+  shell's sandbox, so a link in that place leads to nothing. Nothing is kept that has a word for a secret or a run of
+  20 letters and digits in it, and no other kind of file: no rule tells a letter from a list of passwords.
 - `protected.ts` and native `ProtectedPaths` keep app settings, account configuration and sessions out of model-facing
   filesystem tools. The working-directory exception is tied to its original entry; the shell receives an explicit
   environment without provider keys, MCP tokens or SSH-agent variables such as `SSH_AUTH_SOCK`; commands that need

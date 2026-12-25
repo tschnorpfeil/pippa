@@ -134,6 +134,12 @@ test("real Pi: a saved program comes with a line about it, a refused text waits 
 	for (const dir of [work, theirs, shut, join(root, "backups")]) await mkdir(dir, { recursive: true });
 	await chmod(shut, 0o500);
 	await writeFile(join(theirs, "b.js"), "let a = 1;\n");
+	// Two pages that stay as they are: one may not be written, one is not UTF-8.
+	const old = Buffer.from("<p>Übersicht</p>", "latin1");
+	for (const name of ["Fest.html", "Alt.html"]) await writeFile(join(theirs, name), old);
+	await writeFile(join(theirs, "Fest-2.html"), "taken");
+	await writeFile(join(theirs, "Fest.html"), "<p>fest</p>");
+	await chmod(join(theirs, "Fest.html"), 0o444);
 	// The app's server for this Pi, as far as a look at a page goes.
 	const seen = [], app = createServer(async (request, response) => {
 		let body = "";
@@ -151,18 +157,20 @@ test("real Pi: a saved program comes with a line about it, a refused text waits 
 		["write", { path: join(support, "Rechner.html"), content: page }],
 		["write", { path: join(support, "memory.md"), content: page }],
 		["write", { path: join(shut, "Snake", "index.html"), content: page + "2" }],
+		["write", { path: join(theirs, "Fest.html"), content: page + "3" }],
+		["write", { path: join(theirs, "Alt.html"), content: page + "4" }],
 	];
 	try {
 		const { ended, changes } = await run(root, work, "read,edit,write", calls, [], { PIPPA_WORK_DIR: work,
 			PIPPA_MCP_URL: `http://127.0.0.1:${app.address().port}/mcp`, PIPPA_MCP_TOKEN: "a".repeat(64) });
 		const result = (index) => { const end = ended.get(`call_${index}`); return [end.isError, end.result.content.map((part) => part.text).join("\n")]; };
-		const [spiel, b, brief, tetris, rechner, memory, snake] = calls.map((_, index) => result(index));
+		const [spiel, b, brief, tetris, rechner, memory, snake, fest, alt] = calls.map((_, index) => result(index));
 		assert.ok(!spiel[0] && spiel[1].endsWith("\nChecked: a stand-in saw it."), spiel[1]);
 		assert.deepEqual(seen, [page]);
 		assert.ok(!b[0] && b[1].includes("Checked: the syntax is wrong, line 1: SyntaxError: "), b[1]);
 		assert.equal(await readFile(join(theirs, "b.js"), "utf8"), "let a = (1;\n", "a mistake takes nothing back");
 		assert.ok(!brief[0] && !brief[1].includes("hecked"), brief[1]);
-		assert.deepEqual(changes.map((change) => change.kind).sort(), ["create", "create", "restore"], "Undo knows all three");
+		assert.deepEqual(changes.map((change) => change.kind).sort(), ["create", "create", "restore", "restore"], "Undo knows all three, and the one that may have begun");
 		assert.ok(memory[0] && !memory[1].includes("unsaved"), memory[1]);
 		// From where the error says it goes where it belongs, in one call and without the text once more.
 		const moves = [[tetris, "Tetris/index.html", page], [snake, "Snake/index.html", page + "2"], [rechner, "Rechner.html", page]].map(([[isError, text], name, content]) => {
@@ -170,13 +178,22 @@ test("real Pi: a saved program comes with a line about it, a refused text waits 
 			assert.ok(isError && from?.startsWith(join(realpathSync(work), "unsaved")), text);
 			return { from, to: join(theirs, name), content };
 		});
-		const other = ["move_files", { from: join(theirs, "b.js"), to: join(theirs, "Neu", "b.js") }];
+		// Over a file that stays, the error gives the whole call: beside it, under a name that is free.
+		for (const [[isError, text], name, content] of [[fest, "Fest-3.html", page + "3"], [alt, "Alt-2.html", page + "4"]]) {
+			const [, from, to] = /move_files with from: (.*?), to: (.*?\.html)\.$/m.exec(text) ?? [];
+			assert.ok(isError && to === join(theirs, name), text);
+			assert.doesNotMatch(text, /write the new text/);
+			moves.push({ from, to, content });
+		}
+		const other = ["move_files", { from: join(theirs, "b.js"), to: join(theirs, "Neu", "Tief", "b.js") }];
 		const moved = await run(root, work, "move_files", [...moves.map(({ from, to }) => ["move_files", { from, to }]), other], [], { PIPPA_WORK_DIR: work });
 		for (const [index, { to, content }] of moves.entries()) {
 			assert.equal(moved.ended.get(`call_${index}`).isError, false, JSON.stringify(moved.ended.get(`call_${index}`).result));
 			assert.equal(await readFile(to, "utf8"), content);
 		}
-		assert.equal(moved.ended.get("call_3").isError, true, "for any other file a missing folder may be a misspelt one");
+		assert.equal(await readFile(join(theirs, "Fest.html"), "utf8"), "<p>fest</p>");
+		assert.deepEqual(await readFile(join(theirs, "Alt.html")), old);
+		assert.equal(moved.ended.get("call_5").isError, true, "for any other file two missing folders are more likely a misspelt path");
 	} finally {
 		app.close();
 		await chmod(shut, 0o700);

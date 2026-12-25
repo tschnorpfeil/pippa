@@ -61,7 +61,7 @@ type ExtensionAPI = any;
  * file. Such a file is left as it is, by `edit` and by `write`. */
 function assertUtf8(path: string, bytes: Buffer): Buffer {
 	if (isUtf8(bytes)) return bytes;
-	throw new Error(`Not changed: ${basename(path)} is not UTF-8 text (another encoding such as Latin-1 or UTF-16, or not a text file), so saving it would destroy characters. Do not try to change it another way. Tell the person; if they want, write the new text to a new file with another name.`);
+	throw new Error(`Not changed: ${basename(path)} is not UTF-8 text (another encoding such as Latin-1 or UTF-16, or not a text file), so saving it would destroy characters. Do not try to change it another way. Tell the person; if they want, save the new text under another name.`);
 }
 
 

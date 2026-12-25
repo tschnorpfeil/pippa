@@ -68,6 +68,19 @@ func runPageCheckChecks() async {
         </script><script>new RTCPeerConnection()</script>
         """, "Checked: the page opened without an error; something is visible on it. Not loaded in this check: \"camera or microphone\", \"clipboard\", \"full screen\", \"location\", \"speech\". Whatever needs that was not checked.\(quotes)")
     }
+    for (name, script, missing) in [("a name until it gets one", "let name; while (!name) name = prompt('Name?'); document.title = name", "prompt"), ("a name and trims it", "document.title = prompt('Name?').trim()", "prompt"),
+                                    ("for a yes until it gets one", "while (!confirm('Los?')) {}", "confirm")] {
+        await verify("a page that asks \(name) waits for the person, which is no loop and no error") {
+            await expect("<!doctype html><p>Text</p><script>\(script)</script>", "Checked: the page opened without an error; something is visible on it. Not loaded in this check: \"\(missing)\". Whatever needs that was not checked.\(quotes)")
+        }
+    }
+    await verify("films and sounds: named wherever they come from, and that they do not play here is no error") {
+        await expect("""
+        <!doctype html><p>Text</p><video muted autoplay src="film.mp4"></video><audio><source src="https://example.org/ding.mp3"></audio>
+        <script>document.querySelector('video').play(); const pling = new Audio('pling.mp3'); pling.volume = 0.5; if (!(pling instanceof Audio && pling instanceof HTMLAudioElement)) console.error('no sound');
+        const late = document.createElement('audio'); late.src = 'late.mp3'; late.play();</script>
+        """, "Checked: the page opened without an error; something is visible on it. Not loaded in this check: \"film.mp4\", \"pling.mp3\", \"late.mp3\", \"https://example.org/ding.mp3\". Whatever needs that was not checked.\(quotes)")
+    }
     await verify("a page that stops its own loading is no endless loop") { await expect("<!doctype html><p>Text</p><script>window.stop()</script>", fine) }
     await verify("nothing a person would notice: no sound, no speech, no notification, no clipboard, no full screen") {
         // Two milliseconds of silence.
@@ -90,7 +103,7 @@ func runPageCheckChecks() async {
         if (document.queryCommandEnabled('copy')) noise('clipboard');
         setTimeout(() => { if (context.state == 'running') noise('sound'); if (document.fullscreenElement || document.webkitIsFullScreen) noise('full screen') }, 700);
         </script>
-        """, "Checked: the page opened without an error; something is visible on it. Not loaded in this check: \"speech\". Whatever needs that was not checked.\(quotes)")
+        """, "Checked: the page opened without an error; something is visible on it. Not loaded in this check: \"sound or film\", \"speech\". Whatever needs that was not checked.\(quotes)")
         return said ?? (NSPasteboard.general.changeCount == clipboard ? nil : "the clipboard changed, by this page or by the person")
     }
     await verify("a page that draws with WebGL, which the look cannot see: it says so instead of calling the page empty") {
@@ -114,7 +127,7 @@ func runPageCheckChecks() async {
     }
     await verify("dialogs, a new window and another page: nothing opens, nothing waits, and the page goes on") {
         // A dialog that waited would keep the page from coming to an end.
-        let said = await expect("<!doctype html>\n<p>Text</p><script>alert('a'); confirm('b'); prompt('c'); window.open('https://example.org/window'); print(); location.hash = 'part';\nconst a = document.createElement('a'); a.href = 'data:text/plain,x'; a.download = 'x.txt'; a.click();</script>",
+        let said = await expect("<!doctype html>\n<p>Text</p><script>alert('a'); window.open('https://example.org/window'); print(); location.hash = 'part';\nconst a = document.createElement('a'); a.href = 'data:text/plain,x'; a.download = 'x.txt'; a.click();</script>",
                                 "Checked: the page opened without an error; something is visible on it. Not loaded in this check: \"data:text/plain,x\". Whatever needs that was not checked.\(quotes)")
         let away = await expect("<!doctype html><p>Text</p><script>location = 'https://example.org/away'</script>",
                                 "Checked: the page opened without an error; something is visible on it. Not loaded in this check: \"https://example.org/away\". Whatever needs that was not checked.\(quotes)")

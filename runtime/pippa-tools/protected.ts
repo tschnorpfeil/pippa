@@ -110,10 +110,11 @@ function protectedLocation(target: string, where: Protection, follow = true): bo
 /** Whether an absolute path lies in a protected place, by the path it actually opens. */
 export function isProtected(path: string, where: Protection = protection()): boolean {
 	const target = real(path);
-	// Hard links cannot cross volumes. System-volume programs cannot alias files in the protected data volume.
+	// A second name of a protected file is as good as the file. Hard links cannot cross volumes, and in a folder that only
+	// root writes in (/usr/bin, where python3, git and more are one file) nobody else can have made one.
 	try {
-		const info = statSync(target);
-		if (info.isFile() && info.nlink > 1 && where.roots.some((root) => {
+		const info = statSync(target), folder = statSync(dirname(target));
+		if (info.isFile() && info.nlink > 1 && !(folder.uid === 0 && (folder.mode & 0o022) === 0) && where.roots.some((root) => {
 			try { return statSync(real(root)).dev === info.dev; } catch { return false; }
 		})) return true;
 	} catch { /* not there yet */ }

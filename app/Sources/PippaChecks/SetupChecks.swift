@@ -206,6 +206,8 @@ func runSetupChecks() async {
         let detected = installer.detect()
         let pi = installer.installPi()
         let spec = installer.launchSpec(modelID: "dummy-1b")
+        // Her shell takes its `node` from here (runtime/pippa-tools/shell.ts).
+        guard spec?.environment["PATH"]?.hasPrefix(r.payload.node.deletingLastPathComponent().path + ":") == true else { return false }
         return detected.outcome == .detected(.managed(currentVersion: "1.0.3"))
             && pi.outcome == .piInstalled(layout: .addedRelease, release: r.release(.addedRelease), reused: false)
             && (try? String(contentsOf: r.managedRoot.appendingPathComponent("current-version"), encoding: .utf8)) == "1.0.3\n"

@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -152,6 +152,52 @@ test("a script in node that lacked the internet asks for it, one that may not en
 		assert.deepEqual([...missingGrants("kill 82158", output, new Set())], [], output);
 	}
 	assert.deepEqual([...missingGrants("touch a", "touch: /Users/renate/Kill Bill.txt: Operation not permitted", new Set())], ["write"]);
+});
+
+test("real sandbox: nothing is asked for a place that no yes opens, and the note names them; elsewhere one yes opens it", { skip: !onMac && "macOS sandbox only", timeout: 60_000 }, async () => {
+	const shell = nodeShell("closed"), { home } = shell;
+	const closed = ["Library/Caches", "Library/Preferences", ".cache", ".local/bin"], open = ["Documents", "Library/Mobile Documents/x", "Neu & alt: 2"];
+	for (const dir of [...closed, ...open]) mkdirSync(join(home, dir), { recursive: true });
+	const ways = { echo: (dir) => `echo x > '${dir}/a b.txt'`, cp: (dir) => `echo x > a.txt; cp a.txt '${dir}/'`, "mv there": (dir) => `echo x > b.txt; mv b.txt '${dir}/b.txt'`, cd: (dir) => `cd '${dir}' && mkdir c`, node: (dir) => `node -e "fs.writeFileSync('${dir}/n.txt', 'x')"` };
+	for (const [name, way] of Object.entries(ways)) {
+		for (const dir of closed) {
+			shell.resetAnswer();
+			const { failed, asked, text } = await shell.command(way(join(home, dir)), [true]);
+			assert.deepEqual([failed, asked], [true, []], `${name} in ${dir}: ${text}`);
+			assert.match(text, /no yes of the person opens .*~\/Library.*hidden folders.*\/opt\/homebrew/, text);
+		}
+		for (const dir of open) {
+			shell.resetAnswer();
+			assert.equal((await shell.command(way(join(home, dir)), [true])).asked.length, 1, `${name} in ${dir}`);
+			const { failed, text } = await shell.command(way(join(home, dir)));
+			assert.equal(failed, false, `${name} in ${dir}: ${text}`);
+		}
+	}
+	shell.resetAnswer();
+	assert.equal((await shell.command(`touch '${home}/.cache/a' '${home}/Documents/a'`, [true])).asked.length, 1, "one of two is reason enough");
+	const place = { home, work: shell.work, temporary: [] };
+	for (const line of ["touch: /opt/homebrew/bin/a: Operation not permitted", "PermissionError: [Errno 1] Operation not permitted: '/opt/homebrew/etc/a'"]) {
+		assert.deepEqual([...missingGrants("x", line, new Set(), place)], [], line);
+	}
+	assert.deepEqual([...missingGrants("x", "touch: /Volumes/Stick/a: Operation not permitted", new Set(), place)], ["write"]);
+	for (const command of ["brew install wget", "/opt/homebrew/bin/brew upgrade", "cd /tmp && brew  tap a/b"]) {
+		const { text, asked } = await shell.command(command, [true, true]);
+		assert.ok(/^Not run: .*Homebrew/.test(text) && asked.length === 0, `${command}: ${text}`);
+	}
+	assert.equal((await shell.command("echo Type brew install wget")).text.trim(), "Type brew install wget");
+});
+
+test("a line of Python or JavaScript that calls open() is no app control; a command that opens something still is", async () => {
+	const { runs, create } = profiles();
+	const bash = shellTool(create, { available: () => true, developerTools: () => true, env: {}, home: "/Users/renate" }).definition("/fixture");
+	const run = async (command) => (await bash.execute("o", { command }, undefined, undefined, plain("/fixture"))).content[0].text;
+	for (const command of ["python3 - <<'E'\nopen('a.txt', 'w').write('x')\nE", "python3 -c \"\nimport json\nopen('a.json').read()\n\"", "node -e \"open('a')\"", "/usr/bin/python3 -c 'print(1)'"]) {
+		assert.equal(await run(command), "ok", command);
+	}
+	assert.equal(runs.length, 4);
+	for (const command of ["open a.txt", "(open a.txt)", "x=$(open a.txt)", "echo $(open a)", "true; open -a Mail", "ls | open -f", "echo a\nopen b", "`open a`", "f() (open a)", "python3 -c \"import os; os.system('open a')\"", "node -e \"require('child_process').execSync('open a')\"", "(osascript -e 1)"]) {
+		assert.equal(await run(command), APP_CONTROL_REASON, command);
+	}
 });
 
 test("the question names everyday folders, not paths; the command whole at the end", () => {
@@ -325,13 +371,13 @@ test("real sandbox: without developer tools even `env python3` and scripts fail,
 	assert.equal(asks, 0, "a placeholder's failure is not a question about files");
 });
 
-/** `node` in the real shell, on a PATH of the system's own folders only. */
+/** The real shell with the PATH the app gives Pi: the folder of its own Node, then the system's (PiInstaller+Launch.swift). */
 function nodeShell(name) {
 	const { root, home, work } = scratch(name), support = join(home, "Library/Application Support/Pippa"), pi = join(home, ".pi/agent");
 	for (const dir of [support, pi]) mkdirSync(dir, { recursive: true });
 	writeFileSync(join(support, "memory.md"), "PRIVATE");
 	writeFileSync(join(pi, "auth.json"), "PRIVATE");
-	const temporary = join(root, "T"), env = { PATH: "/usr/bin:/bin:/usr/sbin:/sbin", HOME: home, PIPPA_WORK_DIR: work, PIPPA_MEMORY_FILE: join(support, "memory.md"), TMPDIR: temporary, PIPPA_LANGUAGE: "en" };
+	const temporary = join(root, "T"), env = { PATH: `${dirname(process.execPath)}:/usr/bin:/bin:/usr/sbin:/sbin`, HOME: home, PIPPA_WORK_DIR: work, PIPPA_MEMORY_FILE: join(support, "memory.md"), TMPDIR: temporary, PIPPA_LANGUAGE: "en" };
 	mkdirSync(temporary);
 	const shell = shellTool(pipedBash(env), { home, env, developerTools: () => false }), tool = shell.definition(work);
 	const command = async (command, answers = []) => {
@@ -345,7 +391,7 @@ function nodeShell(name) {
 	} };
 }
 
-test("real sandbox: `node` runs on a PATH of the system's folders only, and what it may write is asked as before", { skip: !onMac && "macOS sandbox only", timeout: 60_000 }, async () => {
+test("real sandbox: `node` runs with the app's PATH, and what it may write is asked as before", { skip: !onMac && "macOS sandbox only", timeout: 60_000 }, async () => {
 	const shell = nodeShell("node");
 	const sum = await shell.run("const fs = require('fs'); fs.writeFileSync('sum.txt', String([1, 2, 3].reduce((a, b) => a + b))); console.log(fs.readFileSync('sum.txt', 'utf8'), process.version)");
 	assert.equal(sum.text.trim(), `6 ${process.version}`);
