@@ -11,9 +11,12 @@ public struct PiProviderModel: Sendable, Equatable {
     public init(id: String, name: String, contextWindow: Int, maxTokens: Int = 4096, input: [String]? = nil) {
         self.id = id; self.name = name; self.contextWindow = contextWindow; self.maxTokens = maxTokens; self.input = input
     }
-    /// From a catalog model and context window.
+    /// From a catalog model and context window. A window smaller than the model's own can't hold its longest answer beside the
+    /// question and Pi's margin: three eighths of it then (16K: 6144), so that a cut answer was cut at its limit (written.ts).
     public init(model: CatalogModel, contextWindow: Int) {
-        self.init(id: model.key, name: model.label, contextWindow: contextWindow, maxTokens: model.maxTokens ?? 4096, input: model.input)
+        let longest = model.maxTokens ?? 4096
+        self.init(id: model.key, name: model.label, contextWindow: contextWindow,
+                  maxTokens: contextWindow < model.ctx ? min(longest, contextWindow * 3 / 8) : longest, input: model.input)
     }
     /// From Pippa's choice: id = catalog key (also the model's folder name, which oMLX serves it under), context as the server.
     public init(_ choice: ModelChoice) {

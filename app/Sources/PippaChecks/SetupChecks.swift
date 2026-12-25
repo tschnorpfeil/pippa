@@ -367,6 +367,9 @@ func runSetupChecks() async {
                 let reserve = PiModelTuning.reserveTokens(contextWindow: ctx, maxTokens: maxTokens)
                 return min(maxTokens, reserve - safety) >= 3072 && reserve + PiModelTuning.keepRecentTokens(contextWindow: ctx) < ctx
             }
+        // A whole page fits into one answer, on a Mac with 16 GB as well; the larger model keeps its own limit.
+        func longest(_ key: String, _ window: Int) -> Int? { ModelCatalog.bundled().model(key).map { PiProviderModel(model: $0, contextWindow: window).maxTokens } }
+        let answers = longest(ornith, 16384) == 6144 && longest(ornith, 32768) == 8192 && longest(qwen, 32768) == 16384
         // Provider entry: Ornith thinks via enable_thinking; Inkling via reasoning_effort + vision input.
         let entry = PiInstaller.providerEntry(models: models, port: 1, keyFile: PiInstaller.keyFile(support: r.support))
         let listed = entry["models"] as? [[String: Any]] ?? []
@@ -391,6 +394,7 @@ func runSetupChecks() async {
             && map?["off"] as? String == "off" && map?["medium"] as? String == "medium" && map?["high"] is NSNull && map?["low"] is NSNull
             && compat?["thinkingFormat"] as? String == "qwen-chat-template"
             && inkEntry?["reasoning"] as? Bool == true
+            && answers
             && inkEntry?["maxTokens"] as? Int == 16384
             && inkEntry?["input"] as? [String] == ["text", "image"]
             && inkMap?["off"] as? String == "none" && inkMap?["medium"] as? String == "medium" && inkMap?["high"] as? String == "high"

@@ -30,6 +30,8 @@ the new one is verified.
 
 - **One model.** The old table by memory meant three models to tune and test. One model that fits every supported Mac
   is one thing to test and one thing to fix.
+- **One answer** may be 6,144 tokens long on 16 GB, 8,192 on 24 GB and 16,384 with Qwen 4. A small page or program takes
+  3,000 to 6,000. An answer cut off in the middle of a step goes on once by itself, shorter (`goOnAfterCut`).
 - **Ornith 1.5 9B** is built on Qwen 3.5 9B, the model Pippa used before on 16 and 24 GB. In Pi it runs at 25 to
   30 tokens per second on a 24 GB Mac and leaves the Mac usable.
 - **Qwen 4 at temperature 0.3, not the publisher's 1.0.** The 3-bit build slips English or garbled words into German
