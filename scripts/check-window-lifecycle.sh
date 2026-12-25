@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
 # Test the real app's window behavior without touching Pippa's preferences, single-instance lock or local AI.
 # APFS cloning shares payload storage; the temporary bundle identifier isolates cfprefsd as well as HOME.
+# It presses a real Option-Space, which macOS counts as someone at the Mac: scripts/while-away.sh would end it there. Start
+# it while nobody is here; it takes about a minute.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP="${1:-$ROOT/dist/Pippa.app}"
 WORK="$(mktemp -d)"
 TEST_ID="io.github.tschnorpfeil.pippa.window-check.$(uuidgen | tr '[:upper:]' '[:lower:]')"
 cleanup() {
+  # LaunchServices started it, so it does not end with this script.
+  for pid in $(pgrep -f "^$WORK/Pippa.app/Contents/MacOS/Pippa"); do kill "$pid" 2>/dev/null || true; done
   defaults delete "$TEST_ID" >/dev/null 2>&1 || true
   rm -rf "$WORK"
 }
