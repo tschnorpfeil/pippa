@@ -215,6 +215,19 @@ func runComputeAndBudgetChecks() async {
             && (r.json["next"] as? String)?.contains("call compute") == true
     }
 
+    // The AI on this Mac took "drei Monate vor dem Ende des Versicherungsjahres (28.02.2027)" for "by 28.02.2027".
+    await checkAsync("read_document: a period counted from a date points to compute, and other texts do not") {
+        let policy = folder.appendingPathComponent("Police Beispiel.txt")
+        write("Jahresbeitrag fällig am 01.03.2027\nKündigung: drei Monate vor dem Ende des Versicherungsjahres (28.02.2027)\n", policy)
+        guard (await read(["path": policy.path]).json["next"] as? String)?.contains("add_months") == true else { return false }
+        let counts = ["Einwendungen innerhalb von 14 Tagen nach Zugang", "Die Kündigungsfrist beträgt drei Monate.", "mit einer Frist von sechs\nWochen zum Quartalsende", "Widerspruch binnen eines Monats nach Bekanntgabe",
+                      "Give notice at least three months before the end of the term", "within 30 days of receipt", "a notice period of two weeks", "zwei volle Wochen vor Beginn"]
+        let plain = ["Der Mietvertrag läuft seit drei Jahren.", "Wir haben vor drei Monaten geschrieben.", "14 Tage Urlaub an der Nordsee", "fällig am 01.03.2027", "In 2 Wochen ist Weihnachten.", "The offer covers 3 rooms and takes four days.", "Lieferfrist: Januar", "Die Tagesordnung nach der Pause", "Version 1.14 Tage nach"]
+        let wrong = counts.filter { !PippaMCPTurnTools.countsPeriod($0) } + plain.filter { PippaMCPTurnTools.countsPeriod($0) }
+        if !wrong.isEmpty { print("  \(wrong)") }
+        return wrong.isEmpty
+    }
+
     // MARK: (d) prompt budget
 
     // Every request to the local model carries the whole tool list, so its size is prompt time on every turn.
