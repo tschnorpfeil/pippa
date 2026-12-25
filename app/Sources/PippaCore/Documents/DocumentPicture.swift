@@ -34,7 +34,7 @@ extension DocumentExport {
         switch format {
         case .pdf: return try PDFWriter.data(blocks: blocks, pictures: pictures, paper: paper, title: title)
         case .docx: return DOCXWriter.data(blocks: blocks, pictures: pictures, paper: paper)
-        case .rtf, .csv, .xlsx: throw Failure.noTable
+        default: throw Failure.noTable()
         }
     }
 

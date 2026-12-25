@@ -142,6 +142,69 @@ func runFilesChecks() async {
             && [secret, hidden, library, noTable].allSatisfy { $0.isError && $0.card == nil }
             && !fm.fileExists(atPath: home.appendingPathComponent("Secret/x.pdf").path)
     }
+    let tetris = "<!doctype html>\n<html>\n<!-- | a | b |\n|---|---| -->\n<title>Tetris</title>\n<p>Grüße & **keine** Markierung</p>\n</html>"
+    await checkAsync("save_document: a text goes into its file as it is; calendar and contact files with CRLF; nothing macOS runs; the refusal names every ending") {
+        var host = PippaMCPHost.demo(); host.turns = PippaMCPTurns()
+        host.reminderJournal = try Executor(baseDirectory: dir("files-journal-text"))
+        let home = dir("files-text-home"); let documents = dir("files-text-home/Documents")
+        let turn = PippaMCPTurn(); host.turns.begin(turn)
+        let tool = PippaMCPSaveDocument(host: host, turn: turn, scope: turn.writes, home: home, protected: ProtectedPaths(roots: [], open: []))
+        func bytes(_ name: String) -> Data? { try? Data(contentsOf: documents.appendingPathComponent(name)) }
+        // The page she was refused after four minutes of writing.
+        let game = await tool.call(["name": "Tetris.html", "content": tetris]), again = await tool.call(["name": "Tetris.html", "content": "<p>neu</p>"])
+        guard !game.isError, !again.isError, case .savedDocument(let card)? = game.card, bytes("Tetris.html") == Data(tetris.utf8), bytes("Tetris 2.html") == Data("<p>neu</p>".utf8),
+              card.pages == nil, card.rows == nil else { return false }
+        for format in DocumentFormat.allCases where format.isText && ![.ics, .vcf].contains(format) {
+            let text = "eins\r\nzwei\n\n| a | ü |\n"
+            guard await !tool.call(["name": "Text.\(format.rawValue)", "content": text]).isError, bytes("Text.\(format.rawValue)") == Data(text.utf8) else { print("  .\(format.rawValue)"); return false }
+        }
+        let calendar = await tool.call(["name": "Termin.ics", "content": "BEGIN:VCALENDAR\r\nVERSION:2.0\nSUMMARY:Zahnärztin\rEND:VCALENDAR"])
+        let contact = await tool.call(["name": "Anna.vcf", "content": "BEGIN:VCARD\nFN:Anna Muster\nEND:VCARD\n"])
+        guard !calendar.isError, !contact.isError, bytes("Termin.ics") == Data("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nSUMMARY:Zahnärztin\r\nEND:VCALENDAR\r\n".utf8),
+              bytes("Anna.vcf") == Data("BEGIN:VCARD\r\nFN:Anna Muster\r\nEND:VCARD\r\n".utf8) else { return false }
+        let before = try fm.contentsOfDirectory(atPath: documents.path)
+        for name in ["x.command", "x.sh", "x.app", "x.webloc", "x.terminal", "x.workflow", "x.py", "x.applescript", "x.scpt", "x.mobileconfig", "x.plist", "x.html.command", "x.url", "x.inetloc", "x.fileloc", "x.pkg", "x", ""] {
+            let refused = await tool.call(["name": name, "content": tetris])
+            guard refused.isError, refused.card == nil, refused.text.contains("Nothing was saved"), refused.text.contains(".html"), refused.text.contains(".xlsx") else { print("  \(name): \(refused.text)"); return false }
+        }
+        guard try fm.contentsOfDirectory(atPath: documents.path) == before else { return false }
+        // Undo: the saved page goes to the Trash, the one the person went on with stays.
+        write("<p>von mir</p>", documents.appendingPathComponent("Tetris 2.html"))
+        let undo: @Sendable (String) -> RunUndoRecipe? = { RunFileRecipes.recipe($0) }
+        let report = try await host.reminderJournal!.undoRun(turn.id, recipe: undo)
+        return report.left.map(\.label) == ["Tetris.html"] && report.left[0].object.fields["path"] == documents.appendingPathComponent("Tetris 2.html").path
+            && (try? fm.contentsOfDirectory(atPath: documents.path)) == ["Tetris 2.html"]
+    }
+    await checkAsync("save_document: CSV text becomes a CSV or Excel file with its cells and its separator; a text that is neither is refused with the reason") {
+        var host = PippaMCPHost.demo(); host.turns = PippaMCPTurns()
+        host.reminderJournal = try Executor(baseDirectory: dir("files-journal-csv"))
+        let home = dir("files-csv-home"); let documents = dir("files-csv-home/Documents")
+        let turn = PippaMCPTurn(); host.turns.begin(turn)
+        let tool = PippaMCPSaveDocument(host: host, turn: turn, scope: turn.writes, home: home, protected: ProtectedPaths(roots: [], open: []))
+        func saved(_ name: String, _ content: String) async -> (text: String?, rows: Int?) {
+            guard case .savedDocument(let card)? = await tool.call(["name": name, "content": content]).card else { return (nil, nil) }
+            return ((try? Data(contentsOf: card.url)).map { String(decoding: $0, as: UTF8.self) }, card.rows)
+        }
+        let plain = await saved("Kategorien.csv", "Kategorie;Betrag\nMiete;1200,50\n\"Strom; Gas\";\"8\"\"0\"\n\nSumme;1280,50\n")
+        let comma = await saved("Komma.csv", "Name,Amount\r\n\"Miller, Ann\",\"1,200.50\"\r\n=HYPERLINK(1),3"), tab = await saved("Tab.csv", "\u{FEFF}a\tb\n1,5\t2")
+        let markdown = await saved("Alt.csv", "| A |\n|---|\n| eins |")
+        guard plain.text == "\u{FEFF}Kategorie;Betrag\r\nMiete;1200,50\r\n\"Strom; Gas\";\"8\"\"0\"\r\n\r\nSumme;1280,50\r\n", plain.rows == 3,
+              comma.text == "\u{FEFF}Name,Amount\r\n\"Miller, Ann\",\"1,200.50\"\r\n'=HYPERLINK(1),3\r\n", comma.rows == 2,
+              tab.text == "\u{FEFF}a\tb\r\n1,5\t2\r\n", markdown.text == "\u{FEFF}A\r\neins\r\n" else { print("  \(plain) \(comma) \(tab) \(markdown)"); return false }
+        guard case .savedDocument(let sheet)? = await tool.call(["name": "Kategorien.xlsx", "content": "Kategorie;Betrag\nMiete;1200,50\nStrom;80,00"]).card,
+              let book = XLSXReader.workbook(try Data(contentsOf: sheet.url)), sheet.rows == 2,
+              let xml = ZipReader(try Data(contentsOf: sheet.url))?.read("xl/worksheets/sheet1.xml").map({ String(decoding: $0, as: UTF8.self) }),
+              book.text.contains("Kategorie"), xml.contains("<v>1200.5</v>") else { return false }
+        let count = try fm.contentsOfDirectory(atPath: documents.path).count
+        for (content, reason) in [("Das ist kein CSV.\nNur Text.", "neither a Markdown table"), ("Kategorie;Betrag", "neither"), ("Namen\nAnna\nBen", "neither"),
+                                  ("Kategorie,Betrag\nMiete,1200,50\nStrom,80", "Row 2 has 3 cells, the first has 2"), ("a;b\n\"offen;1\n2;3", "neither")] {
+            for name in ["x.csv", "x.xlsx"] {
+                let refused = await tool.call(["name": name, "content": content])
+                guard refused.isError, refused.text.contains("Nothing was saved"), refused.text.contains(reason) else { print("  \(name) \(content): \(refused.text)"); return false }
+            }
+        }
+        return try fm.contentsOfDirectory(atPath: documents.path).count == count
+    }
     await checkAsync("edit: two changes of one file in an answer are one row, one diff card, and Undo restores the version before both") {
         let journal = try Executor(baseDirectory: dir("files-journal-edit"))
         let file = folder.appendingPathComponent("Einkauf.txt"), copy1 = folder.appendingPathComponent("copy1"), copy2 = folder.appendingPathComponent("copy2")
