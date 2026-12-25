@@ -216,15 +216,29 @@ func runComputeAndBudgetChecks() async {
     }
 
     // The AI on this Mac took "drei Monate vor dem Ende des Versicherungsjahres (28.02.2027)" for "by 28.02.2027".
-    await checkAsync("read_document: a period counted from a date points to compute, and other texts do not") {
+    await checkAsync("read_document: a period counted from a date stands there worked out, or points to compute, and other texts stay as they are") {
         let policy = folder.appendingPathComponent("Police Beispiel.txt")
-        write("Jahresbeitrag fällig am 01.03.2027\nKündigung: drei Monate vor dem Ende des Versicherungsjahres (28.02.2027)\n", policy)
-        guard (await read(["path": policy.path]).json["next"] as? String)?.contains("add_months") == true else { return false }
-        let counts = ["Einwendungen innerhalb von 14 Tagen nach Zugang", "Die Kündigungsfrist beträgt drei Monate.", "mit einer Frist von sechs\nWochen zum Quartalsende", "Widerspruch binnen eines Monats nach Bekanntgabe",
-                      "Give notice at least three months before the end of the term", "within 30 days of receipt", "a notice period of two weeks", "zwei volle Wochen vor Beginn"]
-        let plain = ["Der Mietvertrag läuft seit drei Jahren.", "Wir haben vor drei Monaten geschrieben.", "14 Tage Urlaub an der Nordsee", "fällig am 01.03.2027", "In 2 Wochen ist Weihnachten.", "The offer covers 3 rooms and takes four days.", "Lieferfrist: Januar", "Die Tagesordnung nach der Pause", "Version 1.14 Tage nach"]
-        let wrong = counts.filter { !PippaMCPTurnTools.countsPeriod($0) } + plain.filter { PippaMCPTurnTools.countsPeriod($0) }
-        if !wrong.isEmpty { print("  \(wrong)") }
+        write("Jahresbeitrag fällig am 01.03.2027\nKündigung: drei Monate vor dem Ende des\nVersicherungsjahres (28.02.2027)\n", policy)
+        let r = await read(["path": policy.path]), found = (r.data["periods"] as? [[String: Any]])?.first
+        guard found?["day"] as? String == "2026-11-28", (found?["text"] as? String)?.hasPrefix("drei Monate vor") == true, (r.json["next"] as? String)?.contains("In periods") == true else { print("  \(r.json)"); return false }
+        let calendar = Calendar(identifier: .gregorian), now = calendar.date(from: DateComponents(year: 2026, month: 12, day: 25, hour: 12))!
+        func days(_ text: String) -> [String] {
+            var data: [String: Any] = [:]
+            guard let hint = CountedPeriod.explain(text, in: &data, calendar: calendar, now: now) else { return ["-"] }
+            let all = data["periods"] as? [[String: Any]] ?? []
+            return all.isEmpty && hint.contains("compute") ? [] : all.map { "\($0["day"] ?? "")\($0["past"] as? Bool == true ? " past" : "")" }
+        }
+        let cases: [(String, [String])] = [
+            ("Kündigung drei Monate vor dem Ende des Versicherungsjahres (28.02.2027)", ["2026-11-28 past"]), ("Give notice at least 6 weeks before 31 March 2027.", ["2027-02-17"]),
+            ("Rückgabe binnen 14 Tagen nach dem 20. Dezember 2026 möglich", ["2027-01-03"]), ("Zahlbar 30 days from January 5, 2027", ["2027-02-04"]), ("einen Monat vor dem 31.03.2027", ["2027-02-28"]), ("Kündigungsfrist: 1 Monat vor dem 31.12.2026", ["2026-11-30 past"]),
+            // From when it counts is not the date that stands there, or no whole date: she says so or calculates.
+            ("Einwendungen innerhalb von 14 Tagen nach Zugang dieses Schreibens vom 14.12.2026", []), ("within 30 days of receipt", []), ("Die Kündigungsfrist beträgt drei Monate.", []), ("mit einer Frist von sechs\nWochen zum Quartalsende", []),
+            ("Widerspruch binnen eines Monats nach Bekanntgabe", []), ("a notice period of two weeks", []), ("zwei volle Wochen vor Beginn. Die Rechnung vom 14.12.2026 ist offen.", []), ("fünf Werktage vor dem 14.01.2027", []), ("Frist: 2 Monate vor Ablauf; Beginn 01.01.2027", []),
+            ("Der Mietvertrag läuft seit drei Jahren.", ["-"]), ("Wir haben vor drei Monaten geschrieben, am 14.12.2026.", ["-"]), ("14 Tage Urlaub an der Nordsee", ["-"]), ("fällig am 01.03.2027", ["-"]), ("In 2 Wochen ist Weihnachten.", ["-"]),
+            ("The offer covers 3 rooms and takes four days.", ["-"]), ("Lieferfrist: Januar", ["-"]), ("Die Tagesordnung nach der Pause", ["-"]), ("Version 1.14 Tage nach", ["-"]),
+        ]
+        let wrong = cases.filter { days($0.0) != $0.1 }
+        for (text, _) in wrong { print("  \(text): \(days(text))") }
         return wrong.isEmpty
     }
 

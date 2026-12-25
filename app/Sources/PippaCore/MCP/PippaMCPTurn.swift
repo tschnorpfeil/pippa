@@ -123,8 +123,9 @@ public struct PippaMCPTurnTools: Sendable {
     let turns: PippaMCPTurns
     let passwords: DocumentPasswords?
     let askPassword: DocumentPasswords.Ask?
-    public init(turns: PippaMCPTurns, passwords: DocumentPasswords? = nil, askPassword: DocumentPasswords.Ask? = nil) {
-        self.turns = turns; self.passwords = passwords; self.askPassword = askPassword
+    let calendar: Calendar, now: @Sendable () -> Date
+    public init(turns: PippaMCPTurns, passwords: DocumentPasswords? = nil, askPassword: DocumentPasswords.Ask? = nil, calendar: Calendar = Calendar(identifier: .gregorian), now: @escaping @Sendable () -> Date = { Date() }) {
+        self.turns = turns; self.passwords = passwords; self.askPassword = askPassword; self.calendar = calendar; self.now = now
     }
 
     /// Tool descriptions, short (every word costs prompt time with the local model).
@@ -361,7 +362,7 @@ public struct PippaMCPTurnTools: Sendable {
         // A table of amounts: a small local model adds them up in its thinking until it runs out of length. Said here,
         // right where the numbers arrive, a tool call is far more likely than from the persona alone.
         if Self.manyAmounts(text) { next += " " + Self.calculateHint }
-        if Self.countsPeriod(text) { next += " " + Self.periodHint }
+        if let hint = CountedPeriod.explain(text, in: &data, calendar: calendar, now: now()) { next += " " + hint }
         if Self.emailExtensions.contains(url.pathExtension.lowercased()) {
             // Attachments as their own files in Pippa's inbox (never beside a person's .eml), so they can be read next.
             let files = url.pathExtension.lowercased() == "eml" ? MailFiling.saveAttachments(of: url, into: MailFiling.attachmentFolder(for: url)) : []
@@ -413,20 +414,6 @@ public struct PippaMCPTurnTools: Sendable {
     /// Five or more amounts in euros.
     public static func manyAmounts(_ text: String) -> Bool {
         amountPattern.numberOfMatches(in: text, range: NSRange(text.startIndex..., in: text)) >= 5
-    }
-
-    /// "Three months before the end of the year (28.02.2027)": the date that stands there is not the day to act by, and
-    /// the local AI took it for that.
-    static let periodHint = "It counts a period from a date: the day to act by is not the date written there. Work it out with compute (add_days, add_weeks, add_months; n negative for before), name both, and say so when it is already past."
-    private static let periodPattern: NSRegularExpression = {
-        let count = #"(?<![\p{L}\d.,])(?:\d{1,3}|eine[rsmn]?|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn|zwölf|vierzehn|one|two|three|four|five|six|seven|eight|nine|ten|twelve|fourteen|thirty)"#
-        let unit = #"\s+(?:(?:volle[nr]?|ganze[nr]?|full|calendar|business|working)\s+)?(?:(?:Kalender|Werk|Arbeits)?tage?[ns]?|Wochen?|Monate?[ns]?|Jahre?[ns]?|days?|weeks?|months?|years?)"#
-        return try! NSRegularExpression(pattern: count + unit + #"[’']?\s+(?:vor|nach|ab|zum|before|after|from|prior|of\s+receipt)(?!\p{L})|(?:frist|notice)[^.\n]{0,40}?"# + count + unit + #"(?!\p{L})"#, options: .caseInsensitive)
-    }()
-
-    /// Whether a text has a period that runs from or up to a date.
-    public static func countsPeriod(_ text: String) -> Bool {
-        periodPattern.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
     }
 
     /// The one file in the same folder whose name differs from the requested one by a few characters (at most 2, or a

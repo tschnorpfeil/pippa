@@ -193,7 +193,7 @@ public struct PippaMCPTools: Sendable {
             }
             // Reading a document and looking up online live in PippaMCPTurn.swift (own arguments, own limits).
             if PippaMCPTurnTools.names.contains(name) {
-                let outcome = await PippaMCPTurnTools(turns: host.turns, passwords: host.documentPasswords, askPassword: host.askDocumentPassword)
+                let outcome = await PippaMCPTurnTools(turns: host.turns, passwords: host.documentPasswords, askPassword: host.askDocumentPassword, calendar: host.calendar, now: host.now)
                     .call(name, arguments, turn: context.turn)
                 // One note per call keeps repeated document reads aligned with Pi's tool events.
                 let filename = URL(fileURLWithPath: arguments["path"] as? String ?? "").lastPathComponent
