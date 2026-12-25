@@ -116,6 +116,28 @@ enum AnswerRetryChecks {
         check(answer?.error == T("That was too long for one answer and was cut off. None of it was saved. Ask for a shorter version, or for one part at a time.", table: "App")
               && answer?.error != tooMuch, "cut off a second time, the answer says that nothing was saved and how to go on")
 
+        // No room for the whole answer: Pi shortens the conversation and writes it again. The words stand there once.
+        start()
+        chat.apply(.textDelta("Ich sehe nach."), in: "r")
+        chat.apply(.assistantEnded(text: "", stopReason: "toolUse", error: nil), in: "r")
+        chat.apply(.toolStarted(id: "s", name: "bash", arguments: "{}"), in: "r")
+        chat.apply(.textDelta("Es war einmal"), in: "r")
+        chat.apply(.assistantEnded(text: "", stopReason: "length", error: nil), in: "r")
+        chat.apply(.makingRoom, in: "r")
+        let quiet = answer?.error == nil && answer?.text == "Ich sehe nach.\n\nEs war einmal"
+        chat.apply(.startsOver, in: "r")
+        chat.apply(.textDelta("Es war einmal ein Mac."), in: "r")
+        chat.apply(.assistantEnded(text: "", stopReason: "stop", error: nil), in: "r")
+        chat.apply(.settled(aborted: false), in: "r")
+        check(quiet && answer?.text == "Ich sehe nach.\n\nEs war einmal ein Mac." && answer?.error == nil,
+              "an answer Pi starts over stands there once, without an error, below what was said before its steps")
+        start()
+        chat.apply(.textDelta("Es war einmal"), in: "r")
+        chat.apply(.assistantEnded(text: "", stopReason: "length", error: nil), in: "r")
+        chat.apply(.makingRoom, in: "r")
+        chat.apply(.settled(aborted: false), in: "r")
+        check(answer?.text == "Es war einmal" && answer?.error == tooMuch, "when Pi finds no room, the cut words stay, and so does the reason")
+
         // Any other online failure: a calm sentence by its class, never the provider's raw text with keys or addresses.
         let raw = #"503 {"error":{"message":"upstream unavailable for key sk-proj-abcdef1234567890XYZ (anna@example.com)","stack":"at /srv/app.js:1"}}"#
         DiagnosticsLog.shared.flush()

@@ -774,7 +774,7 @@ final class ChatModel: ObservableObject {
             let receipts = PippaMCPService.writeNotes.take()
             let run = await PippaMCPService.runSummary(mcpTurnID)
             let stopped = stopRequested
-            if refused { end(); save(id); offerNextSteps(in: id); return }
+            if refused { end(failed: true); save(id); offerNextSteps(in: id); return }
             // Every reply of the turn ran in the same one.
             let session = PiSession.shared.answerSession
             for message in conversations.first(where: { $0.id == id })?.messages.drop(while: { $0.id != question.id }) ?? [] where message.role == .assistant {
@@ -1014,10 +1014,11 @@ final class ChatModel: ObservableObject {
         }
     }
 
-    private func end() {
+    /// `failed`: the failed answer may be gone from the conversation already.
+    private func end(failed: Bool = false) {
         // A stop is the person's own press; the rest they can't see coming.
         if isAnswering, !stopRequested {
-            let failed = conversations.first { $0.id == answeringID }?.messages.last?.error != nil
+            let failed = failed || conversations.first { $0.id == answeringID }?.messages.last?.error != nil
             Spoken.say(failed ? T("Pippa couldn’t answer", table: "Answers") : T("Pippa has answered", table: "Answers"))
         }
         // The conversation is as recent as its answer's end, not its start: a follow-up in the island counts from here.
@@ -1029,6 +1030,7 @@ final class ChatModel: ObservableObject {
         answerStarted = nil
         answer = nil
         activeReplyID = nil
+        cutError = nil
         stopRequested = false
         waitForRetry(nil)
         dropPendingSteer()
@@ -1207,6 +1209,17 @@ final class ChatModel: ObservableObject {
                 $0.resumeAfter = Date().addingTimeInterval(Self.resumeDelay)
                 $0.resumeScope = scope
             }
+        case .makingRoom:
+            // Whether the cut answer failed shows only after Pi's next try.
+            cutError = conversations.first(where: { $0.id == id })?.messages.last?.error
+            updateLast(in: id) { $0.error = nil }
+        case .startsOver:
+            // The words come again, whole: what stood before them, up to the last step, stays.
+            cutError = nil
+            updateLast(in: id) { $0.error = nil; $0.text = String($0.text.prefix($0.lead ?? 0)) }
+        case .settled:
+            if let cutError { updateLast(in: id) { $0.error = $0.error ?? cutError } }
+            cutError = nil
         case .userMessage(let text):
             steered(text, in: id)
         case .notice(let text, let kind) where kind == "error" || kind == "warning":
@@ -1224,6 +1237,8 @@ final class ChatModel: ObservableObject {
     }
 
     private static let shorterStep = "pippa-cut-off"
+    /// What an answer without room was told, while Pi makes room for it.
+    private var cutError: String?
 
     /// Whether the AI goes on by itself after its answer was cut off, from Pi's `pippa-cut-off` entry (written.ts).
     nonisolated static func goesOn(afterCut text: String) -> Bool { text.contains(#""again":true"#) }
@@ -1304,7 +1319,7 @@ final class ChatModel: ObservableObject {
     }
 
     /// Checks only: the running sample answer is over.
-    func showEndForCheck() { end() }
+    func showEndForCheck(failed: Bool = false) { end(failed: failed) }
 
     // MARK: Storage
 

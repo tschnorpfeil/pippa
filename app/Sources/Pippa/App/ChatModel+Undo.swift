@@ -26,7 +26,7 @@ extension ChatModel {
                 message.receipts[index] = result
             }
             if result.undo == "removed" { undoneNotes[id, default: []].append(result.name) }
-            Spoken.say(ReceiptRow.title(result))
+            Spoken.say(ReceiptRow.spokenUndo(result))
             if let run, run == answer, let summary = await PippaMCPService.runSummary(run) {
                 update(messageID, in: id) { $0.run = summary }
             }

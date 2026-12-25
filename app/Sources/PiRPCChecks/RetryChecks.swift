@@ -26,7 +26,21 @@ func emitRetryFixture(_ name: String) {
         assistant("Lead", stop: "length")
         emit(["type": "entry_appended", "entry": ["type": "custom", "customType": "pippa-cut-off", "data": ["v": 1, "again": true]]])
         emit(["type": "entry_appended", "entry": ["type": "custom_message", "customType": "pippa-cut-off", "content": "[Make the call again]", "display": false]])
+        emit(["type": "entry_appended", "entry": ["type": "context_edit", "targetId": "a", "replacement": NSNull()]])
+        emit(["type": "turn_start"])
         assistant("Done", stop: "stop")
+        emit(["type": "agent_settled", "aborted": false])
+    case "retry-over", "retry-over-without-room":
+        // agent-session.js `_omitRecoveryAttempt`, then a shorter conversation (or Pippa's context-guard.mjs, which says nothing).
+        emit(["type": "agent_start"]); emit(["type": "turn_start"])
+        assistant("Half", stop: "length")
+        emit(["type": "entry_appended", "entry": ["type": "context_edit", "targetId": "a", "replacement": NSNull()]])
+        emit(["type": "compaction_start", "reason": "overflow"])
+        emit(["type": "compaction_end", "reason": "overflow", "willRetry": name == "retry-over"])
+        if name == "retry-over" {
+            emit(["type": "agent_start"]); emit(["type": "turn_start"])
+            assistant("Whole", stop: "stop")
+        }
         emit(["type": "agent_settled", "aborted": false])
     default:
         // Waits until Stop: `abort_retry`, then `abort`.
@@ -59,7 +73,13 @@ func emitRetryFixture(_ name: String) {
     let cutOff = try await collect("retry-cut-off")
     let notices = cutOff.compactMap { if case .notice(let text, let kind) = $0 { kind + text } else { nil } }
     check("An answer cut off in the middle of a call tells the app once that the AI goes on",
-          notices.count == 1 && notices[0].hasPrefix("pippa-cut-off{") && notices[0].contains(#""again":true"#) && cutOff.last == .settled(aborted: false))
+          !cutOff.contains(.startsOver) && notices.count == 1 && notices[0].hasPrefix("pippa-cut-off{") && notices[0].contains(#""again":true"#) && cutOff.last == .settled(aborted: false))
+
+    let over = try await collect("retry-over"), noRoom = try await collect("retry-over-without-room")
+    let half: [PiRPCEvent] = [.textDelta("Half"), .assistantEnded(text: "Half", stopReason: "length", error: nil), .makingRoom]
+    check("An answer Pi drops and writes again says so between the two, and only when it is written again",
+          over == half + [.startsOver, .textDelta("Whole"), .assistantEnded(text: "Whole", stopReason: "stop", error: nil), .settled(aborted: false)]
+          && noRoom == half + [.settled(aborted: false)])
 
     var stopped: [PiRPCEvent] = []
     for try await event in try await client.prompt("retry-wait") {

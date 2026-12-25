@@ -113,6 +113,9 @@ struct ReceiptRow: View {
         }
     }
 
+    /// What is said aloud after Undo: that it is gone, or why it is still there.
+    static func spokenUndo(_ receipt: PippaMCPWriteReceipt) -> String { undoNote(receipt) ?? title(receipt) }
+
     /// Why an Undo did not remove anything; the entry stays as it is.
     static func undoNote(_ receipt: PippaMCPWriteReceipt) -> String? {
         switch receipt.undo {

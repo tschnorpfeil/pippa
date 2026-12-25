@@ -705,6 +705,9 @@ extension ApprovalsChecks {
         chat.undoRun(in: answer.id)
         for _ in 0..<200 where chat.undoneNotes[id] == nil || said.isEmpty { try? await Task.sleep(for: .milliseconds(10)) }
         check(said == [RunReceiptRow.title(RunSummary(run: run, changes: 1, checked: 1, undone: 1, appSteps: 1))], "undoing an answer is announced \(said)")
+        var event = PippaMCPWriteReceipt(action: "calendarAdd", outcome: "done", name: "Dentist")
+        let aloud = ["removed", "gone", "changed", "failed"].map { event.undo = $0; return ReceiptRow.spokenUndo(event) }
+        check(Set(aloud).count == 4 && !aloud.contains(T("Added to Calendar", table: "App")), "an Undo that did not work says why, never that something was added \(aloud)")
         let notes = chat.undoneNotes[id] ?? []
         let prompt = ChatModel.prompt("And now?", files: [], frontApp: nil, undone: notes)
         check(notes == ["Letter.pdf"] && prompt.contains("Letter.pdf") && chat.conversations.first?.messages.first?.run?.undone == 1,

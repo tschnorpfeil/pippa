@@ -48,6 +48,8 @@ public actor PiRPCClient {
     private var userMessagesInRun = 0
     /// Pi compacts a long session between answers. Pi refuses a prompt meanwhile.
     private var compacting = false
+    /// Pi took an answer out of the conversation; the next run is a new try at it.
+    private var droppedAnswer = false
     /// Pi waits before it tries the provider again (`auto_retry_start` until `auto_retry_end`).
     private var retrying = false
     private var nativeReadinessAttempt: UUID?
@@ -327,6 +329,7 @@ public actor PiRPCClient {
                                      fileAccessFailure: PiFileAccessFailure.decode(tool: name, isError: isError, result: validResult ? payload : nil),
                                      parent: Self.parent(record)))
         case "entry_appended":
+            if let entry = record["entry"] as? [String: Any], entry["type"] as? String == "context_edit" { droppedAnswer = entry["replacement"] is NSNull }
             if let entry = record["entry"] as? [String: Any], entry["type"] as? String == "custom",
                let kind = entry["customType"] as? String, ["pippa-loop-stop", "pippa-cut-off", "pippa-search-result", "pippa-listed-files", "pippa-change", "pippa-memory", PiNativeReadiness.command].contains(kind), let data = entry["data"],
                let json = try? JSONSerialization.data(withJSONObject: data) {
@@ -342,8 +345,15 @@ public actor PiRPCClient {
                                       finalError: record["finalError"] as? String))
         case "compaction_start":
             compacting = true
+            if record["reason"] as? String == "overflow" { events?.yield(.makingRoom) }
         case "compaction_end":
             compacting = false
+        case "agent_start":
+            if droppedAnswer { events?.yield(.startsOver) }
+            droppedAnswer = false
+        // Within a run the AI goes on after what was dropped (written.ts `goOnAfterCut`): that is no new try.
+        case "turn_start":
+            droppedAnswer = false
         case "agent_settled":
             events?.yield(.settled(aborted: record["aborted"] as? Bool == true))
             finish(nil)
@@ -385,6 +395,7 @@ public actor PiRPCClient {
 
     private func finish(_ error: Error?) {
         retrying = false
+        droppedAnswer = false
         if let error { events?.finish(throwing: error) } else { events?.finish() }
         events = nil
     }

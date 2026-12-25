@@ -137,6 +137,11 @@ enum AccessibilityChecks {
         said = []
         chat.showEndForCheck()
         check(said == [T("Pippa has answered", table: "Answers")], "a finished answer is announced \(said)")
+        // An edited or refused question whose failed answer is gone again: the answer before it says nothing about it.
+        said = []
+        chat.showSample(Snapshots.sampleConversations(), current: "c1", answering: true)
+        chat.showEndForCheck(failed: true)
+        check(said == [T("Pippa couldn’t answer", table: "Answers")], "a failed answer that is gone again is announced as failed \(said)")
     }
 
     /// The open island: at rest, at work, with an answer and with a question.

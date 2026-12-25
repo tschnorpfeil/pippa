@@ -117,7 +117,7 @@ if CommandLine.arguments.contains("--mode") {
                     emit(["type": "extension_ui_request", "id": id, "method": method, "title": title, "message": "pippa:conversation\nText"])
                 }
                 emit(["type": "agent_settled", "aborted": false])
-            case "retry-recovered", "retry-exhausted", "retry-cut-off", "retry-wait":
+            case "retry-recovered", "retry-exhausted", "retry-cut-off", "retry-over", "retry-over-without-room", "retry-wait":
                 response("started")
                 emitRetryFixture(request["message"] as? String ?? "")
             case "handled":

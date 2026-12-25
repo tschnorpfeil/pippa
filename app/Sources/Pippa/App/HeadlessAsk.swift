@@ -81,6 +81,8 @@ enum HeadlessAsk {
                 modelFailed = false
             case .notice(let text, "pippa-cut-off") where ChatModel.goesOn(afterCut: text):
                 modelFailed = false
+            case .startsOver:
+                modelFailed = false
             case .settled(let aborted):
                 if aborted { failed = true }
             default:
@@ -137,6 +139,8 @@ enum HeadlessAsk {
         _ = PippaMCPService.readNotes.take(); _ = PippaMCPService.writeNotes.take()
         // The answer's turn id, for its rows in the run journal (Pi's file changes arrive as session entries).
         var turnID: UUID?
+        /// Where the words after the last step begin.
+        var lead = 0
         do {
             try await PippaMCPService.$onBeginTurn.withValue({ turnID = $0 }) {
                 try await ask(question, "ask-" + UUID().uuidString.lowercased()) { event in
@@ -145,7 +149,8 @@ enum HeadlessAsk {
                 switch event {
                 case .notice(let text, "pippa-change"): PippaMCPService.recordFileChanges(text, run: turnID)
                 case .textDelta(let delta): answer += delta
-                case .toolStarted(_, let name, let arguments, _): say("→ \(name) \(arguments.prefix(300))")
+                case .toolStarted(_, let name, let arguments, _): lead = answer.count; say("→ \(name) \(arguments.prefix(300))")
+                case .startsOver: answer = String(answer.prefix(lead)); say("· starts this answer over")
                 case .toolEnded(_, let name, let isError, let result, _, _, _): say("← \(name)\(isError ? " ERROR" : "") \(result.prefix(300).replacingOccurrences(of: "\n", with: " "))")
                 case .assistantEnded(_, let reason, let error): say("· model turn ended: \(reason)\(error.map { " " + $0 } ?? "")")
                 default: break

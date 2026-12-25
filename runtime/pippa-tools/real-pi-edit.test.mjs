@@ -51,7 +51,7 @@ async function run(root, work, tools, calls, imports = [], extra = {}, started =
 			PI_TELEMETRY: "0", PIPPA_BACKUP_DIR: join(root, "backups"), ...extra }, stdio: ["pipe", "pipe", "pipe"],
 	});
 	try {
-		const ended = new Map(), changes = [], notes = [];
+		const ended = new Map(), changes = [], notes = [], order = [];
 		let buffer = "", stderr = "";
 		child.stderr.on("data", (data) => { stderr += data; });
 		await new Promise((resolve, reject) => {
@@ -68,12 +68,14 @@ async function run(root, work, tools, calls, imports = [], extra = {}, started =
 					if (event?.type === "entry_appended" && event.entry.customType === "pippa-change") changes.push(...event.entry.data.changes);
 					// Nobody says yes here.
 					if (event?.type === "extension_ui_request" && event.method === "confirm") child.stdin.write(JSON.stringify({ type: "extension_ui_response", id: event.id, confirmed: false }) + "\n");
+					if (event?.type === "agent_start" || event?.type === "turn_start") order.push(event.type);
+					if (event?.type === "entry_appended" && event.entry.type === "context_edit") order.push(event.entry.replacement);
 					if (event?.type === "agent_settled") { clearTimeout(timer); resolve(); }
 				}
 			});
 			child.stdin.write(JSON.stringify({ id: "1", type: "prompt", message: "Go." }) + "\n");
 		});
-		return { ended, changes, notes, asked };
+		return { ended, changes, notes, asked, order };
 	} finally {
 		// Gone before the next one starts or its files are removed.
 		if (child.exitCode === null && child.signalCode === null) { const over = once(child, "exit"); child.kill(); await over; }
@@ -312,8 +314,11 @@ test("real Pi: an answer cut off in the middle of a write goes on once, shorter,
 			assert.deepEqual([kind, asked.length, cuts], [kind, 1, []]);
 		}
 		// Below the model's own limit it was the conversation that was too long: Pi's own way, shortened and tried again.
-		const { asked, cuts } = await play([[{ content: lead }, null], [call(half), null], [{}, "length", { ...full, completion_tokens: 500 }]]);
+		// The app takes the cut words away when they come again (PiRPCEvent.startsOver), and knows it by this order.
+		const { asked, cuts, order } = await play([[{ content: lead }, null], [call(half), null], [{}, "length", { ...full, completion_tokens: 500 }]]);
 		assert.deepEqual([asked.length, cuts, /cut off at its limit/.test(asked[1])], [2, [], false]);
+		assert.deepEqual(order, ["agent_start", "turn_start", null, "agent_start", "turn_start"]);
+		assert.deepEqual((await play(cut.kept, saved)).order.slice(0, 4), ["agent_start", "turn_start", null, "turn_start"], "the AI going on by itself is another");
 	} finally {
 		await rm(root, { recursive: true, force: true });
 	}

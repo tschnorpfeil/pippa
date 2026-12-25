@@ -79,6 +79,11 @@ public enum PiRPCEvent: Sendable, Equatable {
     case retryScheduled(attempt: Int, maxAttempts: Int, delayMs: Int, error: String)
     /// Pi's tries end (`auto_retry_end`): a later try succeeded, or they ran out or were stopped (`finalError`).
     case retryEnded(success: Bool, attempt: Int, finalError: String?)
+    /// The conversation had no room for the whole answer: Pi shortens it (`compaction_start`, `overflow`).
+    case makingRoom
+    /// Pi dropped its last, failed or cut answer and writes it again from the start (a `context_edit` that removes it,
+    /// then `agent_start`): what was said of it comes once more.
+    case startsOver
     /// Pi does not continue on its own (`agent_settled`). Cancellation can happen between assistant messages,
     /// so `aborted` is authoritative even when the last assistant stopped for tool use or completed normally.
     case settled(aborted: Bool)

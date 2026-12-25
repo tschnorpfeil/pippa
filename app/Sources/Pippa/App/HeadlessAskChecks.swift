@@ -282,6 +282,12 @@ enum HeadlessAskChecks {
             }
             check(run.ended(with: status), "--ask: cut off in the middle of a call, the run is \(again ? "completed when the AI went on by itself" : "failed the second time")")
         }
+        let over = await headless(Fixture(granted: true), answer: "Fertig.") { emit in
+            emit(.assistantEnded(text: "partial", stopReason: "length", error: nil))
+            emit(.startsOver)
+            emit(.assistantEnded(text: "ok", stopReason: "stop", error: nil))
+        }
+        check(over.ended(with: .completed), "--ask: an answer Pi started over and finished is completed")
         let cutOffAndAccess = await headless(Fixture(granted: false)) { emit in
             emit(.assistantEnded(text: "partial", stopReason: "length", error: nil))
             emit(ended("mcp__pippa__calendar_read", await call("calendar_read", ["period": "today"])))

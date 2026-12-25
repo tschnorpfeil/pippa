@@ -171,19 +171,23 @@ export function keepText(path: unknown, text: unknown, where: Protection, cwd = 
 	return `${said}. ${state} To save the text beside it, call move_files with from: ${kept.file}, to: ${free(kept.meant)}.`;
 }
 
-/** What a text most likely is, and a name for it without one of its own. A letter or a list is none of these. */
-const KINDS: [RegExp, string][] = [
-	[/^\s*(?:<\?xml[^>]*>\s*)?<svg\b/i, "drawing.svg"],
-	[/^\s*<[!a-z]/i, "page.html"],
-	[/^#!.*sh\b/, "script.sh"],
-	[/^(?:#!.*python|import [\w.]+$|from [\w.]+ import |def \w+\()/m, "script.py"],
-	[/^(?:#!.*node|(?:const|let|var) .+=|(?:async )?function\b.*\(|import .+ from )/m, "script.js"],
-];
-
+/** A name for a text without one of its own, after what it most likely is. A letter, a list, a README with code in it and
+ * a program in another language get none: a script begins with code or a comment, and Python has blocks after a colon. */
 function nameFor(text: string): string | undefined {
-	const name = KINDS.find(([kind]) => kind.test(text))?.[1];
-	const title = name === "page.html" && /<title>([^<]+)/i.exec(text)?.[1].replace(/&#?\w+;/g, " ").replace(/[^\p{L}\p{N}_-]+/gu, " ").trim().slice(0, 60).trim();
-	return title ? `${title}.html` : name;
+	const first = text.trimStart().split("\n", 1)[0], has = (sign: RegExp) => sign.test(text);
+	if (/^(?:<\?xml[^>]*>\s*)?<svg\b/i.test(text.trimStart())) return "drawing.svg";
+	if (/^<[!a-z]/i.test(first)) {
+		const title = /<title>([^<]+)/i.exec(text)?.[1].replace(/&#?\w+;/g, " ").replace(/[^\p{L}\p{N}_-]+/gu, " ").trim().slice(0, 60).trim();
+		return title ? `${title}.html` : "page.html";
+	}
+	const run = /^#!.*?(python|node|sh\b)/.exec(first)?.[1];
+	if (run) return { sh: "script.sh", python: "script.py", node: "script.js" }[run];
+	if (text.includes("```")) return undefined;
+	if (/^(?:#|"""|import |from |def |class |\w+ = )/.test(first) && has(/^(?:import [\w.]+(?: as \w+)?$|from [\w.]+ import |def \w+\()/m)
+		&& has(/^\s*(?:def|class|if|for|while|with|try)\b.*:\s*(?:#.*)?$/m)) return "script.py";
+	if (/^(?:\/[/*]|["']use strict|import .*["']|(?:const|let|var) .+=|(?:async )?function\b)/.test(first)
+		&& has(/^(?:(?:const|let|var) .+=|(?:async )?function\b.*\(|import .*["'])/m) && !has(/^(?:import [\w.]+$|func |#include|package )/m)) return "script.js";
+	return undefined;
 }
 
 /** The arguments of `write` before Pi checks them. One without a path cannot run, and Pi's own error would cost the whole
