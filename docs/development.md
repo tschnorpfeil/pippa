@@ -276,9 +276,25 @@ You's item in hand, its keys and Undo (`ProactiveMatterStore.applyUndoable` and 
   (`files.ts`; never overwrites; the Trash through `/usr/bin/trash`). It also shortens the parameter texts of Pi's
   built-in tools and caps each result to the context window (`budget.ts`), and wraps `bash` in a macOS sandbox
   (`shell.ts`). Without Apple's developer tools (`xcode-select -p`), `/usr/bin/python3`, `git`, `make` and the other
-  placeholders that would open the install dialog are refused before a command starts and denied in the profile.
+  placeholders that would open the install dialog are refused before a command starts and denied in the profile. `node` is
+  there on every Mac: the folder of the Node Pi runs on stands last on the command's PATH, and a script in it gets what
+  any command gets. A command can end only programs it started itself: a signal opens the debugger of any Node, Pi's own
+  included, and from there a script allowed online could run code outside the sandbox.
   A PDF or Word text too long for one result comes back from `read` as notes on the whole document, taken part by
   part by the model and kept per document in `PIPPA_DIGEST_DIR` (`digest.ts`).
+- `written.ts`: what becomes of a text `write` or `edit` saves. The result of the tool says in one line whether a
+  program holds: `node --check` for `.js`, `.mjs` and `.cjs`, `JSON.parse`, `bash -n`; nothing of it runs. An `.html`
+  page goes to the app (`pippa/check_page` on the MCP server, which is no tool and is listed to nobody), and
+  `PageCheck` in PippaCore opens it in no window with its scripts on. A second after it has loaded, the line names
+  uncaught errors and `console.error` with their line in the file, says whether the picture of the page is more than
+  one color, and names what the page wanted to load. A page that has not come to an end after 6 seconds is ended with
+  its process. WebGL does not show in such a picture, so the line says that this was not checked. Four guards shut the
+  page in: its own policy, the content rules of artifacts, WebKit's switches (no calls, no early connections) and a
+  proxy that does not exist; the navigation delegate refuses every other page. The switches and the end of the process
+  have no public name in WebKit; where one is missing, the line is "Not checked". The line never changes what was
+  saved. A text of 1,000 characters to 1 MB that could not be saved waits in `pi-work/unsaved` for a week, and the
+  error names the file for `move_files`. Old ones are deleted from inside the shell's sandbox, so a link in that place
+  leads to nothing. Texts and paths that look like a key are not kept, and from a protected place only programs are.
 - `protected.ts` and native `ProtectedPaths` keep app settings, account configuration and sessions out of model-facing
   filesystem tools. The working-directory exception is tied to its original entry; the shell receives an explicit
   environment without provider keys, MCP tokens or SSH-agent variables such as `SSH_AUTH_SOCK`; commands that need
@@ -460,6 +476,7 @@ scripts/while-away.sh app/.build/debug/Pippa --check-answers [turns|asking|windo
 scripts/while-away.sh app/.build/debug/Pippa --bench-answer           # main-thread time and lag of an arriving answer, three recorded patterns
 PIPPA_KEYBOARD_CHECKS=1 scripts/while-away.sh app/.build/debug/Pippa --check-approvals        # only ⌘K, @, /, what may leave the Mac, deleting with Undo
 scripts/while-away.sh app/.build/debug/Pippa --check-artifacts [files|guards|dark|work|panel|answers|room|speed|reading|list|questions|reminders]    # its artifact part alone (list: beside a wide conversation list; questions: one that comes under the panel); PIPPA_ARTIFACT_PICTURES=<folder> keeps the pictures
+PIPPA_PAGE_CHECK_CHECKS=1 app/.build/debug/PippaChecks                  # only the look at a page the AI has written: what it finds, each guard alone, nothing leaves the page
 scripts/while-away.sh app/.build/debug/Pippa --check-browser          # only the browser part of it: invented and hostile pages, no network, and filling in from the Vault
 PIPPA_VAULT_CHECKS=1 app/.build/debug/PippaChecks                       # only the Vault: the filter, every road out of a page, each way a filling can go wrong
 app/.build/debug/Pippa --snapshot <folder>                              # sample windows as PNGs, no system glass
@@ -724,7 +741,7 @@ defaults domain, so back up that preferences file first.
 
 | What | Where |
 |---|---|
-| Conversations (`conversations/`), deleted ones while Undo works, then in the Trash, and Pi's sessions from before an edited question until its answer begins (`deleted-conversations/`), Pi sessions (`pi-sessions/`), Pi's working folder (`pi-work/`), `memory.md`, `Backups/`, web settings (`pi-web/`), `journal.sqlite`, oMLX and its model (`omlx/`), the Python runtime (`mlx-runtime/`), `settings.json` | `~/Library/Application Support/Pippa/` |
+| Conversations (`conversations/`), deleted ones while Undo works, then in the Trash, and Pi's sessions from before an edited question until its answer begins (`deleted-conversations/`), Pi sessions (`pi-sessions/`), Pi's working folder (`pi-work/`, with texts that could not be saved in `unsaved/`), `memory.md`, `Backups/`, web settings (`pi-web/`), `journal.sqlite`, oMLX and its model (`omlx/`), the Python runtime (`mlx-runtime/`), `settings.json` | `~/Library/Application Support/Pippa/` |
 | Tool results (`Results/`), read mails and their attachments (`Inbox/`), `pippa.lock` | `~/Library/Caches/Pippa/` |
 | Preferences | `~/Library/Preferences/io.github.tschnorpfeil.pippa.plist` |
 | Log `pippa.log` (version and events, no file contents; `PIPPA_LOG_DIR` overrides) | `~/Library/Logs/Pippa/` |

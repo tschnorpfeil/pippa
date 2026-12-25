@@ -73,6 +73,8 @@ await focused("PIPPA_NEXT_STEP_CHECKS", "Next step") { await runNextStepChecks()
 // Tables, checklists, drafts and versions in an answer, and the documents made from it.
 await focused("PIPPA_LIVE_ARTIFACT_CHECKS", "Live artifact") { runLiveArtifactChecks(); runTableSumChecks() }
 await focused("PIPPA_SHUT_PAGE_CHECKS", "Shut page") { await runShutPageChecks() }
+// The look at a page the AI has written: what it finds, and that nothing leaves the page.
+await focused("PIPPA_PAGE_CHECK_CHECKS", "Page check") { await runPageCheckChecks() }
 // Pippa Island's geometry, spring and choreography; no windows.
 await focused("PIPPA_ISLAND_CHECKS", "Island") {
     runIslandChecks()
@@ -478,6 +480,7 @@ await runNextStepChecks()
 runLiveArtifactChecks()
 runTableSumChecks()
 await runShutPageChecks()
+await runPageCheckChecks()
 runLocalizationChecks()
 runSkillChecks()
 await runSearchChecks()

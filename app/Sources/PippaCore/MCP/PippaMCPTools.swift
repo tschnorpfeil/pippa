@@ -16,6 +16,7 @@ public struct PippaMCPTools: Sendable {
     public static let serverName = "pippa"
     /// Newest first; Pi 1.0.4 knows all four.
     public static let protocolVersions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
+    public static let checkPageMethod = "pippa/check_page"
     public static let maxResultBytes = 8000
     /// The cap for `structuredContent` of a successful read: codemode scripts get whole pages, still bounded.
     public static let structuredMaxResultBytes = 131_072
@@ -96,6 +97,12 @@ public struct PippaMCPTools: Sendable {
             ])
         case "ping":
             return Self.result(id: id, [:])
+        case Self.checkPageMethod:
+            // Pippa's own `write` and `edit` ask this (runtime/pippa-tools/written.ts). It is no tool, so no model is offered it.
+            guard host.egress == nil, !host.readOnly, let check = host.checkPage, let html = params["html"] as? String else {
+                return Self.error(id: id, code: -32601, message: "Method not found")
+            }
+            return Self.result(id: id, ["text": await check(html)])
         case "tools/list":
             if let egress = host.egress {
                 // Restricted sessions have no readers. An overlapping read-only policy leaves no tools.

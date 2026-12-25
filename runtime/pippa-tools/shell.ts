@@ -1,5 +1,6 @@
 /**
- * Pippa's `bash` runs inside a macOS sandbox the system enforces (`sandbox-exec`). The model can use local utilities (sips, qpdf, ffmpeg, mdfind, …, and python where Apple's developer tools are installed);
+ * Pippa's `bash` runs inside a macOS sandbox the system enforces (`sandbox-exec`). The model can use local utilities (sips, qpdf, ffmpeg, mdfind, …, python where Apple's developer tools are installed)
+ * and, on every Mac, `node`: the Node Pi itself runs on, last on the command's PATH (`withNode`). It gets nothing a shell command does not get;
  * the sandbox bounds ordinary shell execution; explicit app-control calls are refused before execution.
  * This is not a sandbox around Pi's built-in file tools or all capabilities of a standard task. Wired up in pippa-tools.ts.
  *
@@ -34,7 +35,7 @@ import { spawnSync } from "node:child_process";
 import { accessSync, constants, existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { invalidWorkTarget, isProtected, PROTECTED_REASON, protection, sandboxRules, type Protection } from "./protected.ts";
 
 export type Grant = "net" | "write";
@@ -149,6 +150,8 @@ export function sandboxProfile(grants: ReadonlySet<Grant>, where: Places, shims:
 	lines.push("(deny mach-lookup)");
 	lines.push(`(allow mach-lookup ${[...MACH_BASE, ...(grants.has("net") ? MACH_NET : [])].map((name) => `(global-name ${lit(name)})`).join(" ")})`);
 	lines.push(`(deny process-exec (literal "/usr/bin/osascript") (literal "/usr/bin/open") (literal "/usr/bin/shortcuts") (literal "/usr/bin/automator"))`);
+	// A signal makes any Node open its debugger, Pi's own too: a script allowed online could then run code outside this sandbox.
+	lines.push("(deny signal)", "(allow signal (target same-sandbox))");
 	if (shims.length) lines.push(`(deny process-exec ${shims.map((name) => `(literal ${lit(join(shimDir, name))})`).join(" ")})`);
 	lines.push(`(deny file-write* (subpath ${lit(home)}) (subpath "/Volumes") (subpath "/Users/Shared") (subpath "/Applications") (subpath "/Library"))`);
 	if (grants.has("write")) {
@@ -231,17 +234,19 @@ export function neededGrants(command: string): Set<Grant> {
 	return needs;
 }
 
-const NETWORK_FAILURE = /Could not resolve host|Couldn't connect|Failed to connect|nodename nor servname|Network is unreachable|getaddrinfo|Name or service not known|Temporary failure in name resolution|Failed to establish a new connection|URLError|unable to access '|Connection refused|No route to host/i;
+const NETWORK_FAILURE = /Could not resolve host|Couldn't connect|Failed to connect|nodename nor servname|Network is unreachable|getaddrinfo|Name or service not known|Temporary failure in name resolution|Failed to establish a new connection|URLError|unable to access '|Connection refused|No route to host|\b(?:connect|listen|bind|send) EPERM\b/i;
 const APPS_FAILURE = /Not authorized to send Apple events|\(-1743\)|errAEEventNotPermitted|\(-600\)|\/usr\/bin\/(?:osascript|open|shortcuts|automator): (?:Operation not permitted|Permission denied)/i;
 export const APP_CONTROL_REASON = "Not run: app control is not available in Pippa’s shell. Use Pippa's native tools; Mail replies remain unsent drafts. Do not bypass this with another shell command, shortcut or URL.";
 export function noDeveloperToolsReason(name: string): string {
-	return `Not run: ${name} is not on this Mac. It comes with Apple's developer tools, which are not installed, and starting it would only open an install dialog. Use bash, awk, sed, sips, textutil or Pippa's own tools instead, or tell the person in one short sentence what you could not do. Do not install anything.`;
+	return `Not run: ${name} is not on this Mac. It comes with Apple's developer tools, which are not installed, and starting it would only open an install dialog. Use node, bash, awk, sed, sips, textutil or Pippa's own tools instead, or tell the person in one short sentence what you could not do. Do not install anything.`;
 }
 // A placeholder the profile forbids to start: `/bin/bash: /usr/bin/python3: Operation not permitted`, `env: python3: Operation not permitted`, `xargs: git: Operation not permitted`,
 // and as a script's interpreter `/bin/bash: ./x.py: /usr/bin/python3: bad interpreter: Operation not permitted`.
 const SHIM_FAILURE = /(?:\/usr\/bin\/|\b(?:env|xargs|find): )[\w+.-]+: (?:bad interpreter: )?Operation not permitted/;
 // A refused Mach lookup or Accessibility call (`sandbox-exec`/`Sandbox` `deny(...) mach-lookup`, `bootstrap_look_up`, AX error): no file is involved.
 const MACH_OR_AX_FAILURE = /^\s*(?:(?:Sandbox:\s+\S+\(\d+\)|sandbox-exec:)\s+deny\(\d+\)\s+mach-lookup\b|bootstrap_look_up(?:\([^)\n]*\))?\s+(?:failed|error|returned)\b|(?:kAXError\w+|AXUIElement\w+\s+(?:failed|error|returned))\b)/i;
+/** `kill` of a program outside the command's own sandbox: no yes opens that. */
+const SIGNAL_FAILURE = /(?:^|[\s/])p?kill(?:all)?: /;
 const WRITE_FAILURE = /Operation not permitted/i;
 
 /** Grants a failed command lacked, judged from its output. */
@@ -250,7 +255,7 @@ export function missingGrants(command: string, output: string, grants: ReadonlyS
 	if (!grants.has("net") && NETWORK_FAILURE.test(output)) missing.add("net");
 	if (APPS_FAILURE.test(output) || SHIM_FAILURE.test(output) || programs(command).some((word) => APPS.has(word))) return missing;
 	const hasWriteFailure = output.split(/\r?\n/).some(
-		(line) => WRITE_FAILURE.test(line) && !APPS_FAILURE.test(line) && !SHIM_FAILURE.test(line) && !MACH_OR_AX_FAILURE.test(line),
+		(line) => WRITE_FAILURE.test(line) && !APPS_FAILURE.test(line) && !SHIM_FAILURE.test(line) && !MACH_OR_AX_FAILURE.test(line) && !SIGNAL_FAILURE.test(line),
 	);
 	if (!grants.has("write") && !missing.size && hasWriteFailure) missing.add("write");
 	return missing;
@@ -361,7 +366,7 @@ export function limitsNote(grants: ReadonlySet<Grant>, work: string, noDeveloper
 	no.push("never delete outside that folder (move_files to \"trash\" moves to the Trash)");
 	if (!grants.has("net")) no.push("no internet");
 	no.push("no app control (Pippa’s native tools cover Mail, Calendar, Reminders and Photos)");
-	if (noDeveloperTools) no.push("no developer tools (python3, git, make, …): use bash, awk, sed");
+	if (noDeveloperTools) no.push("no developer tools (python3, git, make, …): use node, bash, awk, sed");
 	return `Note: bash runs in Pippa's sandbox: ${no.join("; ")}. Do not retry the same command.`;
 }
 
@@ -427,6 +432,11 @@ export interface ShellDeps {
 
 const SHELL_ENV = new Set(["PATH", "HOME", "TMPDIR", "TMP", "TEMP", "USER", "LOGNAME", "SHELL", "LANG", "LANGUAGE", "LC_ALL",
 	"LC_COLLATE", "LC_CTYPE", "LC_MESSAGES", "LC_MONETARY", "LC_NUMERIC", "LC_TIME", "TERM", "TERM_PROGRAM", "TZ"]);
+
+/** The command's PATH with the folder of the Node Pi runs on (in the app Contents/Helpers) at its end, unless it is there. */
+export function withNode(path = "/usr/bin:/bin:/usr/sbin:/sbin", node = dirname(process.execPath)): string {
+	return path.split(":").includes(node) ? path : `${path}:${node}`;
+}
 
 /**
  * Pi's own bash tool (`create` = `createBashToolDefinition`), run through the sandbox. `write` holds for one answer
@@ -501,7 +511,7 @@ export function shellTool(create: (cwd: string, options?: any) => any, deps: She
 							dispatched = true;
 							return {
 								...spawn,
-								env: Object.fromEntries(Object.entries(spawn.env).filter(([key]) => SHELL_ENV.has(key))),
+								env: { ...Object.fromEntries(Object.entries(spawn.env).filter(([key]) => SHELL_ENV.has(key))), PATH: withNode(spawn.env.PATH) },
 								command: sandboxedCommand(spawn.command, now, places(cwd, env, home, protect), sandbox, locked, shimDir),
 							};
 						} });

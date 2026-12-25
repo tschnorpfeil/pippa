@@ -3,32 +3,34 @@ import Network
 import PippaCore
 import WebKit
 
+/// Counts what connects to a free port on this Mac; that alone tells somebody that the page was looked at.
+final class LocalListener: @unchecked Sendable {
+    private let listener: NWListener, lock = NSLock()
+    private var count = 0
+    var hits: Int { lock.withLock { count } }
+    var port: NWEndpoint.Port { listener.port ?? 1 }
+    var home: String { "http://127.0.0.1:\(port.rawValue)" }
+    init() throws {
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        listener = try NWListener(using: parameters)
+        listener.newConnectionHandler = { [weak self] connection in
+            self?.lock.withLock { self?.count += 1 }
+            connection.cancel()
+        }
+        listener.start(queue: .global())
+    }
+    func start() async { for _ in 0..<100 where (listener.port?.rawValue ?? 0) == 0 { try? await Task.sleep(for: .milliseconds(20)) } }
+    func stop() { listener.cancel() }
+}
+
 /// An artifact's page in its real web view, in no window: whatever stands in it, a click, a form, the keyboard and the
 /// pointer reach nothing. The same page in an ordinary web view shows that the listener would notice.
 @MainActor
 func runShutPageChecks() async {
     NSApplication.shared.setActivationPolicy(.prohibited)
 
-    /// Counts what connects to a free port on this Mac; that alone tells somebody that the page was looked at.
-    final class Listener: @unchecked Sendable {
-        private let listener: NWListener, lock = NSLock()
-        private var count = 0
-        var hits: Int { lock.withLock { count } }
-        var home: String { "http://127.0.0.1:\(listener.port?.rawValue ?? 0)" }
-        init() throws {
-            let parameters = NWParameters.tcp
-            parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
-            listener = try NWListener(using: parameters)
-            listener.newConnectionHandler = { [weak self] connection in
-                self?.lock.withLock { self?.count += 1 }
-                connection.cancel()
-            }
-            listener.start(queue: .global())
-        }
-        func start() async { for _ in 0..<100 where (listener.port?.rawValue ?? 0) == 0 { try? await Task.sleep(for: .milliseconds(20)) } }
-        func stop() { listener.cancel() }
-    }
-    guard let trap = try? Listener(), let control = try? Listener() else { return check("Shut page: the listeners start") { false } }
+    guard let trap = try? LocalListener(), let control = try? LocalListener() else { return check("Shut page: the listeners start") { false } }
     await trap.start(); await control.start()
     defer { trap.stop(); control.stop() }
 

@@ -16,7 +16,8 @@
  *   too long for one result comes back as notes on all of it, taken part by part by the model (digest.ts; notes kept
  *   in PIPPA_DIGEST_DIR, set by the app).
  * - `write` and `edit`: Pi's own, behind the same guard, with a copy of the old file first; the app shows what changed
- *   (from the copy and the file, not from the arguments) with Undo.
+ *   (from the copy and the file, not from the arguments) with Undo. The result says in one line whether a saved program
+ *   holds; a long text that could not be saved waits in the working folder (written.ts).
  * - `ask`: one question to the person with 2-4 choices or their own words, as a card in the chat and on Pippa Island
  *   (ask.ts).
  * - `bash`: Pi's own shell tool, run inside a macOS sandbox (shell.ts): writing outside Pippa's working folder and the
@@ -51,6 +52,7 @@ import { blockReason, egress, hideWorkingFolder, onlyAllowedTools, readOnly, rea
 import { assertMovableEntry, checkedFile, fileToolPath, guarded, isProtected, PROTECTED_REASON, protection, toolCallReason } from "./protected.ts";
 import { refuseRedirects } from "./transport.ts";
 import { guardVault } from "./vault.ts";
+import { checkWritten, keepText, pageLook, pruneUnsaved } from "./written.ts";
 
 type ExtensionAPI = any;
 
@@ -67,7 +69,7 @@ export const BUILTIN_DESCRIPTIONS: Record<string, string> = {
 	read: "Read a file: text, image, or a document (PDF, Word, Excel, RTF, Pages …) as text; long files in parts by line (offset/limit).",
 	write: "Save text to a file; create or overwrite.",
 	edit: "Replace exact, unique text passages in a file.",
-	bash: "Run a command when no dedicated tool fits; save text with write.",
+	bash: "Run a command when no dedicated tool fits, or a script with node; save text with write.",
 };
 
 export default function (pi: ExtensionAPI) {
@@ -104,14 +106,16 @@ export default function (pi: ExtensionAPI) {
 	// protected place runs, and no copy of it is kept (pippa-assist.ts). In read-only mode, any non-read tool is also blocked.
 	const where = protection();
 	const outside = (path: string) => !isProtected(path, where);
-	pi.on("tool_call", (event: any, ctx: any) => {
+	pi.on("tool_call", async (event: any, ctx: any) => {
 		const name = String(event?.toolName ?? "");
 		if (readOnlyGuard) {
 			const denied = readOnlyBlockReason(readOnlyGuard, name);
 			if (denied) return { block: true, reason: denied };
 		}
 		const reason = toolCallReason(name, event?.input, ctx?.cwd ?? process.cwd(), where);
-		return reason ? { block: true, reason } : undefined;
+		if (!reason) return undefined;
+		const { path, file_path, content } = event?.input ?? {};
+		return { block: true, reason: reason + (name === "write" ? await keepText(path ?? file_path, content, where, true) : "") };
 	});
 	pi.on("before_provider_request", (event: any) => {
 		const filtered = readOnlyGuard ? (onlyAllowedTools(readOnlyGuard, event?.payload) ?? event?.payload) : event?.payload;
@@ -131,6 +135,9 @@ export default function (pi: ExtensionAPI) {
 		detectImageMimeType: (path) => detectSupportedImageMimeTypeFromFile(checked(path)),
 	} }), undefined, { path: (raw, cwd) => checked(fileToolPath(raw, cwd)) }).definition(process.cwd()));
 	if (!readOnlyGuard) {
+		// Now: pippa-mcp.ts takes the server's key out of the environment.
+		const look = pageLook();
+		void pruneUnsaved(where);
 		for (const create of [createWriteToolDefinition, createEditToolDefinition]) {
 			const cwd = process.cwd();
 			pi.registerTool({
@@ -176,11 +183,15 @@ export default function (pi: ExtensionAPI) {
 					} });
 					try {
 						const result = await tool.execute(id, params, signal, onUpdate, ctx);
-						return before ? { ...result, details: { ...result.details, pippaBefore: before } } : result;
+						const said = file && await checkWritten(file, look, signal);
+						return { ...result, content: [...result.content, ...(said ? [{ type: "text", text: said }] : [])],
+							details: before ? { ...result.details, pippaBefore: before } : result.details };
 					} catch (error) {
-						if (!attempted || !before?.copy) throw error;
-						return { content: [{ type: "text", text: String(error instanceof Error ? error.message : error) }],
-							details: { pippaBefore: before }, isError: true };
+						const message = error instanceof Error ? error.message : String(error);
+						// Not after Stop: the person wants nothing more of it. `edit` has no whole text to keep.
+						const text = message + (signal?.aborted ? "" : await keepText(params?.path, params?.content, where, message === PROTECTED_REASON));
+						if (!attempted || !before?.copy) throw new Error(text);
+						return { content: [{ type: "text", text }], details: { pippaBefore: before }, isError: true };
 					}
 				},
 			});

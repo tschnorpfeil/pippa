@@ -8,8 +8,9 @@
 //   node --experimental-strip-types --test runtime/pippa-tools/shell.test.mjs
 import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -142,6 +143,18 @@ test("an indirect denied app executable never solicits a file-write grant", () =
 		'/bin/bash: line 1: /usr/bin/osascript: Operation not permitted', new Set())], []);
 });
 
+test("a script in node that lacked the internet asks for it, one that may not end a program asks nothing", () => {
+	for (const output of ["Error: listen EPERM: operation not permitted 0.0.0.0:3000", "Error: connect EPERM 192.0.2.1:443 - Local (0.0.0.0:0)",
+		"Error: bind EPERM 0.0.0.0", "[cause]: Error: getaddrinfo ENOTFOUND example.org"]) {
+		assert.deepEqual([...missingGrants("node a.js", output, new Set())], ["net"], output);
+	}
+	assert.deepEqual([...missingGrants("node a.js", "Error: EPERM: operation not permitted, open '/Users/renate/Desktop/a.txt'", new Set())], ["write"]);
+	for (const output of ["/bin/bash: line 0: kill: (82158) - Operation not permitted", "killall: warning: kill -TERM 5: Operation not permitted"]) {
+		assert.deepEqual([...missingGrants("kill 82158", output, new Set())], [], output);
+	}
+	assert.deepEqual([...missingGrants("touch a", "touch: /Users/renate/Kill Bill.txt: Operation not permitted", new Set())], ["write"]);
+});
+
 test("the question names everyday folders, not paths; the command whole at the end", () => {
 	const paths = namedPaths("sips -s format png ~/Desktop/Fotos/a.heic --out '/Users/renate/Documents/Steuer 2025/a.png' x.png", "/Users/renate/w", "/Users/renate");
 	assert.deepEqual(paths, ["/Users/renate/Desktop/Fotos/a.heic", "/Users/renate/Documents/Steuer 2025/a.png"]);
@@ -233,7 +246,7 @@ test("a shim's failure text never asks for a write or internet grant; the note n
 		assert.deepEqual([...missingGrants("python3 x.py", output, new Set())], [], output);
 	}
 	assert.deepEqual([...missingGrants("sips a b", "Error: Operation not permitted", new Set())], ["write"], "other failures are unchanged");
-	assert.match(limitsNote(new Set(), "/w", true), /no developer tools \(python3, git, make, …\): use bash, awk, sed/);
+	assert.match(limitsNote(new Set(), "/w", true), /no developer tools \(python3, git, make, …\): use node, bash, awk, sed/);
 	assert.doesNotMatch(limitsNote(new Set(), "/w"), /developer tools/);
 });
 
@@ -311,6 +324,86 @@ test("real sandbox: without developer tools even `env python3` and scripts fail,
 		assert.equal(result.details.pippaExecution, "attempted", command);
 	}
 	assert.equal(asks, 0, "a placeholder's failure is not a question about files");
+});
+
+/** `node` in the real shell, on a PATH of the system's own folders only. */
+function nodeShell(name) {
+	const { root, home, work } = scratch(name), support = join(home, "Library/Application Support/Pippa"), pi = join(home, ".pi/agent");
+	for (const dir of [support, pi]) mkdirSync(dir, { recursive: true });
+	writeFileSync(join(support, "memory.md"), "PRIVATE");
+	writeFileSync(join(pi, "auth.json"), "PRIVATE");
+	const env = { PATH: "/usr/bin:/bin:/usr/sbin:/sbin", HOME: home, PIPPA_WORK_DIR: work, PIPPA_LANGUAGE: "en" };
+	const tool = shellTool(pipedBash(env), { home, env, developerTools: () => false }).definition(work);
+	return { root, home, work, support, pi, async run(script, answers = []) {
+		const file = join(work, "script.js");
+		writeFileSync(file, script);
+		const asks = ui([...answers]);
+		const result = await tool.execute("n", { command: "node script.js" }, undefined, undefined, asks.ctx(work));
+		return { text: result.content.map((part) => part.text).join("\n"), failed: result.isError === true, asked: asks.asked };
+	} };
+}
+
+test("real sandbox: `node` runs on a PATH of the system's folders only, and what it may write is asked as before", { skip: !onMac && "macOS sandbox only", timeout: 60_000 }, async () => {
+	const shell = nodeShell("node");
+	const sum = await shell.run("const fs = require('fs'); fs.writeFileSync('sum.txt', String([1, 2, 3].reduce((a, b) => a + b))); console.log(fs.readFileSync('sum.txt', 'utf8'), process.version)");
+	assert.equal(sum.text.trim(), `6 ${process.version}`);
+	const letter = join(shell.home, "Documents", "a.txt"), save = `require('fs').writeFileSync(${JSON.stringify(letter)}, 'x')`;
+	const refused = await shell.run(save, [false]);
+	assert.ok(refused.failed && !existsSync(letter), refused.text);
+	assert.deepEqual(refused.asked, ["pippa:answer\nMay Pippa change your files?"]);
+	assert.ok((await shell.run(save, [true])).failed, "a yes does not run it again");
+	assert.equal((await shell.run(save)).failed, false);
+	assert.equal(readFileSync(letter, "utf8"), "x");
+	assert.ok((await shell.run(`require('fs').rmSync(${JSON.stringify(letter)})`)).failed);
+	assert.ok(existsSync(letter), "deleting stays closed after the yes");
+});
+
+test("real sandbox: node's own ways out are shut: sockets, its debugger and Pi's, other programs, Pippa's folders", { skip: !onMac && "macOS sandbox only", timeout: 90_000 }, async () => {
+	const shell = nodeShell("node-out");
+	let heard = 0;
+	const listener = createServer((socket) => { heard++; socket.destroy(); }).listen(0, "127.0.0.1");
+	await new Promise((done) => listener.once("listening", done));
+	const port = listener.address().port, home = `http://127.0.0.1:${port}`;
+	// A Node of Pippa's outside the sandbox, as Pi is.
+	const pi = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000); console.error('up')"], { stdio: ["ignore", "ignore", "pipe"] });
+	let said = "";
+	pi.stderr.on("data", (data) => { said += data; });
+	await new Promise((done) => pi.stderr.once("data", done));
+	try {
+		const ways = {
+			fetch: `fetch('${home}').then(() => {}, (e) => { throw e })`,
+			socket: `require('net').connect(${port}, '127.0.0.1')`,
+			websocket: `new WebSocket('ws://127.0.0.1:${port}').onerror = () => process.exit(1)`,
+			server: "require('http').createServer().listen(0, '127.0.0.1')",
+			"local socket": "require('net').createServer().listen('./s.sock')",
+			datagram: `require('dgram').createSocket('udp4').send('x', ${port}, '127.0.0.1')`,
+			debugger: "const i = require('inspector'); i.open(0, '127.0.0.1'); process.exit(i.url() ? 0 : 1)",
+			"a child": `require('child_process').execFileSync(process.execPath, ['-e', "require('net').connect(${port}, '127.0.0.1')"], { stdio: 'inherit' })`,
+			"a worker": `new (require('worker_threads').Worker)("require('net').connect(${port}, '127.0.0.1')", { eval: true })`,
+			"another app": "require('child_process').execFileSync('/usr/bin/open', ['-Ra', 'Finder'], { stdio: 'inherit' })",
+			"Pi's debugger": `process._debugProcess(${pi.pid})`,
+			"Pi's end": `process.kill(${pi.pid})`,
+			"Pippa's notes": `console.log(require('fs').readFileSync(${JSON.stringify(join(shell.support, "memory.md"))}, 'utf8'))`,
+			"Pi's sign-in": `require('child_process').execFileSync('/bin/cat', [${JSON.stringify(join(shell.pi, "auth.json"))}], { stdio: 'inherit' })`,
+			"Pippa's folder": `require('fs').writeFileSync(${JSON.stringify(join(shell.support, "new.txt"))}, 'x')`,
+		};
+		for (const [way, script] of Object.entries(ways)) {
+			const { failed, text } = await shell.run(script);
+			assert.ok(failed && !text.includes("PRIVATE"), `${way}: ${text}`);
+		}
+		assert.equal(heard, 0, "the listener hears nothing");
+		// With a yes for the internet the way to Pi stays shut: its debugger would run code outside the sandbox.
+		const online = await shell.run(`process.on('exit', () => {}); try { process._debugProcess(${pi.pid}); console.log('OPENED') } catch {} require('net').connect(${port}, '127.0.0.1').on('connect', () => process.exit(0))`, [true]);
+		assert.ok(!online.failed && !online.text.includes("OPENED"), online.text);
+		assert.equal(online.asked.length, 1);
+		await new Promise((done) => setTimeout(done, 300));
+		assert.equal(heard, 1);
+		assert.equal(said.trim(), "up", "no debugger was opened in Pi");
+		assert.equal(pi.exitCode, null);
+		assert.ok(!existsSync(join(shell.support, "new.txt")));
+	} finally { pi.kill(); listener.close(); }
+	// Its own children it may end.
+	assert.equal((await shell.run("const c = require('child_process').spawn('/bin/sleep', ['30']); c.on('exit', (_, s) => console.log(s)); c.kill()")).text.trim(), "SIGTERM");
 });
 
 /** Stand-in for /usr/bin/sandbox-exec off a Mac: records the profile, runs the command without a sandbox. */

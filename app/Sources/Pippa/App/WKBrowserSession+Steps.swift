@@ -224,20 +224,6 @@ extension WKBrowserSession {
         unsafeBitCast(method, to: (@convention(c) (AnyObject, Selector, Bool, NSSet) -> Void).self)(preferences, selector, true, names as NSSet)
     }
 
-    /// Ways past the block, or to something outside the page that is not blocked: calls (WebRTC), WebTransport, and workers that
-    /// other pages of a site share. Pages do without them, as many browsers do. A page that is left is gone for good: kept in
-    /// memory, it would come back with what it had planned.
-    static func shutSideDoors(_ preferences: WKPreferences) {
-        typealias Switch = @convention(c) (AnyObject, Selector, Bool) -> Void
-        let cache = NSSelectorFromString("_setUsesPageCache:"), one = NSSelectorFromString("_setEnabled:forFeature:"), all = NSSelectorFromString("_features")
-        if preferences.responds(to: cache), let method = preferences.method(for: cache) { unsafeBitCast(method, to: Switch.self)(preferences, cache, false) }
-        guard WKPreferences.responds(to: all), preferences.responds(to: one), let method = preferences.method(for: one) else { return }
-        for case let feature as NSObject in WKPreferences.perform(all)?.takeUnretainedValue() as? [Any] ?? []
-        where ["PeerConnectionEnabled", "WebTransportEnabled", "SharedWorkerEnabled", "ServiceWorkersEnabled"].contains(feature.value(forKey: "key") as? String) {
-            unsafeBitCast(method, to: (@convention(c) (AnyObject, Selector, Bool, AnyObject) -> Void).self)(preferences, one, false, feature)
-        }
-    }
-
     /// What a page that can only read may load by itself: pages of its own site, without a form, a window or a file. Frames
     /// of other sites live their own life, as they do without a click, but no frame sends a form.
     func holds(_ action: WKNavigationAction, to url: URL, in tab: Tab, view: WKWebView) -> Bool {
