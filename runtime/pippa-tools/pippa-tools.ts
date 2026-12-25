@@ -17,7 +17,7 @@
  *   in PIPPA_DIGEST_DIR, set by the app).
  * - `write` and `edit`: Pi's own, behind the same guard, with a copy of the old file first; the app shows what changed
  *   (from the copy and the file, not from the arguments) with Undo. The result says in one line whether a saved program
- *   holds; a long text that could not be saved waits in the working folder (written.ts).
+ *   holds; a long program that could not be saved waits in the working folder (written.ts).
  * - `ask`: one question to the person with 2-4 choices or their own words, as a card in the chat and on Pippa Island
  *   (ask.ts).
  * - `bash`: Pi's own shell tool, run inside a macOS sandbox (shell.ts): writing outside Pippa's working folder and the
@@ -52,7 +52,7 @@ import { blockReason, egress, hideWorkingFolder, onlyAllowedTools, readOnly, rea
 import { assertMovableEntry, checkedFile, fileToolPath, guarded, isProtected, PROTECTED_REASON, protection, toolCallReason } from "./protected.ts";
 import { refuseRedirects } from "./transport.ts";
 import { guardVault } from "./vault.ts";
-import { checkWritten, keepText, pageLook, pruneUnsaved } from "./written.ts";
+import { checkWritten, isUnsaved, keepText, pageLook, pruneUnsaved } from "./written.ts";
 
 type ExtensionAPI = any;
 
@@ -115,7 +115,7 @@ export default function (pi: ExtensionAPI) {
 		const reason = toolCallReason(name, event?.input, ctx?.cwd ?? process.cwd(), where);
 		if (!reason) return undefined;
 		const { path, file_path, content } = event?.input ?? {};
-		return { block: true, reason: reason + (name === "write" ? await keepText(path ?? file_path, content, where, true) : "") };
+		return { block: true, reason: reason + (name === "write" ? await keepText(path ?? file_path, content, where) : "") };
 	});
 	pi.on("before_provider_request", (event: any) => {
 		const filtered = readOnlyGuard ? (onlyAllowedTools(readOnlyGuard, event?.payload) ?? event?.payload) : event?.payload;
@@ -189,7 +189,7 @@ export default function (pi: ExtensionAPI) {
 					} catch (error) {
 						const message = error instanceof Error ? error.message : String(error);
 						// Not after Stop: the person wants nothing more of it. `edit` has no whole text to keep.
-						const text = message + (signal?.aborted ? "" : await keepText(params?.path, params?.content, where, message === PROTECTED_REASON));
+						const text = message + (signal?.aborted ? "" : await keepText(params?.path, params?.content, where));
 						if (!attempted || !before?.copy) throw new Error(text);
 						return { content: [{ type: "text", text }], details: { pippaBefore: before }, isError: true };
 					}
@@ -270,7 +270,7 @@ export default function (pi: ExtensionAPI) {
 			const unknown = Object.keys(params ?? {}).filter((key) => !["from", "to", "folder", "groups"].includes(key));
 			if (unknown.length) throw new Error(`Unknown arguments: ${unknown.join(", ")}. Use from and to for one item, or folder and groups for many. Nothing was changed.`);
 			if (params?.from && isTrash(params?.to) && !params?.groups) return trashOne(params.from, cwd, check);
-			if (params?.from && params?.to && !params?.groups) return moveOne(params.from, params.to, cwd, check);
+			if (params?.from && params?.to && !params?.groups) return moveOne(params.from, params.to, cwd, check, isUnsaved(resolvePath(params.from, cwd), where));
 			const plan = await planMoves(params?.folder, params?.groups, cwd);
 			if (!(await exists(plan.folder))) throw new Error(`There is no folder at ${plan.folder}. folder is where the files are now; groups name its subfolders, new ones too. Nothing was changed.`);
 			const moved: { from: string; to: string }[] = [];

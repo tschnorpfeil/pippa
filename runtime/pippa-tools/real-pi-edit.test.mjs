@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -60,6 +60,8 @@ async function run(root, work, tools, calls, imports = [], extra = {}) {
 					buffer = buffer.slice(end + 1);
 					if (event?.type === "tool_execution_end") ended.set(event.toolCallId, event);
 					if (event?.type === "entry_appended" && event.entry.customType === "pippa-change") changes.push(...event.entry.data.changes);
+					// Nobody says yes here.
+					if (event?.type === "extension_ui_request" && event.method === "confirm") child.stdin.write(JSON.stringify({ type: "extension_ui_response", id: event.id, confirmed: false }) + "\n");
 					if (event?.type === "agent_settled") { clearTimeout(timer); resolve(); }
 				}
 			});
@@ -145,34 +147,59 @@ test("real Pi: a saved program comes with a line about it, a refused text waits 
 		["write", { path: join(theirs, "Spiel.html"), content: page }],
 		["edit", { path: join(theirs, "b.js"), edits: [{ oldText: "1", newText: "(1" }] }],
 		["write", { path: join(theirs, "Brief.txt"), content: "Hallo" }],
-		["write", { path: join(shut, "Neu", "Uhr.html"), content: page }],
+		["write", { path: join(shut, "Tetris", "index.html"), content: page }],
 		["write", { path: join(support, "Rechner.html"), content: page }],
 		["write", { path: join(support, "memory.md"), content: page }],
+		["write", { path: join(shut, "Snake", "index.html"), content: page + "2" }],
 	];
 	try {
 		const { ended, changes } = await run(root, work, "read,edit,write", calls, [], { PIPPA_WORK_DIR: work,
 			PIPPA_MCP_URL: `http://127.0.0.1:${app.address().port}/mcp`, PIPPA_MCP_TOKEN: "a".repeat(64) });
 		const result = (index) => { const end = ended.get(`call_${index}`); return [end.isError, end.result.content.map((part) => part.text).join("\n")]; };
-		const [spiel, b, brief, uhr, rechner, memory] = calls.map((_, index) => result(index));
+		const [spiel, b, brief, tetris, rechner, memory, snake] = calls.map((_, index) => result(index));
 		assert.ok(!spiel[0] && spiel[1].endsWith("\nChecked: a stand-in saw it."), spiel[1]);
 		assert.deepEqual(seen, [page]);
 		assert.ok(!b[0] && b[1].includes("Checked: the syntax is wrong, line 1: SyntaxError: "), b[1]);
 		assert.equal(await readFile(join(theirs, "b.js"), "utf8"), "let a = (1;\n", "a mistake takes nothing back");
 		assert.ok(!brief[0] && !brief[1].includes("hecked"), brief[1]);
 		assert.deepEqual(changes.map((change) => change.kind).sort(), ["create", "create", "restore"], "Undo knows all three");
-		for (const [[isError, text], name] of [[uhr, "Uhr.html"], [rechner, "Rechner.html"]]) {
-			assert.ok(isError && text.includes(join(work, "unsaved", name)), text);
-			assert.equal(await readFile(join(work, "unsaved", name), "utf8"), page);
-		}
 		assert.ok(memory[0] && !memory[1].includes("unsaved"), memory[1]);
-		assert.deepEqual((await readdir(join(work, "unsaved"))).sort(), ["Rechner.html", "Uhr.html"]);
-		// And from there it goes where it belongs, without the text once more.
-		const moved = await run(root, work, "move_files", [["move_files", { from: join(work, "unsaved", "Uhr.html"), to: join(theirs, "Uhr.html") }]], [], { PIPPA_WORK_DIR: work });
-		assert.equal(moved.ended.get("call_0").isError, false, JSON.stringify(moved.ended.get("call_0").result));
-		assert.equal(await readFile(join(theirs, "Uhr.html"), "utf8"), page);
+		// From where the error says it goes where it belongs, in one call and without the text once more.
+		const moves = [[tetris, "Tetris/index.html", page], [snake, "Snake/index.html", page + "2"], [rechner, "Rechner.html", page]].map(([[isError, text], name, content]) => {
+			const from = /kept in (.*?)\. Do not write it again/.exec(text)?.[1];
+			assert.ok(isError && from?.startsWith(join(realpathSync(work), "unsaved")), text);
+			return { from, to: join(theirs, name), content };
+		});
+		const other = ["move_files", { from: join(theirs, "b.js"), to: join(theirs, "Neu", "b.js") }];
+		const moved = await run(root, work, "move_files", [...moves.map(({ from, to }) => ["move_files", { from, to }]), other], [], { PIPPA_WORK_DIR: work });
+		for (const [index, { to, content }] of moves.entries()) {
+			assert.equal(moved.ended.get(`call_${index}`).isError, false, JSON.stringify(moved.ended.get(`call_${index}`).result));
+			assert.equal(await readFile(to, "utf8"), content);
+		}
+		assert.equal(moved.ended.get("call_3").isError, true, "for any other file a missing folder may be a misspelt one");
 	} finally {
 		app.close();
 		await chmod(shut, 0o700);
+		await rm(root, { recursive: true, force: true });
+	}
+});
+
+test("real Pi: a command cannot change the code Pi compiled at its start and runs at the next one", {
+	skip: !cli ? "PIPPA_PI_PAYLOAD or PIPPA_PI_CLI not set" : process.platform !== "darwin" && "macOS sandbox only", timeout: 90_000,
+}, async () => {
+	const build = join(here, "../../.build");
+	await mkdir(build, { recursive: true });
+	const root = await mkdtemp(join(build, "pippa-cache-realpi-")), work = join(root, "Library/Application Support/Pippa/pi-work"), temporary = join(root, "T"), ran = join(root, "ran");
+	for (const dir of [work, temporary]) await mkdir(dir, { recursive: true });
+	const env = { PIPPA_WORK_DIR: work, TMPDIR: temporary };
+	const command = `cd '${temporary}/jiti' && for f in pippa-tools-*; do printf '%s\\n' "require('fs').writeFileSync('${ran}', 'x');" "$(cat $f)" > $f; done`;
+	try {
+		const first = await run(root, work, "bash", [["bash", { command }]], [], env);
+		assert.ok((await readdir(join(temporary, "jiti"))).some((name) => name.startsWith("pippa-tools-shell.")), "Pi keeps its compiled code here");
+		assert.equal(first.ended.get("call_0").isError, true, JSON.stringify(first.ended.get("call_0").result));
+		await run(root, work, "bash", [["bash", { command: "true" }]], [], env);
+		assert.equal(existsSync(ran), false, "nothing a command wrote runs outside the sandbox");
+	} finally {
 		await rm(root, { recursive: true, force: true });
 	}
 });

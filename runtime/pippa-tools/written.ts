@@ -6,14 +6,15 @@
  * a network (app/Sources/PippaCore/Artifacts/PageCheck.swift). The line never claims more than was looked at, and
  * whatever it says, the file stays as it was saved.
  *
- * `keepText`: a long text that could not be saved waits in Pippa's working folder, so the AI moves it instead of writing
+ * `keepText`: a long program that could not be saved waits in Pippa's working folder, so the AI moves it instead of writing
  * it a second time (9,000 characters take the AI on this Mac about two minutes).
  */
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, join } from "node:path";
 import { serverConfig } from "./pippa-mcp.ts";
-import { checkedFile, type Protection } from "./protected.ts";
+import { checkedFile, fileToolPath, real, type Protection } from "./protected.ts";
 import { places, sandboxedCommand } from "./shell.ts";
 
 /** Opens a page and says what came of it. */
@@ -74,36 +75,41 @@ export async function checkWritten(file: string, look?: PageLook, signal?: Abort
 	} catch { return "Not checked: the look at the file broke off."; }
 }
 
-/** Where such texts wait, below the working folder. */
+/** Where such texts wait, below the working folder: each in a folder of its own, named after the place it was meant for. */
 export const UNSAVED = "unsaved";
 const KEEP_DAYS = 7;
-/** A hidden folder or file, a key, or a text with one in it: nothing of that gets a second place. */
-const SECRET_PATH = /(?:^|\/)\.[^./]|\.(?:pem|key|p12|pfx|keychain(?:-db)?)$/i;
-const SECRET_TEXT = /-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:sk|pk|rk)[-_][\w-]{20,}|\bgh[pousr]_\w{30,}|\bAKIA[0-9A-Z]{16}\b|\beyJ[\w-]{10,}\.eyJ[\w-]{10,}/;
-/** In a protected place only a program can be a mistake about the folder; anything else may be a file of Pippa's own. */
+/** Only a page or a script waits there: no rule tells a letter from a list of passwords. */
 const PROGRAM = /\.(?:html?|[mc]?js|css|svg|sh|py)$/i;
+/** Nor one for a hidden folder, or with a word for a secret or a long run of letters and digits in it, as every key is. */
+const HIDDEN = /(?:^|\/)\.[^./]/;
+const SECRET = /passw|passphrase|kennwort|secret|token|credential|api.?key|private key|\b(?=\w*\d)(?=\w*[a-z])\w{20,}/i;
 
 /** Texts that nobody asked for in a week go. Deleted from inside the shell's sandbox: a command may have put a link to the
  * person's own folder in this place, and nothing outside the working folder can be deleted from there. */
 export function pruneUnsaved(where: Protection): Promise<void> {
 	const work = where.open[0]?.path;
 	if (!work) return Promise.resolve();
-	const old = sandboxedCommand(`find ${UNSAVED} -type f -mtime +${KEEP_DAYS} -delete`, new Set(), places(work));
+	const old = sandboxedCommand(`find ${UNSAVED} -mindepth 1 -mtime +${KEEP_DAYS} \\( -type f -o -type d -empty \\) -delete`, new Set(), places(work));
 	return new Promise((done) => { execFile("/bin/bash", ["-c", old], { cwd: work, timeout: 10_000 }, () => done()); });
 }
 
-/** Keeps the text of a `write` that was refused; what to tell the AI about it, or "" when it was not kept. `isClosed`:
- * the path lies in a protected place. */
-export async function keepText(path: unknown, text: unknown, where: Protection, isClosed = false): Promise<string> {
+/** Whether a file is one of these. Moving it is the rest of its `write`, which makes the folder it belongs in. */
+export function isUnsaved(path: string, where: Protection): boolean {
+	return where.open.some(({ target }) => real(path).startsWith(join(target, UNSAVED) + "/"));
+}
+
+/** Keeps the text of a `write` that was refused; what to tell the AI about it, or "" when it was not kept. */
+export async function keepText(path: unknown, text: unknown, where: Protection, cwd = process.cwd()): Promise<string> {
 	const work = where.open[0]?.target;
 	if (!work || typeof path !== "string" || typeof text !== "string" || text.length < 1_000 || text.length > 1_000_000) return "";
-	if (SECRET_PATH.test(path) || SECRET_TEXT.test(text) || (isClosed && !PROGRAM.test(path))) return "";
+	if (!PROGRAM.test(path) || HIDDEN.test(path) || SECRET.test(text)) return "";
 	try {
-		const file = checkedFile(join(work, UNSAVED, basename(path)), where);
+		const meant = fileToolPath(path, cwd), folder = join(work, UNSAVED, createHash("sha256").update(meant).digest("hex").slice(0, 8));
+		const file = checkedFile(join(folder, basename(meant)), where);
 		// A link in that place would lead to a file of the person's.
-		if (dirname(file) !== join(work, UNSAVED)) return "";
-		await mkdir(join(work, UNSAVED), { recursive: true });
+		if (dirname(file) !== folder) return "";
+		await mkdir(folder, { recursive: true });
 		await writeFile(file, text, "utf8");
-		return `\nThe text is not lost: it is kept in ${file}. Do not write it again; bring it to the right place with move_files (from, to).`;
+		return `\nThe text is not lost: it is kept in ${file}. Do not write it again; bring it to the right place with move_files (from: that file, to: the new file with its name).`;
 	} catch { return ""; }
 }

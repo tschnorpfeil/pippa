@@ -185,7 +185,7 @@ extension ArtifactChecks {
     static func written(_ check: Check) async {
         let look = PippaMCPService.configured(.demo(), asksForAccess: false).checkPage, windows = NSApp.windows.filter(\.isVisible).count
         let said = await look?("<!doctype html>\n<p>Text</p>\n<script>missing()</script>") ?? "nobody looks"
-        check(said == "Checked: error when opened: line 3: ReferenceError: Can't find variable: missing. Correct it with edit." && NSApp.windows.filter(\.isVisible).count == windows,
+        check(said.hasPrefix("Checked: error when opened: line 3: \"ReferenceError: Can't find variable: missing\". Correct it with edit. ") && NSApp.windows.filter(\.isVisible).count == windows,
               "a page the AI has written is looked at in no window: \(said)")
     }
 

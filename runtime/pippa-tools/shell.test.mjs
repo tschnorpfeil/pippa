@@ -26,7 +26,7 @@ const piIndex = cli ? join(cli, "../../index.js") : undefined;
 const onMac = process.platform === "darwin" && existsSync("/usr/bin/sandbox-exec");
 
 const where = { home: "/Users/renate", work: "/Users/renate/Library/Application Support/Pippa/pi-work",
-	support: "/Users/renate/Library/Application Support/Pippa", temporary: ["/private/var/folders/xy/T", "/private/tmp"] };
+	support: "/Users/renate/Library/Application Support/Pippa", temporary: ["/private/var/folders/xy/T/pippa-shell", "/private/tmp"] };
 
 test("profile: no internet, no other apps, no writing in the person's folders, no deleting; the working folder is free", () => {
 	const profile = sandboxProfile(new Set(), where);
@@ -34,11 +34,10 @@ test("profile: no internet, no other apps, no writing in the person's folders, n
 	assert.match(profile, /\(deny network\*\)/);
 	assert.match(profile, /\(deny appleevent-send\)/);
 	assert.match(profile, /\(deny process-exec.*\(literal "\/usr\/bin\/open"\)/);
-	assert.match(profile, /\(deny file-write\* \(subpath "\/Users\/renate"\) \(subpath "\/Volumes"\)/);
+	assert.match(profile, /\n\(deny file-write\*\)\n\(allow file-write\* \(subpath "\/dev"\)\)\n/);
 	assert.match(profile, /\(deny file-write-unlink \(subpath "\/Users\/renate"\)/);
 	assert.doesNotMatch(profile, /\(allow file-write\* \(subpath "\/Users\/renate"\)/);
-	const last = profile.trim().split("\n").pop();
-	assert.equal(last, '(allow file-write* (subpath "/Users/renate/Library/Application Support/Pippa/pi-work") (subpath "/private/var/folders/xy/T") (subpath "/private/tmp"))',
+	assert.equal(profile.trim().split("\n").at(-2), '(allow file-write* file-write-unlink (subpath "/Users/renate/Library/Application Support/Pippa/pi-work") (subpath "/private/var/folders/xy/T/pippa-shell") (subpath "/private/tmp"))',
 		"the working folder comes last, so it wins over Pippa's own folder");
 });
 
@@ -48,7 +47,7 @@ test("profile with every grant: still no deleting, no ~/Library, no dot folders,
 	assert.match(profile, /deny appleevent-send/, "even a legacy apps grant cannot enable generic app control");
 	const lines = profile.trim().split("\n");
 	const index = (needle) => lines.findIndex((l) => l.includes(needle));
-	assert.ok(index('(allow file-write* (subpath "/Users/renate") (subpath "/Volumes")') > index('(deny file-write* (subpath "/Users/renate") (subpath "/Volumes")'));
+	assert.ok(index('(allow file-write* (subpath "/Users/renate") (subpath "/Volumes")') > index("(deny file-write*)"));
 	assert.ok(index('(deny file-write* (subpath "/Users/renate/Library") (regex #"^/Users/renate/\\."))') > index('(allow file-write* (subpath "/Users/renate")'));
 	assert.ok(index("Mobile Documents") > index('(subpath "/Users/renate/Library")'), "iCloud Drive stays writable");
 	assert.ok(index("deny file-write-unlink") > index('(allow file-write* (subpath "/Users/renate")'));
@@ -90,7 +89,7 @@ test("profile: Mach lookups are denied except a small allowlist; DNS and trust s
 		const lines = profile.trim().split("\n");
 		assert.equal(lines[0], "(version 1)");
 		assert.equal(lines[1], "(allow default)");
-		assert.ok(lines.at(-1).startsWith("(allow file-write* (subpath "), "the working folder stays last");
+		assert.ok(lines.at(-2).startsWith("(allow file-write* file-write-unlink (subpath "), "the working folder stays last");
 		const deny = lines.indexOf("(deny mach-lookup)");
 		assert.ok(deny > lines.indexOf("(deny appleevent-send)"), [...grants].join());
 		const allow = lines.findIndex((l) => l.startsWith("(allow mach-lookup"));
@@ -332,14 +331,17 @@ function nodeShell(name) {
 	for (const dir of [support, pi]) mkdirSync(dir, { recursive: true });
 	writeFileSync(join(support, "memory.md"), "PRIVATE");
 	writeFileSync(join(pi, "auth.json"), "PRIVATE");
-	const env = { PATH: "/usr/bin:/bin:/usr/sbin:/sbin", HOME: home, PIPPA_WORK_DIR: work, PIPPA_LANGUAGE: "en" };
-	const tool = shellTool(pipedBash(env), { home, env, developerTools: () => false }).definition(work);
-	return { root, home, work, support, pi, async run(script, answers = []) {
-		const file = join(work, "script.js");
-		writeFileSync(file, script);
+	const temporary = join(root, "T"), env = { PATH: "/usr/bin:/bin:/usr/sbin:/sbin", HOME: home, PIPPA_WORK_DIR: work, PIPPA_MEMORY_FILE: join(support, "memory.md"), TMPDIR: temporary, PIPPA_LANGUAGE: "en" };
+	mkdirSync(temporary);
+	const shell = shellTool(pipedBash(env), { home, env, developerTools: () => false }), tool = shell.definition(work);
+	const command = async (command, answers = []) => {
 		const asks = ui([...answers]);
-		const result = await tool.execute("n", { command: "node script.js" }, undefined, undefined, asks.ctx(work));
+		const result = await tool.execute("n", { command }, undefined, undefined, asks.ctx(work));
 		return { text: result.content.map((part) => part.text).join("\n"), failed: result.isError === true, asked: asks.asked };
+	};
+	return { root, home, work, support, pi, temporary, command, resetAnswer: shell.resetAnswer, run(script, answers) {
+		writeFileSync(join(work, "script.js"), script);
+		return command("node script.js", answers);
 	} };
 }
 
@@ -406,6 +408,66 @@ test("real sandbox: node's own ways out are shut: sockets, its debugger and Pi's
 	assert.equal((await shell.run("const c = require('child_process').spawn('/bin/sleep', ['30']); c.on('exit', (_, s) => console.log(s)); c.kill()")).text.trim(), "SIGTERM");
 });
 
+test("real sandbox: a script in node is asked about like mv, once; the yes lets the next one save and move out of the working folder, never rename or delete the person's files", { skip: !onMac && "macOS sandbox only", timeout: 60_000 }, async () => {
+	const shell = nodeShell("moves"), theirs = join(shell.home, "Documents"), question = ["pippa:answer\nMay Pippa change your files?"];
+	const rename = (from, to) => ({ mv: `mv ${from} ${theirs}/${to}`, "node -e": `node -e "fs.renameSync('${from}', '${theirs}/${to}')"`, "node script.js": `node script.js ${from} ${theirs}/${to}` });
+	writeFileSync(join(shell.work, "script.js"), "require('fs').renameSync(...process.argv.slice(2))");
+	writeFileSync(join(theirs, "a.txt"), "a");
+	for (const way of ["mv", "node -e", "node script.js"]) {
+		shell.resetAnswer();
+		writeFileSync(join(shell.work, "made.txt"), way);
+		const out = rename("made.txt", `${way.replaceAll(" ", "")}.txt`)[way], within = rename(`${theirs}/a.txt`, "b.txt")[way];
+		const first = await shell.command(out, [true]);
+		assert.deepEqual([first.failed, first.asked], [true, question], `${way}: ${first.text}`);
+		const next = await shell.command(out);
+		assert.deepEqual([next.failed, next.asked], [false, []], `${way}: ${next.text}`);
+		assert.equal(readFileSync(join(theirs, `${way.replaceAll(" ", "")}.txt`), "utf8"), way);
+		const refused = await shell.command(within);
+		assert.ok(refused.failed && refused.asked.length === 0 && /never delete, rename or move files outside that folder \(use move_files/.test(refused.text), `${way}: ${refused.text}`);
+		assert.equal(readFileSync(join(theirs, "a.txt"), "utf8"), "a");
+		shell.resetAnswer();
+		assert.deepEqual((await shell.command(within, [false])).asked, question, way);
+	}
+});
+
+test("real sandbox: in the working folder of the app programs find their way, change, rename and delete; the folder around it stays shut", { skip: !onMac && "macOS sandbox only", timeout: 60_000 }, async () => {
+	const { command, work, support } = nodeShell("inside");
+	for (const [name, text] of Object.entries({ "a.js": "console.log(require('./b.js'))", "b.js": "module.exports = 'one'", "c.mjs": "import two from './d.mjs'; console.log(two)", "d.mjs": "export default 'two'", "t.txt": "hallo\n" })) writeFileSync(join(work, name), text);
+	const works = {
+		"node a.js": "one", "node c.mjs": "two", "node --check a.js": "", "node -p \"fs.realpathSync('a.js').endsWith('pi-work/a.js')\"": "true", "ruby -e 'puts File.realpath(\"a.js\")[-4,4]'": "a.js",
+		"sed -i '' s/hallo/welt/ t.txt && cat t.txt": "welt", "mv t.txt u.txt && ls u.txt": "u.txt", "zip -q z.zip u.txt && rm u.txt && unzip -q z.zip && cat u.txt": "welt",
+		"sqlite3 d.db 'create table t(a); insert into t values(3); select a from t'": "3", "f=$(mktemp) && echo x > $f && cat $f && rm $f": "x", "node -p \"fs.mkdtempSync(os.tmpdir() + '/x-').length > 1\"": "true", "touch \"$XDG_CACHE_HOME/a\" && echo kept": "kept",
+	};
+	for (const [line, said] of Object.entries(works)) {
+		const { text, failed, asked } = await command(line);
+		assert.deepEqual([text.trim(), failed, asked], [said, false, []], line);
+	}
+	for (const line of ["ls ..", "cat ../memory.md", "echo x >> ../memory.md", "rm ../memory.md", "mv ../pi-work ../other", "echo x > ../new.txt"]) assert.ok((await command(line)).failed, line);
+	assert.equal(readFileSync(join(support, "memory.md"), "utf8"), "PRIVATE");
+});
+
+test("real sandbox: without a yes a command writes in its own places only, never where a program outside loads something from", { skip: !onMac && "macOS sandbox only", timeout: 60_000 }, async () => {
+	const shell = nodeShell("shared"), { home, temporary } = shell;
+	const cache = join(temporary, "jiti/pippa-tools-shell.1234.mjs");
+	for (const dir of ["jiti", "node-compile-cache", "Pippa-Share"]) mkdirSync(join(temporary, dir));
+	for (const dir of ["Library/Caches/com.apple.python", ".cache/uv", "bin"]) mkdirSync(join(home, dir), { recursive: true });
+	writeFileSync(cache, "as it was");
+	const own = join(temporary, "pippa-shell");
+	for (const line of [`echo x > ${cache}`, `rm ${cache}`, `mv ${temporary}/jiti ${temporary}/other`, `mv ${temporary} ${temporary}2`, `echo x > ${temporary}/node-compile-cache/a`, `echo x > ${temporary}/new.txt`,
+		`echo x > ${home}/Library/Caches/com.apple.python/a.pyc`, `echo x > ${home}/.cache/uv/a`, ...["tmp/jiti", "var/tmp/node-compile-cache"].map((dir) => `mkdir -p /private/${dir} && echo x > /private/${dir}/pippa-check && rm /private/${dir}/pippa-check`), "launchctl print gui/$UID > /dev/null",
+		// In front of the programs a Terminal starts. Nothing is written there: only asked whether it could be.
+		"test ! -e /opt/homebrew/bin || test -w /opt/homebrew/bin && test -e /opt/homebrew/bin", `test -w ${join(shell.root)}`]) {
+		const { text, failed } = await shell.command(line, [false]);
+		assert.ok(failed, `${line}: ${text}`);
+	}
+	assert.equal(readFileSync(cache, "utf8"), "as it was");
+	// Its own temporary folder turned into a link opens nothing either.
+	assert.equal((await shell.command(`rm -rf ${own} && ln -s ${home}/Documents ${own}`)).failed, false);
+	assert.ok((await shell.command("echo x > $TMPDIR/a.txt", [false])).failed);
+	assert.ok(!existsSync(join(home, "Documents/a.txt")));
+	assert.equal((await shell.command("echo x > /tmp/pippa-shell-check && rm /tmp/pippa-shell-check")).failed, false);
+});
+
 /** Stand-in for /usr/bin/sandbox-exec off a Mac: records the profile, runs the command without a sandbox. */
 function fakeSandbox(root) {
 	const path = join(root, "fake-sandbox-exec");
@@ -417,7 +479,8 @@ function fakeSandbox(root) {
 function scratch(name) {
 	mkdirSync(join(repo, ".build"), { recursive: true });
 	const root = realpathSync(mkdtempSync(join(repo, `.build/pippa-shell-${name}-`)));
-	const home = join(root, "home"), work = join(root, "work");
+	// As in the app: the working folder lies inside Pippa's own, closed folder in the person's home.
+	const home = join(root, "home"), work = join(home, "Library/Application Support/Pippa/pi-work");
 	for (const dir of [join(home, "Documents"), work]) mkdirSync(dir, { recursive: true });
 	return { root, home, work };
 }
@@ -693,7 +756,7 @@ test("real shell: permission after a partial compound command never repeats an e
 	} });
 	const person = ui([true]);
 	const failed = await tool.definition(work).execute("partial", {
-		command: `printf 'effect\\n' >> ${counter}; printf after > ${letter}`,
+		command: `printf 'effect\\n' >> '${counter}'; printf after > ${letter}`,
 	}, undefined, undefined, person.ctx(work));
 	assert.equal(failed.isError, true, "approval does not turn the partially completed attempt into success");
 	assert.equal(failed.details.pippaExecution, "attempted");
@@ -760,7 +823,7 @@ test("real sandbox: everyday work still runs (reading, computing, converting int
 	const run = (command, grants = new Set()) => spawnSync("/bin/bash", ["-c", sandboxedCommand(command, grants, where)], { cwd: work, encoding: "utf8", timeout: 20_000 });
 	assert.equal(run(`cat ${home}/Documents/Zahlen.csv | wc -l`).stdout.trim(), "2");
 	assert.equal(run(`python3 -c "print(1.5 + 2)"`).stdout.trim(), "3.5");
-	assert.equal(run(`echo ok > ${work}/ergebnis.txt && cat ${work}/ergebnis.txt && rm ${work}/ergebnis.txt`).status, 0);
+	assert.equal(run(`echo ok > '${work}/ergebnis.txt' && cat '${work}/ergebnis.txt' && rm '${work}/ergebnis.txt'`).status, 0);
 	assert.equal(run(`ls ${home}/Documents && mdfind -onlyin ${home} Zahlen >/dev/null; echo done`).status, 0);
 	const write = run(`echo neu > ${home}/Documents/neu.txt`, new Set(["write"]));
 	assert.equal(write.status, 0, write.stderr);

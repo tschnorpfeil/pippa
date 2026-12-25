@@ -4,11 +4,11 @@
 //
 //   node --experimental-strip-types --test runtime/pippa-tools/written.test.mjs
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -78,42 +78,54 @@ test("a saved page goes to the app's look with its text and the key; no app, too
 	assert.match(await checkWritten(file, pageLook({})), /^Not checked: /);
 });
 
-test("a text that could not be saved waits in the working folder: long ones only, nothing secret, and not for ever", async () => {
+test("a program that could not be saved waits in the working folder: long ones only, each in its own place, nothing that may be secret, and not for ever", async () => {
 	// Not below the worktree: a hidden folder may be on the way to it.
-	const home = await mkdtemp(join(tmpdir(), "pippa-written-home-")), support = join(home, "Library/Application Support/Pippa"), work = join(support, "pi-work");
+	const home = realpathSync(await mkdtemp(join(tmpdir(), "pippa-written-home-"))), support = join(home, "Library/Application Support/Pippa"), work = join(support, "pi-work");
 	await mkdir(work, { recursive: true });
 	const where = protection({ HOME: home, PIPPA_WORK_DIR: work }), long = "Zeile\n".repeat(400), waiting = join(work, "unsaved");
-	const said = await keepText("/Users/nobody/Downloads/Tetris.html", long, where);
-	assert.ok(said.includes(join(waiting, "Tetris.html")) && /move_files/.test(said), said);
-	assert.equal(await readFile(join(waiting, "Tetris.html"), "utf8"), long);
-	await keepText("/Users/nobody/Tetris.html", `${long}2`, where);
-	assert.equal(await readFile(join(waiting, "Tetris.html"), "utf8"), `${long}2`, "the newer text of that name");
-	// The wrong folder of Pippa's own: a program is a mistake, anything else may be meant for a file of hers.
-	assert.notEqual(await keepText(join(support, "Uhr.html"), long, where, true), "");
-	const no = [
-		[join(support, "memory.md"), long, true], [join(support, "settings.json"), long, true], [join(home, ".pi/agent/extension.js"), long, true],
-		["~/.ssh/config", long], [".env", long], ["/x/server.pem", long], ["/x/Notiz.txt", `${long}-----BEGIN RSA PRIVATE KEY-----\nx`],
-		["/x/Notiz.txt", `${long} sk-proj-${"a1".repeat(20)}`], ["/x/kurz.txt", "kurz"], ["/x/riesig.txt", "x".repeat(1_000_001)], [undefined, long], ["/x/a.txt", undefined],
-	];
-	for (const [path, text, isClosed] of no) assert.equal(await keepText(path, text, where, isClosed), "", String(path));
-	assert.deepEqual((await readdir(waiting)).sort(), ["Tetris.html", "Uhr.html"]);
-	const old = new Date(Date.now() - 9 * 86_400_000), theirs = join(home, "Documents"), letter = join(theirs, "Brief.txt");
+	const keep = async (path, text) => { const said = await keepText(path, text, where, "/Users/nobody"); return /kept in (.*?)\. Do not write it again; .*move_files/.exec(said)?.[1]; };
+	const tetris = await keep("/Users/nobody/Tetris/index.html", `${long}Tetris`), snake = await keep("Snake/index.html", `${long}Snake`);
+	assert.ok(tetris.startsWith(waiting) && tetris.endsWith("/index.html"), tetris);
+	assert.equal(await readFile(tetris, "utf8"), `${long}Tetris`, "the second of that name does not take its place");
+	assert.equal(await readFile(snake, "utf8"), `${long}Snake`);
+	assert.equal(await keep("/Users/nobody/Snake/index.html", `${long}Snake 2`), snake, "the same place again: the newer text");
+	assert.equal(await readFile(snake, "utf8"), `${long}Snake 2`);
+	assert.ok(await keep(join(support, "Uhr.html"), long), "the wrong folder of Pippa's own");
+	// Made up, every one.
+	const secret = ["-----BEGIN PGP PRIVATE KEY BLOCK-----", `github_pat_11${"Ab3".repeat(20)}`, `AIza${"Sy4b".repeat(9)}`, `xoxb-123456789012-1234567890123-${"aB3d".repeat(6)}`, `sk-proj-${"a1".repeat(20)}`,
+		`AKIA${"3EXAMPLE".repeat(2)}`, "const PASSWORD = 'x'", "let passwort = 1", "Kennwort: x", "client_secret: x", "access_token=x", "API-Key: x", "f3".repeat(16)];
+	for (const text of secret) assert.equal(await keep("/x/a.html", `${long}${text}\n${long}`), undefined, text);
+	const no = [[join(support, "memory.md"), long], ["/x/Passwörter.txt", `${long}Bank: Blume`], ["/x/Liste.csv", long], ["/x/server.pem", long], [join(home, ".pi/agent/extension.js"), long], ["~/.ssh/a.sh", long], [".b.js", long],
+		["/x/kurz.html", "kurz"], ["/x/riesig.html", "x ".repeat(500_001)], [undefined, long], ["/x/a.html", undefined]];
+	for (const [path, text] of no) assert.equal(await keep(path, text), undefined, String(path));
+	const game = `<!doctype html><script>const board = document.getElementById("board"), W = 320; const colors = ["#ff0044", "rgba(0,0,0,.5)"]; requestAnimationFrame(function draw() { board.getContext("2d").fillRect(0, 0, W, 480); });</script>\n`;
+	assert.ok(await keep("/x/game.html", game.repeat(6)), "an ordinary game is kept");
+	const old = new Date(Date.now() - 9 * 86_400_000), theirs = join(home, "Documents"), letter = join(theirs, "Brief.html");
 	await mkdir(theirs);
 	await writeFile(letter, "Hallo");
-	for (const file of [letter, join(waiting, "Uhr.html")]) await utimes(file, old, old);
+	for (const file of [letter, tetris]) await utimes(file, old, old);
 	if (process.platform === "darwin") {
-		await pruneUnsaved(where);
-		assert.deepEqual(await readdir(waiting), ["Tetris.html"]);
-		// A command put a link to the person's folder in its place: nothing there is touched.
-		await rm(waiting, { recursive: true });
-		await symlink(theirs, waiting);
-		await pruneUnsaved(where);
-		assert.equal(await keepText("/x/Brief.txt", long, where), "");
-		assert.equal(await readFile(letter, "utf8"), "Hallo");
+		// As in the app: the working folder lies in the person's home, where a command deletes nothing else.
+		const before = process.env.HOME;
+		process.env.HOME = home;
+		try {
+			await pruneUnsaved(where);
+			assert.deepEqual([existsSync(tetris), existsSync(snake)], [false, true]);
+			await utimes(dirname(tetris), old, old);
+			await pruneUnsaved(where);
+			assert.deepEqual([existsSync(dirname(tetris)), existsSync(snake)], [false, true], "and its empty folder");
+			// A command put a link to the person's folder in its place: nothing there is touched.
+			await rm(waiting, { recursive: true });
+			await symlink(theirs, waiting);
+			await pruneUnsaved(where);
+			assert.equal(await keep("/x/Brief.html", long), undefined);
+			assert.equal(await readFile(letter, "utf8"), "Hallo");
+			assert.deepEqual(await readdir(theirs), ["Brief.html"]);
+		} finally { process.env.HOME = before; }
 	}
 	// No working folder that is surely Pippa's: nothing is kept, and nothing deleted.
 	const elsewhere = protection({ HOME: home, PIPPA_WORK_DIR: join(home, "nowhere") });
-	assert.equal(await keepText("/x/a.txt", long, elsewhere), "");
+	assert.equal(await keepText("/x/a.html", long, elsewhere), "");
 	await pruneUnsaved(elsewhere);
 	await rm(home, { recursive: true });
 });
