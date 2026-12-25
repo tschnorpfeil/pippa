@@ -11,7 +11,10 @@ TEST_ID="io.github.tschnorpfeil.pippa.window-check.$(uuidgen | tr '[:upper:]' '[
 cleanup() {
   # LaunchServices started it, so it does not end with this script.
   for pid in $(pgrep -f "^$WORK/Pippa.app/Contents/MacOS/Pippa"); do kill "$pid" 2>/dev/null || true; done
+  while pgrep -f "^$WORK/Pippa.app/Contents/MacOS/Pippa" >/dev/null; do sleep 0.2; done
   defaults delete "$TEST_ID" >/dev/null 2>&1 || true
+  # Only after the delete: macOS leaves an empty file behind.
+  sleep 1; rm -f "$HOME/Library/Preferences/${TEST_ID:?}.plist"
   rm -rf "$WORK"
 }
 trap cleanup EXIT
