@@ -81,8 +81,10 @@ public struct PippaMCPSaveDocument: Sendable {
             if let pages = facts.pages { fields["pages"] = pages }
             if let rows = facts.rows { fields["rows"] = rows }
             let card = SavedDocumentCard(run: turn.id, path: url.path, folder: words, bytes: Int64(data.count), pages: facts.pages, rows: facts.rows)
+            // A page is looked at like one that `write` saved.
+            let seen = ["html", "htm"].contains(url.pathExtension.lowercased()) ? await host.checkPage?(content) : nil
             return PippaMCPToolResult(text: PippaMCPTools.json(["done": true, "dispatched": true, "verified": "1 of 1", "data": fields,
-                "next": "Saved as a new file and shown as a card with Undo. Say its name and folder in one sentence; do not repeat the content."]),
+                "next": (seen.map { $0 + " " } ?? "") + "Saved as a new file and shown as a card with Undo. Say its name and folder in one sentence; do not repeat the content."]),
                 isError: false, card: .savedDocument(card))
         } catch is CancellationError {
             return Self.failure("not_dispatched", "This request stopped. Do not continue it through another tool.")

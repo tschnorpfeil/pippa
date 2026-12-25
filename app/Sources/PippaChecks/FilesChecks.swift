@@ -304,6 +304,17 @@ func runFilesChecks() async {
         return outcome?.outcome == .undone && outcome?.partly == false && !fm.fileExists(atPath: card.path)
     }
 
+    await checkAsync("save_document: a page is looked at right after it is saved, and what was found comes back; no other file is") {
+        var host = PippaMCPHost.demo(); host.turns = PippaMCPTurns()
+        let looked = LockedBox([String]())
+        host.checkPage = { html in looked.mutate { $0.append(html) }; return "Checked: 1 error when opened." }
+        let home = dir("files-looked-home"); _ = dir("files-looked-home/Documents")
+        let turn = PippaMCPTurn(); host.turns.begin(turn)
+        let tool = PippaMCPSaveDocument(host: host, turn: turn, scope: turn.writes, home: home, protected: ProtectedPaths(roots: [], open: []))
+        let page = await tool.call(["name": "Spiel.html", "content": "<p>Hallo</p>"]), text = await tool.call(["name": "Notiz.txt", "content": "<p>Hallo</p>"])
+        return looked.value == ["<p>Hallo</p>"] && page.text.contains("Checked: 1 error when opened. Saved as") && !page.isError && !text.text.contains("Checked") && !text.isError
+    }
+
     // The answer's language (true: decimal comma), the column as written, what is stored: "t" text, a number, or "d:" a day.
     let columns: [(Bool, [String], [String])] = [
         (true, ["1.000 €", "99.90 €"], ["t", "t"]), (false, ["1.000 €", "99.90 €"], ["1", "99.9"]),
