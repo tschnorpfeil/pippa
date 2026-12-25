@@ -178,14 +178,14 @@ extension AnswerChecks {
                 }
                 // The simulated wheel is off by a point or two.
                 if abs(stage.top - (top - up)) > 5 { moved += 1 }
-                let said = said(in: stage.window.contentView)
+                let onPage = said(in: stage.window.contentView)
                 guard let scroll = stage.scroll else { continue }
                 let edge = stage.window.convertToScreen(scroll.convert(scroll.bounds, to: nil)).minY + scroll.contentInsets.bottom
-                guard let jump = said.first(where: { $0.words == T("Jump to the latest", table: "App") })?.frame else { continue }
+                guard let jump = onPage.first(where: { $0.words == T("Jump to the latest", table: "App") })?.frame else { continue }
                 shown += 1
                 // Only what is above the bar at the bottom can be read and clicked.
                 let over = jump.intersection(NSRect(x: jump.minX, y: edge, width: jump.width, height: 9999))
-                hits += said.filter { $0.frame.intersection(over).height > 1 && $0.frame.intersection(over).width > 1 && $0.frame.height < 60 && $0.words != T("Jump to the latest", table: "App") }.map { "\($0.words) \(up)" }
+                hits += onPage.filter { $0.frame.intersection(over).height > 1 && $0.frame.intersection(over).width > 1 && $0.frame.height < 60 && $0.words != T("Jump to the latest", table: "App") }.map { "\($0.words) \(up)" }
             }
             check(shown == 5 && hits.isEmpty, "\(Int(width)) pt wide, the button to the end covers nothing (\(shown) places, over \(hits))")
             check(moved == 0, "and the text stays where the person scrolled (\(moved))")
