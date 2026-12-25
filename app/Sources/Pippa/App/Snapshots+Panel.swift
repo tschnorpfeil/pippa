@@ -7,6 +7,11 @@ extension SnapshotArea {
     static let panel = SnapshotArea("panel") {
         let chat = ChatModel.shared
         return [
+            // More conversations than fit: the bar under the list has to stay readable.
+            .chat("list-long", panel: nil) {
+                let sample = Snapshots.sampleConversations()
+                chat.showSample(sample + (1...40).map { Conversation(id: "old\($0)", title: "Kündigungsfrist \($0)", updated: Date(timeIntervalSinceNow: -86400 * Double(8 + $0)), messages: [ChatMessage(role: .user, text: "Bis wann?")]) }, current: "c1", answering: false)
+            },
             .chat("context", panel: .details) { chat.showSample(Snapshots.sampleConversations(), current: "c1", answering: false) },
             // A document too long to read at once: "About this answer" lists Pippa's notes on it.
             .chat("context-notes", panel: .details) { chat.showSample(Snapshots.sampleLongDocument() + Snapshots.sampleConversations(), current: "thesis", answering: false) },

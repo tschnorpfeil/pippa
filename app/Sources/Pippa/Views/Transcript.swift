@@ -225,8 +225,7 @@ struct Transcript: View {
                     .transition(.opacity)
             }
         }
-        .softBottomEdge()
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+        .composerBar {
             VStack(spacing: 0) {
                 if !jumpsBeside {
                     jump.frame(maxWidth: Layout.column, alignment: .trailing).padding(.horizontal, Layout.gutter)
@@ -431,10 +430,11 @@ private struct CompactSetupStrip: View {
 }
 
 private extension View {
-    /// The conversation scrolls on under the glass composer and softly fades out behind it; in snapshots the composer
-    /// sits on the chat's own colour.
-    @ViewBuilder func softBottomEdge() -> some View {
-        if Theme.drawsGlass { scrollEdgeEffectStyle(.soft, for: .bottom) } else { self }
+    /// The conversation scrolls on under the glass composer and softly fades out behind and below it (only a bar has that
+    /// fading, an inset does not); in snapshots the composer sits on the chat's own colour.
+    @ViewBuilder func composerBar<Bar: View>(@ViewBuilder _ bar: () -> Bar) -> some View {
+        if Theme.drawsGlass { safeAreaBar(edge: .bottom, spacing: 0, content: bar).scrollEdgeEffectStyle(.soft, for: .bottom) }
+        else { safeAreaInset(edge: .bottom, spacing: 0, content: bar) }
     }
 
     @ViewBuilder func floatingBar() -> some View {

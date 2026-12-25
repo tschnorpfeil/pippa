@@ -99,7 +99,7 @@ struct Sidebar: View {
         .onSubmit(of: .search) { if let first = groups.first?.items.first { open(first.id) } }
         .onChange(of: model.searchFocus) { _, _ in searching = true }
         .task(id: Asked(words: query, conversations: chat.conversations.count, answering: chat.isAnswering)) { await search() }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+        .bottomBar {
             VStack(spacing: 0) {
                 if let problem = chat.deletionProblem {
                     ProblemBar(text: problem) { withAnimation(Theme.leave) { chat.deletionProblem = nil } }
@@ -323,7 +323,7 @@ private struct SidebarBar: ViewModifier {
         content
             .padding(.horizontal, Space.l).padding(.vertical, Space.m)
             .frame(maxWidth: .infinity, minHeight: 42)
-            .background { Rectangle().fill(.bar).overlay(Theme.sideTint) }
+            .barGround()
             .overlay(alignment: .top) { Rectangle().fill(Theme.hairline).frame(height: 1) }
             .transition(.opacity)
             .accessibilityElement(children: .contain)
@@ -603,13 +603,7 @@ private struct SidebarFooter: View {
         .padding(.horizontal, Space.l)
         .padding(.vertical, Space.ml)
         .frame(maxWidth: .infinity)
-        .background {
-            if Theme.drawsGlass {
-                Rectangle().fill(.bar).overlay(Theme.sideTint)
-            } else {
-                Rectangle().fill(Color(nsColor: Theme.chatTint)).overlay(Theme.sideTint)
-            }
-        }
+        .barGround()
         .overlay(alignment: .top) { Rectangle().fill(Theme.hairline).frame(height: 1) }
     }
 

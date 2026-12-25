@@ -42,8 +42,39 @@ public enum DocumentExport {
     /// The text as it is. Calendar and contact files end their lines with CRLF (RFC 5545, RFC 6350).
     static func text(_ content: String, format: DocumentFormat) -> Data {
         guard format == .ics || format == .vcf else { return Data(content.utf8) }
-        let lines = content.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+        let text = content.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+        let lines = format == .ics ? completeCalendar(text) : text
         return Data((lines.hasSuffix("\n") ? lines : lines + "\n").replacingOccurrences(of: "\n", with: "\r\n").utf8)
+    }
+
+    /// What every calendar file must say and an AI forgets now and then: VERSION and PRODID, and for each event and task UID
+    /// and DTSTAMP (RFC 5545, 3.6). Some calendars refuse the file without them. What is there stays as it is.
+    public static func completeCalendar(_ text: String, now: Date = Date()) -> String {
+        var lines = text.components(separatedBy: "\n")
+        func isLine(_ line: String, _ words: String) -> Bool { line.trimmingCharacters(in: .whitespaces).uppercased() == words }
+        /// Adds what is missing between `start` and `end`, not counting the parts inside, such as an alarm.
+        func complete(_ start: Int, _ end: Int, _ needed: [(name: String, line: String)]) {
+            var there: Set<String> = [], depth = 0
+            for line in lines[(start + 1)..<end] {
+                let upper = line.uppercased()
+                if upper.hasPrefix("BEGIN:") { depth += 1 } else if upper.hasPrefix("END:") { depth -= 1 }
+                else if depth == 0, let name = upper.split(whereSeparator: { ":;".contains($0) }).first { there.insert(String(name)) }
+            }
+            lines.insert(contentsOf: needed.filter { !there.contains($0.name) }.map(\.line), at: start + 1)
+        }
+        let stamp = now.formatted(.verbatim("\(year: .extended(minimumLength: 4))\(month: .twoDigits)\(day: .twoDigits)T\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased))\(minute: .twoDigits)\(second: .twoDigits)Z",
+                                            locale: Locale(identifier: "en_US_POSIX"), timeZone: .gmt, calendar: Calendar(identifier: .gregorian)))
+        for part in ["VEVENT", "VTODO"] {
+            // From the end, so that a line put in moves none that is still to be looked at.
+            for start in lines.indices.reversed() where isLine(lines[start], "BEGIN:\(part)") {
+                guard let end = lines[start...].firstIndex(where: { isLine($0, "END:\(part)") }) else { continue }
+                complete(start, end, [("UID", "UID:\(UUID().uuidString)"), ("DTSTAMP", "DTSTAMP:\(stamp)")])
+            }
+        }
+        if let start = lines.firstIndex(where: { isLine($0, "BEGIN:VCALENDAR") }), let end = lines.lastIndex(where: { isLine($0, "END:VCALENDAR") }), end > start {
+            complete(start, end, [("VERSION", "VERSION:2.0"), ("PRODID", "PRODID:-//Pippa//Pippa//EN")])
+        }
+        return lines.joined(separator: "\n")
     }
 
     /// `decimalComma`: what the text around the tables says (`NumberConvention`).

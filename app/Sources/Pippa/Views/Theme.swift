@@ -249,6 +249,18 @@ extension View {
         }
     }
 
+    /// The bar under a list at the window's side. It has no ground of its own: `.bar` is white beside the grey of a sidebar.
+    /// What scrolls under it fades out.
+    @ViewBuilder func bottomBar<Bar: View>(@ViewBuilder _ bar: () -> Bar) -> some View {
+        if Theme.drawsGlass { safeAreaBar(edge: .bottom, spacing: 0, content: bar).scrollEdgeEffectStyle(.hard, for: .bottom) }
+        else { safeAreaInset(edge: .bottom, spacing: 0, content: bar) }
+    }
+
+    /// Pictures without system glass can't show that fading, so the bar gets the list's colour there.
+    @ViewBuilder func barGround() -> some View {
+        if Theme.drawsGlass { self } else { background { Rectangle().fill(Color(nsColor: Theme.chatTint)).overlay(Theme.sideTint) } }
+    }
+
     /// A round glass button filled with a colour (Send), or `fallback` drawn as a plain circle in snapshots.
     @ViewBuilder func glassCircle(tint: Color?, fallback: Color) -> some View {
         if Theme.drawsGlass {

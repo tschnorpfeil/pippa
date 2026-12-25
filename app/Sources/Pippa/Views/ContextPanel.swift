@@ -39,7 +39,7 @@ struct ContextPanel: View {
             .animation(Theme.move, value: chat.along)
             .animation(Theme.move, value: chat.attachments)
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) { footer }
+        .bottomBar { footer }
         .onAppear { saved.reload() }
         .task(id: answer?.run) {
             let run = answer?.run
@@ -371,7 +371,7 @@ struct ContextPanel: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Space.xl).padding(.vertical, Space.l)
-        .background { Rectangle().fill(.bar).overlay(Theme.sideTint) }
+        .barGround()
         .overlay(alignment: .top) { Rectangle().fill(Theme.hairline).frame(height: 1) }
     }
 

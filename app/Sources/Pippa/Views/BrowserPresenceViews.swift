@@ -50,7 +50,8 @@ struct BrowserLine: View {
         .frame(height: Self.height)
         .frame(maxWidth: .infinity)
         .background(Theme.sideTint)
-        .overlay(alignment: .top) { Rectangle().fill(Theme.hairline).frame(height: 1) }
+        // Without a page there is nothing in it: no empty bar.
+        .overlay(alignment: .top) { if browser.hasPage || browser.isWorking || browser.isPaused { Rectangle().fill(Theme.hairline).frame(height: 1) } }
         .accessibilityElement(children: .contain)
     }
 

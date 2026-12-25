@@ -143,6 +143,16 @@ func runFilesChecks() async {
             && !fm.fileExists(atPath: home.appendingPathComponent("Secret/x.pdf").path)
     }
     let tetris = "<!doctype html>\n<html>\n<!-- | a | b |\n|---|---| -->\n<title>Tetris</title>\n<p>Grüße & **keine** Markierung</p>\n</html>"
+    check("Files: a calendar file gets the lines every calendar needs, for each event, and keeps those it has") {
+        let stamp = Date(timeIntervalSince1970: 1_798_000_000) // 23 December 2026, 04:26:40 UTC
+        let text = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:a\nSUMMARY:Zahnarzt\nBEGIN:VALARM\nUID:alarm\nDTSTAMP:x\nEND:VALARM\nEND:VEVENT\nBEGIN:VEVENT\nDTSTAMP:20260101T000000Z\nDTSTART;VALUE=DATE:20270203\nEND:VEVENT\nEND:VCALENDAR"
+        let full = DocumentExport.completeCalendar(text, now: stamp).components(separatedBy: "\n")
+        let made = full.first { $0.hasPrefix("UID:") && $0 != "UID:a" && $0 != "UID:alarm" } ?? ""
+        let expected = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Pippa//Pippa//EN", "BEGIN:VEVENT", "DTSTAMP:20261223T042640Z", "UID:a", "SUMMARY:Zahnarzt", "BEGIN:VALARM", "UID:alarm", "DTSTAMP:x", "END:VALARM", "END:VEVENT",
+                        "BEGIN:VEVENT", made, "DTSTAMP:20260101T000000Z", "DTSTART;VALUE=DATE:20270203", "END:VEVENT", "END:VCALENDAR"]
+        if full != expected { print(full.joined(separator: "\n")) }
+        return full == expected && made.count > 20 && DocumentExport.completeCalendar(full.joined(separator: "\n"), now: .distantPast) == full.joined(separator: "\n")
+    }
     await checkAsync("save_document: a text goes into its file as it is; calendar and contact files with CRLF; nothing macOS runs; the refusal names every ending") {
         var host = PippaMCPHost.demo(); host.turns = PippaMCPTurns()
         host.reminderJournal = try Executor(baseDirectory: dir("files-journal-text"))
@@ -158,9 +168,9 @@ func runFilesChecks() async {
             let text = "eins\r\nzwei\n\n| a | ü |\n"
             guard await !tool.call(["name": "Text.\(format.rawValue)", "content": text]).isError, bytes("Text.\(format.rawValue)") == Data(text.utf8) else { print("  .\(format.rawValue)"); return false }
         }
-        let calendar = await tool.call(["name": "Termin.ics", "content": "BEGIN:VCALENDAR\r\nVERSION:2.0\nSUMMARY:Zahnärztin\rEND:VCALENDAR"])
+        let calendar = await tool.call(["name": "Termin.ics", "content": "BEGIN:VCALENDAR\r\nVERSION:2.0\nPRODID:x\nSUMMARY:Zahnärztin\rEND:VCALENDAR"])
         let contact = await tool.call(["name": "Anna.vcf", "content": "BEGIN:VCARD\nFN:Anna Muster\nEND:VCARD\n"])
-        guard !calendar.isError, !contact.isError, bytes("Termin.ics") == Data("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nSUMMARY:Zahnärztin\r\nEND:VCALENDAR\r\n".utf8),
+        guard !calendar.isError, !contact.isError, bytes("Termin.ics") == Data("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:x\r\nSUMMARY:Zahnärztin\r\nEND:VCALENDAR\r\n".utf8),
               bytes("Anna.vcf") == Data("BEGIN:VCARD\r\nFN:Anna Muster\r\nEND:VCARD\r\n".utf8) else { return false }
         let before = try fm.contentsOfDirectory(atPath: documents.path)
         for name in ["x.command", "x.sh", "x.app", "x.webloc", "x.terminal", "x.workflow", "x.py", "x.applescript", "x.scpt", "x.mobileconfig", "x.plist", "x.html.command", "x.url", "x.inetloc", "x.fileloc", "x.pkg", "x", ""] {
