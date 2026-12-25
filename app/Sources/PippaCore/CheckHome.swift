@@ -11,13 +11,19 @@ public enum CheckHome {
             || (arguments.first ?? "").split(separator: "/").last?.hasPrefix("PippaChecks") == true
     }
 
-    /// The home folder of such a run.
-    static var folder: URL? { ProcessInfo.processInfo.environment[marker].map { URL(fileURLWithPath: $0, isDirectory: true) } }
+    /// The home folder of such a run, or the one a trial copy was given (`PIPPA_PI_HOME`, scripts/make-trial.sh).
+    static var folder: URL? {
+        let environment = ProcessInfo.processInfo.environment
+        return (environment[marker] ?? environment["PIPPA_PI_HOME"]).map { URL(fileURLWithPath: $0, isDirectory: true) }
+    }
 
     /// In such a run: what lies in the person's own home folder. An AI in it may work out where they are, and no tool may follow it there.
+    /// A trial copy may read what the person gives it, but not the data of the Pippa they use.
     static func personsFolders(_ environment: [String: String]) -> [URL] {
-        guard environment[marker] != nil, let entry = getpwuid(getuid()), let path = entry.pointee.pw_dir else { return [] }
+        guard environment[marker] != nil || environment["PIPPA_PI_HOME"] != nil,
+              let entry = getpwuid(getuid()), let path = entry.pointee.pw_dir else { return [] }
         let home = URL(fileURLWithPath: String(cString: path), isDirectory: true)
+        guard environment[marker] != nil else { return [".pi", "Library/Application Support/Pippa"].map { home.appendingPathComponent($0) } }
         // Everything there except the folder this program runs from: it brings skills and tools of its own.
         let program = Bundle.main.bundleURL.resolvingSymlinksInPath().pathComponents, up = home.pathComponents
         let own = program.starts(with: up) ? program.dropFirst(up.count).first : nil

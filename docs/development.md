@@ -690,7 +690,7 @@ dist/Pippa.app/Contents/MacOS/Pippa --ask "Find my lease and tell me the notice 
 A debug build without a bundle loads the extensions and web access from this checkout's `runtime/`. macOS asks for
 Calendar, Mail or Photos in the name of the process that runs it; a re-signed development copy asks again.
 
-**Developer switches.** `PIPPA_PI_HOME` (a fake home for Pi's install), `PIPPA_PI_PAYLOAD`, `PIPPA_PI_MODEL` (a model
+**Developer switches.** `PIPPA_PI_HOME` (a fake home for Pi's install and for Pippa's tools), `PIPPA_PI_PAYLOAD`, `PIPPA_PI_MODEL` (a model
 id from `models.json` instead of the first), `PIPPA_PI_EXTENSIONS`, `PIPPA_PI_WEB`, `PIPPA_PI_MCP`, `PIPPA_SKILLS_DIR`,
 `PIPPA_MLX_RUNTIME_DIR` (an unpacked oMLX runtime, used as it is), `PIPPA_MLX_RUNTIME_ARCHIVE` (install the runtime
 from a local archive instead of the download; the hash is still checked), `PIPPA_HF_ENDPOINT` (another Hugging Face
@@ -704,6 +704,13 @@ on unless switched off in Settings or the menu bar menu; an explicit saved prefe
 Preferences (`io.github.tschnorpfeil.pippa`) still go to the real account through `cfprefsd`: export them first
 (`defaults export io.github.tschnorpfeil.pippa ~/pippa-prefs.plist`) and import them afterwards. `PIPPA_NO_MOVE=1`
 skips the "move to Applications" question (`AppMover`); debug builds ask only with `PIPPA_TRY_MOVE=1`.
+
+**A trial copy next to the installed Pippa.** `scripts/make-trial.sh <folder> [<home with a finished setup>]` makes
+`Pippa Trial.app` from `dist/Pippa.app`: its own name and bundle id, no updates, no entry in the Services menu, and
+`<folder>/Home` as its home with conversations, settings, files and a Keychain of its own. With a second folder it takes
+over that home's AI as a copy that needs no extra space, instead of downloading it. `PIPPA_PI_HOME` makes all of Pippa's tools treat that
+folder as the home; files from elsewhere are read when they are given to her, the installed Pippa's data never. Quit the
+installed Pippa while trying it: both would answer to Option-Space, and each loads its own AI.
 
 **Synthetic test files.** `python3 scripts/create-usability-fixtures.py [<folder>] [--language en]` writes made-up
 letters and invoices and a shareable ZIP (default `dist/Pippa-Testdateien`), so a tester never needs real data. It

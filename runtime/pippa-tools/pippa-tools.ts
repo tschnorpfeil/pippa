@@ -253,7 +253,7 @@ export default function (pi: ExtensionAPI) {
 	if (!readOnlyGuard) pi.registerTool(guarded({
 		name: "move_files",
 		label: "Dateien einsortieren",
-		description: "Rename or move one item: from, to (new name, folder, or \"trash\" for the Trash). Sort many: folder (where they are now), groups (its subfolders or whole paths, created if missing). Rename many: list, a file in your working folder with one from<TAB>to per line, written by a script. Never overwrites.",
+		description: "Rename or move one item: from, to (new name, folder, or \"trash\" for the Trash). Sort many: folder (where they are now), groups (its subfolders or whole paths, created if missing). Rename many: list, a file in your working folder with one from<TAB>to per line (whole paths, or names and folder), written by a script. Never overwrites.",
 		parameters: Type.Object({
 			from: Type.Optional(Type.String()),
 			to: Type.Optional(Type.String()),
