@@ -29,7 +29,8 @@ func checkAsync(_ name: String, _ body: () async throws -> Bool) async {
 nonisolated(unsafe) let fm = FileManager.default
 let root = fm.temporaryDirectory.appendingPathComponent("pippa-checks-\(UUID().uuidString)", isDirectory: true)
 try fm.createDirectory(at: root, withIntermediateDirectories: true)
-defer { try? fm.removeItem(at: root) }
+// `exit` below runs no `defer`: every run used to leave its 70 MB behind.
+atexit { try? FileManager.default.removeItem(at: root) }
 setenv("PIPPA_LOG_DIR", root.appendingPathComponent("log").path, 1)
 // Identical copies go "to the Trash" in a folder of the run, never into the real Trash.
 setenv("PIPPA_CHECK_TRASH", root.appendingPathComponent("Papierkorb").path, 1)
