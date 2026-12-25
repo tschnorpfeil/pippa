@@ -481,6 +481,7 @@ private struct ConversationRow<MenuItems: View>: View {
             Image(systemName: conversation.symbol)
                 .font(Typo.footnote).foregroundStyle(active ? Theme.ink2 : Theme.ink3)
                 .frame(width: 18)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 if renaming {
                     nameField

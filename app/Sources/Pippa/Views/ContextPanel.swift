@@ -264,7 +264,7 @@ struct ContextPanel: View {
 
     private func introRow(_ symbol: String, _ title: String) -> some View {
         HStack(spacing: Space.m) {
-            Image(systemName: symbol).font(Typo.caption).foregroundStyle(Theme.ink3).frame(width: 16)
+            Image(systemName: symbol).font(Typo.caption).foregroundStyle(Theme.ink3).frame(width: 16).accessibilityHidden(true)
             Text(title).font(Typo.footnote).foregroundStyle(Theme.ink3)
         }
     }
@@ -359,7 +359,7 @@ struct ContextPanel: View {
             : settings.hasMacAccess ? T("Your words and what Pippa reads for an answer go to %@.", table: "Composer", name)
             : T("Only the words you type go to %@. Files, quotes and anything from this Mac go only after you check them.", table: "Composer", name)
         return HStack(alignment: .top, spacing: Space.m) {
-            Image(systemName: online ? "cloud" : "laptopcomputer").font(Typo.footnote).foregroundStyle(Theme.ink2).frame(width: 16).padding(.top, 1)
+            Image(systemName: online ? "cloud" : "laptopcomputer").font(Typo.footnote).foregroundStyle(Theme.ink2).frame(width: 16).padding(.top, 1).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: Space.xxs) {
                 Text(title).font(Typo.footnote.weight(.medium)).foregroundStyle(Theme.ink)
                 Text(detail).font(Typo.caption).foregroundStyle(Theme.ink2)
@@ -437,7 +437,7 @@ private struct PanelRow: View {
 
     private var content: some View {
         HStack(alignment: .top, spacing: Space.m) {
-            Image(systemName: symbol).font(Typo.footnote).foregroundStyle(tint).frame(width: 16).padding(.top, 1)
+            Image(systemName: symbol).font(Typo.footnote).foregroundStyle(tint).frame(width: 16).padding(.top, 1).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).font(Typo.footnote).foregroundStyle(quiet ? Theme.ink3 : Theme.ink).lineLimit(2).truncationMode(.middle)
                 if let detail { Text(detail).font(Typo.caption).foregroundStyle(Theme.ink3).lineLimit(2) }
@@ -447,6 +447,7 @@ private struct PanelRow: View {
                 Image(systemName: "arrow.up.forward").font(Typo.caption.weight(.semibold)).imageScale(.small).foregroundStyle(Theme.ink3)
                     .padding(.top, 2)
                     .opacity(hoverState.wrappedValue ? 1 : 0)
+                    .accessibilityHidden(true)
             }
         }
         .padding(.vertical, 5)

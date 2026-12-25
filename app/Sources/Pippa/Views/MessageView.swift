@@ -240,6 +240,7 @@ private struct ErrorBox: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.ml) {
             Image(systemName: pauses ? "hourglass" : "exclamationmark.triangle.fill").foregroundStyle(pauses ? Theme.need : Theme.bad)
+                .accessibilityHidden(true)
             Text(text).font(Typo.callout).foregroundStyle(Theme.ink)
                 .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             Spacer(minLength: Space.m)
@@ -279,7 +280,7 @@ private struct DateNote: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.m) {
-            Image(systemName: "calendar.badge.exclamationmark").foregroundStyle(Theme.need)
+            Image(systemName: "calendar.badge.exclamationmark").foregroundStyle(Theme.need).accessibilityHidden(true)
             Text(T("Not in what I read: %@. I worked this out myself, so please check it.", table: "App",
                    dates.formatted(.list(type: .and))))
                 .foregroundStyle(Theme.ink2)

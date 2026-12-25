@@ -46,12 +46,13 @@ struct ArtifactWorkspace: View {
                     } label: {
                         HStack(spacing: Space.xs) {
                             title(entry)
-                            Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.ink3)
+                            Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.ink3).accessibilityHidden(true)
                         }
                         .contentShape(Rectangle())
                     }
                     .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
                     .help(T("Everything made in this conversation", table: "Artifacts"))
+                    .accessibilityLabel(entry.title)
                 } else {
                     title(entry)
                 }

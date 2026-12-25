@@ -1015,6 +1015,11 @@ final class ChatModel: ObservableObject {
     }
 
     private func end() {
+        // A stop is the person's own press; the rest they can't see coming.
+        if isAnswering, !stopRequested {
+            let failed = conversations.first { $0.id == answeringID }?.messages.last?.error != nil
+            Spoken.say(failed ? T("Pippa couldn’t answer", table: "Answers") : T("Pippa has answered", table: "Answers"))
+        }
         // The conversation is as recent as its answer's end, not its start: a follow-up in the island counts from here.
         if let id = answeringID, let index = conversations.firstIndex(where: { $0.id == id }) { conversations[index].updated = Date() }
         starting(false)

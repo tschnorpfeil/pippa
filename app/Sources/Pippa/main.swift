@@ -79,13 +79,14 @@ if let index = CommandLine.arguments.firstIndex(of: "--snapshot-press"), Command
 // `Pippa --check-approvals`: the in-app question flow (Approvals), the conversation store, the side panel, the keyboard,
 // the browser, the start page and For You, without a window on screen. While working on them: `PIPPA_KEYBOARD_CHECKS=1` runs only the
 // keyboard, `PIPPA_APP_USE_CHECKS=1` only using other apps, `PIPPA_SETTINGS_CHECKS=1` only the settings pages,
-// `PIPPA_TODAY_CHECKS=1` only the start page and For You.
+// `PIPPA_TODAY_CHECKS=1` only the start page and For You, `PIPPA_ACCESSIBILITY_CHECKS=1` only what VoiceOver finds.
 if CommandLine.arguments.dropFirst().contains("--check-approvals") {
     Task { @MainActor in
         if ProcessInfo.processInfo.environment["PIPPA_KEYBOARD_CHECKS"] == "1" { exit(await KeyboardChecks.run()) }
         if ProcessInfo.processInfo.environment["PIPPA_APP_USE_CHECKS"] == "1" { exit(await AppUseUIChecks.run()) }
         if ProcessInfo.processInfo.environment["PIPPA_SETTINGS_CHECKS"] == "1" { exit(await SettingsPageChecks.run()) }
         if ProcessInfo.processInfo.environment["PIPPA_TODAY_CHECKS"] != nil { exit(await TodayPageChecks.run()) }
+        if ProcessInfo.processInfo.environment["PIPPA_ACCESSIBILITY_CHECKS"] == "1" { exit(await AccessibilityChecks.run()) }
         let approvals = await ApprovalsChecks.run()
         let admission = await SharingRouteChecks.admission()
         let artifacts = await ArtifactChecks.run()
@@ -94,7 +95,8 @@ if CommandLine.arguments.dropFirst().contains("--check-approvals") {
         let browser = await BrowserChecks.run(), apps = await AppUseUIChecks.run(), pages = await SettingsPageChecks.run()
         // Last: it leaves For You in its picture mode.
         let today = await TodayPageChecks.run()
-        exit(max(approvals, store, routes, admission, retry, artifacts, panel, keyboard, answers, island, browser, today, apps, pages))
+        let accessibility = await AccessibilityChecks.run()
+        exit(max(approvals, store, routes, admission, retry, artifacts, panel, keyboard, answers, island, browser, today, apps, pages, accessibility))
     }
     app.run()
 }

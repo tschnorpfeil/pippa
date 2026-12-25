@@ -5,8 +5,23 @@ import SwiftUI
 // Pippa's colors, type, motion and surfaces. Everything else uses system controls and system fonts.
 
 enum Theme {
-    static func dyn(_ light: NSColor, _ dark: NSColor) -> NSColor {
-        NSColor(name: nil) { $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light }
+    static func dyn(_ light: NSColor, _ dark: NSColor) -> NSColor { Shades(light: light, dark: dark).color }
+
+    /// A colour by appearance. `contrast`: the pair while “Increase contrast” is on, where it differs.
+    struct Shades: Sendable {
+        var light: NSColor, dark: NSColor
+        var contrast: (light: NSColor, dark: NSColor)?
+
+        /// macOS names a high-contrast appearance only while the setting is on, so checks ask here by name.
+        func pick(_ match: NSAppearance.Name?) -> NSColor {
+            let isDark = match == .darkAqua || match == .accessibilityHighContrastDarkAqua
+            if let contrast, match == .accessibilityHighContrastAqua || match == .accessibilityHighContrastDarkAqua { return isDark ? contrast.dark : contrast.light }
+            return isDark ? dark : light
+        }
+
+        var color: NSColor {
+            NSColor(name: nil) { pick($0.bestMatch(from: [.aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua])) }
+        }
     }
 
     static func dynamic(light: NSColor, dark: NSColor) -> Color { Color(nsColor: dyn(light, dark)) }
@@ -17,15 +32,24 @@ enum Theme {
 
     private static let inkL = 0x202735, inkD = 0xEDF1F7
     private static func inkA(_ l: CGFloat, _ d: CGFloat) -> Color { dynamic(light: hex(inkL, l), dark: hex(inkD, d)) }
+    private static func inkShades(_ l: CGFloat, _ d: CGFloat, contrast: (CGFloat, CGFloat)) -> Shades {
+        Shades(light: hex(inkL, l), dark: hex(inkD, d), contrast: (hex(inkL, contrast.0), hex(inkD, contrast.1)))
+    }
+    /// An edge that is barely there, and clearly there while “Increase contrast” is on.
+    private static func edge(_ light: NSColor, _ dark: NSColor) -> Color {
+        Color(nsColor: Shades(light: light, dark: dark, contrast: (hex(inkL, 0.55), hex(inkD, 0.55))).color)
+    }
     private static func whiteA(_ l: CGFloat, _ d: CGFloat) -> Color { dynamic(light: hex(inkL, l), dark: NSColor(white: 1, alpha: d)) }
 
     // Text
     static let ink = inkA(1, 1)
-    static let ink2 = inkA(0.78, 0.72)
+    static let secondary = inkShades(0.78, 0.72, contrast: (0.94, 0.90))
+    static let ink2 = Color(nsColor: secondary.color)
+    static let hints = inkShades(0.68, 0.60, contrast: (0.86, 0.82))
     /// Hints: >= 4.5:1 on every light surface (white 5.3, glass ECECEC 4.9, green well 4.9) and dark (5.5 to 6.1).
-    static let ink3 = inkA(0.68, 0.60)
+    static let ink3 = Color(nsColor: hints.color)
     // Surfaces
-    static let hair = whiteA(0.10, 0.10)
+    static let hair = edge(hex(inkL, 0.10), NSColor(white: 1, alpha: 0.10))
     static let fill = whiteA(0.045, 0.055)
     static let fill2 = whiteA(0.075, 0.095)
     static let fill3 = whiteA(0.13, 0.16)
@@ -54,9 +78,9 @@ enum Theme {
     static let chatUser = dynamic(light: hex(0xEEEDEA), dark: hex(0x1F1F23))
     // Surface edges and row states (T3-style: hairlines, not borders; hover is a quiet fill, never a border colour).
     /// The 1 pt edge of a raised surface.
-    static let hairline = dynamic(light: hex(0x000000, 0.08), dark: NSColor(white: 1, alpha: 0.09))
+    static let hairline = edge(hex(0x000000, 0.08), NSColor(white: 1, alpha: 0.09))
     /// The 1 pt edge of a raised surface while hovered or focused.
-    static let hairlineLifted = dynamic(light: hex(0x000000, 0.14), dark: NSColor(white: 1, alpha: 0.16))
+    static let hairlineLifted = edge(hex(0x000000, 0.14), NSColor(white: 1, alpha: 0.16))
     /// Light catching the top edge of a raised surface in dark mode.
     static let topLight = dynamic(light: .clear, dark: NSColor(white: 1, alpha: 0.04))
     static let rowHover = whiteA(0.045, 0.055)

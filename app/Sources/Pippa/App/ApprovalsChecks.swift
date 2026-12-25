@@ -699,8 +699,12 @@ extension ApprovalsChecks {
         var answer = ChatMessage(role: .assistant, text: "Moved.")
         answer.run = RunSummary(run: run, changes: 1, checked: 1, undoable: 1)
         chat.showSample([Conversation(id: id, title: "Synthetic", updated: Date(), messages: [answer])], current: id, answering: false)
+        var said: [String] = []
+        Spoken.heard = { said.append($0) }
+        defer { Spoken.heard = nil }
         chat.undoRun(in: answer.id)
-        for _ in 0..<200 where chat.undoneNotes[id] == nil { try? await Task.sleep(for: .milliseconds(10)) }
+        for _ in 0..<200 where chat.undoneNotes[id] == nil || said.isEmpty { try? await Task.sleep(for: .milliseconds(10)) }
+        check(said == [RunReceiptRow.title(RunSummary(run: run, changes: 1, checked: 1, undone: 1, appSteps: 1))], "undoing an answer is announced \(said)")
         let notes = chat.undoneNotes[id] ?? []
         let prompt = ChatModel.prompt("And now?", files: [], frontApp: nil, undone: notes)
         check(notes == ["Letter.pdf"] && prompt.contains("Letter.pdf") && chat.conversations.first?.messages.first?.run?.undone == 1,

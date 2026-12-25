@@ -16,6 +16,7 @@ Pippa is a free Mac helper for paperwork and small chores. Drop a letter, a PDF,
 - **Help in other apps.** Off until you turn it on in Settings. Pippa then fills in fields and clicks buttons in ordinary Mac apps, but not in mail or message apps, one visible step at a time. She asks first, every button is a question of its own, and Esc in that app stops her.
 - **Your day at the start.** If you say yes, the start page shows your next events, due reminders and new documents. **For You** reads like a morning page.
 - **Faster with the keyboard.** Command-K finds conversations, files and settings. Type `@` to add a person, mail or appointment to your question, and `/` to see what Pippa can do.
+- **Better with VoiceOver and Increase Contrast.** VoiceOver says when an answer is finished, when Pippa has a question and what was undone, and every button has a name. With “Increase contrast”, faint words and edges become clearly visible.
 - **Next steps under an answer.** Such as a reminder for a deadline. Nothing happens until you click.
 - **A stronger AI on Macs with 32 GB of memory or more.** Pippa asks before she downloads it (about 31.3 GB). Until it is there, she keeps working with the one you have.
 - **Calmer to read.** Answers appear evenly, and Pippa can read them aloud.

@@ -79,7 +79,7 @@ struct DraftCardView: View {
                     // A long address goes on in the next line rather than out of sight.
                     TextField(name, text: Binding(get: { value }, set: set), prompt: Text(verbatim: "–"), axis: .vertical)
                         .lineLimit(1...3)
-                        .textFieldStyle(.plain).labelsHidden()
+                        .textFieldStyle(.plain).labelsHidden().accessibilityLabel(name)
                         .font(Typo.callout.weight(.medium)).foregroundStyle(Theme.ink)
                 } else {
                     Text(value).font(Typo.callout.weight(.medium)).foregroundStyle(Theme.ink).lineLimit(2)

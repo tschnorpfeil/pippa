@@ -38,9 +38,7 @@ extension ChatModel {
             update(message, in: id) { $0.receipts.append(receipt) }
             save(id)
             if receipt.outcome == "done", offeredSteps?.message == message { offeredSteps?.steps.removeAll { $0.kind == .reminder } }
-            NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
-                .announcement: ReceiptRow.title(receipt), .priority: NSAccessibilityPriorityLevel.high.rawValue,
-            ])
+            Spoken.say(ReceiptRow.title(receipt))
         }
     }
 }

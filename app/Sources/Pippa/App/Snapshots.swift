@@ -155,7 +155,7 @@ enum Snapshots {
     /// A made-up file for a scene: `IMG-2041.png` or `Rechnung-Oktober.pdf`.
     static func fixture(_ name: String) -> URL { fixtures.appendingPathComponent(name) }
 
-    private static func makeFixtures(in folder: URL) {
+    static func makeFixtures(in folder: URL) {
         fixtures = folder.appendingPathComponent("fixtures", isDirectory: true)
         try? FileManager.default.createDirectory(at: fixtures, withIntermediateDirectories: true)
         let image = NSImage(size: NSSize(width: 480, height: 320))

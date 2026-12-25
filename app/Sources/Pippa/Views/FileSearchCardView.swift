@@ -95,6 +95,10 @@ struct FileSearchCardView: View {
         .padding(.horizontal, Space.xs)
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(selected ? .isSelected : [])
+        // What a click and a double click do, and the buttons a selection brings.
+        .accessibilityAction { select(index) }
+        .accessibilityAction(named: Text(T("Open", table: "Files"))) { open(index) }
+        .accessibilityAction(named: Text(T("Show in Finder", table: "Files"))) { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
         .accessibilityAction(named: Text(T("Quick Look", table: "Files"))) { preview(index) }
         .accessibilityAction(named: Text(T("Ask about this", table: "Files"))) { (chat ?? .shared).askAbout(item.url) }
     }

@@ -827,7 +827,7 @@ struct IslandPanelView: View {
                             ElapsedSeconds(since: started).foregroundStyle(IslandStyle.white(IslandStyle.secondary))
                         } else if let duration = step.duration, duration >= 1 {
                             Text(WorkView.time(duration)).monospacedDigit().fixedSize()
-                                .foregroundStyle(IslandStyle.white(IslandStyle.tertiary + 0.06))
+                                .foregroundStyle(IslandStyle.white(IslandStyle.faint(IslandStyle.tertiary + 0.06)))
                                 .transition(.opacity)
                         }
                     }
@@ -914,11 +914,11 @@ struct IslandPanelView: View {
         let following = island.followUp?.id == conversation.id
         return HStack(spacing: IslandStyle.buttonGap) {
             Image(systemName: "arrow.uturn.backward").font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(IslandStyle.white(following ? IslandStyle.secondary : IslandStyle.tertiary + 0.1))
+                .foregroundStyle(IslandStyle.white(following ? IslandStyle.secondary : IslandStyle.faint(IslandStyle.tertiary + 0.1)))
             Text(conversation.title).lineLimit(1).truncationMode(.tail)
                 .foregroundStyle(IslandStyle.white(following ? IslandStyle.primary : IslandStyle.primary - 0.15))
             Text(Self.ago(conversation.updated)).fixedSize()
-                .foregroundStyle(IslandStyle.white(IslandStyle.tertiary + 0.1))
+                .foregroundStyle(IslandStyle.white(IslandStyle.faint(IslandStyle.tertiary + 0.1)))
             Spacer(minLength: 0)
         }
         .font(IslandStyle.small)
@@ -1151,7 +1151,7 @@ private struct IslandPreparedPDFCard: View {
                                 Text(T("Drag out to share", table: "Island"))
                                     .font(IslandStyle.caption)
                             }
-                            .foregroundStyle(IslandStyle.white(IslandStyle.tertiary + 0.14))
+                            .foregroundStyle(IslandStyle.white(IslandStyle.faint(IslandStyle.tertiary + 0.14)))
                         }
                         Spacer(minLength: 0)
                     }
@@ -1428,16 +1428,19 @@ struct IslandChainRow<Label: View>: View {
             Image(systemName: "checkmark").font(.system(size: 8, weight: .bold))
                 .foregroundStyle(IslandStyle.white(IslandStyle.secondary))
                 .frame(width: 12, height: 12).background(Circle().fill(IslandStyle.white(0.1)))
+                .accessibilityLabel(T("Done", table: "Answers"))
         case .running:
             SpinRing(size: 11, lineWidth: 1.5, color: IslandStyle.accent)
         case .failed:
             Image(systemName: "exclamationmark").font(.system(size: 8, weight: .bold)).foregroundStyle(IslandStyle.bad)
                 .frame(width: 12, height: 12).background(Circle().fill(IslandStyle.bad.opacity(0.16)))
+                .accessibilityLabel(T("Did not work", table: "Answers"))
         case .thinking, .writing:
             // Not her mark or her handwriting: the header above already shows them, once is enough.
             Image(systemName: "ellipsis").font(.system(size: 10, weight: .bold))
                 .foregroundStyle(IslandStyle.accent)
-                .symbolEffect(.variableColor.iterative, options: .repeating)
+                .symbolEffect(.variableColor.iterative, options: .repeating, isActive: !Theme.reduceMotion)
+                .accessibilityHidden(true)
         }
     }
 }

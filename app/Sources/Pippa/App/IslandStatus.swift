@@ -148,6 +148,10 @@ enum IslandStyle {
     static let primary = 0.95
     static let secondary = 0.56
     static let tertiary = 0.32
+    /// Faint words on the island's black, readable (at least 4.5:1) while “Increase contrast” is on.
+    @MainActor static func faint(_ opacity: Double) -> Double {
+        NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? 0.66 : opacity
+    }
     /// From the housing to the line in the right wing, and from the outer edge to the mark.
     static let wingGap: CGFloat = 8
     static let wingInset: CGFloat = 12

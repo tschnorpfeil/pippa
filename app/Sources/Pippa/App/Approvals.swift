@@ -194,6 +194,7 @@ final class Approvals: ObservableObject {
             waiting[question.id] = continuation
             if questions.isEmpty { waitsSince = question.asked }
             questions.append(question)
+            Spoken.say(T("Pippa has a question", table: "Island") + ": " + ApprovalPresentation.parse(question.request).title)
             for reveal in reveals.values { reveal() }
             if !NSApp.isActive { NSApp.requestUserAttention(.informationalRequest) }
         }

@@ -148,6 +148,22 @@ extension Snapshots {
     }
 }
 
+extension Snapshots {
+    /// Pi asks to search the web while the answer runs. The question goes to Pippa's own list (never the alert): a
+    /// presenter is registered first, and no view's `reveal` may bring the real chat window up meanwhile.
+    static func askSampleQuestion() {
+        let approvals = Approvals.shared
+        for _ in 0..<20 where approvals.hasPresenter { approvals.dismiss("chat") }
+        approvals.present("snapshot")
+        let request = PiUIRequest(id: "snapshot-web", method: "confirm", title: "Darf Pippa im Internet suchen?",
+                                  message: "Pippa möchte bei DuckDuckGo suchen nach:\n\n„aktuelle Kosten MSCI World ETF Sparplan“", lasting: .conversation)
+        Task {
+            _ = await approvals.ask(request)
+            approvals.dismiss("snapshot")
+        }
+    }
+}
+
 @MainActor
 private extension Snapshots {
     static func sampleWork(done: Bool) -> [Conversation] {
@@ -252,20 +268,6 @@ private extension Snapshots {
                 text.window?.makeFirstResponder(text)
                 text.setSelectedRange((text.string as NSString).range(of: words))
             }
-        }
-    }
-
-    /// Pi asks to search the web while the answer runs. The question goes to Pippa's own list (never the alert): a
-    /// presenter is registered first, and no view's `reveal` may bring the real chat window up meanwhile.
-    static func askSampleQuestion() {
-        let approvals = Approvals.shared
-        for _ in 0..<20 where approvals.hasPresenter { approvals.dismiss("chat") }
-        approvals.present("snapshot")
-        let request = PiUIRequest(id: "snapshot-web", method: "confirm", title: "Darf Pippa im Internet suchen?",
-                                  message: "Pippa möchte bei DuckDuckGo suchen nach:\n\n„aktuelle Kosten MSCI World ETF Sparplan“", lasting: .conversation)
-        Task {
-            _ = await approvals.ask(request)
-            approvals.dismiss("snapshot")
         }
     }
 

@@ -38,7 +38,7 @@ struct BrowserPanelView: View {
             else if let trouble = overPage { notice(trouble, browser.canTryAgain ? T("Try Again", table: "Browser") : nil, browser.reload) }
             ZStack {
                 BrowserWebView(webView: browser.shownWebView)
-                if let still = browser.still { Image(nsImage: still).frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading) }
+                if let still = browser.still { Image(nsImage: still).frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading).accessibilityHidden(true) }
                 BrowserFrame(model: browser.placeModel)
                 if let state { BrowserStateView(state: state).background(Theme.chatInset) }
                 if let article = browser.article, browser.hasPage { BrowserReaderView(article: article) }

@@ -57,6 +57,7 @@ struct ReceiptRow: View {
             .frame(width: 28, height: 28)
             .background(removed ? Theme.fill2 : done ? Theme.okTint : Theme.needTint,
                         in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+            .accessibilityHidden(true)
     }
 
     private var text: some View {
@@ -338,6 +339,7 @@ struct RunReceiptRow: View {
                         .frame(width: 28, height: 28)
                         .background(attention ? Theme.needTint : summary.undoFinished || onlySteps ? Theme.fill2 : Theme.okTint,
                                     in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+                        .accessibilityHidden(true)
                     labelText
                         .font(Typo.callout.weight(.semibold)).fontDesign(.rounded)
                         .fixedSize(horizontal: false, vertical: true)

@@ -137,11 +137,13 @@ struct WorkView: View {
                     .monospacedDigit()
                 if message.steps.contains(where: \.failed) {
                     Image(systemName: "exclamationmark.circle.fill").font(Typo.caption).foregroundStyle(Theme.need)
+                        .accessibilityLabel(T("Did not work", table: "Answers"))
                 }
             }
             if canOpen {
                 Image(systemName: "chevron.right").font(Typo.caption.weight(.semibold)).foregroundStyle(Theme.ink3)
                     .rotationEffect(.degrees(open ? 90 : 0))
+                    .accessibilityHidden(true)
             }
         }
         .font(Typo.callout)

@@ -36,3 +36,7 @@
 "What Pippa changed on your Mac stays." = "What Pippa changed on your Mac stays.";
 "This Mac has no voice for the language of this answer. You can add one in System Settings › Accessibility › Spoken Content." = "This Mac has no voice for the language of this answer. You can add one in System Settings › Accessibility › Spoken Content.";
 "The question couldn’t be replaced. Check that this Mac has free space, then try again." = "The question couldn’t be replaced. Check that this Mac has free space, then try again.";
+
+// Said by VoiceOver when an answer ends.
+"Pippa has answered" = "Pippa has answered";
+"Pippa couldn’t answer" = "Pippa couldn’t answer";

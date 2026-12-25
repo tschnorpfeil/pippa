@@ -36,3 +36,7 @@
 "What Pippa changed on your Mac stays." = "Was Pippa auf deinem Mac geändert hat, bleibt.";
 "This Mac has no voice for the language of this answer. You can add one in System Settings › Accessibility › Spoken Content." = "Auf diesem Mac gibt es keine Stimme für die Sprache dieser Antwort. Du kannst eine in den Systemeinstellungen unter Bedienungshilfen › Gesprochene Inhalte hinzufügen.";
 "The question couldn’t be replaced. Check that this Mac has free space, then try again." = "Die Frage konnte nicht ersetzt werden. Prüfe, ob auf diesem Mac noch Platz ist, und versuch es noch einmal.";
+
+// Said by VoiceOver when an answer ends.
+"Pippa has answered" = "Pippa hat geantwortet";
+"Pippa couldn’t answer" = "Pippa konnte nicht antworten";
