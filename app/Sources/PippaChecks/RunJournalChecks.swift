@@ -300,6 +300,23 @@ func runRunJournalChecks() async {
             && !FileManager.default.fileExists(atPath: to.path) && names.contains("report.txt") && !names.contains("Report.txt")
     }
 
+    // Swift takes both spellings of ü for one name; the folder lists the one it was given.
+    await checkAsync("Run undo: a rename from one Unicode form of a name to the other is verified and put back, in both directions") {
+        for (old, new) in [("u\u{308}bung.txt", "\u{fc}bung.txt"), ("\u{fc}bung.txt", "u\u{308}bung.txt")] {
+            let f = try RunFixture(), folder = dir("run-forms-" + UUID().uuidString).path
+            func names() throws -> [[UInt8]] { try fm.contentsOfDirectory(atPath: folder).map { Array($0.utf8) } }
+            write("exercise", URL(fileURLWithPath: folder + "/plain"))
+            guard rename(folder + "/plain", folder + "/" + old) == 0, try names() == [Array(old.utf8)],
+                  rename(folder + "/" + old, folder + "/" + new) == 0, try names() == [Array(new.utf8)] else { return false }
+            let entry: [String: Any] = ["v": 1, "tool": "move_files", "changes": [["kind": "move", "from": folder + "/" + old, "to": folder + "/" + new]]]
+            let rows = try await f.journal.recordFileChanges(run: f.run, entry: String(decoding: try JSONSerialization.data(withJSONObject: entry), as: UTF8.self))
+            let report = try await f.host.undoRun(f.run)
+            guard rows.map(\.state) == [.done], rows.map(\.verified) == [true], report.undone.count == 1, report.left.isEmpty,
+                  try names() == [Array(old.utf8)] else { print("  \(rows.map(\.state)) \(report) \(try names())"); return false }
+        }
+        return true
+    }
+
     // What pippa-assist.ts `changesOf` notes for a list of 120 renames and 5 files in new folders.
     let renamed = dir("run-list-" + UUID().uuidString)
     func moves(_ pairs: [(String, String)], folders: [String]) throws -> String {

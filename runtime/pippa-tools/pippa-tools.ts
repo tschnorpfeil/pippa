@@ -279,10 +279,11 @@ export default function (pi: ExtensionAPI) {
 				? await planList(await readList(params.list, cwd, places(cwd).temporary, checked), params.folder, cwd, check)
 				: await planMoves(params?.folder, groups, cwd, check);
 			if (!(await exists(plan.folder))) throw new Error(`There is no folder at ${plan.folder}. folder is where the files are now; groups name its subfolders, new ones too, or whole paths. Nothing was changed.`);
-			const done = await runMoves(plan.items, check);
+			const done = await runMoves(plan.items, check, params?.list ? "all" : "each");
 			const text = movesText(done, plan.folder);
-			// Nothing moved: an error, so the receipt says "not moved" (partial success stays a normal result).
-			if (done.moved.length === 0) throw new Error(`${text || "No files given."} Nothing was changed.`);
+			// Nothing changed: an error, so the receipt says "not moved" (partial success stays a normal result, and so does a
+			// new folder that could not go again: Undo needs it).
+			if (!done.moved.length && !done.created.length) throw new Error(`${text || "No files given."} Nothing was changed.`);
 			return { content: [{ type: "text", text }], details: { folder: plan.folder, ...done } };
 		},
 	}, () => where));

@@ -40,20 +40,26 @@ Pippa.app (Swift, SwiftUI)
 
 `move_files` takes one item (`from`, `to`), many files by target folder (`folder`, `groups`) or a `list`: a file in her
 working folder with one `from<TAB>to` per line, at most 1,000. The script that writes it only computes, so it needs no
-consent; Pippa does the moving (`files.ts`). A list is checked as a whole first and moves everything or nothing: a missing
-source, a taken or repeated target, a protected place, another disk or a line that is not understood is named with its
-reason. Chains and swaps are refused too: each line must be possible as things are. `groups` still moves what it can and
-names the rest. Its targets lie below `folder`, or anywhere as a whole path. Missing folders are made; for `from` and `to`
-only the last one. Folder names only Finder shows (`~/Dokumente`) are refused with the name on disk. When the sandbox
-refuses a rename in `bash`, the result says how to hand over a list; a yes to changing files never opens renaming. The
-loop brake counts a list written anew under the same name as another call.
+consent; Pippa does the moving (`files.ts`). A list is checked as a whole first and moves everything or nothing: a
+missing source, a taken or repeated target, a protected place, another disk or a line that is not understood is named
+with its reason. So are a locked file, a read-only folder that would change its place, and two spellings of one target
+(`ß` and `ss`, a link on the way). Chains and swaps are refused too: each line must be possible as things are. A line
+whose two names are the same is left out. If a move still fails, the finished ones go back and their new folders go;
+what cannot go back is named with its place and stays in the receipt for Undo. No way of calling the tool moves anything
+into a package it is not in already: a folder Finder shows as one file (`NSWorkspace.isFilePackage`, asked once per call
+through `osascript`). `groups` still moves what it can and names the rest. Its targets lie below `folder`, or anywhere
+as a whole path. Missing folders are made; for `from` and `to` only the last one. Folder names only Finder shows
+(`~/Dokumente`) are refused with the name on disk. When the sandbox refuses a rename in `bash`, the result says how to
+hand over a list; a yes to changing files never opens renaming. The loop brake counts a list written anew under the same
+name as another call.
 
-`save_document` goes by the ending of `name` (`DocumentFormat`): Markdown becomes PDF, Word or RTF; a Markdown table or CSV
-text becomes CSV or Excel; HTML, Markdown, plain text, ICS, VCF, SVG, JSON, XML, CSS, JavaScript, TSV and YAML are saved
-as written, ICS and VCF with CRLF. The endings are an allow list by one rule: a text a person opens, nothing macOS runs or
-follows on a double click. CSV text keeps its cells and its separator and is written like every table: byte order mark,
-CRLF and an apostrophe before a cell a spreadsheet would run. It counts as CSV only when every row has the same number of
-cells, two or more (`CSVReader`); anything else is refused with the row that differs.
+`save_document` goes by the ending of `name` (`DocumentFormat`): Markdown becomes PDF, Word or RTF; a Markdown table or
+CSV text becomes CSV or Excel; HTML, Markdown, plain text, ICS, VCF, SVG, JSON, XML, CSS, JavaScript, TSV and YAML are
+saved as written, ICS and VCF with CRLF. The endings are an allow list by one rule: a text a person opens, nothing macOS
+runs or follows on a double click. CSV text keeps its cells and its separator and is written like every table: byte
+order mark, CRLF and an apostrophe before a cell a spreadsheet would run. It counts as CSV only when every row has the
+same number of cells, two or more (`CSVReader`); spaces before an opening quote are no part of the cell; anything else
+is refused with the row that differs.
 
 `mail_folders` lists an account's folders with counts and sample mails. `mail_move` moves inbox mails into one existing
 folder of the same account per call, never into Trash, Junk, Sent or Drafts: a dry run first, then batches, each

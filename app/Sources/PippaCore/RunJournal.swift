@@ -688,14 +688,15 @@ public enum RunFileRecipes {
         return UInt64(info.st_dev)
     }
 
-    /// Nothing is at `from` any more, or only the same entry as `to` under another case of its name (a case-only rename
-    /// on a case-insensitive volume): the folder lists the name of `to`, not that of `from`.
+    /// Nothing is at `from` any more, or only the same entry as `to` under another case or Unicode form of its name (such a
+    /// rename on a volume that takes both for one): the folder lists the name of `to`, not that of `from`. By their bytes:
+    /// Swift takes both Unicode forms for equal.
     static func vacated(_ from: String, by to: String) -> Bool {
         var a = stat(), b = stat()
         guard lstat(from, &a) == 0 else { return true }
-        guard lstat(to, &b) == 0, a.st_dev == b.st_dev, a.st_ino == b.st_ino, from != to else { return false }
+        guard lstat(to, &b) == 0, a.st_dev == b.st_dev, a.st_ino == b.st_ino, !from.utf8.elementsEqual(to.utf8) else { return false }
         let parent = (from as NSString).deletingLastPathComponent, name = (from as NSString).lastPathComponent
-        return !((try? FileManager.default.contentsOfDirectory(atPath: parent)) ?? [name]).contains(name)
+        return !((try? FileManager.default.contentsOfDirectory(atPath: parent)) ?? [name]).contains { $0.utf8.elementsEqual(name.utf8) }
     }
 
     private static func unchanged(_ row: RunAction) -> RunUndoOutcome? {
@@ -739,13 +740,13 @@ public enum RunFileRecipes {
         } catch { return .failed }
     }
 
-    /// Back to the old place, only if it is free; never overwrites. A case-only rename goes back under its old name.
+    /// Back to the old place, only if it is free; never overwrites. A rename of only case or Unicode form goes back under its old name.
     static func undoMove(_ row: RunAction) -> RunUndoOutcome {
         if let stop = unchanged(row) { return stop }
         guard let from = row.object.fields["from"], let path = row.object.fields["path"] else { return .failed }
         guard vacated(from, by: path) else { return .changed }
         if FileManager.default.fileExists(atPath: from) {
-            // The same entry under another case: an exclusive rename would refuse its own name.
+            // The same entry under another form of its name: an exclusive rename would refuse its own name.
             return rename(path, from) == 0 ? .undone : .failed
         }
         try? FileManager.default.createDirectory(at: URL(fileURLWithPath: from).deletingLastPathComponent(), withIntermediateDirectories: true)

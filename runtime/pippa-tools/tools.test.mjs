@@ -12,6 +12,7 @@ const here = fileURLToPath(new URL(".", import.meta.url));
 await mkdir(join(here, "../../.build"), { recursive: true });
 const root = await mkdtemp(join(here, "../../.build/pippa-tools-test-"));
 const { exists, folderLabel, MAX_LIST_LINES, moveOne, movesText, planList, planMoves, readList, runMoves } = await import("./files.ts");
+const { execFileSync } = await import("node:child_process");
 const free = () => {};
 const { capResult, resultLimit, shortenParameters } = await import("./budget.ts");
 
@@ -317,6 +318,119 @@ test("a move that fails on the way is told, never overwrites, and leaves no empt
 	assert.deepEqual([done.moved, done.created], [[{ from: join(dir, "c.jpg"), to: join(dir, "Neu/c.jpg") }], [join(dir, "Neu")]]);
 	assert.match(movesText(done, dir), /Not moved: line 1 \(a\.jpg\): '1 a\.jpg' already exists there; line 2 \(b\.jpg\): ENOENT/);
 	assert.deepEqual([await readFile(join(dir, "1 a.jpg"), "utf8"), await readFile(join(dir, "a.jpg"), "utf8"), await exists(join(dir, "Neu/Tief"))], ["theirs", "a.jpg", false]);
+});
+
+test("move_files list: what keeps a line from moving is found before anything moves, also one target written in two ways", async () => {
+	const dir = await mkdtemp(join(root, "known-"));
+	for (const d of ["Echt", "Fest"]) await mkdir(join(dir, d));
+	for (const f of ["a.txt", "b.txt", "c.txt", "Echt/x.txt"]) await writeFile(join(dir, f), f);
+	await symlink(join(dir, "Echt"), join(dir, "Link"));
+	execFileSync("/usr/bin/chflags", ["uchg", join(dir, "b.txt")]);
+	await chmod(join(dir, "Fest"), 0o555);
+	const before = (await readdir(dir, { recursive: true })).sort();
+	try {
+		for (const [list, reason] of [
+			["a.txt\tNeu/a.txt\nb.txt\tNeu/b.txt\nc.txt\tNeu/c.txt", /1 of 3 lines cannot be done\. line 2 \(b\.txt\): it is locked/],
+			["a.txt\tNeu/a.txt\nFest\tNeu/Fest", /line 2 \(Fest\): a read-only folder/],
+			// One name on APFS, one folder behind a link.
+			["a.txt\tStraße.txt\nc.txt\tStrasse.txt", /line 2 \(c\.txt\): the same target as line 1/],
+			["a.txt\tSTRAẞE.txt\nc.txt\tstrasse.txt", /line 2 \(c\.txt\): the same target as line 1/],
+			["a.txt\tEcht/neu.txt\nc.txt\tLink/neu.txt", /line 2 \(c\.txt\): the same target as line 1/],
+			["a.txt\tLink/Neu/z.txt\nc.txt\tEcht/neu/Z.txt", /line 2 \(c\.txt\): the same target as line 1/],
+			["Echt/x.txt\t./x1.txt\nLink/x.txt\t./x2.txt", /line 2 \(Link\/x\.txt\): the same file as line 1/],
+			["Echt\tNeu\nLink/x.txt\t./x2.txt", /line 2 .*depends on line 1/],
+		]) await assert.rejects(planList(list, dir, dir).then(() => assert.fail(`accepted: ${list}`)), reason, list);
+		// Only another name for the read-only folder is fine, and so are names that look alike and are two.
+		assert.equal((await planList("Fest\tFester\na.txt\tis.txt\nc.txt\tıs.txt", dir, dir)).items.length, 3);
+		assert.match((await planMoves(dir, [{ into: "Neu", files: ["b.txt"] }], dir)).items[0].error, /it is locked/);
+	} finally {
+		execFileSync("/usr/bin/chflags", ["nouchg", join(dir, "b.txt")]);
+		await chmod(join(dir, "Fest"), 0o755);
+	}
+	assert.deepEqual((await readdir(dir, { recursive: true })).sort(), before);
+});
+
+test("move_files list: a line that fails on the way takes the finished ones back, with the folders made for them", async () => {
+	const dir = await mkdtemp(join(root, "back-"));
+	for (const f of ["a.txt", "b.txt", "c.txt", "d.txt"]) await writeFile(join(dir, f), f);
+	const before = await readdir(dir);
+	const plan = await planList("a.txt\tNeu/Tief/a.txt\nb.txt\tB.txt\nc.txt\tNeu/c.txt\nd.txt\td2.txt", dir, dir);
+	// Locked after the check.
+	execFileSync("/usr/bin/chflags", ["uchg", join(dir, "c.txt")]);
+	try {
+		const done = await runMoves(plan.items, free, "all");
+		assert.deepEqual([done.moved, done.created], [[], []]);
+		assert.match(movesText(done, dir), /^Not moved: line 3 \(c\.txt\): EPERM.*; the list stopped there and the 2 moves before it were taken back\.$/);
+	} finally { execFileSync("/usr/bin/chflags", ["nouchg", join(dir, "c.txt")]); }
+	assert.deepEqual(await readdir(dir), before);
+});
+
+test("move_files list: what cannot go back is told with its place, stays undoable, and nothing is overwritten", async () => {
+	const dir = await mkdtemp(join(root, "stuck-"));
+	for (const f of ["a.txt", "b.txt", "c.txt"]) await writeFile(join(dir, f), f);
+	const plan = await planList("a.txt\tNeu/a.txt\nb.txt\tAuch/b.txt\nc.txt\tNeu/c.txt", dir, dir);
+	// While the last line moves, another app writes a new a.txt and a file where c.txt should go.
+	const guard = (path) => {
+		if (path !== join(dir, "c.txt") || existsSync(join(dir, "a.txt"))) return;
+		writeFileSync(join(dir, "a.txt"), "theirs");
+		writeFileSync(join(dir, "Neu/c.txt"), "theirs too");
+	};
+	const { existsSync, writeFileSync } = await import("node:fs");
+	const done = await runMoves(plan.items, guard, "all");
+	assert.deepEqual([done.moved, done.created], [[{ from: join(dir, "a.txt"), to: join(dir, "Neu/a.txt") }], [join(dir, "Neu")]]);
+	const text = movesText(done, dir);
+	assert.match(text, /^1 moved in .*: 1 → Neu\/\. New: Neu\/\. Not moved: line 3 \(c\.txt\): 'c\.txt' already exists there; the list stopped there and 1 of the 2 moves before it was taken back; /);
+	assert.ok(text.includes(`; ${join(dir, "a.txt")}: could not go back and is now ${join(dir, "Neu/a.txt")}: 'a.txt' already exists there.`), text);
+	const files = (await readdir(dir, { recursive: true })).sort();
+	assert.deepEqual(files, ["Neu", "Neu/a.txt", "Neu/c.txt", "a.txt", "b.txt", "c.txt"]);
+	assert.deepEqual(await Promise.all(["a.txt", "Neu/a.txt", "Neu/c.txt", "b.txt", "c.txt"].map((f) => readFile(join(dir, f), "utf8"))), ["theirs", "a.txt", "theirs too", "b.txt", "c.txt"]);
+});
+
+test("move_files list: of many that cannot go back, every one is named with its place", async () => {
+	const dir = await mkdtemp(join(root, "many-")), names = Array.from({ length: 30 }, (_, i) => `f${i}.txt`);
+	for (const f of [...names, "last.txt"]) await writeFile(join(dir, f), f);
+	const plan = await planList([...names, "last.txt"].map((f) => `${f}\tNeu/${f}`).join("\n"), dir, dir);
+	let locked = false;
+	const guard = (path) => { if (path === join(dir, "last.txt")) locked = true; if (locked) throw new Error("not now"); };
+	const done = await runMoves(plan.items, guard, "all"), text = movesText(done, dir);
+	assert.deepEqual([done.moved.length, (await readdir(join(dir, "Neu"))).length], [30, 30]);
+	for (const f of names) assert.ok(text.includes(join(dir, "Neu", f)), f);
+	assert.match(text, /0 of the 30 moves before it were taken back/);
+});
+
+test("move_files list: a line that names the same twice is no move, for a folder too", async () => {
+	const dir = await mkdtemp(join(root, "same-"));
+	await mkdir(join(dir, "Urlaub"));
+	for (const f of ["a.jpg", "b.jpg", "Urlaub/IMG_1.jpg"]) await writeFile(join(dir, f), f);
+	const plan = await planList("Urlaub\tUrlaub\nUrlaub/\tUrlaub/\na.jpg\t1 a.jpg\nUrlaub/IMG_1.jpg\tUrlaub/Strand.jpg\nb.jpg\tb.jpg", dir, dir);
+	assert.deepEqual(plan.items.map(({ to }) => to), [join(dir, "1 a.jpg"), join(dir, "Urlaub/Strand.jpg")]);
+	await assert.rejects(planList(`Urlaub\tUrlaub\n${join(dir, "Urlaub")}\t${join(dir, "Urlaub")}`, dir, dir), /has its name and place already\. Nothing was changed/);
+	await assert.rejects(planList("a.jpg\t1 a.jpg\nfehlt\tfehlt", dir, dir), /line 2 \(fehlt\): not found/);
+	await assert.rejects(moveOne("Urlaub", "Urlaub", dir, free), /already there\. Nothing was changed/);
+});
+
+test("move_files: nothing vanishes in a folder Finder shows as a file, by its ending or marked as one", async () => {
+	const dir = await mkdtemp(join(root, "package-"));
+	for (const d of ["Brief.pages/Data", "Markiert", "Fotos 2026.12", "Ordner"]) await mkdir(join(dir, d), { recursive: true });
+	for (const f of ["neu.pages", "b.jpg", "Brief.pages/Data/bild.jpg"]) await writeFile(join(dir, f), f);
+	await symlink(join(dir, "Brief.pages"), join(dir, "Link"));
+	// The "bundle" mark in Finder's own attribute, as an app sets it for its library.
+	execFileSync("/usr/bin/xattr", ["-wx", "com.apple.FinderInfo", `${"00".repeat(8)}2000${"00".repeat(22)}`, join(dir, "Markiert")]);
+	const before = (await readdir(dir, { recursive: true })).sort();
+	const shown = (name) => new RegExp(`Finder shows '${name}' as one file, so nothing goes inside; choose another name or folder`);
+	for (const [to, name] of [["Brief.pages", "Brief.pages"], ["Brief.pages/", "Brief.pages"], ["Brief.pages/Data/neu.pages", "Brief.pages"], ["Markiert", "Markiert"], ["Link/", "Brief.pages"], ["Neu.rtfd/", "Neu.rtfd"]]) {
+		await assert.rejects(planList(`b.jpg\tOrdner/b.jpg\nneu.pages\t${to}`, dir, dir).then(() => assert.fail(`list took ${to}`)), shown(name), to);
+		await assert.rejects(moveOne("neu.pages", to, dir, free).then(() => assert.fail(`from/to took ${to}`)), shown(name), to);
+	}
+	const groups = await planMoves(dir, ["Brief.pages", "Markiert", "Neu.app", "Ordner", "Fotos 2026.12", "Neu 1.5"].map((into) => ({ into, files: ["neu.pages"] })), dir);
+	assert.deepEqual(groups.items.map(({ error }) => Boolean(error)), [true, true, true, false, false, false]);
+	assert.match(groups.items[1].error, shown("Markiert"));
+	assert.deepEqual((await readdir(dir, { recursive: true })).sort(), before);
+	// Out of one, inside one, and the package itself: as before.
+	await runMoves((await planList("Brief.pages/Data/bild.jpg\tBrief.pages/Data/foto.jpg\nneu.pages\tFotos 2026.12/", dir, dir)).items, free, "all");
+	await moveOne("Brief.pages/Data/foto.jpg", join(dir, "foto.jpg"), dir, free);
+	await moveOne("Brief.pages", "Ordner", dir, free);
+	assert.ok(await exists(join(dir, "Ordner/Brief.pages/Data")) && await exists(join(dir, "foto.jpg")) && await exists(join(dir, "Fotos 2026.12/neu.pages")));
 });
 
 test("move_files to \"trash\": into the Trash (never deleted), with the place for undo; only that exact word", async () => {

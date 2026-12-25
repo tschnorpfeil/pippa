@@ -191,6 +191,9 @@ func runFilesChecks() async {
         guard plain.text == "\u{FEFF}Kategorie;Betrag\r\nMiete;1200,50\r\n\"Strom; Gas\";\"8\"\"0\"\r\n\r\nSumme;1280,50\r\n", plain.rows == 3,
               comma.text == "\u{FEFF}Name,Amount\r\n\"Miller, Ann\",\"1,200.50\"\r\n'=HYPERLINK(1),3\r\n", comma.rows == 2,
               tab.text == "\u{FEFF}a\tb\r\n1,5\t2\r\n", markdown.text == "\u{FEFF}A\r\neins\r\n" else { print("  \(plain) \(comma) \(tab) \(markdown)"); return false }
+        // A space after the separator, as people write it, does not make the quotes part of the cell.
+        let spaced = await saved("Orte.csv", "Name, Ort\nAnna, \"Berlin, Mitte\"\nBen,  \"Bonn\"\nEva, 3\" Rohr")
+        guard spaced.text == "\u{FEFF}Name, Ort\r\nAnna,\"Berlin, Mitte\"\r\nBen,Bonn\r\nEva,\" 3\"\" Rohr\"\r\n", spaced.rows == 3 else { print("  \(spaced)"); return false }
         guard case .savedDocument(let sheet)? = await tool.call(["name": "Kategorien.xlsx", "content": "Kategorie;Betrag\nMiete;1200,50\nStrom;80,00"]).card,
               let book = XLSXReader.workbook(try Data(contentsOf: sheet.url)), sheet.rows == 2,
               let xml = ZipReader(try Data(contentsOf: sheet.url))?.read("xl/worksheets/sheet1.xml").map({ String(decoding: $0, as: UTF8.self) }),
