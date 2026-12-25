@@ -267,7 +267,6 @@ struct OnlineSetupSheet: View {
             HStack(spacing: Space.m) {
                 Text(name).font(Typo.callout.weight(.semibold))
                 SettingsStatus(symbol: "checkmark.circle.fill", color: Theme.ok, text: T("Connected", table: "Settings"))
-                if isRecommended { RecommendedBadge() }
             }
             Text(isRecommended
                  ? T("Ready with the recommended setting", table: "Settings")

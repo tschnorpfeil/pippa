@@ -8,7 +8,7 @@ extension PiRPCClient {
     public static let argumentValueLimit = 2_000
     public static let listingResultLimit = 20_000
     /// `web_search`: enough to find its result links for the sources card (PiTurnReceipt.webSources).
-    static let listingTools: Set<String> = ["bash", "find", "grep", "ls", "web_search"]
+    static let listingTools: Set<String> = ["bash", "find", "grep", "ls", "web_search", "search_files"]
 
     /// Pi's answer to a prompt while a summary runs (Pi 1.1: "Cannot submit a prompt while compaction is in progress").
     static func isCompactionBusy(_ error: PiRPCError) -> Bool {

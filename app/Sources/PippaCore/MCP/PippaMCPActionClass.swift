@@ -14,10 +14,10 @@ public enum PippaActionClass: String, Sendable, CaseIterable {
     /// `irreversible` and `external` run only after the person pressed a button on a card (`PippaMCPHost.confirmAction`).
     public var needsConfirmation: Bool { self == .irreversible || self == .external }
 
-    /// MCP annotations follow the class, so they cannot drift from what the gate does.
+    /// MCP annotations follow the class, so they cannot drift from what the gate does. Without `idempotentHint`: `false` is
+    /// what MCP assumes, and for a tool that only reads it means nothing.
     public var annotations: [String: Any] {
-        ["readOnlyHint": self == .read, "destructiveHint": self == .irreversible,
-         "idempotentHint": self == .read, "openWorldHint": self == .external]
+        ["readOnlyHint": self == .read, "destructiveHint": self == .irreversible, "openWorldHint": self == .external]
     }
 }
 
@@ -32,12 +32,17 @@ public enum PippaActionClasses {
         // Pippa's MCP server: changes on this Mac with a receipt and Undo (events, reminders), an unsent draft, or new
         // files next to the originals (`prepare_files`).
         "calendar_add": .undoable, "reminder_add": .undoable, "calendar_update": .undoable, "reminder_update": .undoable, "mail_draft": .undoable, "prepare_files": .undoable,
+        // A new file from what Pi wrote; never overwrites, and Undo moves it to the Trash while it is unchanged.
+        PippaMCPSaveDocument.name: .undoable,
         // Moves mails between folders of one account; every move is journaled and Undo moves it back by Message-ID.
         "mail_move": .undoable,
         // `browse` goes online and acts on web pages. It keeps its own question per step (a new host, every click, fill
         // and select: `PippaMCPHost.confirmBrowser`), listed in `asksPerStep`, instead of one card per call:
         // a snapshot or a page on an approved host reaches no one new.
         PippaMCPBrowserTool.name: .external,
+        // Works in other apps, off by default. What a button there reaches cannot be known, so the class is the most it can
+        // do; the first look or step in an app, dialogs and anything that sends, deletes or buys ask on their own card.
+        PippaMCPAppUseTool.name: .external,
         // Sends one draft Pippa saved in this conversation, after a card with the draft as Mail has it (PippaMCPMailSend.swift).
         PippaMCPMailSend.name: .external,
 
@@ -46,9 +51,9 @@ public enum PippaActionClasses {
         "read": .read, "search_files": .read, "list_folder": .read,
         // Asks the person a question and changes nothing.
         "ask": .read,
-        // `write` keeps a copy of the old file first; `move_files` records where each file was; `remember` changes only
+        // `write` and `edit` keep a copy of the old file first; `move_files` records where each file was; `remember` changes only
         // Pippa's own notes, which the person can remove.
-        "write": .undoable, "move_files": .undoable, "remember": .undoable,
+        "write": .undoable, "edit": .undoable, "move_files": .undoable, "remember": .undoable,
         // `bash` is classed by the most it can do: a command may go online (asked per command in shell.ts) and, after
         // the person's yes, change files in their folders (asked once per answer, with copies of the files it names:
         // not provably undoable). Everything else runs in the working folder, closed to other apps.
@@ -58,14 +63,13 @@ public enum PippaActionClasses {
     ]
 
     /// `external` tools that ask the person per step themselves instead of one card per call. Keep this short.
-    public static let asksPerStep: Set<String> = [PippaMCPBrowserTool.name]
+    public static let asksPerStep: Set<String> = [PippaMCPBrowserTool.name, PippaMCPAppUseTool.name]
 
     public static func of(_ tool: String) -> PippaActionClass? { table[tool] }
 
-    /// MCP annotations for a listed tool, from its class. Without a class: no hints, and the call is refused.
-    static func annotations(_ tool: String, title: String) -> [String: Any] {
-        (of(tool)?.annotations ?? [:]).merging(["title": title]) { a, _ in a }
-    }
+    /// MCP annotations for a listed tool, from its class. Without a class: no hints, and the call is refused. The title is
+    /// not repeated here: every request to the AI carries the list, and clients read the tool's own `title` first.
+    static func annotations(_ tool: String) -> [String: Any] { of(tool)?.annotations ?? [:] }
 }
 
 /// What the card shows before an `irreversible` or `external` tool runs, built by the server from the call's

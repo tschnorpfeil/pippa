@@ -33,10 +33,43 @@ Pippa.app (Swift, SwiftUI)
 |---|---|
 | Pi | `read` (documents come back as text in the same call), `bash`, `write` |
 | pi-web-access (`runtime/pippa-web`) | `web_search`, `fetch_content` |
-| `runtime/pippa-tools/pippa-tools.ts` | `search_files` (Spotlight), `list_folder`, `move_files` (`to: "trash"` moves to the Trash), `ask` (one question to the person) |
+| `runtime/pippa-tools/pippa-tools.ts` | `search_files` (Spotlight), Pi's `write` and `edit` behind the guard with a copy of the old file (the app shows the diff), `list_folder`, `move_files` (one item, groups by folder, or a list a script wrote; `to: "trash"` moves to the Trash), `ask` (one question to the person) |
 | `runtime/pippa-tools/pippa-memory.ts` | `remember` (facts in `memory.md`, at most 30 lines) |
-| App MCP server (`mcp__pippa__*`) | `calendar_read`, `reminders_read`, `mail_search`, `mail_read`, `mail_folders`, `photos_search`, `front_read`, `read_document`, `calendar_add`, `reminder_add`, `mail_draft`, `mail_move`, `mail_send`, `prepare_files` |
+| App MCP server (`mcp__pippa__*`) | `calendar_read`, `reminders_read`, `mail_search`, `mail_read`, `mail_folders`, `photos_search`, `front_read`, `read_document`, `calendar_add`, `reminder_add`, `mail_draft`, `mail_move`, `mail_send`, `prepare_files`, `save_document` (a new PDF, Word, RTF, CSV or Excel file, or a text as it is; writers in `PippaCore/Documents`) |
 | Pi, Mac-access route only | `codemode`: a short script that calls the same tools through the same hooks and gates |
+
+`move_files` takes one item (`from`, `to`), many files by target folder (`folder`, `groups`) or a `list`: a file in her
+working folder with one `from<TAB>to` per line, at most 1,000. The script that writes it only computes, so it needs no
+consent; Pippa does the moving (`files.ts`). A list is checked as a whole first and moves everything or nothing: a
+missing source, a taken or repeated target, a protected place, another disk or a line that is not understood is named
+with its reason. So are a locked file, a read-only folder that would change its place, and two spellings of one target
+(`ß` and `ss`, a link on the way). Chains and swaps are refused too: each line must be possible as things are. A line
+whose two names are the same is left out, and `folder` counts only where a name is not a whole path. If a move still
+fails, the finished ones go back and their new folders go; what cannot go back is named with its place and stays in the
+receipt for Undo. Stop counts as such a failure; with `groups`, what moved until then stays, with its receipt. The app
+hears of moves only when all are done, so each one is written down right before and after it (`movesNote`, a hidden file
+in the backup folder). Should Pi end in between, the next start puts back what she moved herself, only while it is still
+where and what it was then and its old place is free, and nothing after a day (`putBackMoves`). The next answer says
+what went back and what stayed, in numbers and folders: it gets a message in `before_agent_start`, since the app shows
+nothing of what happens at Pi's start. Nothing goes into a package or out of one, nor from there to the Trash: a folder
+Finder shows as one file (`NSWorkspace.isFilePackage`, asked once per call through `osascript`). The guard looks up the
+protected places once per call and every path anew (`movableGuard`). `groups` still moves what it can and names the
+rest. Its targets lie below `folder`, or anywhere as a whole path. Missing folders are made; for `from` and `to` only
+the last one. Folder names only Finder shows (`~/Dokumente`) are refused with the name on disk. When the sandbox refuses
+a rename in `bash`, the result says how to hand over a list; a yes to changing files never opens renaming. The loop
+brake counts a list written anew under the same name as another call.
+
+`save_document` goes by the ending of `name` (`DocumentFormat`): Markdown becomes PDF, Word or RTF; a Markdown table or
+CSV text becomes CSV or Excel; HTML, Markdown, plain text, ICS, VCF, SVG, JSON, XML, CSS, JavaScript, TSV and YAML are
+saved as written, ICS and VCF with CRLF. The endings are an allow list by one rule: a text a person opens, nothing macOS
+runs or follows on a double click. CSV text keeps its cells and its separator and is written like every table: byte
+order mark, CRLF and an apostrophe before a cell a spreadsheet would run; a phone number of digits in groups (`+49 30
+1234567`) stays as it is, one with `-` or `/` would be calculated and gets one. For Excel, the mark between the cells
+and the language of the words each say how numbers are written (`NumberConvention`): commas go with a decimal point,
+semicolons with a decimal comma. Where the two disagree and no cell of the column decides, such as "1,250" between
+commas beside German words, the column stays text. It counts as CSV only when every row has the same number of cells,
+two or more (`CSVReader`); spaces before an opening quote are no part of the cell; anything else is refused with the row
+that differs, and an uneven table with semicolons or tabs is never read with commas instead.
 
 `mail_folders` lists an account's folders with counts and sample mails. `mail_move` moves inbox mails into one existing
 folder of the same account per call, never into Trash, Junk, Sent or Drafts: a dry run first, then batches, each
@@ -62,21 +95,74 @@ command before a command goes online and keeps no yes for a later call. Changing
 still asked once per answer, with copies of the files the command names. `browse` keeps its own question per step
 (`PippaActionClasses.asksPerStep`): a `form` step (several fields and an optional submit) is one question that lists every
 value, a plain link without a query to another page of the current host, allowed in the same answer, loads like `open` without one, and `read` pages through the text of
-the latest snapshot (up to 40,000 characters, 2,500 at a time). Acting steps (`click`, `fill`, `select`, `form`, `back`)
-return a compact page view (800 characters and 40 refs) so multi-step flows stay light, while `open`, `snapshot` and
-handoffs keep the full page. In the local window (`WKBrowserSession`), each conversation keeps its own browser tab on
+the latest snapshot (up to 40,000 characters, 2,500 at a time). `wait` (for a text, or until the page is quiet) and
+`scroll` change nothing and ask nothing; `press` sends one key of a short closed list. Steps return a compact page view
+(800 characters and 40 refs) that says what is new (`BrowserChange`), while `open`, `snapshot` and handoffs keep the full
+page. Two yeses last for the answer, each on one site; the reasoning is in the header of `PippaMCPBrowser.swift`.
+"Allow Clicks on This Site for This Answer" covers an allow list judged by structure (`BrowserClickRules.covered`) and held
+by the app (`BrowserAction.held`): from such a click on the page can only read (`WKBrowserSession.hold`). Forms, windows,
+other sites and files are stopped, and a content rule blocks everything scripts load or send, by kind and not by method,
+because WebKit compares a rule's `request-method` with the page's own request. That ends when the page is left or with the
+person's next click, key or scroll in it, never by a clock, Stop or the end of the answer; the bar says when a page wanted to
+load something. "Allow on <host> for This Answer" (`BrowserClickRules.frees`) covers typing, choosing and clicking and lets
+the page load and send; words and addresses that act, forms other than a search, windows, files and other sites still ask.
+An address acts by a whole word of its path (`actingWord`), on every site and also at the end of a redirect. An address is
+loaded once for one yes: the new page starts without the block, the old one keeps it (`exempt`). A script of Pippa's that a
+page does not answer in time ends the step, never the page: a line offers **End Page** (`endPage`).
+Everything a page says reaches the model through `PippaMCPBrowserTool.seen(_:)`, and its words inside a sentence of Pippa's
+go through `BrowserWords.label`. A click, key or inserted text of the person in the page, or **Take Over**, pauses her until
+**Continue**; Stop and Take Over use the same `halt`. The frame and the line that show her steps are drawn by the app, never
+in the page (`WKBrowserSession+Presence.swift`). Files are asked about by name, keep the quarantine mark and go to Downloads
+(`BrowserDownloads`); a no lasts until the person uses the page or asks something new. In the local window (`WKBrowserSession`), each conversation keeps its own browser tab on
 `WKWebsiteDataStore.default()` (at most 3 live `WKWebView`s, evicting the oldest idle tab while keeping its URL and
 title), supports real child-window OAuth popups under the same URL and private-DNS guards, and lets web source chips
-open directly in Pippa's browser panel.
+open directly in Pippa's browser panel. A page opened before the first question goes with the conversation once that has a
+name (`renameConversation`), as it stands.
+
+**Other apps (`app_use`).** Off by default (`InferenceSettings.appUse`). The app sets `PippaMCPHost.appUse` only for a Pi
+whose route may use Mac tools; without it the tool is neither listed nor known. `PippaPiLaunch.Capabilities.apps`,
+`PIPPA_APP_USE` and `requiredTools` in `pippa-mcp.ts` follow the same switch, so readiness fails if they disagree. The
+rules are pure code in `app/Sources/PippaCore/ComputerUse/`: `AppUseWalk` (the bounded element list), `AppUseRules` (what
+a yes for the answer covers, everything else asks), `AppUseRules+Apps` (apps she never uses, by bundle ID and by what the
+bundle declares), `AppUseSession` (refs and what was allowed in this answer). The yes for the answer is an allow list
+(`AppUseRules.covers`). Menu commands are told by the action behind them (`AXIdentifier`, such as `selectAll:`), never by their
+title, and run only while the window and sheet that were seen are in front (`AppWindowView.front`). Undo and Copy always ask:
+the app's last step and the clipboard may be the person's. A button in a dialog, or Return there, asks with what is filled in
+and selected (`DialogContent`), read anew and compared after the yes. Tabs and disclosure triangles with a word
+from the word list ask too; elsewhere that list only makes the warning on a card stronger. Only `SystemAppOperator` talks to macOS,
+behind `AppOperating`, and inside it only `Hand` acts: it asks right before every action whether Stop or a pause came in
+between. Checks use `DemoAppOperator`. The tool (`PippaMCPAppUse.swift`) compares app, window, element, row, value and menu
+item before the card and again after it. The Vault has no part in it: a placeholder in any argument is refused in
+`PippaMCPTools` before a card, and what a window shows doesn't pass its filter. `AppUsePresenter` draws the frame, keeps it on the window and watches
+for the person's own events. An answer may use the tool 60 times (`APP_CALLS` in `pippa-assist.ts`), counted apart from the
+other tools; then the chat says so and offers **Continue**. Limits and loop brake reset on `before_agent_start`, once per
+message of the person: Pi sends `agent_start` again inside one answer after a rate limit or a compaction. The declaration costs
+610 bytes and only while the switch is on. A `tell` names at most the app; what the app wrote stands on a card between
+quotation marks (`AppUseText.cited`).
+
+A menu command goes to the window with the keyboard or to the main window, and an app in the background may name two
+different ones: a window it opens itself becomes `AXMainWindow` while `AXFocusedWindow` stays with the old one. The menu
+bar is therefore offered, and a command run, only while every window the app names is the one that was seen
+(`AppUseMenu.goes`).
+
+`scripts/check-app-use.sh` proves the guards in a real window, in a test app of its own (`scripts/app-use-test/`). It needs an
+unlocked screen and hands off the keyboard: [check-app-use.md](check-app-use.md). `PippaChecks` runs the same guards
+against an invented twin; `PIPPA_APP_USE_CHECKS=1` runs the `app_use` checks alone.
 
 **Run journal.** `app/Sources/PippaCore/RunJournal.swift` writes one row per action into `journal.sqlite` before the
 action starts, as `dispatched`, and after it reads the object back from its source (a mail by Message-ID in the target
 mailbox, an event or reminder by its EventKit identifier, a file by path and identity) to mark it `done` or `unclear`.
-Rows exist for MCP writes, Pi-side file changes, card-confirmed tools, acting browse steps and online shell commands.
+Rows exist for MCP writes, Pi-side file changes, card-confirmed tools, acting browse steps, online shell commands and
+steps in other apps (`app.press` and so on, without Undo and without the typed text).
 Web searches, pages read and `remember` are not journaled. A row still `dispatched` at the next start was interrupted:
 the receipt shows it as "unclear, please check" and nothing repeats it. The receipt under an answer comes from these
-rows, with one Undo for the whole answer that walks the rows backwards and skips objects changed since. Rows are kept
-30 days.
+rows, with one Undo for the whole answer that walks the rows backwards and skips objects changed since; a click on it
+lists them (`RunChange`), unclear ones first. Rows are kept 30 days.
+
+**How long a yes lasts.** The button says it: "Allow" for this one time, "Allow for This Answer", "Allow for This
+Conversation". Pi's `ctx.ui.confirm` has no field for it, so an extension of Pippa's that keeps a yes puts the line
+`pippa:answer` or `pippa:conversation` in front of the title (`shell.ts`, `pippa-web/index.ts`), right where it decides
+to keep it; `PiUIRequest.read(title:)` takes the line off. A card of the MCP host says it with its `lasts` parameter.
 
 **Rate limits.** An online Pi gets retry settings in its private agent folder
 (`PiRecipientSnapshot.retry` in `app/Sources/PippaCore/PiSetup/PiRecipientSnapshot.swift`: `maxRetries` 4,
@@ -144,16 +230,73 @@ tool is registered (`PiNativeReadiness`).
 
 **Cards and receipts.** Pi's `tool_execution_start` and `tool_execution_end` events say what ran. `PiTurnReceipt`
 turns them into one line per call that changed something, never from model text: `move_files` to the Trash is a
-trash line, any other destination a move. Cards for mail, expandable unsent Mail drafts (`MailDraftCardView`, with
-preview, Copy and **Open in Mail**, never direct send), events, reminders, photos and prepared PDFs come from the
-in-process MCP server's own read and write notes (`PippaMCPService`). Answered approvals and `ask` choices stay as
+trash line, any other destination a move, a list one move line. In the run journal every moved file has a row of its own;
+the receipt under the answer counts them ("120 changes saved") and undoes them all. A folder made for them has a row
+(`file.folder`) that is not counted: Undo removes it once it is empty and leaves one that holds anything else.
+Cards for mail, expandable unsent Mail drafts (`MailDraftCardView`, with preview, Copy and **Open in Mail**, never direct
+send), events, reminders, photos and prepared PDFs come from the in-process MCP server's own read and write notes
+(`PippaMCPService`). In a window where the side panel covers the
+conversation, it steps aside until a question there is answered, and Escape is a no only once the answers have been in
+sight for a second (`QuestionCard`). Answered approvals and `ask` choices stay as
 dimmed read-only `AnsweredQuestion` rows on `ChatMessage`.
 
-**Concurrency and follow-ups (`ChatModel`).** The composer's **One PDF** action (`PippaMCPService.makePDF`) runs in its
+**Artifacts.** Charts, SVG drawings, HTML pages, drafts and tables are blocks of an answer (`MarkdownBlock`,
+`AnswerArtifact`). `ArtifactLibrary` offers those of finished answers to the panel and groups versions: same kind and name,
+or a table that clearly goes on; when unsure, separate. `ArtifactWorkspace` is the panel's view.
+
+- *Shut.* A page has no scripts, no network and no navigation: the policy and renamed tags in `ArtifactPage`, and a
+  second time the rule list and delegates in `ShutPage`. Pressing a link would already look its address up, so
+  `ArtifactPage.shut` takes every address out. A page can name its parts like what a script asks for
+  (`<img name="querySelectorAll">`): that script asks nothing of the page directly, and nobody takes its word. `ShutPage` accepts
+  a click, a key or VoiceOver only after a second look made another way (`ArtifactPage.look`, judged in Swift) found nothing;
+  otherwise a picture of the page stands there with a sentence. `ShutPageChecks` proves it with a listener on this Mac and
+  without a window, `ArtifactChecks` in the real view, each guard alone. Zoom, the ground for dark windows
+  (`ArtifactPage.dress`) and measuring are Pippa's own scripts in a content world of their own.
+- *Saved as SVG or HTML*, a file has none of these guards. `CleanMarkup` reads it as a tree and writes it anew from lists of
+  allowed elements and attributes; never patch its text. A style goes in word for word or there is no file: a comment, an
+  escaped letter, a rule with "@" or a function that takes any address but `url(#id)` ends it (`CleanMarkup.css`). A drawing
+  it cannot read, or whose file would show less than Pippa does (animations, HTML inside it, any element it does not know),
+  is not offered as SVG; words and shapes are counted once more in the source and in the file. A page with such a style
+  leaves as a picture, PDF or Word. `ShutPageChecks` opens thousands of random styles in a browser.
+- *Tables.* `ColumnReader` is the one reader for the screen, `LiveTable` and Excel. A cell is a number only as a whole: sign,
+  currency, number, currency or unit, or "25,– €" (`CellValue`). A column has one way to write numbers, that of the answer's
+  language (`NumberConvention`); the other one counts only where a cell is impossible in the first and every cell is possible in
+  it. "1,759 €" in a German answer is 1.759. In Excel a column is all numbers or all text; "24.12" and "1.10" are text.
+- *Sums.* The person chooses the column and so decides what its sum means; there are no lists of words. Every filled cell needs
+  the same currency or unit, else the line names the first that does not fit. Per cents, days and times are never added.
+  A row is a total by arithmetic alone, when the last row is one too; where a row could be one or not, there is no sum. The line
+  always says how many rows are in it. `TableSumChecks` is one list of columns with what they show: add to it, not to the rules.
+- *A finished table is read once*: `MarkdownRender` and `RenderedTable` keep what they read until the answer changes.
+  `--check-artifacts reading` counts it.
+- *While a table grows*, a word costs the cell it is in: `RenderedTable` keeps its finished rows, and only the columns in
+  sight are laid out. `--check-artifacts speed` holds this under 8 ms.
+- *What the person changes* changes the answer's text, so there is one text for the screen, the island, Copy, exports and a
+  hand-over: a tick (`MarkdownBlock.tick`) and a corrected draft (`MarkdownBlock.replaceDraft`). `DraftEdit` keeps the first
+  wording for Show Original, `ChatMessage.known` the text Pi knows; each question tells Pi the difference
+  (`AnswerChanges`) until it has answered one (`ChatModel.told`). An online AI without Mac access gets only typed words. An
+  answer still being written takes neither, and does not open in the panel. What is typed is on disk once the typing pauses
+  or the conversation is left (`ChatModel.saveSoon`). Ask Again asks first when such work would go, or Undo for what the
+  answer changed on the Mac (`ChatModel.keepsChanges`, as for an edit). **Add to Reminders** runs `reminder_add`'s writer
+  with its journal, receipts and Undo.
+- *Export.* `ArtifactExport` paints drawings with the same shut web view, always on a light ground, and hands them to the
+  document writers as finished pictures (`DocumentPicture`); tables stay tables.
+
+**Concurrency and follow-ups (`ChatModel`).** The composer's **Make one PDF** action (`PippaMCPService.makePDF`) runs in its
 own `PippaMCPTurns` alongside an active answer. Other conversations can queue one pending message while Pippa answers
 elsewhere; on dequeue, Pippa re-verifies settings, sharing rules and destination before sending. Mid-turn follow-ups
 coalesce rapid bursts (250 ms) and send immediately when an approval card is open, cancelling open approval cards once Pi
 accepts the follow-up.
+
+**The day (`PippaCore/Proactivity/Today`).** `DayModel` keeps the start page's day while the page is on screen. It reads
+through `DaySource` (which can't ask for a permission) off the main thread and turns the facts into at most five lines
+(`Day.make`, pure code). It looks again on EventKit's change notice, at midnight, after sleep and when the clock changes; in
+between it holds one wake-up, for the next moment a line changes. Clock, calendar, source and notification centers are
+injected, so `TodayChecks` runs it without a calendar. `TodayModel` wires it to the app and does nothing before `start()`,
+which only `AppDelegate` calls: snapshots, checks and `--ask` never read a day and never count a question. The day
+suggests one question, which never holds a word from an event; `MeetingLink` decides what **Join** may open, and `Agenda`
+which line gets the accent: never because of a stranger's link. `LearnedQuestions` counts repeated
+questions as keyed digests; `QuestionDigest.normalize` decides which wordings are the same question. `MorningDesk` holds For
+You's item in hand, its keys and Undo (`ProactiveMatterStore.applyUndoable` and `undo`).
 
 **Pippa's extensions (`runtime/pippa-tools`).**
 
@@ -166,12 +309,56 @@ accepts the follow-up.
   (`ask.ts`; one question with 2-4 choices shown as direct selectable rows plus an inline free-text field in the chat
   and on Pippa Island through Pi's `select`/`input`; a closed card or a run without the app tells the model to
   go on with the most likely reading and name it; `--ask` declines it, so it ends as `needs_input`), `list_folder` (`list-folder.ts`), `move_files`
-  (`files.ts`; never overwrites; the Trash through `/usr/bin/trash`). It also shortens the parameter texts of Pi's
+  (`files.ts`; never overwrites; up to 1,000 renames from a list; the Trash through `/usr/bin/trash`). It also shortens the parameter texts of Pi's
   built-in tools and caps each result to the context window (`budget.ts`), and wraps `bash` in a macOS sandbox
   (`shell.ts`). Without Apple's developer tools (`xcode-select -p`), `/usr/bin/python3`, `git`, `make` and the other
   placeholders that would open the install dialog are refused before a command starts and denied in the profile.
+  `node` is there on every Mac: the app puts the folder of the Node Pi runs on first on Pi's PATH
+  (`PiInstaller.baseEnvironment`), and a script in it gets what any command gets. A command can end only programs it
+  started itself: a signal opens the debugger of any Node, Pi's own included, and from there a script allowed online
+  could run code outside the sandbox.
+  Without a yes a command writes in the working folder, in `$TMPDIR/pippa-shell` (its own TMPDIR and cache folder) and
+  in `/tmp`, nowhere else. Everything else that a command could write is loaded or run by something outside the
+  sandbox: the Mac's temporary folder (Pi's compiled extensions in `jiti/`, Node's `node-compile-cache/`, `xcrun_db`,
+  what the app shares or downloads), `~/Library/Caches` and `~/.cache` (Python bytecode, pip, uv, Pippa's results),
+  and the folder of Homebrew with the programs a Terminal starts. Pi keeps its caches: without them its start takes
+  2.4 instead of 0.8 seconds. In `/tmp` the names of those two caches are shut, for a Pi or Node started without
+  TMPDIR. The working folder itself was tried with extensions, settings, skills, an MCP server, `node_modules` and
+  `.env` of its own: nothing of it runs at Pi's start. launchd takes no job from inside the sandbox, `launchctl` is
+  shut all the same. Where no yes opens anything, nobody is asked, and `brew install` is refused before the question
+  about the internet. What a yes for the person's files opens includes a `node_modules` in the home folder and a
+  Pippa.app that lies there instead of in Applications.
   A PDF or Word text too long for one result comes back from `read` as notes on the whole document, taken part by
   part by the model and kept per document in `PIPPA_DIGEST_DIR` (`digest.ts`).
+- `written.ts`: what becomes of a text `write` or `edit` saves. It is saved whole or not at all, so a full disk leaves
+  the old version: into a copy beside the file (mode, rules, tags and dates come along), which then takes its name.
+  Where the copy or the change of names is refused, or the file is somebody else's, it is written in place; if that
+  breaks off, the result says that the file is damaged and that Undo brings the old version back. The result of the tool
+  says in one line whether a program holds: `node --check` for `.js`, `.mjs` and `.cjs`, `JSON.parse`, `bash -n`;
+  nothing of it runs. An `.html` page goes to the app (`pippa/check_page` on the MCP server, which is no tool and is
+  listed to nobody), and `PageCheck` in PippaCore opens it in no window with its scripts on. A second after it has
+  loaded, the line names uncaught errors and `console.error` with their line in the file, says whether the picture of
+  the page is more than one color, and names what the page wanted to load, films and sounds too. An empty page is looked
+  at again for up to four seconds, with its animations brought to their end; that it stays empty is said, but never as a
+  mistake. A page that has not come to an end after 6 seconds is named, and every page is ended with its process. WebGL
+  does not show in such a picture, so the line says that this was not checked. The words of the page stand in quotation
+  marks, short, and are marked as data. Three guards shut the page in: its own policy, WebKit's switches (no calls, no
+  early connections, no speech, no camera, no clipboard) and a proxy that does not exist; the navigation delegate
+  refuses every other page. What the switches take away, and what only a person can give (an answer to `prompt` or
+  `confirm`, a film that plays), is replaced by a refusal, which is named and not counted as an error. The switches and
+  the end of the process have no public name in WebKit; where one is missing, the line is "Not checked". The line never
+  changes what was saved. A page or script of 1,000 characters to 1 MB that could not be saved waits in a folder of its
+  own in `pi-work/unsaved` for a week, and the error names the file for `move_files`, which makes the folder it belongs
+  in; over a file that stays as it is, it names a free name beside it. A `write` without `path` ends in
+  `prepareArguments`, before any guard or backup: a page or script waits there too, named after its `<title>` or its
+  kind, and the error has the whole `move_files` call, to Downloads when the call names no place. Any other text gets
+  Pi's own error. Old ones are deleted from inside the shell's sandbox, so a link in that place leads to nothing.
+  Nothing is kept that has a word for a secret or a run of 20 letters and digits in it, and no other kind of file: no
+  rule tells a letter from a list of passwords.
+  An answer that reaches the model's output limit in the middle of a call goes on once by itself (`goOnAfterCut`): the
+  half call never runs and leaves the conversation, and the AI reads that it was cut and how many characters fit. oMLX
+  keeps a half call back, so it is known only by its tokens: far more than the words and thoughts that arrived. The entry
+  `pippa-cut-off` tells the app, which shows a step meanwhile, and after a second cut a sentence with a way on.
 - `protected.ts` and native `ProtectedPaths` keep app settings, account configuration and sessions out of model-facing
   filesystem tools. The working-directory exception is tied to its original entry; the shell receives an explicit
   environment without provider keys, MCP tokens or SSH-agent variables such as `SSH_AUTH_SOCK`; commands that need
@@ -180,7 +367,9 @@ accepts the follow-up.
 - `pippa-assist.ts` keeps a small local model on track: it stops identical repeated calls, sends documents that Pi's
   `read` would return as bytes to `read_document` (`document.ts`). The guarded file tools keep a backup of the same canonical target they change.
 - `pippa-memory.ts`: "what Pippa knows about you", one fact per line in `memory.md` (`PIPPA_MEMORY_FILE`), added to the
-  system prompt as its own section. `remember` refuses account, card, ID, tax and phone numbers and passwords.
+  system prompt as its own section. `remember` refuses account, card, ID, tax and phone numbers and passwords. The end of a
+  refusal for a number names its kind (`[vault:iban]`), and the app offers to open the Vault with it (`VaultPage.offer`).
+- `vault.ts` refuses the Vault's placeholder in every tool of this process; see **Vault** below.
 - `pippa-mcp.ts` registers the app's MCP server for this Pi session with `pi.registerMcpServer`, from `PIPPA_MCP_URL`
   and `PIPPA_MCP_TOKEN` (loopback only, a new key per Pi process, removed from `process.env` afterwards). Nothing is
   written to `~/.pi/agent/mcp.json`, so the terminal Pi never sees the server.
@@ -195,6 +384,30 @@ flag, later replies in Sent; `MailWaiting`), and the card under an answer keeps 
 occurrences, and feeds an openable `message://` source chip. Writers are dispatched in `PippaMCPWrite.swift`, one file
 per tool (`PippaMCPCalendarAdd`, `PippaMCPReminderAdd`, `PippaMCPMailDraft`; only during an answer). `prepare_files`
 (`PippaMCPFilePreparation.swift`) puts ordered photos and PDFs into one verified PDF, optionally aimed at a size limit.
+
+**Vault (`app/Sources/PippaCore/Vault`).** Private details in the Keychain (service `de.pippa.vault`; name and kind are attributes,
+so listing reads no value). Two rules, each in one place:
+
+- *A page hands no number of the Vault to an AI.* `VaultFilter.page` (text in, text out) runs on the whole page before `browse` cuts it into
+  parts (`seen` in `PippaMCPBrowser.swift`), names of downloads included; the file keeps its name, and `BrowserDownloads.realPath` leads from
+  the path the AI reads to it. Cards show the page as it is. Nothing else passes the filter: letters, mails, files, other
+  tools and Pi's requests stay as they are. It replaces every number that has the length of one in the Vault, letters and digits in
+  the same places and the same first half (without the check digits of an IBAN) with `[private]`. The second half never decides
+  anything. Counting equal places wherever they are would let a page set known digits wrong and try the others one at a time;
+  `VaultChecks` does exactly that. There is one pattern for an entry (`VaultKind.pattern`), because an entry holds one thing:
+  `VaultKind.isOneNumber` refuses a word, a date or a second number when it is saved. An address is decoded until it no longer changes, five
+  times at most. While the
+  Keychain does not answer, `pageByShape` takes out every long number instead.
+- *A value leaves only through a field.* The AI writes `{{vault:Name}}` as the text of a field in `browse` (`fill` or `form`);
+  anywhere else it is refused. `Vault+Browse.swift` shows one card and unlocks once per answer (`VaultUnlocking`). The card is a
+  promise about the values it showed: when an entry has changed since, nothing is typed. A form that sends elsewhere, or unencrypted from an
+  encrypted page, is refused. Until the page is left, `BrowserSnapshot.filledIn` names the entries in it, and a card for something kept back
+  says so. Right before typing, the page script checks that the field is the one on the card and in sight
+  (`BrowserFormField.isPrivate`, `isInSight` in `WKBrowserSession.actionScript`). The names come with a page that has fields (`vault`),
+  so the tool list did not grow. The card offers no longer yes and none covers it. After the filling "Allow on <host> for This
+  Answer" is over. A `submit` in the same call is not pressed: `filled` tells the AI that the button is a step of its own.
+
+Checks, picture runs and `PIPPA_DEMO=1` use a Vault in memory and never reach the Keychain or Touch ID (`Vault.shared`).
 
 **Web access (`runtime/pippa-web`).** `index.ts` loads the pinned `pi-web-access` with Pippa's settings in
 `<Application Support>/Pippa/pi-web` (`PIPPA_WEB_DIR`): DuckDuckGo only, no switch to another signed-in provider. The
@@ -322,12 +535,71 @@ PIPPA_PI_CLI=<pi>/dist/bundle/cli.js node --experimental-strip-types --test runt
 node --test runtime/pippa-auth/*.test.mjs                               # Provider/login bridge, turn preparation with the bundled Pi (no network)
 node --experimental-strip-types --test runtime/pippa-local-server/test/autostart.test.mjs   # terminal autostart, fake server
 scripts/check-downloads.sh                                              # downloader fixtures; build PippaChecks first
-app/.build/debug/Pippa --check-approvals                                # questions and conversation files, no window
-PIPPA_SNAPSHOT_LIVE=1 PIPPA_SNAPSHOT_ONLY=artifacts app/.build/debug/Pippa --snapshot <folder>  # charts, drawings and HTML in an answer
+scripts/while-away.sh app/.build/debug/Pippa --check-approvals        # questions, conversation files, the side panel, the keyboard, answers, the browser, the start page and For You, no window on screen
+scripts/while-away.sh app/.build/debug/Pippa --check-answers [turns|asking|window]    # the part of it about answers: words arriving, selection, next steps, editing; asking: a question in the middle of an answer, and what stands at its end; turns: what an edit, a quit, another AI or a correction must not lose
+scripts/while-away.sh app/.build/debug/Pippa --bench-answer           # main-thread time and lag of an arriving answer, three recorded patterns
+PIPPA_KEYBOARD_CHECKS=1 scripts/while-away.sh app/.build/debug/Pippa --check-approvals        # only ⌘K, @, /, what may leave the Mac, deleting with Undo
+scripts/while-away.sh app/.build/debug/Pippa --check-artifacts [files|guards|dark|work|panel|answers|room|speed|reading|list|questions|reminders]    # its artifact part alone (list: beside a wide conversation list; questions: one that comes under the panel); PIPPA_ARTIFACT_PICTURES=<folder> keeps the pictures
+PIPPA_PAGE_CHECK_CHECKS=1 app/.build/debug/PippaChecks                  # only the look at a page the AI has written: what it finds, each guard alone, nothing leaves the page
+scripts/while-away.sh app/.build/debug/Pippa --check-browser          # only the browser part of it: invented and hostile pages, no network, and filling in from the Vault
+PIPPA_VAULT_CHECKS=1 app/.build/debug/PippaChecks                       # only the Vault: the filter, every road out of a page, each way a filling can go wrong
 app/.build/debug/Pippa --snapshot <folder>                              # sample windows as PNGs, no system glass
+PIPPA_TODAY_CHECKS=1 app/.build/debug/Pippa --check-approvals           # only the start page and For You; the same switch works for PippaChecks
+PIPPA_SETTINGS_CHECKS=1 scripts/while-away.sh app/.build/debug/Pippa --check-approvals        # only what the Settings pages say and offer
+PIPPA_ACCESSIBILITY_CHECKS=1 scripts/while-away.sh app/.build/debug/Pippa --check-approvals   # only what VoiceOver finds on every main screen, contrast, and what is said aloud
 PIPPA_SNAPSHOT_LIVE=1 app/.build/debug/Pippa --snapshot <folder>        # the same, drawn by the window server with Liquid Glass
+PIPPA_SNAPSHOT_ONLY=answers,panel app/.build/debug/Pippa --snapshot <folder>  # only these areas, or scenes whose name starts like this
 node scripts/check-site.cjs                                             # website content and behavior
 ```
+
+### How an answer is shown
+
+Chunks from Pi go to `ChatModel` without a redraw of the window (`quietly`, `wordsGrew`). `AnswerFlow` reads them 30 times
+a second, `AnswerReveal` and `AnswerPace` (`PippaCore/Markdown`) decide how many whole words are shown next, and
+`MarkdownTail` closes what is still open, so a half-typed link or bold word never shows its signs. Paragraphs, lists and
+quotes are one `NSTextStorage` per run (`AnswerTextView`): a new word is appended, nothing above it is laid out again.
+Tables, code and artifacts are SwiftUI hosts between those texts (`AnswerBody`). `ReadingPlace` holds the one rule about
+scrolling: the end is followed until the reader moves up. While a question is open the running answer reserves no room,
+so the card stands right under the line with the work; the words after it first fill the room it leaves. The limits are
+4 ms of main thread per update on average at 10,000 characters and 300 ms behind; `--bench-answer` prints both and fails
+above them. Run it on a quiet Mac: with other builds running, the same build measured two to three times as much.
+`PIPPA_BENCH_PATTERN=0` to `3` runs one pattern.
+
+`AnswerNextSteps` turns cards, receipts and checked dates into at most three steps; `FollowUpQuestions` checks what
+Apple's on-device model proposes on top. Neither adds a word to Pi's prompt. A step that changes something goes into the
+message field, never out by itself. Its words are Pippa's own with at most a day in them; the sentence, the question or the
+mail goes along as a chip, so an online AI without Mac access gets it only through the review, also at a later Send. A
+reminder needs a sentence that itself says the person must do it ("du musst", "you have to"; `AnswerNextSteps.duty`) by one
+future day that Pippa read, and none for that day made in the conversation, also in a turn that was replaced since
+(`Conversation.madeBefore`); in doubt there is none. Steps are judged again at the click (`ChatModel.stillOffers`), by the
+AI chosen then.
+
+There is one way to replace a turn (`ChatModel+Edit.swift`): editing a question, and Ask Again, which is an edit with the
+same words. It takes the old question and all below it out of the window, not off the disk. Until the new answer has a word
+or a step, `save` writes the conversation with the old turn, and Pi's sessions that know the old question wait in
+`deleted-conversations/<old question>/edited`, with what stood before it in their place (`ConversationStore.holdSessions`).
+Then the new conversation is saved and the folder goes. When nothing comes, the person presses Stop or Pippa ends before,
+the old turn is back. At the next launch the folder counts only while the conversation on disk still shows the old question
+and nothing asked since; otherwise it goes to the Trash. Ticks, corrections and Undo that a replaced question had told Pi
+(`ChatMessage.told`) are told again with the next one. After Stop, nothing that still comes in changes the conversation.
+
+### Sample windows
+
+`Pippa --snapshot` draws the scenes of every area in `Snapshots.areas` (`app/Sources/Pippa/App/Snapshots.swift`) in light
+and dark. A new area is one file, `Snapshots+<Area>.swift` with a `SnapshotArea`, and one line in that list. Pictures
+without the window server lack glass and some system controls (search field, toolbar symbols), so judge color, contrast
+and motion in live mode. Live mode needs the display to be on, and only one live run works at a time.
+
+German pictures need an app bundle: the bare build has no list of languages, so macOS ignores `-AppleLanguages` and the
+pictures come out in English. Pack a throwaway bundle the way `scripts/render-app-pictures.sh` does (its `Info.plist` names
+`en` and `de` in `CFBundleLocalizations`, its own bundle ID keeps it away from the installed Pippa), then:
+
+```bash
+scripts/while-away.sh <bundle>/Contents/MacOS/Pippa --snapshot <folder> -AppleLanguages "(de)" -AppleLocale de_DE
+```
+
+`PIPPA_SNAPSHOT_ONLY` and `--snapshot-island` work the same way. Several processes may draw side by side, each into its own
+folder.
 
 ### Headless evidence and the memory experiment
 
@@ -339,7 +611,8 @@ PIPPA_ASK_RESULT {"status":"completed"}
 ```
 
 Statuses and exit codes are `completed` (0), `failed` (1), `needs_access` (2), and `needs_input` (3). A tool failure
-or an answer cut off by the output limit keeps the run failed even if the model later answers. `completed` describes
+or an answer cut off by the output limit keeps the run failed even if the model later answers, unless the AI went on by
+itself after a call that was cut (`goOnAfterCut`). `completed` describes
 execution only: verify the answer, quoted sources, dates and any card/Undo behavior separately. The existing
 unsupported-date warning remains.
 
@@ -434,12 +707,12 @@ app/.build/debug/Pippa --ask "What's on my calendar this week?"
 dist/Pippa.app/Contents/MacOS/Pippa --ask "Find my lease and tell me the notice period"
 ```
 
-`Pippa --make-pdf <files…>` runs the **One PDF** button's job (`prepare_files`, no model) and prints the result.
+`Pippa --make-pdf <files…>` runs the **Make one PDF** button's job (`prepare_files`, no model) and prints the result.
 
 A debug build without a bundle loads the extensions and web access from this checkout's `runtime/`. macOS asks for
 Calendar, Mail or Photos in the name of the process that runs it; a re-signed development copy asks again.
 
-**Developer switches.** `PIPPA_PI_HOME` (a fake home for Pi's install), `PIPPA_PI_PAYLOAD`, `PIPPA_PI_MODEL` (a model
+**Developer switches.** `PIPPA_PI_HOME` (a fake home for Pi's install and for Pippa's tools), `PIPPA_PI_PAYLOAD`, `PIPPA_PI_MODEL` (a model
 id from `models.json` instead of the first), `PIPPA_PI_EXTENSIONS`, `PIPPA_PI_WEB`, `PIPPA_PI_MCP`, `PIPPA_SKILLS_DIR`,
 `PIPPA_MLX_RUNTIME_DIR` (an unpacked oMLX runtime, used as it is), `PIPPA_MLX_RUNTIME_ARCHIVE` (install the runtime
 from a local archive instead of the download; the hash is still checked), `PIPPA_HF_ENDPOINT` (another Hugging Face
@@ -453,6 +726,13 @@ on unless switched off in Settings or the menu bar menu; an explicit saved prefe
 Preferences (`io.github.tschnorpfeil.pippa`) still go to the real account through `cfprefsd`: export them first
 (`defaults export io.github.tschnorpfeil.pippa ~/pippa-prefs.plist`) and import them afterwards. `PIPPA_NO_MOVE=1`
 skips the "move to Applications" question (`AppMover`); debug builds ask only with `PIPPA_TRY_MOVE=1`.
+
+**A trial copy next to the installed Pippa.** `scripts/make-trial.sh <folder> [<home with a finished setup>]` makes
+`Pippa Trial.app` from `dist/Pippa.app`: its own name and bundle id, no updates, no entry in the Services menu, and
+`<folder>/Home` as its home with conversations, settings, files and a Keychain of its own. With a second folder it takes
+over that home's AI as a copy that needs no extra space, instead of downloading it. `PIPPA_PI_HOME` makes all of Pippa's tools treat that
+folder as the home; files from elsewhere are read when they are given to her, the installed Pippa's data never. Quit the
+installed Pippa while trying it: both would answer to Option-Space, and each loads its own AI.
 
 **Synthetic test files.** `python3 scripts/create-usability-fixtures.py [<folder>] [--language en]` writes made-up
 letters and invoices and a shareable ZIP (default `dist/Pippa-Testdateien`), so a tester never needs real data. It
@@ -470,7 +750,7 @@ become localized resources in `Bundle.module` and must not contain subfolders.
 | Module | Call | Files |
 |---|---|---|
 | `PippaCore` | `L("…", table: "Core")` | `app/Sources/PippaCore/Resources/{en,de}.lproj/<Table>.strings` |
-| `Pippa` | `T("…", table: "App")` | `app/Sources/Pippa/Localization/{en,de}.lproj/<Table>.strings` (`App`, `CalendarUI`, `Island`, `Settings`, `Views`) |
+| `Pippa` | `T("…", table: "App")` | `app/Sources/Pippa/Localization/{en,de}.lproj/<Table>.strings` (`App`, `Settings`, `Views`, …; full list in `scripts/check-strings.py`) |
 | App bundle | system | `app/Packaging/Localization/{en,de}.lproj/{InfoPlist,ServicesMenu}.strings`, copied by `build-app.sh` |
 
 **Rules.**
@@ -534,7 +814,7 @@ defaults domain, so back up that preferences file first.
 
 | What | Where |
 |---|---|
-| Conversations (`conversations/`), Pi sessions (`pi-sessions/`), Pi's working folder (`pi-work/`), `memory.md`, `Backups/`, web settings (`pi-web/`), `journal.sqlite`, oMLX and its model (`omlx/`), the Python runtime (`mlx-runtime/`), `settings.json` | `~/Library/Application Support/Pippa/` |
+| Conversations (`conversations/`), deleted ones while Undo works, then in the Trash, and Pi's sessions from before an edited question until its answer begins (`deleted-conversations/`), Pi sessions (`pi-sessions/`), Pi's working folder (`pi-work/`, with pages and scripts that could not be saved in `unsaved/`), `memory.md`, `Backups/`, web settings (`pi-web/`), `journal.sqlite`, oMLX and its model (`omlx/`), the Python runtime (`mlx-runtime/`), `settings.json` | `~/Library/Application Support/Pippa/` |
 | Tool results (`Results/`), read mails and their attachments (`Inbox/`), `pippa.lock` | `~/Library/Caches/Pippa/` |
 | Preferences | `~/Library/Preferences/io.github.tschnorpfeil.pippa.plist` |
 | Log `pippa.log` (version and events, no file contents; `PIPPA_LOG_DIR` overrides) | `~/Library/Logs/Pippa/` |
@@ -597,6 +877,25 @@ a person’s interaction and is not part of these offline checks.
 
 Pi 1.5 includes Anthropic, OpenAI/ChatGPT, OpenRouter, OpenCode, and xAI. Its separate `openai-codex` provider is marked
 legacy. Google Antigravity is not built in; Google Gemini and Vertex are listed with their actual Pi capabilities.
+
+### Pippa Island checks
+
+```sh
+PIPPA_ISLAND_CHECKS=1 app/.build/debug/PippaChecks   # geometry, selected text, Replace and Undo with an invented app, what the island tells
+app/.build/debug/Pippa --check-approvals             # among others: the same through the island's own models, and its words in both languages
+app/.build/debug/Pippa --check-island [folder]       # the real island: one movement, and every way out ends clean; the folder gets the film
+app/.build/debug/Pippa --snapshot-island <folder>    # every state as a picture; PIPPA_SNAPSHOT_ONLY=selection,event draws some
+scripts/check-selection.sh                           # through macOS itself: the real island (`Pippa --check-selection`) and two invented apps
+```
+
+`--check-island` steps the springs by hand and works while the screen is locked. `check-selection.sh` needs an unlocked
+screen and Accessibility for the app it runs in; it exits with 2 when it could not run or
+build.
+
+What the closed island tells is decided in one place, `IslandActivity` (`PippaCore`): what wins, when it appears and when
+it goes. Events are the start page's (`IslandEvent.next`): the same read, choice and `MeetingLink`, and none before the
+person said yes to showing their day. The apps whose selections are read at once, and those where they never are, are in
+`SelectionRules`.
 
 ### Mac app window checks
 

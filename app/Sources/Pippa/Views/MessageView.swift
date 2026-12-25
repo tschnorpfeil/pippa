@@ -20,11 +20,19 @@ struct MessageView: View, Equatable {
     var started: Date?
     /// Pi waits before it tries the online AI again: what the row says instead (`ChatModel.retryLabel`).
     var waiting: String?
+    /// A question of this answer is open: she waits for the person.
+    var asks = false
+    /// The running answer keeps room for the words to come (`MarkdownText.reserves`).
+    var reserves = true
     /// The answer stopped at the online AI's limit and typed words still go to its session (`ChatModel.offersResume`).
     var resumes = false
     /// Quick recovery action beside Try Again when an online answer fails.
     var fallback: ErrorFallback? = nil
     var undoing: Set<String>
+    /// Offered under the latest answer.
+    var nextSteps: [NextStep] = []
+    /// This answer is being read aloud.
+    var reading = false
 
     enum ErrorFallback: Equatable { case useLocal, openSettings }
     private let hoverState = State(initialValue: false)
@@ -37,7 +45,8 @@ struct MessageView: View, Equatable {
 
     nonisolated static func == (a: MessageView, b: MessageView) -> Bool {
         a.message == b.message && a.live == b.live && a.isLast == b.isLast && a.starting == b.starting && a.writing == b.writing && a.answering == b.answering
-            && a.started == b.started && a.waiting == b.waiting && a.resumes == b.resumes && a.fallback == b.fallback && a.undoing == b.undoing
+            && a.started == b.started && a.waiting == b.waiting && a.asks == b.asks && a.reserves == b.reserves && a.resumes == b.resumes && a.fallback == b.fallback && a.undoing == b.undoing
+            && a.nextSteps == b.nextSteps && a.reading == b.reading
     }
 
     var body: some View {
@@ -59,6 +68,8 @@ struct MessageView: View, Equatable {
                 }
                 .padding(.leading, 64)
             }
+            // Shared parts are named below the question already.
+            if let along = message.along, message.shared == nil { SentContext(along: along) }
             HStack(alignment: .bottom, spacing: Space.xs) {
                 // Quiet actions beside the bubble, shown on hover: no space taken below it.
                 HStack(spacing: Space.xxs) {
@@ -83,6 +94,7 @@ struct MessageView: View, Equatable {
                     }
                 }
             }
+            if let quote = message.selection { SelectedQuoteView(quote: quote).padding(.leading, 64) }
             // Where it went, said where it happened: "Sent to OpenAI · GPT-6.1 with Lease.pdf, Calendar, next 7 days".
             if let destination = message.destination {
                 Label {
@@ -100,8 +112,10 @@ struct MessageView: View, Equatable {
     private var assistant: some View {
         let seen = seenState.wrappedValue
         return VStack(alignment: .leading, spacing: Space.l) {
-            if live || !message.steps.isEmpty || !(message.thinking ?? "").isEmpty || message.stopped == true {
-                WorkView(message: message, live: live, starting: starting, writing: writing, started: started, waiting: waiting)
+            // Under the latest answer the row stays also when there was nothing to tell: it turns into the summary in its
+            // place, and the words below do not move up.
+            if live || !message.steps.isEmpty || !(message.thinking ?? "").isEmpty || message.stopped == true || isLast && message.duration != nil {
+                WorkView(message: message, live: live, starting: starting, writing: writing, started: started, waiting: waiting, asks: asks)
             }
             if let answered = message.answeredQuestions, !answered.isEmpty {
                 VStack(alignment: .leading, spacing: Space.s) {
@@ -110,11 +124,14 @@ struct MessageView: View, Equatable {
                     }
                 }
             }
-            if !message.text.isEmpty {
-                MarkdownText(text: message.text, highlights: live ? [] : message.unsupportedDates ?? [], live: live)
+            // There from the start of the answer, so its first words find their place.
+            if live || !message.text.isEmpty {
+                MarkdownText(text: message.text, highlights: live ? [] : message.unsupportedDates ?? [], live: live, reserves: reserves,
+                             words: live ? chat.liveWords(of: message.id) : nil, message: message.id)
+                    .environment(\.answer, AnswerContext(chat: chat, message: message, live: live, undoing: undoing))
             }
             if !live, let dates = message.unsupportedDates, !dates.isEmpty { DateNote(dates: dates) }
-            if !message.cards.isEmpty { ResultCardsView(cards: message.cards, arrivingFrom: seen?.cards) }
+            if !message.cards.isEmpty { ResultCardsView(cards: message.cards, arrivingFrom: seen?.cards).environment(\.fileCardChat, chat) }
             let coveredReceipts = ReceiptRow.coveredIndices(receipts: message.receipts, cards: message.cards)
             let visibleReceipts = Array(message.receipts.enumerated()).filter {
                 !coveredReceipts.contains($0.offset)
@@ -131,17 +148,24 @@ struct MessageView: View, Equatable {
             }
             // One receipt for the whole answer when it changed more than one thing, something is unclear, nothing else
             // under the answer names the change (Pi's file changes), or it can undo more than the receipts above (`RunSummary.shows`).
-            if !live, let run = message.run, run.shows(beside: message.receipts) {
+            if !live, let run = message.run, run.shows(beside: message.receipts.filter { $0.turnID == nil || $0.turnID == run.run }),
+               // One changed file whose card has its own Undo needs no second receipt.
+               !(run.changes == 1 && run.unclear == 0 && message.cards.contains(where: \.offersUndo)) {
                 RunReceiptRow(summary: run, undoing: undoing.contains(ChatModel.undoKey(message.id, -1)),
                               undo: { chat.undoRun(in: message.id) })
             }
+            if !live, let kind = message.vaultOffer.flatMap(VaultKind.init(rawValue:)) {
+                VaultOfferCard(kind: kind, open: { VaultPage.shared.offer(kind) }, dismiss: { chat.dismissVaultOffer(in: message.id) })
+            }
             if let error = message.error {
                 ErrorBox(text: error, retry: isLast && !answering ? { chat.retry() } : nil,
+                         pauses: message.resumeAfter != nil,
                          resumeAfter: isLast && !answering && resumes ? message.resumeAfter : nil, resume: { chat.resume() },
                          fallback: isLast && !answering ? fallback : nil)
                     .arrives(seen.map { !$0.error } ?? false)
             }
             if !live { footer }
+            if !live, isLast { NextStepChips(steps: nextSteps) { chat.take($0) } }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
@@ -150,26 +174,38 @@ struct MessageView: View, Equatable {
     /// What the answer read on the left, Copy and Ask Again on the right (always on the last answer, on hover else).
     @ViewBuilder private var footer: some View {
         let sources = message.sources ?? []
-        let showsActions = hover || isLast
+        let showsActions = hover || isLast || reading
         if !sources.isEmpty || !message.text.isEmpty {
-            HStack(spacing: Space.m) {
-                if let destination = message.destination {
-                    Label(T("Answer from %@", table: "App", destination), systemImage: "cloud")
-                        .font(Typo.caption).foregroundStyle(Theme.ink3).lineLimit(1)
-                }
-                if !sources.isEmpty { SourceChips(sources: sources) }
-                Spacer(minLength: Space.m)
-                HStack(spacing: Space.xxs) {
-                    if !message.text.isEmpty { CopyButton(text: message.text) }
-                    if isLast && message.error == nil {
-                        GhostButton(title: T("Ask Again", table: "App"), symbol: "arrow.clockwise") { chat.retry() }
-                            .disabled(answering)
-                    }
-                }
-                .opacity(showsActions ? 1 : 0)
-                .allowsHitTesting(showsActions)
+            // Beside a wide panel the actions are symbols, so the sources keep their names.
+            ViewThatFits(in: .horizontal) {
+                footerRow(sources, showsActions: showsActions, compact: false)
+                footerRow(sources, showsActions: showsActions, compact: true)
             }
             .padding(.top, -Space.xs)
+        }
+    }
+
+    private func footerRow(_ sources: [ChatSource], showsActions: Bool, compact: Bool) -> some View {
+        HStack(spacing: Space.m) {
+            if let destination = message.destination {
+                Label(T("Answer from %@", table: "App", destination), systemImage: "cloud")
+                    .font(Typo.caption).foregroundStyle(Theme.ink3).lineLimit(1)
+            }
+            if !sources.isEmpty { SourceChips(sources: sources).frame(minWidth: 0, idealWidth: 180, maxWidth: .infinity, alignment: .leading) } else { Spacer(minLength: Space.m) }
+            HStack(spacing: Space.xxs) {
+                if !message.text.isEmpty {
+                    GhostButton(title: reading ? T("Stop reading aloud", table: "Answers") : T("Read aloud", table: "Answers"),
+                                symbol: reading ? "stop.fill" : "speaker.wave.2", compact: true) { chat.readAloud(message) }
+                    CopyAnswerButton(markdown: message.text, compact: compact)
+                    if message.error == nil { ArtifactExportButton(kind: .answer) { ArtifactExport(answer: message, title: chat.current?.title ?? "Pippa") } }
+                }
+                if isLast && message.error == nil {
+                    GhostButton(title: T("Ask Again", table: "App"), symbol: "arrow.clockwise", compact: compact) { chat.retry() }
+                        .disabled(answering)
+                }
+            }
+            .opacity(showsActions ? 1 : 0)
+            .allowsHitTesting(showsActions)
         }
     }
 }
@@ -194,6 +230,8 @@ private struct FractionalWidth: SwiftUI.Layout {
 private struct ErrorBox: View {
     var text: String
     var retry: (() -> Void)?
+    /// A short break of the online AI, not a failure.
+    var pauses = false
     /// The online AI stayed at its limit: Continue instead of Try Again, counting down until it may go.
     var resumeAfter: Date?
     var resume: () -> Void = {}
@@ -201,7 +239,8 @@ private struct ErrorBox: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.ml) {
-            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.bad)
+            Image(systemName: pauses ? "hourglass" : "exclamationmark.triangle.fill").foregroundStyle(pauses ? Theme.need : Theme.bad)
+                .accessibilityHidden(true)
             Text(text).font(Typo.callout).foregroundStyle(Theme.ink)
                 .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             Spacer(minLength: Space.m)
@@ -220,10 +259,10 @@ private struct ErrorBox: View {
                     // Once a second until Continue may go, then no more ticks.
                     TimelineView(.explicit(ChatModel.resumeTicks(until: resumeAfter))) { context in
                         let left = Int(resumeAfter.timeIntervalSince(context.date).rounded(.up))
-                        ActionPill(title: left > 0 ? T("Continue in %lld s", table: "App", left) : T("Continue", table: "App"),
-                                   primary: left <= 0, action: resume)
-                            .monospacedDigit()
-                            .disabled(left > 0)
+                        if left > 0 {
+                            Text(T("Continue in %lld s", table: "App", left)).font(Typo.footnote.weight(.medium)).monospacedDigit()
+                                .foregroundStyle(Theme.ink2).frame(height: 26)
+                        } else { ActionPill(title: T("Continue", table: "App"), primary: true, action: resume) }
                     }
                 } else if let retry { ActionPill(title: T("Try Again", table: "App"), action: retry) }
             }
@@ -231,7 +270,7 @@ private struct ErrorBox: View {
         }
         .padding(.horizontal, Space.card).padding(.vertical, Space.l)
         .frame(maxWidth: Layout.cardMax, alignment: .leading)
-        .background(Theme.badTint, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .background(pauses ? Theme.needTint : Theme.badTint, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
     }
 }
 
@@ -241,7 +280,7 @@ private struct DateNote: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.m) {
-            Image(systemName: "calendar.badge.exclamationmark").foregroundStyle(Theme.need)
+            Image(systemName: "calendar.badge.exclamationmark").foregroundStyle(Theme.need).accessibilityHidden(true)
             Text(T("Not in what I read: %@. I worked this out myself, so please check it.", table: "App",
                    dates.formatted(.list(type: .and))))
                 .foregroundStyle(Theme.ink2)

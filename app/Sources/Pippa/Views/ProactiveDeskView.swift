@@ -2,11 +2,11 @@ import AppKit
 import PippaCore
 import SwiftUI
 
-/// "For You": two calm tabs — Ready (prepared items waiting for you) and Routines (your routines + 1-click recipes).
+/// "For You": two calm tabs — Today (`MorningPageView`) and Routines (your routines + 1-click recipes).
 /// Nothing here sends or changes anything by itself; every result waits for the person.
 struct ProactiveDeskView: View {
     enum DeskTab: Hashable {
-        case ready
+        case today
         case routines
     }
 
@@ -15,15 +15,14 @@ struct ProactiveDeskView: View {
     @ObservedObject private var coordinator = ProactivityCoordinator.shared
     @Environment(\.openRoutineEditor) private var openEditor
     private let tabState: State<DeskTab>
-    private let snoozedOpen = State(initialValue: false)
     private let activityOpen = State(initialValue: false)
 
-    init(chat: ChatModel, setup: SetupModel) {
+    /// `tab`: for snapshots and checks; otherwise the day, once there is one.
+    init(chat: ChatModel, setup: SetupModel, tab: DeskTab? = nil) {
         self.chat = chat
         self.setup = setup
-        let coord = ProactivityCoordinator.shared
-        let initial: DeskTab = (coord.settings.enabled && !coord.openMatters.isEmpty) ? .ready : .routines
-        tabState = State(initialValue: initial)
+        let coordinator = ProactivityCoordinator.shared
+        tabState = State(initialValue: tab ?? (coordinator.settings.enabled || coordinator.isPaused ? .today : .routines))
     }
 
     private var settings: ProactivitySettings { coordinator.settings }
@@ -46,33 +45,38 @@ struct ProactiveDeskView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Space.x3) {
-                header
-                tabBar
-                if selectedTab == .ready {
-                    readyContent.transition(.opacity)
-                } else {
-                    routinesContent.transition(.opacity)
+        Group {
+            if selectedTab == .today {
+                MorningPageView(chat: chat, setup: setup, showRoutines: { tabState.wrappedValue = .routines }) { top }
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: Space.x3) {
+                        top
+                        routinesContent
+                    }
+                    .animation(Theme.arrive, value: settings.enabled)
+                    .frame(maxWidth: Layout.column, alignment: .leading)
+                    .padding(.horizontal, Layout.gutter)
+                    .padding(.vertical, Space.x4)
+                    .frame(maxWidth: .infinity)
                 }
+                .scrollIndicators(.automatic)
             }
-            .animation(Theme.quick, value: selectedTab)
-            .animation(Theme.arrive, value: settings.enabled)
-            .animation(Theme.arrive, value: coordinator.openMatters.map(\.id))
-            .frame(maxWidth: Layout.column, alignment: .leading)
-            .padding(.horizontal, Layout.gutter)
-            .padding(.vertical, Space.x4)
-            .frame(maxWidth: .infinity)
         }
-        .scrollIndicators(.automatic)
+        .transition(.opacity)
+        .animation(Theme.quick, value: selectedTab)
         .background(Color(nsColor: Theme.chatTint))
-        .onChange(of: settings.enabled) { _, enabled in
-            if !enabled { tabState.wrappedValue = .routines }
-        }
         .onChange(of: coordinator.openDeskToken) { _, _ in
-            if settings.enabled && !coordinator.openMatters.isEmpty {
-                tabState.wrappedValue = .ready
-            }
+            if settings.enabled || coordinator.isPaused { tabState.wrappedValue = .today }
+        }
+        // While paused no timer brings back what was put off until now.
+        .onAppear { if coordinator.isPaused { coordinator.readAgain() } }
+    }
+
+    private var top: some View {
+        VStack(alignment: .leading, spacing: Space.x3) {
+            header
+            tabBar
         }
     }
 
@@ -80,38 +84,29 @@ struct ProactiveDeskView: View {
 
     private var header: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(alignment: .top, spacing: Space.l) {
-                titleBlock
+            HStack(spacing: Space.l) {
+                pulse
                 Spacer(minLength: Space.m)
                 headerActions
             }
             VStack(alignment: .leading, spacing: Space.l) {
-                titleBlock
+                pulse
                 headerActions
             }
         }
     }
 
-    private var titleBlock: some View {
-        VStack(alignment: .leading, spacing: Space.s) {
-            Text(T("For You", table: "Views"))
-                .font(Typo.title).foregroundStyle(Theme.ink)
-                .accessibilityAddTraits(.isHeader)
-            pulse
-        }
-    }
-
-    /// Whether Pippa is watching right now, in one line.
+    /// What comes next, in one line. The window's title already says where this is.
     private var pulse: some View {
-        let next = coordinator.nextScheduledSummary
+        let next = coordinator.nextScheduledSummary.map { T("Next: %@", table: "Today", $0) }
         let (color, text): (Color, String) = {
+            if coordinator.isPaused { return (Theme.ink3, T("Paused. Your routines wait until you resume.", table: "Today")) }
             if !settings.enabled { return (Theme.ink3, T("Off — turn on a routine below to start", table: "Views")) }
             if coordinator.isFocusActiveNow {
                 let base = T("Waiting during Focus", table: "Views")
                 return (Theme.need, next.map { base + " · " + $0 } ?? base)
             }
-            let base = T("Watching quietly", table: "Views")
-            return (Theme.ok, next.map { base + " · " + $0 } ?? base)
+            return (Theme.ok, next ?? T("Watching quietly", table: "Views"))
         }()
         return HStack(spacing: Space.s) {
             Circle().fill(color).frame(width: 7, height: 7).accessibilityHidden(true)
@@ -128,101 +123,30 @@ struct ProactiveDeskView: View {
             }
             if settings.enabled {
                 GhostButton(title: T("Pause", table: "Views"), symbol: "pause") { coordinator.setEnabled(false) }
-            } else if coordinator.hasSavedRoutines || !coordinator.routines.isEmpty {
+            } else if coordinator.isPaused {
                 GhostButton(title: T("Resume", table: "Views"), symbol: "play") { coordinator.setEnabled(true) }
             }
             Button { openEditor(.blank) } label: {
                 Label(T("New", table: "Views"), systemImage: "plus")
                     .font(Typo.footnote.weight(.medium))
             }
-            .pippa(.primary)
+            // One blue button on the page: beside prepared items it is theirs.
+            .modifier(NewRoutineLook(isPrimary: selectedTab == .routines))
             .help(T("Create a new routine", table: "Views"))
         }
     }
 
     private var tabBar: some View {
-        let openCount = settings.enabled ? coordinator.openMatters.count : 0
-        let readyTitle = openCount > 0 ? T("Ready (%lld)", table: "Views", openCount) : T("Ready", table: "Views")
+        let openCount = coordinator.openMatters.count
+        let today = openCount > 0 ? T("Today (%lld)", table: "Today", openCount) : T("Today", table: "Today")
         return Picker(T("For You", table: "Views"), selection: tabState.projectedValue) {
-            Text(readyTitle).tag(DeskTab.ready)
+            Text(today).tag(DeskTab.today)
             Text(T("Routines", table: "Views")).tag(DeskTab.routines)
         }
         .pickerStyle(.segmented)
         .labelsHidden()
         .fixedSize()
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    // MARK: Ready tab
-
-    private var readyContent: some View {
-        VStack(alignment: .leading, spacing: Space.l) {
-            if !settings.enabled {
-                HStack(spacing: Space.m) {
-                    Image(systemName: "sparkles").foregroundStyle(Theme.accent).accessibilityHidden(true)
-                    Text(T("Turn on a routine to let Pippa prepare helpful items here quietly.", table: "Views"))
-                        .foregroundStyle(Theme.ink2).fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: Space.s)
-                    ActionPill(title: T("Browse Routines", table: "Views")) {
-                        tabState.wrappedValue = .routines
-                    }
-                }
-                .font(Typo.callout)
-                .padding(.horizontal, Space.card).padding(.vertical, Space.l)
-                .background(Theme.fill, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
-            } else if coordinator.openMatters.isEmpty {
-                HStack(spacing: Space.m) {
-                    Image(systemName: "checkmark.circle").foregroundStyle(Theme.ok).accessibilityHidden(true)
-                    Text(T("All caught up. New items will appear here quietly.", table: "Views"))
-                        .foregroundStyle(Theme.ink2).fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 0)
-                }
-                .font(Typo.callout)
-                .padding(.horizontal, Space.card).padding(.vertical, Space.l)
-                .background(Theme.fill, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
-            } else {
-                ForEach(coordinator.openMatters) { matter in
-                    MatterCard(matter: matter, coordinator: coordinator,
-                               canRun: setup.canAnswer && !chat.isAnswering)
-                        .transition(.opacity)
-                }
-            }
-            if settings.enabled && !coordinator.snoozedMatters.isEmpty { snoozed }
-        }
-    }
-
-    private var snoozed: some View {
-        DisclosureGroup(isExpanded: snoozedOpen.projectedValue) {
-            VStack(spacing: 0) {
-                ForEach(Array(coordinator.snoozedMatters.enumerated()), id: \.element.id) { index, matter in
-                    if index > 0 { SettingsDivider() }
-                    HStack(spacing: Space.ml) {
-                        Image(systemName: "moon.zzz").font(Typo.footnote).foregroundStyle(Theme.ink3).frame(width: 18)
-                            .accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: Space.xxs) {
-                            Text(matter.title).font(Typo.callout).foregroundStyle(Theme.ink).lineLimit(1)
-                            if let until = matter.snoozedUntil {
-                                Text(T("Back %@", table: "Views", RoutineUI.dayAndTime(until)))
-                                    .font(Typo.caption).foregroundStyle(Theme.ink3).monospacedDigit()
-                            }
-                        }
-                        Spacer(minLength: Space.m)
-                        GhostButton(title: T("Open in Chat", table: "Views"), symbol: "bubble.left") {
-                            coordinator.openInChat(matter, autoSend: false, surface: .panel)
-                        }
-                        GhostButton(title: T("Done", table: "Island"), symbol: "checkmark") {
-                            coordinator.markDone(matter, surface: .panel)
-                        }
-                    }
-                    .padding(.horizontal, Space.card).padding(.vertical, Space.ml)
-                }
-            }
-            .raised(Radius.card)
-            .padding(.top, Space.m)
-        } label: {
-            Text(T("Snoozed (%lld)", table: "Views", coordinator.snoozedMatters.count))
-                .font(Typo.callout.weight(.medium)).foregroundStyle(Theme.ink2).monospacedDigit()
-        }
     }
 
     // MARK: Routines tab
@@ -349,179 +273,10 @@ struct RoutineIcon: View {
     }
 }
 
-/// The look of `ActionPill` for a menu's label ("⋯").
-private struct PillLabel<Content: View>: View {
-    @ViewBuilder var content: Content
-    var body: some View {
-        content
-            .font(Typo.footnote.weight(.medium)).foregroundStyle(Theme.ink)
-            .lineLimit(1)
-            .padding(.horizontal, Space.ml).frame(height: 26)
-            .background(Theme.fill2, in: Capsule())
-            .contentShape(Capsule())
-    }
-}
-
-/// One prepared item: what it is, the summary, contextual delight actions, files, and 2 buttons + "⋯".
-private struct MatterCard: View {
-    var matter: ProactiveMatter
-    var coordinator: ProactivityCoordinator
-    var canRun: Bool
-    private let expandedState = State(initialValue: false)
-
-    private var isLong: Bool {
-        matter.summary.count > 360 || matter.summary.filter { $0 == "\n" }.count >= 6
-    }
-
-    private var isPrepareForChat: Bool {
-        coordinator.ownerRoutine(for: matter)?.executionMode == .prepareForChat
-    }
-
-    private var isMeetingPrep: Bool {
-        matter.matterKey.hasPrefix("meeting-prep:")
-            || matter.sourceRef == "routine:meeting-prep"
-            || coordinator.ownerRoutine(for: matter)?.template == .meetingPrep
-    }
-
-    private var meetingCallURL: URL? {
-        guard isMeetingPrep,
-              let url = UpcomingMeetingPrepBuilder.extractJoinLineURL(from: matter.summary),
-              PippaMCPBrowserTool.isAllowedURL(url)
-        else { return nil }
-        return url
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Space.m) {
-            HStack(spacing: Space.s) {
-                Label(RoutineUI.kindLabel(matter.kind), systemImage: RoutineUI.kindIcon(matter.kind))
-                    .font(Typo.caption.weight(.semibold)).foregroundStyle(Theme.accent)
-                Spacer(minLength: Space.m)
-                Text(RoutineUI.relative(matter.updatedAt)).font(Typo.caption).foregroundStyle(Theme.ink3).monospacedDigit()
-            }
-            Text(matter.title).font(Typo.headline).foregroundStyle(Theme.ink)
-                .fixedSize(horizontal: false, vertical: true)
-            if !matter.summary.isEmpty {
-                Text(matter.summary)
-                    .font(Typo.callout).foregroundStyle(Theme.ink2).lineSpacing(2)
-                    .lineLimit(expandedState.wrappedValue ? nil : 6)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
-                if isLong {
-                    Button(expandedState.wrappedValue ? T("Show less", table: "Views") : T("Show more", table: "Views")) {
-                        withAnimation(Theme.arrive) { expandedState.wrappedValue.toggle() }
-                    }
-                    .pippa(.quiet).font(Typo.footnote)
-                }
-            }
-            if !matter.preparedFiles.isEmpty { files }
-            if matter.kind == .watchedFile { watchedFileChips }
-            actions.padding(.top, Space.xs)
-        }
-        .padding(Space.card)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .raised(Radius.card)
-    }
-
-    private var files: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Space.s) {
-                ForEach(matter.preparedFiles, id: \.self) { path in
-                    let url = URL(fileURLWithPath: path)
-                    NativeFilePreviewButton(url: url) {
-                        HStack(spacing: Space.s) {
-                            Image(nsImage: NSWorkspace.shared.icon(forFile: path))
-                                .resizable().frame(width: 16, height: 16)
-                                .accessibilityHidden(true)
-                            Text(url.lastPathComponent).lineLimit(1).truncationMode(.middle)
-                                .frame(maxWidth: 180, alignment: .leading)
-                        }
-                        .font(Typo.footnote).foregroundStyle(Theme.ink)
-                        .padding(.horizontal, Space.m).frame(height: 28)
-                        .background(Theme.fill, in: RoundedRectangle(cornerRadius: Radius.row, style: .continuous))
-                        .contentShape(Rectangle())
-                    }
-                }
-            }
-        }
-    }
-
-    /// Quiet 1-click chips for watched files: explain in plain words or pull out deadlines right away.
-    private var watchedFileChips: some View {
-        HStack(spacing: Space.s) {
-            DelightChip(title: T("Explain simply", table: "Views"), symbol: "text.alignleft") {
-                coordinator.openInChat(
-                    matter,
-                    promptOverride: T("Explain this document in plain words and tell me if I need to do anything.", table: "Views"),
-                    autoSend: canRun,
-                    surface: .panel
-                )
-            }
-            DelightChip(title: T("Find deadlines", table: "Views"), symbol: "calendar.badge.clock") {
-                coordinator.openInChat(
-                    matter,
-                    promptOverride: T("Find any dates, deadlines, amounts due, or notice periods in this document.", table: "Views"),
-                    autoSend: canRun,
-                    surface: .panel
-                )
-            }
-        }
-    }
-
-    private var actions: some View {
-        HStack(spacing: Space.s) {
-            if isPrepareForChat {
-                ActionPill(title: T("Ask Pippa", table: "App"), primary: true) {
-                    coordinator.openInChat(matter, autoSend: canRun, surface: .panel)
-                }
-            } else {
-                ActionPill(title: T("Open in Chat", table: "Views"), primary: true) {
-                    coordinator.openInChat(matter, autoSend: false, surface: .panel)
-                }
-            }
-            if let callURL = meetingCallURL {
-                ActionPill(title: T("Join Call", table: "Views")) {
-                    NSWorkspace.shared.open(callURL)
-                }
-            }
-            ActionPill(title: T("Done", table: "Island")) {
-                coordinator.markDone(matter, surface: .panel)
-            }
-            Menu {
-                Button(T("Later (3 hours)", table: "Views")) { coordinator.snooze(matter, hours: 3, surface: .panel) }
-                Button(T("Later (Tomorrow morning)", table: "Views")) { coordinator.snoozeUntilTomorrowMorning(matter, surface: .panel) }
-                Divider()
-                Button(T("Mute these", table: "Views")) { coordinator.muteKind(matter.kind, dismissing: matter, surface: .panel) }
-                Button(T("Dismiss", table: "Views")) { coordinator.dismissMatter(matter, surface: .panel) }
-            } label: {
-                PillLabel { Image(systemName: "ellipsis") }
-            }
-            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-            .help(T("More", table: "Views"))
-            .accessibilityLabel(T("More", table: "Views"))
-            Spacer(minLength: 0)
-        }
-    }
-}
-
-private struct DelightChip: View {
-    var title: String
-    var symbol: String
-    var action: () -> Void
-    private let hoverState = State(initialValue: false)
-
-    var body: some View {
-        Button(action: action) {
-            Label(title, systemImage: symbol)
-                .font(Typo.caption.weight(.medium))
-                .foregroundStyle(hoverState.wrappedValue ? Theme.ink : Theme.ink2)
-                .padding(.horizontal, Space.m).frame(height: 24)
-                .background(hoverState.wrappedValue ? Theme.fill2 : Theme.fill, in: Capsule())
-                .overlay { Capsule().strokeBorder(Theme.hairline, lineWidth: 1) }
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering in withAnimation(Theme.quick) { hoverState.wrappedValue = hovering } }
+private struct NewRoutineLook: ViewModifier {
+    var isPrimary: Bool
+    func body(content: Content) -> some View {
+        if isPrimary { content.pippa(.primary) } else { content.pippa(.secondary) }
     }
 }
 
@@ -581,7 +336,7 @@ private struct RoutineRow: View {
 
     private var status: some View {
         HStack(spacing: Space.s) {
-            Text(statusText).font(Typo.caption).foregroundStyle(Theme.ink3).monospacedDigit().lineLimit(1)
+            Text(coordinator.isPaused && routine.enabled ? T("Paused", table: "Today") : RoutineUI.status(routine, running: running)).font(Typo.caption).foregroundStyle(Theme.ink3).monospacedDigit().lineLimit(1)
             if routine.executionMode == .localAIReadOnly {
                 Text(T("Checks quietly on this Mac", table: "Views"))
                     .font(Typo.caption.weight(.medium)).foregroundStyle(Theme.ink2)
@@ -589,23 +344,6 @@ private struct RoutineRow: View {
                     .background(Theme.fill2, in: Capsule())
                     .lineLimit(1).fixedSize()
             }
-        }
-    }
-
-    private var statusText: String {
-        guard routine.enabled else { return T("Off", table: "Views") }
-        if running { return T("Running…", table: "Views") }
-        switch routine.lastOutcome {
-        case .prepared?:
-            if let date = routine.lastRunAt { return T("Prepared · %@", table: "Views", RoutineUI.relative(date)) }
-            return T("Prepared", table: "Views")
-        case .silent?: return T("Quiet — nothing new", table: "Views")
-        case .held?: return T("Waiting", table: "Views")
-        case .failed?: return T("Couldn’t run", table: "Views")
-        case .skipped?: return T("Skipped", table: "Views")
-        case nil:
-            if let next = routine.nextRunAt { return T("Next: %@", table: "Views", RoutineUI.dayAndTime(next)) }
-            return T("Watching", table: "Views")
         }
     }
 }
@@ -748,6 +486,24 @@ enum RoutineUI {
         }
     }
 
+    /// What a routine did last, or when it runs next, in a few words.
+    static func status(_ routine: ProactiveRoutine, running: Bool) -> String {
+        guard routine.enabled else { return T("Off", table: "Views") }
+        if running { return T("Running…", table: "Views") }
+        switch routine.lastOutcome {
+        case .prepared?:
+            if let date = routine.lastRunAt { return T("Prepared · %@", table: "Views", relative(date)) }
+            return T("Prepared", table: "Views")
+        case .silent?: return T("Quiet — nothing new", table: "Views")
+        case .held?: return T("Waiting", table: "Views")
+        case .failed?: return T("Couldn’t run", table: "Views")
+        case .skipped?: return T("Skipped", table: "Views")
+        case nil:
+            if let next = routine.nextRunAt { return T("Next: %@", table: "Views", dayAndTime(next)) }
+            return T("Watching", table: "Views")
+        }
+    }
+
     /// "2 hours ago", "in 3 hours".
     static func relative(_ date: Date, now: Date = Date()) -> String {
         if abs(date.timeIntervalSince(now)) < 60 { return T("Just now", table: "Views") }
@@ -757,11 +513,15 @@ enum RoutineUI {
         return formatter.localizedString(for: date, relativeTo: now)
     }
 
+    /// 24-hour like the routines' own sentences ("Every day at 18:00"), whatever the locale's clock.
+    static func time(_ date: Date) -> String {
+        let parts = Calendar.autoupdatingCurrent.dateComponents([.hour, .minute], from: date)
+        return String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
+    }
+
     /// "Thu 08:00", or "08:00" for today.
     static func dayAndTime(_ date: Date) -> String {
-        // 24-hour like the routines' own sentences ("Every day at 18:00"), whatever the locale's clock.
-        let parts = Calendar.autoupdatingCurrent.dateComponents([.hour, .minute], from: date)
-        let time = String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
+        let time = time(date)
         if Calendar.autoupdatingCurrent.isDateInToday(date) { return time }
         return date.formatted(Date.FormatStyle(locale: locale).weekday(.abbreviated)) + " " + time
     }

@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// What Pippa did on the way to the answer, as one row. While she works: her mark, what she is doing right now (with a
-/// light sweeping across it) and the seconds. Afterwards: "Worked for 18 s · 3 steps". A click opens the steps and her thinking.
+/// What Pippa did on the way to the answer, as one row that keeps its height from the first moment to the last. While
+/// she works: her mark, what she is doing right now (with a light sweeping across it), the seconds, and what she has
+/// read so far. Afterwards: "Read 3 files and 1 mail · 24 s". A click opens the steps and her thinking.
 struct WorkView: View {
     var message: ChatMessage
     var live: Bool
@@ -12,6 +13,8 @@ struct WorkView: View {
     var started: Date?
     /// Pi waits before it tries the online AI again: this replaces what she is doing and the seconds.
     var waiting: String?
+    /// A question is open: she waits for the person, so nothing here moves or counts.
+    var asks = false
     @Environment(\.expandsWork) private var expandsWork
     private let openState = State(initialValue: false)
     private let notesOpenState = State(initialValue: false)
@@ -33,7 +36,9 @@ struct WorkView: View {
             HStack(spacing: 0) {
                 Button { toggle() } label: { header }
                     .buttonStyle(.plain)
-                    .disabled(!canOpen)
+                    // Not `.disabled`: macOS would dim words the person waits for ("Continuing in 42 s").
+                    .allowsHitTesting(canOpen)
+                    .accessibilityRemoveTraits(canOpen ? [] : .isButton)
                     .onHover { hovering in withAnimation(Theme.quick) { hoverState.wrappedValue = hovering && canOpen } }
                     .onAppear { if expandsWork && canOpen { openState.wrappedValue = true } }
                 if showsStarting { startingInfo.transition(.opacity) }
@@ -43,7 +48,7 @@ struct WorkView: View {
             VStack(alignment: .leading, spacing: 0) {
                 if open {
                     VStack(alignment: .leading, spacing: 0) {
-                        ForEach(message.steps) { step in stepRow(step) }
+                        ForEach(WorkSummary.groups(message.steps)) { group in stepRow(group) }
                         if let thinking {
                             VStack(alignment: .leading, spacing: Space.xs) {
                                 Button {
@@ -90,6 +95,7 @@ struct WorkView: View {
 
     /// Opening grows softly; closing is quick, because the conversation below moves up with it.
     private func toggle() {
+        guard canOpen else { return }
         let opening = !open
         withAnimation(opening ? Theme.arrive : Theme.leave) {
             openState.wrappedValue = opening
@@ -101,39 +107,43 @@ struct WorkView: View {
         HStack(spacing: 7) {
             if live {
                 ZStack {
-                    if writing && !showsStarting && message.steps.allSatisfy(\.done) {
-                        Scribble(size: 16, color: Theme.accent).transition(.opacity)
+                    if asks {
+                        PippaMark(size: 16, state: .offen).transition(.opacity)
+                    } else if writing && !showsStarting && message.steps.allSatisfy(\.done) {
+                        Scribble(size: 16, color: Theme.accent, moves: false).transition(.opacity)
                     } else {
                         PippaMark(size: 16, state: .arbeitet).transition(.opacity)
                     }
                 }
                 .frame(width: 16, height: 16)
                 .animation(Theme.quick, value: writing)
-                Text(nowLabel).foregroundStyle(Theme.ink2).lineLimit(1).truncationMode(.middle)
+                Text(nowLabel).foregroundStyle(writing ? Theme.ink2 : Theme.ink).lineLimit(1).truncationMode(.middle)
                     .help(nowLabel)
-                    .shimmers(waiting == nil)
+                    .shimmers(waiting == nil && !writing && !asks)
                     .contentTransition(.opacity)
                     .animation(Theme.quick, value: nowLabel)
-                if let started, waiting == nil {
+                if let started, waiting == nil, !asks {
                     TimelineView(.periodic(from: .now, by: 1)) { context in
                         let seconds = Int(context.date.timeIntervalSince(started))
                         if seconds >= 4 {
-                            Text(T("%lld s", table: "App", seconds)).monospacedDigit().foregroundStyle(Theme.ink3)
-                                .contentTransition(.numericText(countsDown: false))
-                                .animation(Theme.quick, value: seconds)
+                            Text(Self.time(Double(seconds))).monospacedDigit().foregroundStyle(Theme.ink3)
                         }
                     }
+                    .fixedSize()
                 }
+                if let sources = message.sources, !sources.isEmpty { FoundSources(sources: sources) }
             } else {
-                Text(summary).foregroundStyle(hoverState.wrappedValue ? Theme.ink2 : Theme.ink3).lineLimit(1)
+                Text(WorkSummary.text(message)).foregroundStyle(hoverState.wrappedValue ? Theme.ink2 : Theme.ink3).lineLimit(1)
                     .monospacedDigit()
                 if message.steps.contains(where: \.failed) {
                     Image(systemName: "exclamationmark.circle.fill").font(Typo.caption).foregroundStyle(Theme.need)
+                        .accessibilityLabel(T("Did not work", table: "Answers"))
                 }
             }
             if canOpen {
                 Image(systemName: "chevron.right").font(Typo.caption.weight(.semibold)).foregroundStyle(Theme.ink3)
                     .rotationEffect(.degrees(open ? 90 : 0))
+                    .accessibilityHidden(true)
             }
         }
         .font(Typo.callout)
@@ -147,7 +157,7 @@ struct WorkView: View {
     }
 
     /// Nothing has come from the AI yet and it is still starting.
-    private var showsStarting: Bool { live && starting && message.steps.isEmpty && message.text.isEmpty && thinking == nil }
+    private var showsStarting: Bool { live && starting && !asks && message.steps.isEmpty && message.text.isEmpty && thinking == nil }
 
     /// What "starting" means, for those who want to know.
     private var startingInfo: some View {
@@ -163,65 +173,86 @@ struct WorkView: View {
         }
     }
 
-    private func stepRow(_ step: ChatStep) -> some View {
+    private func stepRow(_ group: WorkSummary.Group) -> some View {
         HStack(alignment: .top, spacing: Space.m) {
             Group {
-                if !step.done && live { SpinRing(size: 11, lineWidth: 1.5) }
-                else if step.failed { Image(systemName: "exclamationmark").font(Typo.caption.weight(.bold)).foregroundStyle(Theme.need) }
+                if !group.done && live {
+                    if asks { Image(systemName: "questionmark").font(Typo.caption.weight(.bold)).foregroundStyle(Theme.accent) } else { SpinRing(size: 11, lineWidth: 1.5) }
+                }
+                else if group.failed { Image(systemName: "exclamationmark").font(Typo.caption.weight(.bold)).foregroundStyle(Theme.need) }
                 else { Image(systemName: "checkmark").font(Typo.caption.weight(.semibold)).foregroundStyle(Theme.ink3) }
             }
             .frame(width: 14, height: 14)
             .padding(.top, 2)
             .contentTransition(.symbolEffect(.replace))
-            Text(step.label)
-                .foregroundStyle(step.done || !live ? Theme.ink3 : Theme.ink2)
+            .accessibilityLabel(!group.done && live ? asks ? T("Waiting for your answer", table: "Answers") : T("Running", table: "Answers") : group.failed ? T("Did not work", table: "Answers") : T("Done", table: "Answers"))
+            Text(group.label)
+                .foregroundStyle(group.done || !live ? Theme.ink3 : Theme.ink)
                 .fixedSize(horizontal: false, vertical: true)
+            if group.steps.count > 1 {
+                Text(verbatim: "\(group.steps.count)×").monospacedDigit().foregroundStyle(Theme.ink3).fixedSize()
+            }
             // Where the time goes: the running step counts up, a finished one of a second or more says how long it took.
-            if !step.done && live, let started = step.started {
-                ElapsedSeconds(since: started).foregroundStyle(Theme.ink3)
-            } else if let duration = step.duration, duration >= 1 {
-                Text(Self.time(duration)).monospacedDigit().foregroundStyle(Theme.ink3.opacity(0.75)).fixedSize()
+            if !group.done && live {
+                if !asks, let started = group.steps.last?.started { ElapsedSeconds(since: started).foregroundStyle(Theme.ink3) }
+            } else if let duration = group.duration, duration >= 1 {
+                Text(Self.time(duration)).monospacedDigit().foregroundStyle(Theme.ink3).fixedSize()
             }
         }
         .font(Typo.footnote)
         .padding(.vertical, 3)
         .frame(minHeight: 24, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 
     /// What she is doing right now: the running step, the AI starting, words coming in, else thinking. With the steps
     /// open the running one shows right below, so the row only says she is working.
     private var nowLabel: String {
+        if asks { return T("Waiting for your answer", table: "Answers") }
         if let waiting { return waiting }
         if let step = message.steps.last(where: { !$0.done }) { return open ? T("Working…", table: "App") : step.label }
         if showsStarting { return T("Starting my AI…", table: "App") }
         return writing ? T("Writing…", table: "App") : T("Thinking…", table: "App")
     }
 
-    private var summary: String {
-        if message.stopped == true { return T("Stopped", table: "App") }
-        let count = message.steps.count
-        guard let duration = message.duration else {
-            if count == 0 { return T("Thought it through", table: "App") }
-            return count == 1 ? T("1 step", table: "App") : T("%lld steps", table: "App", count)
-        }
-        let time = Self.time(duration)
-        switch count {
-        case 0: return T("Thought for %@", table: "App", time)
-        case 1: return T("Worked for %@ · 1 step", table: "App", time)
-        default: return T("Worked for %@ · %lld steps", table: "App", time, count)
-        }
-    }
-
     /// "18 s", "2 min 5 s".
-    static func time(_ duration: TimeInterval) -> String {
+    nonisolated static func time(_ duration: TimeInterval) -> String {
         let seconds = max(1, Int(duration.rounded()))
         if seconds < 60 { return T("%lld s", table: "App", seconds) }
         return T("%lld min %lld s", table: "App", seconds / 60, seconds % 60)
     }
 }
 
+/// What she has read so far, one small sign after the other as she finds it; under the finished answer the same sources
+/// have their names (`SourceChips`).
+private struct FoundSources: View {
+    var sources: [ChatSource]
+    private static let shown = 5
+
+    var body: some View {
+        HStack(spacing: -4) {
+            ForEach(sources.suffix(Self.shown), id: \.self) { source in
+                Image(systemName: SourceChips.symbol(source.kind))
+                    .font(.system(size: 9, weight: .medium)).foregroundStyle(Theme.ink2)
+                    .frame(width: 18, height: 18)
+                    .background(Theme.chatCard, in: Circle())
+                    .overlay { Circle().strokeBorder(Theme.hairlineLifted, lineWidth: 1) }
+                    .transition(Theme.reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.6)))
+            }
+            if sources.count > Self.shown {
+                Text(verbatim: "+\(sources.count - Self.shown)").font(Typo.caption).monospacedDigit().foregroundStyle(Theme.ink3).padding(.leading, Space.m)
+            }
+        }
+        .fixedSize()
+        .animation(Theme.arrive, value: sources.count)
+        .help(sources.map(\.name).joined(separator: "\n"))
+        .accessibilityElement()
+        .accessibilityLabel(T("Read %@", table: "Answers", sources.map(\.name).joined(separator: ", ")))
+    }
+}
+
 /// Seconds since `since` ("8 s", "1 min 5 s"), ticking once a second; nothing in the first second, so quick steps stay
-/// quiet. The caller sets font and colour.
+/// quiet. The digits change without rolling: that drew the window sixty times a second. The caller sets font and colour.
 struct ElapsedSeconds: View {
     var since: Date
 
@@ -231,8 +262,6 @@ struct ElapsedSeconds: View {
             if seconds >= 1 {
                 Text(WorkView.time(seconds))
                     .monospacedDigit()
-                    .contentTransition(.numericText(countsDown: false))
-                    .animation(.easeOut(duration: 0.2), value: Int(seconds))
             }
         }
         .fixedSize()

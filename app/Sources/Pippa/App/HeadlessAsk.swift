@@ -11,9 +11,9 @@ enum HeadlessAsk {
         setup.begin()
         var last = ""
         while true {
-            let line = String(describing: setup.state)
+            let line = String(describing: setup.shown)
             if line != last, !line.hasPrefix("downloading") || line.count < 60 { print(line); last = line }
-            switch setup.state {
+            switch setup.shown {
             case .ready: return 0
             case .failed(let problem): print("FAILED: \(problem.message) — \(problem.details)"); return 1
             case .askDownload: setup.load()
@@ -53,7 +53,8 @@ enum HeadlessAsk {
     /// from the answer text) and from the questions `--ask` declined. Failed beats needs_access beats needs_input.
     struct Outcome {
         private var failed = false
-        /// The last model turn failed; Pi trying again after it (`retryScheduled`) means it does not count.
+        /// The last model turn failed; Pi trying again after it (`retryScheduled`), or the AI going on by itself after its
+        /// answer was cut off, means it does not count.
         private var modelFailed = false
         private var access = false
         /// Tools Pi stopped before any effect for a reason that is not access (e.g. a declined question).
@@ -77,6 +78,10 @@ enum HeadlessAsk {
                 // "length" is a turn cut off by the model's output limit: ChatModel reports it as failed too.
                 if reason == "error" || reason == "aborted" || reason == "length" || error != nil { modelFailed = true }
             case .retryScheduled:
+                modelFailed = false
+            case .notice(let text, "pippa-cut-off") where ChatModel.goesOn(afterCut: text):
+                modelFailed = false
+            case .startsOver:
                 modelFailed = false
             case .settled(let aborted):
                 if aborted { failed = true }
@@ -134,6 +139,8 @@ enum HeadlessAsk {
         _ = PippaMCPService.readNotes.take(); _ = PippaMCPService.writeNotes.take()
         // The answer's turn id, for its rows in the run journal (Pi's file changes arrive as session entries).
         var turnID: UUID?
+        /// Where the words after the last step begin.
+        var lead = 0
         do {
             try await PippaMCPService.$onBeginTurn.withValue({ turnID = $0 }) {
                 try await ask(question, "ask-" + UUID().uuidString.lowercased()) { event in
@@ -142,7 +149,8 @@ enum HeadlessAsk {
                 switch event {
                 case .notice(let text, "pippa-change"): PippaMCPService.recordFileChanges(text, run: turnID)
                 case .textDelta(let delta): answer += delta
-                case .toolStarted(_, let name, let arguments, _): say("→ \(name) \(arguments.prefix(300))")
+                case .toolStarted(_, let name, let arguments, _): lead = answer.count; say("→ \(name) \(arguments.prefix(300))")
+                case .startsOver: answer = String(answer.prefix(lead)); say("· starts this answer over")
                 case .toolEnded(_, let name, let isError, let result, _, _, _): say("← \(name)\(isError ? " ERROR" : "") \(result.prefix(300).replacingOccurrences(of: "\n", with: " "))")
                 case .assistantEnded(_, let reason, let error): say("· model turn ended: \(reason)\(error.map { " " + $0 } ?? "")")
                 default: break

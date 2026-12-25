@@ -274,7 +274,7 @@ test("real Pi with Mac access: local tools for the allowed online AI; revoked, t
 		} } }));
 		const conversation = "5a7b9c1d-2222-4333-8444-955566667777";
 		// PippaPiLaunch.tools with web search off, as the app starts the AI on this Mac and an online AI with Mac access.
-		const localTools = ["read", "bash", "write", "search_files", "list_folder", "move_files", "remember", "ask", "mcp__pippa__*"];
+		const localTools = ["read", "bash", "edit", "write", "search_files", "list_folder", "move_files", "remember", "ask", "mcp__pippa__*"];
 		const localLaunch = (session) => ({ session, extensions: ["pippa-tools.ts", "pippa-assist.ts", "pippa-memory.ts", "pippa-mcp.ts"],
 			tools: localTools, env: { PIPPA_MEMORY_FILE: memoryFile } });
 

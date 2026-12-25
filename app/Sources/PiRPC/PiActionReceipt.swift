@@ -129,9 +129,10 @@ public struct PiTurnReceipt: Sendable {
     }
 
     /// Pippa's native MCP tools that create a local result or change something on the Mac, or on a web page in
-    /// Pippa's browser panel (`browse`: click, fill and select).
+    /// Pippa's browser panel (`browse`: click, fill and select) or in another app (`app_use`).
     public static let pippaWriters: Set<String> = ["calendar_add", "reminder_add", "mail_draft", "mail_move",
-                                                   "calendar_update", "reminder_update", "prepare_files", "browse", "mail_send"]
+                                                   "calendar_update", "reminder_update", "prepare_files", "save_document", "browse", "mail_send",
+                                                   "app_use"]
 
     // Emitted before an effect by PippaMCPWrite.swift; unknown future statuses stay unconfirmed.
     private static let nativeNoEffect: Set<String> = ["invalid_arguments", "cancelled", "needs_access", "denied", "unavailable", "failed",
@@ -142,6 +143,8 @@ public struct PiTurnReceipt: Sendable {
         "folders_incomplete", "not_moved", "move_running",
         // `browse` (PippaMCPBrowser.swift): refused address, stale ref, or the person's login step before any click.
         "blocked", "stale_ref", "handoff_required",
+        // `app_use` (PippaMCPAppUse.swift): the person uses the app themselves.
+        "paused",
         // `mail_send` (PippaMCPMailSend.swift): refused before the send event, or the draft changed after the card.
         "unknown_draft", "already_sent", "draft_gone", "no_sender", "no_recipient", "empty_body", "draft_changed", "not_sent",
         // `calendar_update` / `reminder_update` (PippaMCPCalendarUpdate.swift): refused before saving.
@@ -185,6 +188,8 @@ public struct PiTurnReceipt: Sendable {
     /// Action and names from the tool call's own arguments.
     static func fallback(tool: String, arguments: String) -> (action: String, name: String?, toName: String?) {
         let args = (try? JSONSerialization.jsonObject(with: Data(arguments.utf8))) as? [String: Any]
+        // A list is named by its folder or its file; the lines themselves are no name.
+        let list = (args?["list"] as? String).flatMap { $0.contains(where: { $0 == "\t" || $0.isNewline }) ? nil : $0 }
         let path = (args?["path"] ?? args?["from"]) as? String
         let name = path.map { URL(fileURLWithPath: $0).lastPathComponent }
         switch tool {
@@ -195,7 +200,7 @@ public struct PiTurnReceipt: Sendable {
                to.trimmingCharacters(in: .whitespaces).lowercased() == "trash" { return ("trash", name, nil) }
             if let to = args?["to"] as? String, args?["groups"] == nil { return ("move", name, URL(fileURLWithPath: to).lastPathComponent) }
             let into = ((args?["groups"] as? [[String: Any]]) ?? []).compactMap { $0["into"] as? String }
-            return ("move", (args?["folder"] as? String).map { URL(fileURLWithPath: $0).lastPathComponent },
+            return ("move", (args?["folder"] as? String ?? list).map { URL(fileURLWithPath: $0).lastPathComponent },
                     into.isEmpty ? nil : into.joined(separator: ", "))
         case "bash": return ("command", nil, nil)
         // Pippa's memory: what was kept (`add`) and what was let go (`forget`), one line each, shortened.

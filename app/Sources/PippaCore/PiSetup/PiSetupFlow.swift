@@ -20,6 +20,34 @@ public enum PiSetupState: Sendable, Equatable {
 
 }
 
+/// Where setup stands for the whole app: whether Pippa can answer, and apart from that a stronger AI an update brought.
+public struct PiSetupStatus: Sendable, Equatable {
+    /// `.ready` also while the earlier AI answers and the stronger one is still missing.
+    public private(set) var state: PiSetupState
+    /// The stronger AI: the offer, its download or what went wrong. `nil`: nothing to offer.
+    public private(set) var upgrade: PiSetupState?
+
+    public init(state: PiSetupState = .preparing(adoptingFrom: nil), upgrade: PiSetupState? = nil) {
+        self.state = state; self.upgrade = upgrade
+    }
+
+    public var isReady: Bool { if case .ready = state { true } else { false } }
+    /// What the setup card draws.
+    public var shown: PiSetupState { upgrade ?? state }
+
+    /// A step on the way. While an earlier AI answers it concerns the stronger one only, and Pippa stays ready.
+    public mutating func show(_ step: PiSetupState) {
+        if upgrade != nil { upgrade = step } else { state = step }
+    }
+
+    /// How an attempt ended. `earlierAnswers`: an earlier AI is there and works (`PiSetupFlow.earlierModel`).
+    public mutating func finish(_ result: PiSetupState, earlierAnswers: Bool) {
+        if case .ready = result { self = .init(state: result) }
+        else if earlierAnswers { self = .init(state: isReady ? state : .ready(adoptedFrom: nil), upgrade: result) }
+        else { self = .init(state: result) }
+    }
+}
+
 /// An error for the UI: one sentence, technical details behind "Details".
 public struct PiSetupProblem: Sendable, Equatable {
     public var message: String
@@ -45,6 +73,11 @@ public final class PiSetupFlow: @unchecked Sendable {
     private let freeSpace: @Sendable (URL) -> Int64?
     private let lock = NSLock()
     private var adopted: String?
+    private var earlier: CatalogModel?
+
+    /// The AI that keeps answering while this Mac's own one is still missing: an update brought a stronger one, and the
+    /// earlier one is installed and ready to use. Known after `prepare`; `nil` when nothing else can answer.
+    public var earlierModel: CatalogModel? { lock.withLock { earlier } }
 
     /// `searchRoots`: `nil` = all known places (oMLX, LM Studio, Hugging Face).
     /// `download`, `freeSpace`: stand-ins only for tests and recordings; otherwise the real ModelDownloader and the volume's free space.
@@ -91,6 +124,7 @@ public final class PiSetupFlow: @unchecked Sendable {
     }
 
     private func prepareExclusively() -> PiSetupState {
+        lock.withLock { earlier = nil }
         for step in [PiInstallStep.detect, .pi, .modelsFolder] {
             if case .failed(let failure) = installer.perform(step, options).outcome { return .failed(PiSetupProblem(failure)) }
         }
@@ -101,14 +135,16 @@ public final class PiSetupFlow: @unchecked Sendable {
         // Also with 0 bytes left (a complete but unverified .part): the download step verifies it.
         var modelMissing = false
         switch installer.perform(.model, options).outcome {
-        case .failed(let failure): return .failed(PiSetupProblem(failure))
+        case .failed(let failure):
+            _ = keepsEarlierModel()
+            return .failed(PiSetupProblem(failure))
         case .needsDownload(let bytes): missing += bytes; room += bytes; modelMissing = true
         case .modelReady(_, .some, let source): lock.withLock { adopted = source }
         default: break
         }
-        // While something is still to be downloaded, `pi` in the terminal keeps the model it has (a catalog update).
+        // While something is still to be downloaded, Pippa and `pi` in the terminal keep the model they have (a catalog update).
         let needsDownload = modelMissing || missing > 0 || runtime?.isInstalled != true
-        if !(needsDownload && earlierModelWorks), case .failed(let failure) = installer.perform(.provider, options).outcome {
+        if !(needsDownload && keepsEarlierModel()), case .failed(let failure) = installer.perform(.provider, options).outcome {
             return .failed(PiSetupProblem(failure))
         }
         if needsDownload {
@@ -125,18 +161,35 @@ public final class PiSetupFlow: @unchecked Sendable {
         return .ready(adoptedFrom: lock.withLock { adopted })
     }
 
-    /// models.json lists another model of the catalog that is still installed.
-    private var earlierModelWorks: Bool {
+    /// Another model of the catalog that models.json lists, that is still installed and that this Mac has the memory for:
+    /// `model` is the largest that fits, so one that needs more came with the data of a bigger Mac. Fast, without changing anything.
+    public var installedEarlierModel: CatalogModel? {
         let catalog = ModelCatalog.bundled()
-        return PiInstaller.providerModelIDs(modelsJSON: installer.roots.modelsJSON).contains { id in
-            guard id != model.key, let earlier = catalog.model(id), let folder = installer.modelDirectory(earlier) else { return false }
-            return ModelDownloader(directory: folder).isInstalled(earlier)
-        }
+        return PiInstaller.providerModelIDs(modelsJSON: installer.roots.modelsJSON).lazy.compactMap { [self] id -> CatalogModel? in
+            guard id != model.key, let candidate = catalog.model(id), candidate.requiredMemoryGiB <= model.requiredMemoryGiB, let folder = installer.modelDirectory(candidate),
+                  ModelDownloader(directory: folder).isInstalled(candidate) else { return nil }
+            return candidate
+        }.first
+    }
+
+    /// Whether models.json stays on the earlier model. It gets what this version knows about that model (answer length,
+    /// thinking); a failure to write leaves the earlier entry, which works as before.
+    private func keepsEarlierModel() -> Bool {
+        guard let found = installedEarlierModel else { return false }
+        // Without the runtime nothing can answer yet.
+        guard runtime?.isInstalled == true else { return true }
+        var kept = options
+        kept.providerModels = [PiProviderModel(model: found, contextWindow: min(found.ctx, options.providerModels.first?.contextWindow ?? found.ctx))]
+        _ = installer.perform(.provider, kept)
+        lock.withLock { earlier = found }
+        return true
     }
 
     /// After "Load": runtime, then the model (both resumable and verified), then the rest as in `prepare`.
-    /// Progress runs over both by their sizes.
-    public func download(progress: @escaping @Sendable (Double, TimeInterval?) -> Void) async -> PiSetupState {
+    /// Progress runs over both by their sizes. `beforeSwitch` runs once everything is there: the earlier AI goes to the
+    /// Trash after it, so an answer it is still writing can end first.
+    public func download(beforeSwitch: @Sendable () async -> Void = {},
+                         progress: @escaping @Sendable (Double, TimeInterval?) -> Void) async -> PiSetupState {
         let runtimeBytes = Double(runtime?.remainingBytes ?? 0)
         let modelBytes = Double(model.approxBytes ?? 1)
         let share = runtimeBytes / max(1, runtimeBytes + modelBytes)
@@ -154,6 +207,7 @@ public final class PiSetupFlow: @unchecked Sendable {
             progress(share + fraction * (1 - share), remaining)
         }
         if case .failed(let failure) = result.outcome { return .failed(PiSetupProblem(failure)) }
+        await beforeSwitch()
         return prepare()
     }
 }

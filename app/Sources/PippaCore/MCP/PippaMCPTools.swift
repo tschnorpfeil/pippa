@@ -16,6 +16,7 @@ public struct PippaMCPTools: Sendable {
     public static let serverName = "pippa"
     /// Newest first; Pi 1.0.4 knows all four.
     public static let protocolVersions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
+    public static let checkPageMethod = "pippa/check_page"
     public static let maxResultBytes = 8000
     /// The cap for `structuredContent` of a successful read: codemode scripts get whole pages, still bounded.
     public static let structuredMaxResultBytes = 131_072
@@ -24,10 +25,14 @@ public struct PippaMCPTools: Sendable {
                                    PippaMCPNotesTool.name, PippaMCPContactsTool.name, PippaMCPComputeTool.name]
         + PippaMCPTurnTools.names
         + PippaMCPWriteTools.names
-        + [PippaMCPFilePreparation.name, PippaMCPBrowserTool.name, PippaMCPMailSend.name]
+        + [PippaMCPFilePreparation.name, PippaMCPSaveDocument.name, PippaMCPBrowserTool.name, PippaMCPMailSend.name]
 
     let host: PippaMCPHost
     public init(host: PippaMCPHost) { self.host = host }
+
+    /// `app_use` exists only while the person's switch is on, and never for a restricted online AI or a routine. It is
+    /// not in `toolNames`: those are the tools every session has.
+    var listsAppUse: Bool { host.appUse != nil && host.egress == nil && !host.readOnly }
 
     /// Pippa reads the app in front itself when the question means it (`FrontQuestion`): the same `front_read` as Pi's
     /// call, with the same permission steps and read receipt; the result goes into the message (PiRPCChat+Shown.swift).
@@ -92,6 +97,12 @@ public struct PippaMCPTools: Sendable {
             ])
         case "ping":
             return Self.result(id: id, [:])
+        case Self.checkPageMethod:
+            // Pippa's own `write` and `edit` ask this (runtime/pippa-tools/written.ts). It is no tool, so no model is offered it.
+            guard host.egress == nil, !host.readOnly, let check = host.checkPage, let html = params["html"] as? String else {
+                return Self.error(id: id, code: -32601, message: "Method not found")
+            }
+            return Self.result(id: id, ["text": await check(html)])
         case "tools/list":
             if let egress = host.egress {
                 // Restricted sessions have no readers. An overlapping read-only policy leaves no tools.
@@ -103,18 +114,19 @@ public struct PippaMCPTools: Sendable {
             let ownTools = host.readOnly
                 ? Self.toolList().filter { PippaActionClasses.of($0["name"] as? String ?? "") == .read }
                 : Self.toolList()
+            let appTools = listsAppUse ? PippaMCPAppUseTool.toolList() : []
             let extraTools = host.extraTools.filter { !Self.toolNames.contains($0.name) && (!host.readOnly || $0.actionClass == .read) }
-            let tools = ownTools + extraTools.map { extra in
+            let tools = ownTools + appTools + extraTools.map { extra in
                 ["name": extra.name, "title": extra.name, "description": "Check only.",
                  "inputSchema": ["type": "object", "properties": [String: Any]()],
-                 "annotations": (extra.actionClass?.annotations ?? [:]).merging(["title": extra.name]) { a, _ in a }] as [String: Any]
+                 "annotations": extra.actionClass?.annotations ?? [:]] as [String: Any]
             }
             return Self.result(id: id, ["tools": tools])
         case "tools/call":
             guard let name = params["name"] as? String else { return Self.error(id: id, code: -32602, message: "Unknown tool") }
             // Pippa's own tools first: a host tool never replaces one.
             let extra = Self.toolNames.contains(name) ? nil : host.extraTools.first { $0.name == name }
-            guard Self.toolNames.contains(name) || extra != nil else {
+            guard Self.toolNames.contains(name) || extra != nil || (listsAppUse && name == PippaMCPAppUseTool.name) else {
                 return Self.error(id: id, code: -32602, message: "Unknown tool")
             }
             // A background routine only reads: refused before the class gate and before any body, `mail_send` included.
@@ -124,21 +136,20 @@ public struct PippaMCPTools: Sendable {
                 return Self.toolResult(id: id, refused.text, isError: true)
             }
             // Refuse before dispatch. A permitted tool runs once and its result is encoded once.
-            let rawArguments = params["arguments"] as? [String: Any] ?? [:]
+            let rawArguments = Self.withLists(params["arguments"] as? [String: Any] ?? [:])
             if let egress = host.egress, let reason = egress.refusal(name, rawArguments) {
                 DiagnosticsLog.shared.event("mcp-online-refused", ["name": name, "reason": reason])
                 let outcome = egress.refused(name, reason: reason, arguments: rawArguments)
                 return Self.toolResult(id: id, outcome.text, isError: outcome.isError)
             }
-            let arguments: [String: Any]
-            if let raw = params["arguments"] {
-                guard let object = raw as? [String: Any] else {
-                    let outcome = invalid("arguments must be an object; omit it when there are no arguments.")
-                    return Self.toolResult(id: id, outcome.text, isError: true)
-                }
-                arguments = object
-            } else {
-                arguments = [:]
+            if let raw = params["arguments"], !(raw is [String: Any]) {
+                let outcome = invalid("arguments must be an object; omit it when there are no arguments.")
+                return Self.toolResult(id: id, outcome.text, isError: true)
+            }
+            let arguments = rawArguments
+            // The Vault fills in fields of web pages and nothing else.
+            if name != PippaMCPBrowserTool.name, Vault.isMentioned(in: arguments) {
+                return Self.toolResult(id: id, invalid("Entries of the Vault only work as the text of a field in browse. Nothing was done.").text, isError: true)
             }
             // `mail_send` builds its card from the draft as Mail has it now, then passes the same gate (PippaMCPMailSend.swift).
             if name == PippaMCPMailSend.name {
@@ -189,7 +200,7 @@ public struct PippaMCPTools: Sendable {
             }
             // Reading a document and looking up online live in PippaMCPTurn.swift (own arguments, own limits).
             if PippaMCPTurnTools.names.contains(name) {
-                let outcome = await PippaMCPTurnTools(turns: host.turns, passwords: host.documentPasswords, askPassword: host.askDocumentPassword)
+                let outcome = await PippaMCPTurnTools(turns: host.turns, passwords: host.documentPasswords, askPassword: host.askDocumentPassword, calendar: host.calendar, now: host.now)
                     .call(name, arguments, turn: context.turn)
                 // One note per call keeps repeated document reads aligned with Pi's tool events.
                 let filename = URL(fileURLWithPath: arguments["path"] as? String ?? "").lastPathComponent
@@ -212,8 +223,20 @@ public struct PippaMCPTools: Sendable {
                 }
                 return Self.toolResult(id: id, outcome.text, isError: outcome.isError)
             }
+            if name == PippaMCPSaveDocument.name {
+                let outcome = await PippaMCPSaveDocument(host: host, turn: context.turn, scope: context.writes).call(arguments)
+                var note = PippaMCPReadNote(tool: name, read: !outcome.isError, line: "", card: outcome.card,
+                                            permissionRepair: outcome.permissionRepair)
+                note.turnID = context.turn?.id
+                host.turns.whileActive(context.turn, generation: context.turnGeneration) { host.onRead?(note) }
+                return Self.toolResult(id: id, outcome.text, isError: outcome.isError)
+            }
             if name == PippaMCPBrowserTool.name {
                 let outcome = await browse(arguments, context: context)
+                return Self.toolResult(id: id, outcome.text, isError: outcome.isError)
+            }
+            if name == PippaMCPAppUseTool.name {
+                let outcome = await PippaMCPAppUseTool(host: host, context: context).call(arguments)
                 return Self.toolResult(id: id, outcome.text, isError: outcome.isError)
             }
             if PippaMCPWriteTools.names.contains(name) {
@@ -294,6 +317,13 @@ public struct PippaMCPTools: Sendable {
         }
         return reply
     }
+    /// A model at times writes a list as text, `"[1, 2]"`, and Pi makes a list with that one text of it. Read as the list it is.
+    static func withLists(_ arguments: [String: Any]) -> [String: Any] {
+        arguments.mapValues { value in
+            guard let list = value as? [Any], list.count == 1, let text = list[0] as? String, text.contains("[") else { return value }
+            return (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [Any] ?? value
+        }
+    }
     static func error(id: Any, code: Int, message: String) -> [String: Any] {
         ["jsonrpc": "2.0", "id": id, "error": ["code": code, "message": message]]
     }
@@ -315,8 +345,10 @@ public struct PippaMCPTools: Sendable {
             case "mail_read":
                 // Read like the selected mail: same receipt, same reply identity for a draft.
                 outcome = await scopedMail(name, input, context: context); noted = "mail_selected"
-            case "front_read" where input.tabs == true || input.windowIndex != nil || input.tabIndex != nil:
-                let read = await safariTabsRead(windowIndex: input.windowIndex, tabIndex: input.tabIndex, capturedApp: context.front)
+            case "front_read" where input.tabs == true || input.id != nil:
+                // A small model fills every field: with tabs=true an empty id still asks for the list.
+                let asksForList = input.tabs == true && input.id?.allSatisfy(\.isWhitespace) == true
+                let read = await safariTabsRead(id: asksForList ? nil : input.id, capturedApp: context.front)
                 outcome = read.result; noted = read.noted
             case "front_read" where context.front?.bundleID == Integration.mail.bundleIdentifier:
                 outcome = await scopedMail("mail_selected", input, context: context); noted = "mail_selected"

@@ -26,6 +26,12 @@ extension PippaMCPTools {
         }
         let line: String
         switch name {
+        // One thing picked with @: its name.
+        case "calendar_read" where input.id != nil:
+            let events = (data["days"] as? [[String: Any]])?.first?["events"] as? [[String: Any]]
+            line = L("Read %@: “%@”", table: "MCP", app, short(events?.first?["title"] as? String ?? ""))
+        case "reminders_read" where input.id != nil:
+            line = L("Read %@: “%@”", table: "MCP", app, short((data["reminders"] as? [[String: Any]])?.first?["title"] as? String ?? ""))
         case "calendar_read": line = L("Read Calendar: %@", table: "MCP", periodLabel(input, calendar: calendar))
         case "reminders_read":
             line = switch input.days {
@@ -39,7 +45,7 @@ extension PippaMCPTools {
             line = switch (query.isEmpty, data["unread"] as? Bool == true) {
             case (false, _): L("Searched Mail for “%@”: %lld found", table: "MCP", short(query), total)
             case (true, true): L("Read Mail: %lld unread", table: "MCP", total)
-            case (true, false): L("Read Mail: newest emails", table: "MCP")
+            case (true, false): L("Read Mail: newest mails", table: "MCP")
             }
         case "mail_folders": line = L("Read Mail: folders", table: "MCP")
         case "photos_search":
@@ -86,6 +92,7 @@ extension PippaMCPTools {
             case "fill": L("Typed in the browser: “%@”", table: "Tools", detail)
             case "select": L("Chose in the browser: “%@”", table: "Tools", detail)
             case "form": L("Filled in the browser: %@", table: "Tools", detail)
+            case "press": L("Pressed %@ in the browser", table: "Tools", detail)
             case "close": L("Closed the browser", table: "Tools")
             default: L("Viewed in the browser: %@", table: "Tools", detail)
             }

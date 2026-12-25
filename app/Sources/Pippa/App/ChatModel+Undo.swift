@@ -15,7 +15,9 @@ extension ChatModel {
         let key = Self.undoKey(messageID, index)
         guard !undoing.contains(key) else { return }
         undoing.insert(key)
-        let run = conversations.first(where: { $0.id == id })?.messages.first(where: { $0.id == messageID })?.run?.run
+        let answer = conversations.first(where: { $0.id == id })?.messages.first(where: { $0.id == messageID })?.run?.run
+        // A reminder the person made from a selected passage has a run of its own.
+        let run = receipt.turnID ?? answer
         Task {
             let result = await PippaMCPService.undo(receipt, run: run)
             undoing.remove(key)
@@ -24,7 +26,8 @@ extension ChatModel {
                 message.receipts[index] = result
             }
             if result.undo == "removed" { undoneNotes[id, default: []].append(result.name) }
-            if let run, let summary = await PippaMCPService.runSummary(run) {
+            Spoken.say(ReceiptRow.spokenUndo(result))
+            if let run, run == answer, let summary = await PippaMCPService.runSummary(run) {
                 update(messageID, in: id) { $0.run = summary }
             }
             save(id)
@@ -45,12 +48,14 @@ extension ChatModel {
             // Each object's outcome as its own receipt row says it.
             var outcomes: [String: String] = [:]
             for row in report?.undone ?? [] { if let key = row.object.key { outcomes[key] = row.note == "gone" ? "gone" : "removed" } }
-            for row in report?.left ?? [] { if let key = row.object.key { outcomes[key] = "changed" } }
+            for row in report?.left ?? [] { if let key = row.object.key { outcomes[key] = outcomes[key] == "removed" ? "partly" : "changed" } }
             for row in report?.failed ?? [] { if let key = row.object.key { outcomes[key] = "failed" } }
             update(messageID, in: id) { message in
                 // No rows any more (pruned after 30 days): nothing left to undo.
                 message.run = summary ?? RunSummary(run: run.run, changes: run.changes, checked: run.checked, unclear: run.unclear,
-                                                    undone: run.undone, left: run.left, failed: run.failed)
+                                                    undone: run.undone, left: run.left, failed: run.failed,
+                                                    appSteps: run.appSteps, appUnclear: run.appUnclear)
+                Self.markUndone(&message.cards, outcomes: outcomes)
                 // The answer's own receipt rows say the same as the run receipt.
                 for index in message.receipts.indices where message.receipts[index].undo == nil {
                     guard let key = message.receipts[index].created?.identifier, let outcome = outcomes[key] else { continue }
@@ -58,6 +63,9 @@ extension ChatModel {
                 }
             }
             if let report { undoneNotes[id, default: []].append(contentsOf: report.undone.filter { $0.note != "gone" }.map(\.label)) }
+            if let run = conversations.first(where: { $0.id == id })?.messages.first(where: { $0.id == messageID })?.run {
+                Spoken.say(RunReceiptRow.title(run))
+            }
             save(id)
         }
     }

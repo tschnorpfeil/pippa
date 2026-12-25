@@ -1,11 +1,27 @@
 import AppKit
+import PippaCore
 import SwiftUI
 
 // Pippa's colors, type, motion and surfaces. Everything else uses system controls and system fonts.
 
 enum Theme {
-    static func dyn(_ light: NSColor, _ dark: NSColor) -> NSColor {
-        NSColor(name: nil) { $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light }
+    static func dyn(_ light: NSColor, _ dark: NSColor) -> NSColor { Shades(light: light, dark: dark).color }
+
+    /// A colour by appearance. `contrast`: the pair while “Increase contrast” is on, where it differs.
+    struct Shades: Sendable {
+        var light: NSColor, dark: NSColor
+        var contrast: (light: NSColor, dark: NSColor)?
+
+        /// macOS names a high-contrast appearance only while the setting is on, so checks ask here by name.
+        func pick(_ match: NSAppearance.Name?) -> NSColor {
+            let isDark = match == .darkAqua || match == .accessibilityHighContrastDarkAqua
+            if let contrast, match == .accessibilityHighContrastAqua || match == .accessibilityHighContrastDarkAqua { return isDark ? contrast.dark : contrast.light }
+            return isDark ? dark : light
+        }
+
+        var color: NSColor {
+            NSColor(name: nil) { pick($0.bestMatch(from: [.aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua])) }
+        }
     }
 
     static func dynamic(light: NSColor, dark: NSColor) -> Color { Color(nsColor: dyn(light, dark)) }
@@ -16,15 +32,24 @@ enum Theme {
 
     private static let inkL = 0x202735, inkD = 0xEDF1F7
     private static func inkA(_ l: CGFloat, _ d: CGFloat) -> Color { dynamic(light: hex(inkL, l), dark: hex(inkD, d)) }
+    private static func inkShades(_ l: CGFloat, _ d: CGFloat, contrast: (CGFloat, CGFloat)) -> Shades {
+        Shades(light: hex(inkL, l), dark: hex(inkD, d), contrast: (hex(inkL, contrast.0), hex(inkD, contrast.1)))
+    }
+    /// An edge that is barely there, and clearly there while “Increase contrast” is on.
+    private static func edge(_ light: NSColor, _ dark: NSColor) -> Color {
+        Color(nsColor: Shades(light: light, dark: dark, contrast: (hex(inkL, 0.55), hex(inkD, 0.55))).color)
+    }
     private static func whiteA(_ l: CGFloat, _ d: CGFloat) -> Color { dynamic(light: hex(inkL, l), dark: NSColor(white: 1, alpha: d)) }
 
     // Text
     static let ink = inkA(1, 1)
-    static let ink2 = inkA(0.78, 0.72)
+    static let secondary = inkShades(0.78, 0.72, contrast: (0.94, 0.90))
+    static let ink2 = Color(nsColor: secondary.color)
+    static let hints = inkShades(0.68, 0.60, contrast: (0.86, 0.82))
     /// Hints: >= 4.5:1 on every light surface (white 5.3, glass ECECEC 4.9, green well 4.9) and dark (5.5 to 6.1).
-    static let ink3 = inkA(0.68, 0.60)
+    static let ink3 = Color(nsColor: hints.color)
     // Surfaces
-    static let hair = whiteA(0.10, 0.10)
+    static let hair = edge(hex(inkL, 0.10), NSColor(white: 1, alpha: 0.10))
     static let fill = whiteA(0.045, 0.055)
     static let fill2 = whiteA(0.075, 0.095)
     static let fill3 = whiteA(0.13, 0.16)
@@ -53,9 +78,9 @@ enum Theme {
     static let chatUser = dynamic(light: hex(0xEEEDEA), dark: hex(0x1F1F23))
     // Surface edges and row states (T3-style: hairlines, not borders; hover is a quiet fill, never a border colour).
     /// The 1 pt edge of a raised surface.
-    static let hairline = dynamic(light: hex(0x000000, 0.08), dark: NSColor(white: 1, alpha: 0.09))
+    static let hairline = edge(hex(0x000000, 0.08), NSColor(white: 1, alpha: 0.09))
     /// The 1 pt edge of a raised surface while hovered or focused.
-    static let hairlineLifted = dynamic(light: hex(0x000000, 0.14), dark: NSColor(white: 1, alpha: 0.16))
+    static let hairlineLifted = edge(hex(0x000000, 0.14), NSColor(white: 1, alpha: 0.16))
     /// Light catching the top edge of a raised surface in dark mode.
     static let topLight = dynamic(light: .clear, dark: NSColor(white: 1, alpha: 0.04))
     static let rowHover = whiteA(0.045, 0.055)
@@ -63,16 +88,43 @@ enum Theme {
     /// Send with nothing to send, and the Stop disc: a quiet grey circle.
     static let sendDisabled = whiteA(0.12, 0.12)
 
-    // Motion: short and soft; nothing moves with Reduce Motion on.
+    // Motion: short and soft. Things leave faster than they arrive, and what the person reads never bounces.
+
+    /// The curves themselves. Views use the tokens below, which stand still with Reduce Motion on; the island, which has
+    /// its own switch, and a plain crossfade take them from here.
+    enum Curve {
+        static let arrive = Animation.spring(response: 0.32, dampingFraction: 0.86)
+        static let leave = Animation.easeOut(duration: 0.14)
+        /// Without overshoot, because text moves along.
+        static let move = Animation.spring(response: moveDuration, dampingFraction: 1)
+        /// `move` for an animation the window server runs by itself (`CASpringAnimation`).
+        static let moveDuration = 0.32
+        static let press = Animation.timingCurve(0.24, 1, 0.4, 1, duration: 0.125)
+        static let stream = Animation.easeOut(duration: 0.2)
+        static let message = Animation.spring(response: 0.42, dampingFraction: 0.82)
+        /// One thing turns into another in the same place. Not a movement: it stays with Reduce Motion.
+        static let fade = Animation.easeOut(duration: 0.2)
+        /// A ring that turns for as long as something runs.
+        static let spin = Animation.linear(duration: 0.85).repeatForever(autoreverses: false)
+        /// A level that follows a voice.
+        static let level = Animation.linear(duration: 0.05)
+    }
+
     @MainActor static var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
-    /// Hover, press and focus changes.
-    @MainActor static var quick: Animation? { reduceMotion ? nil : .timingCurve(0.24, 1, 0.4, 1, duration: 0.125) }
     /// Something appears (a drawer, a button, an expanded list).
-    @MainActor static var arrive: Animation? { reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.86) }
+    @MainActor static var arrive: Animation? { reduceMotion ? nil : Curve.arrive }
     /// Something goes away.
-    @MainActor static var leave: Animation? { reduceMotion ? nil : .easeOut(duration: 0.14) }
+    @MainActor static var leave: Animation? { reduceMotion ? nil : Curve.leave }
+    /// Something on screen changes its place or size (a tab's highlight, a panel's height, scrolling to the end).
+    @MainActor static var move: Animation? { reduceMotion ? nil : Curve.move }
+    /// The answer to the pointer or a key: hover, press, focus, a changed state in place.
+    @MainActor static var press: Animation? { reduceMotion ? nil : Curve.press }
+    /// `press` under its first name.
+    @MainActor static var quick: Animation? { press }
+    /// Words, seconds and progress coming in while Pippa works.
+    @MainActor static var stream: Animation? { reduceMotion ? nil : Curve.stream }
     /// A new question or the start of an answer settles into the conversation: a soft spring, a few points up.
-    @MainActor static var message: Animation? { reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.82) }
+    @MainActor static var message: Animation? { reduceMotion ? nil : Curve.message }
     /// Cards under an answer follow each other by this much.
     static let stagger: Double = 0.06
     /// How far a message or card travels while it arrives.
@@ -172,9 +224,9 @@ enum Layout {
     static let column: CGFloat = 736
     /// Space left and right of the column.
     static let gutter: CGFloat = 20
-    static let inspector: CGFloat = 280
-    static let sidebarIdeal: CGFloat = 248
-    static let cardMax: CGFloat = 560
+    static let sidebarIdeal = PanelRoom.list
+    /// Cards, receipts and questions share the column's left and right edge.
+    static let cardMax = column
 }
 
 extension Font {
@@ -219,6 +271,18 @@ extension View {
         } else {
             raised(radius, lifted: lifted)
         }
+    }
+
+    /// The bar under a list at the window's side. It has no ground of its own: `.bar` is white beside the grey of a sidebar.
+    /// What scrolls under it fades out.
+    @ViewBuilder func bottomBar<Bar: View>(@ViewBuilder _ bar: () -> Bar) -> some View {
+        if Theme.drawsGlass { safeAreaBar(edge: .bottom, spacing: 0, content: bar).scrollEdgeEffectStyle(.hard, for: .bottom) }
+        else { safeAreaInset(edge: .bottom, spacing: 0, content: bar) }
+    }
+
+    /// Pictures without system glass can't show that fading, so the bar gets the list's colour there.
+    @ViewBuilder func barGround() -> some View {
+        if Theme.drawsGlass { self } else { background { Rectangle().fill(Color(nsColor: Theme.chatTint)).overlay(Theme.sideTint) } }
     }
 
     /// A round glass button filled with a colour (Send), or `fallback` drawn as a plain circle in snapshots.

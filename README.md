@@ -18,11 +18,21 @@ Pippa needs an M1 Mac or later with macOS 26.2 or newer. With at least 16 GB of 
 | Which emails still need an answer from me? | A list of people waiting for a reply and how long they’ve been waiting. Pippa skips emails you’ve already answered. |
 | Tell her Tuesday works, and put it in my calendar. | A reply saved as a draft in Mail and an appointment in Calendar. |
 | How much do I owe, and by when? | The amount and due date, with a quote from the letter. A photo taken on your phone works too. |
-| Make one PDF from these photos, under 10 MB. | One PDF in the order you chose. Pippa aims for 10 MB. If size doesn’t matter, **One PDF** works without AI. |
+| Make one PDF from these photos, under 10 MB. | One PDF in the order you chose. Pippa aims for 10 MB. If size doesn’t matter, **Make one PDF** works without AI. |
 | Does the total in this spreadsheet add up? | A fresh total and a list of any rows the calculation missed. |
 | Tidy up my Downloads. | Files sorted into folders. Moving a file never overwrites another one. |
 
-You can type, dictate or drop files on Pippa. She can open a locked PDF without showing the password to the AI, and fill out a form on a website after you’ve checked the entries. Turn on **Morning overview** for a rundown of your day. More in [What Pippa can do](docs/what-pippa-can-do.md).
+You can type, dictate or drop files on Pippa. She also:
+
+- rewrites, shortens or translates text you selected in another app, and replaces it when you press **Replace**;
+- shows tables you can sort, checklists you can tick and drafts you can correct, and saves answers as PDF or Word;
+- opens websites in her own browser, where you watch and can take over, and asks before she clicks or types;
+- fills in fields and clicks buttons in other Mac apps, if you turn that on, while you watch and can stop her;
+- fills your IBAN or address from the **Vault** into a website after your yes and Touch ID or your password;
+- shows your day on the start page, if you say yes, and prepares routines in **For You**;
+- opens anything with ⌘K, and takes `@` for things on your Mac and `/` for what she can do.
+
+She can also open a locked PDF without showing the password to the AI. More in [What Pippa can do](docs/what-pippa-can-do.md).
 
 <p align="center">
   <picture>
@@ -37,8 +47,8 @@ You can type, dictate or drop files on Pippa. She can open a locked PDF without 
 | Without asking | With your approval |
 |---|---|
 | Move and rename files | Send an email |
-| Add appointments and reminders | Search the web, asked once per answer |
-| Save a reply as a draft | Fill out a web form |
+| Add appointments and reminders | Search the web, asked before the first search in each conversation |
+| Save a reply as a draft | Click or type on a website (one yes can cover plain clicks on a site) |
 | Sort emails into existing folders | Run a command that changes your files or goes online |
 
 The app enforces this, not the AI. Removed files go to the Trash. **Undo** leaves new folders behind, empty, and can’t bring files back from another drive.
@@ -49,7 +59,7 @@ The app enforces this, not the AI. Removed files go to the Trash. **Undo** leave
 
 Once downloaded, Pippa’s built-in AI works offline. You don’t need an account, and the app doesn’t track you.
 
-Pippa goes online to download her AI and updates, to search the web and open websites with your approval, and to send emails when you click **Send**. You can also connect ChatGPT, Claude or another provider. That provider then receives what you type. You review text from your Mac before sharing it. If you turn on **Mac access**, the provider’s AI can read files and apps directly without that review. More in [Privacy and permissions](docs/privacy-and-permissions.md).
+Pippa goes online to download her AI and updates, to search the web and open websites, and to send emails when you click **Send**. The **Vault** keeps details she fills in on websites; letters, mails and files you give her are read by the AI as they are. You can also connect ChatGPT, Claude or another provider. That provider then receives what you type. By default you review text from your Mac before sharing it. If you turn on **Mac access**, the provider’s AI can read files and apps directly without that review. More in [Privacy and permissions](docs/privacy-and-permissions.md).
 
 ## Will Pippa run on my Mac?
 
@@ -57,7 +67,7 @@ Pippa needs Apple silicon (M1 or later) and macOS 26.2 or later. Which AI runs o
 
 | Memory | AI | Download |
 |---|---|---|
-| 32 GB or more | Inkling 2 Mini, with image support | about 13.4 GB |
+| 32 GB or more | Qwen 4 35B, with image support | about 31.3 GB |
 | 16 to 24 GB | Ornith 1.5 9B | about 5.4 GB |
 | Less than 16 GB | An online AI you choose | No AI download |
 
@@ -94,6 +104,6 @@ swift run --package-path app PippaChecks    # checks, no AI download needed
 
 ## Credits and license
 
-Built on [Pi](https://github.com/earendil-works/pi), [oMLX](https://github.com/jundot/omlx), [MLX](https://github.com/ml-explore/mlx), [pi-web-access](https://github.com/nicobailon/pi-web-access), [Node.js](https://nodejs.org), [Sparkle](https://sparkle-project.org) and the open models [Ornith](https://huggingface.co/ornith-ai/Ornith-1.5-9B-MLX-4bit) and [Inkling 2 Mini](https://huggingface.co/mlx-community/Inkling-2-Mini-oQ3e-mtp). Full list: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Built on [Pi](https://github.com/earendil-works/pi), [oMLX](https://github.com/jundot/omlx), [MLX](https://github.com/ml-explore/mlx), [pi-web-access](https://github.com/nicobailon/pi-web-access), [Node.js](https://nodejs.org), [Sparkle](https://sparkle-project.org) and the open models [Ornith](https://huggingface.co/ornith-ai/Ornith-1.5-9B-MLX-4bit) and [Qwen 4 35B](https://huggingface.co/Jundot/Qwen4-35B-A3B-oQ3h-mtp). Full list: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 [MIT licensed](LICENSE), © 2026 Tobias Schnorpfeil. Pippa is an independent project and not affiliated with Apple, Microsoft, OpenAI, Anthropic, Ornith AI or Earendil Works. Mac and macOS are trademarks of Apple Inc.

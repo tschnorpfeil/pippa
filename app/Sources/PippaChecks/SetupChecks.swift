@@ -174,7 +174,8 @@ func runSetupChecks() async {
         let launcher = try String(contentsOf: r.launcher, encoding: .utf8)
         let version = shell(r.entrypoint.path, ["--version"], environment: ["HOME": home.path, "PATH": "/usr/bin:/bin"])
         // Against this machine's real launcher, if present (read only): same content.
-        let realLauncher = try? String(contentsOf: ExistingModels.realHome.appendingPathComponent(".pi/agent/bin/pi"), encoding: .utf8)
+        let person = getpwuid(getuid()).flatMap { $0.pointee.pw_dir }.map { String(cString: $0) } ?? ""
+        let realLauncher = try? String(contentsOfFile: person + "/.pi/agent/bin/pi", encoding: .utf8)
         let ok = results.map(\.step) == PiInstallStep.allCases && results.allSatisfy(\.isDone)
             && marker?["kind"] as? String == "pi-managed-install" && marker?["layout"] as? String == "releases-v1"
             && entry?["path"] as? String == r.entrypoint.path
@@ -205,6 +206,8 @@ func runSetupChecks() async {
         let detected = installer.detect()
         let pi = installer.installPi()
         let spec = installer.launchSpec(modelID: "dummy-1b")
+        // Her shell takes its `node` from here (runtime/pippa-tools/shell.ts).
+        guard spec?.environment["PATH"]?.hasPrefix(r.payload.node.deletingLastPathComponent().path + ":") == true else { return false }
         return detected.outcome == .detected(.managed(currentVersion: "1.0.3"))
             && pi.outcome == .piInstalled(layout: .addedRelease, release: r.release(.addedRelease), reused: false)
             && (try? String(contentsOf: r.managedRoot.appendingPathComponent("current-version"), encoding: .utf8)) == "1.0.3\n"
@@ -364,6 +367,9 @@ func runSetupChecks() async {
                 let reserve = PiModelTuning.reserveTokens(contextWindow: ctx, maxTokens: maxTokens)
                 return min(maxTokens, reserve - safety) >= 3072 && reserve + PiModelTuning.keepRecentTokens(contextWindow: ctx) < ctx
             }
+        // A whole page fits into one answer, on a Mac with 16 GB as well; the larger model keeps its own limit.
+        func longest(_ key: String, _ window: Int) -> Int? { ModelCatalog.bundled().model(key).map { PiProviderModel(model: $0, contextWindow: window).maxTokens } }
+        let answers = longest(ornith, 16384) == 6144 && longest(ornith, 32768) == 8192 && longest(qwen, 32768) == 16384
         // Provider entry: Ornith thinks via enable_thinking; Inkling via reasoning_effort + vision input.
         let entry = PiInstaller.providerEntry(models: models, port: 1, keyFile: PiInstaller.keyFile(support: r.support))
         let listed = entry["models"] as? [[String: Any]] ?? []
@@ -380,7 +386,7 @@ func runSetupChecks() async {
             && levels?["pippa-local/\(ornith)"] == "medium" && levels?["pippa-local/\(inkling)"] == "medium"
             && levels?["pippa-local/other-model"] == "high"
             && kept?["pippa-local/\(ornith)"] == "off"
-            && qwenLevels?["pippa-local/\(qwen)"] == "low"
+            && qwenLevels?["pippa-local/\(qwen)"] == "high"
             && PiReasoningStyle.of(modelKey: ornith) == .enableThinking
             && PiReasoningStyle.of(modelKey: inkling) == .reasoningEffort
             && PiReasoningStyle.of(modelKey: "other-model") == nil
@@ -388,6 +394,7 @@ func runSetupChecks() async {
             && map?["off"] as? String == "off" && map?["medium"] as? String == "medium" && map?["high"] is NSNull && map?["low"] is NSNull
             && compat?["thinkingFormat"] as? String == "qwen-chat-template"
             && inkEntry?["reasoning"] as? Bool == true
+            && answers
             && inkEntry?["maxTokens"] as? Int == 16384
             && inkEntry?["input"] as? [String] == ["text", "image"]
             && inkMap?["off"] as? String == "none" && inkMap?["medium"] as? String == "medium" && inkMap?["high"] as? String == "high"
@@ -831,6 +838,76 @@ func runSetupFlowChecks() async {
         return ok
     }
 
+    await checkAsync("Setup: after an update that brings a stronger AI, Pippa keeps answering with the earlier one: while asked, without room, during and after a failed download") {
+        let home = fakeHome("flow-earlier"); defer { discard(home) }
+        let payload = try fakePayload(in: home.appendingPathComponent("src"))
+        let r = roots(home, payload)
+        let runtime = installedRuntime(r), catalog = ModelCatalog.bundled()
+        // What Pippa 1.3.0 left on a Mac with 32 GB: her AI installed and listed, with the entry that version wrote.
+        let inkling = "inkling-2-mini-oQ3e"
+        _ = try installFakeBundledModel(support: r.support, key: inkling)
+        let before = PiSetupFlow(roots: r, model: catalog.model(inkling)!, contextWindow: 32768, searchRoots: [], runtime: runtime)
+        guard before.prepare() == .ready(adoptedFrom: nil), before.earlierModel == nil else { return false }
+        var old = catalog.model(inkling)!
+        old.maxTokens = 1024
+        var kept = before.options
+        kept.providerModels = [PiProviderModel(model: old, contextWindow: 32768)]
+        guard before.installer.perform(.provider, kept).isDone else { return false }
+        func answerLimit() -> Int? {
+            let root = (try? JSONSerialization.jsonObject(with: Data(contentsOf: r.modelsJSON))) as? [String: Any]
+            let provider = (root?["providers"] as? [String: Any])?[PiInstaller.providerKey] as? [String: Any]
+            return (provider?["models"] as? [[String: Any]])?.first?["maxTokens"] as? Int
+        }
+        let limitBefore = answerLimit()
+
+        let (dummy, data) = dummyModel()
+        // Moved to a smaller Mac with everything on it: the earlier AI needs more memory than there is, so it does not count.
+        let smaller = PiSetupFlow(roots: r, model: catalog.model("ornith-1.5-9b-mlx-4bit")!, contextWindow: 16384, searchRoots: [], runtime: runtime)
+        let tooBig = smaller.installedEarlierModel == nil
+        let model = { var model = dummy; model.minMemoryGiB = 31; return model }()
+        func flow(_ free: Int64 = .max, fails: Bool = false) -> PiSetupFlow {
+            PiSetupFlow(roots: r, model: model, contextWindow: 32768, searchRoots: [], runtime: runtime,
+                        download: stubDownload(data, fail: fails ? URLError(.networkConnectionLost) : nil), freeSpace: { _ in free })
+        }
+        @Sendable func usesInkling() -> Bool {
+            PiInstaller.providerModelIDs(modelsJSON: r.modelsJSON) == [inkling]
+                && (try? PiLocalServer.plan(roots: r, modelID: inkling, runtime: runtime)) != nil
+        }
+        var status = PiSetupStatus()
+        // Asked: she is ready, and the question is only an offer.
+        let next = flow(), question = next.prepare()
+        status.finish(question, earlierAnswers: next.earlierModel != nil)
+        let asked = status == PiSetupStatus(state: .ready(adoptedFrom: nil), upgrade: .askDownload(bytes: Int64(data.count))) && usesInkling()
+            && limitBefore == 1024 && answerLimit() == PiProviderModel(model: catalog.model(inkling)!, contextWindow: 32768).maxTokens
+        status.show(.downloading(progress: 0.4, remaining: 60))
+        let during = status.isReady && status.shown == .downloading(progress: 0.4, remaining: 60)
+        // No room for it, and a download that breaks off.
+        let crowded = flow(0), full = crowded.prepare()
+        status.finish(full, earlierAnswers: crowded.earlierModel != nil)
+        var refused = false
+        if case .failed(let problem)? = status.upgrade, case .notEnoughSpace? = problem.failure { refused = status.isReady && usesInkling() }
+        let broken = flow(fails: true)
+        _ = broken.prepare()
+        status.finish(await broken.download { _, _ in }, earlierAnswers: broken.earlierModel != nil)
+        var brokeOff = false
+        if case .failed? = status.upgrade { brokeOff = status.isReady && usesInkling() }
+        // There: the stronger one answers, nothing is offered any more.
+        // The earlier one is still in its place while an answer may be running.
+        let whileAnswering = Recorder<Bool>()
+        status.finish(await next.download(beforeSwitch: { whileAnswering.add(usesInkling()) }) { _, _ in }, earlierAnswers: next.earlierModel != nil)
+        let done = whileAnswering.all == [true] && status == PiSetupStatus(state: .ready(adoptedFrom: nil)) && next.earlierModel == nil
+            && PiInstaller.providerModelIDs(modelsJSON: r.modelsJSON) == [model.key]
+        // A first setup has nothing to fall back on: asking still means not ready.
+        let fresh = fakeHome("flow-earlier-none"); defer { discard(fresh) }
+        let rFresh = roots(fresh, payload)
+        let first = PiSetupFlow(roots: rFresh, model: model, contextWindow: 4096, searchRoots: [], runtime: installedRuntime(rFresh), freeSpace: { _ in .max })
+        var firstStatus = PiSetupStatus()
+        firstStatus.finish(first.prepare(), earlierAnswers: first.earlierModel != nil)
+        let ok = tooBig && asked && during && refused && brokeOff && done && !firstStatus.isReady && firstStatus.upgrade == nil
+        if !ok { print("   ", tooBig, asked, limitBefore ?? 0, answerLimit() ?? 0, during, refused, brokeOff, done, status, firstStatus) }
+        return ok
+    }
+
     await checkAsync("Setup: the download question includes the runtime; it installs from its archive (hash checked), older versions go") {
         let home = fakeHome("flow-runtime"); defer { discard(home) }
         let payload = try fakePayload(in: home.appendingPathComponent("src"))
@@ -892,6 +969,16 @@ func runSetupFlowChecks() async {
             && offlineKind && offline.canRetry && !offline.message.contains("NSURL") && done == .ready(adoptedFrom: nil)
         if !ok { print("   ", problem, question, offline, done) }
         return ok
+    }
+
+    check("Setup: the download never takes longer with fast internet than the question says, for both models") {
+        // The big model has 31 GB: 41 minutes at 100 Mbit/s.
+        let models = ModelCatalog.bundled().models.compactMap { $0.pinned?.files.reduce(0) { $0 + $1.size } }.map { ModelDownloadSize.durationText($0) }
+        let minutes = { (minutes: Double) in ModelDownloadSize.durationText(Int64(minutes * 60 * 100e6 / 8)) }
+        return minutes(7.2) == L("about %lld minutes with fast internet", table: "Core", 10) && minutes(10) == minutes(7.2)
+            && minutes(41.7) == L("about %lld minutes with fast internet", table: "Core", 45) && minutes(46) == L("about an hour with fast internet", table: "Core")
+            && minutes(61) == L("about %lld hours with fast internet", table: "Core", 2) && minutes(3) == L("a few minutes with fast internet", table: "Core")
+            && models.contains(minutes(10)) && models.contains(minutes(45))
     }
 
     check("Setup: \"Picked to fit your Mac\" names chip and memory in plain words") {

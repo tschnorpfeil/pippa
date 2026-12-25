@@ -26,23 +26,35 @@
  *   same (prompt cache). The line is saved with the message, so earlier turns never change.
  * - Safety net, without asking: before `edit` or `write` changes an existing file, a copy goes to Pippa's backup
  *   folder (APFS clone, free on the same disk) and the tool result says where; copies older than `BACKUP_DAYS` go.
- * - Undo: every change the app can take back (an old version kept, a new file, a move, the Trash) becomes a session
+ * - Undo: every change the app can take back (an old version kept, a new file, a new folder, a move, the Trash) becomes a session
  *   entry `pippa-change` with the tool that made it; the app adds them to the answer's run journal, so Undo for the
  *   whole answer takes them back.
  */
-import { constants } from "node:fs";
-import { copyFile, mkdir, readdir, rm, stat, utimes } from "node:fs/promises";
+import { constants, statSync } from "node:fs";
+import { execFile } from "node:child_process";
+import { copyFile, link, mkdir, readdir, rm, stat, utimes } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { promisify } from "node:util";
 import { basename, join, dirname } from "node:path";
 import { homedir } from "node:os";
+import { resolvePath } from "./files.ts";
 
 type ExtensionAPI = any;
 
 const NATIVE_CHANGES = new Set(["mcp__pippa__calendar_add", "mcp__pippa__reminder_add", "mcp__pippa__mail_draft", "mcp__pippa__mail_move",
-	"mcp__pippa__calendar_update", "mcp__pippa__reminder_update", "mcp__pippa__prepare_files",
+	"mcp__pippa__calendar_update", "mcp__pippa__reminder_update", "mcp__pippa__prepare_files", "mcp__pippa__save_document",
 	// Sends one saved draft after the person's click (PippaMCPMailSend.swift): a change like the others for the loop brake.
 	"mcp__pippa__mail_send"]);
 /** Tools that change something: successful or uncertain changes are not repeated in one answer. */
 const CHANGES = new Set(["write", "edit", "move_files", ...NATIVE_CHANGES]);
+/**
+ * Steps in an ordinary Mac app. Repeating one can be right (a "+" pressed three times, a list scrolled on), so a step that
+ * worked is no duplicate; one with an unclear outcome is never repeated. They have a budget of their own: filling in a
+ * table of twelve cells takes 13 to 25 of them, and a question about files still has its own calls left.
+ */
+export const APP_USE = "mcp__pippa__app_use";
+export const APP_CALLS = 60;
+const APP_REPEATS = 12;
 
 /** Tool calls per answer before Pi is told to answer with what it has (docs/archive/measurements/model-compare). */
 export const MAX_CALLS = 20;
@@ -107,12 +119,20 @@ export function overBudget(calls: number, limit = MAX_CALLS): string | undefined
 	return `Stopped: you already used ${limit} tool calls for this answer. Do not call any more tools. Answer the user now with what you found, and say in one short sentence what you could not check.`;
 }
 
+/** Over the budget for steps in other apps: the person sees why in the chat, with Continue (ChatModel+AppUse.swift). */
+export function overAppBudget(calls: number): string | undefined {
+	if (calls <= APP_CALLS) return undefined;
+	return `Stopped: you already used ${APP_CALLS} app_use calls for this answer. Do not call app_use again. Tell the person in one or two short sentences what is done and what is left; they can press Continue.`;
+}
+
 export interface LoopCount { runs: number; failures: number; successes: number; uncertain: number }
 
 // These statuses are emitted before any effect by PippaMCPWrite.swift / PippaMCPEgress.swift. Unknown/new statuses fail closed.
 const NATIVE_NO_EFFECT = new Set(["invalid_arguments", "cancelled", "needs_access", "denied", "unavailable", "failed",
 	"not_dispatched", "not_checked", "busy", "nothing_selected", "no_message_id", "not_found", "ambiguous", "search_incomplete", "not_created",
 	"stale_ref", "needs_calendar", "reply_needs_mail", "stays_on_mac",
+	// app_use (PippaMCPAppUse.swift): the person uses the app themselves.
+	"paused",
 	// mail_move (PippaMCPMailMove.swift): refused before anything moved, or read back and nothing moved.
 	"plan_required", "stale_plan", "cross_account", "not_inbox", "unknown_folder", "ambiguous_folder", "target_not_allowed", "same_folder",
 	"folders_incomplete", "not_moved", "move_running",
@@ -132,8 +152,8 @@ export function resultText(content: any[] | undefined): ResultText {
 }
 
 /** Only Pippa's top-level native write result establishes an effect. A lost/malformed reply proves neither outcome. */
-function nativeChangeOutcome(tool: string, parsed: ResultText, isError: boolean): "success" | "failure" | "uncertain" | undefined {
-	if (!NATIVE_CHANGES.has(tool)) return undefined;
+function nativeChangeOutcome(tool: string, parsed: ResultText, isError: boolean, step = false): "success" | "failure" | "uncertain" | undefined {
+	if (!NATIVE_CHANGES.has(tool) && !step) return undefined;
 	// No structured confirmation: a transport error may arrive after the native app changed.
 	if (!parsed.ok) return "uncertain";
 	const result = parsed.json;
@@ -144,12 +164,22 @@ function nativeChangeOutcome(tool: string, parsed: ResultText, isError: boolean)
 	return "uncertain";
 }
 
+/** `move_files` names a list by its file: written anew it is another call, so it counts with its size and time. */
+export function countedInput(tool: string, input: any, cwd = process.cwd()): unknown {
+	if (tool !== "move_files" || typeof input?.list !== "string") return input;
+	try {
+		const { size, mtimeMs } = statSync(resolvePath(input.list, cwd));
+		return { ...input, list: [input.list, size, mtimeMs] };
+	} catch { return input; }
+}
+
 /**
  * Loop brake for one answer: `undefined` lets the call run (and counts it), otherwise the reason Pi gets instead.
  * Identical means same tool and same arguments.
  */
 export function loopBrake(counts: Map<string, LoopCount>, keys: Map<string, string>,
 	toolCallId: string, tool: string, input: unknown, changes = false): string | undefined {
+	const app = tool === APP_USE;
 	let key: string;
 	// JSON object order has no meaning: a model can reorder fields (including nested ones) on its next attempt.
 	try {
@@ -158,7 +188,7 @@ export function loopBrake(counts: Map<string, LoopCount>, keys: Map<string, stri
 				? Object.fromEntries(Object.keys(value).sort().map((name) => [name, value[name]])) : value)}`;
 	} catch { return undefined; }
 	const count = counts.get(key) ?? { runs: 0, failures: 0, successes: 0, uncertain: 0 };
-	if (changes && count.uncertain >= 1) {
+	if ((changes || app) && count.uncertain >= 1) {
 		return `Stopped: this exact '${tool}' call has an unclear outcome; the native app may already have changed. Repeating it could make a duplicate. Check the native app before trying again; do not repeat this action in this answer or claim it succeeded.`;
 	}
 	if (changes && count.successes >= 1) {
@@ -170,7 +200,7 @@ export function loopBrake(counts: Map<string, LoopCount>, keys: Map<string, stri
 	if (count.failures >= 2) {
 		return `Stopped: this exact '${tool}' call already failed ${count.failures} times in this answer. Do not repeat it. Change the arguments (read the error), take another way, or tell the user in one short sentence what did not work.`;
 	}
-	if (count.runs >= 4) {
+	if (count.runs >= (app ? APP_REPEATS : 4)) {
 		return `Stopped: you already ran this exact '${tool}' call ${count.runs} times in this answer; the result will not change. Use what you already have and answer the user now.`;
 	}
 	count.runs++;
@@ -239,18 +269,28 @@ export async function backUp(file: string, directory: string, now = new Date(), 
 	const pad = (n: number) => String(n).padStart(2, "0");
 	const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}.${pad(now.getMinutes())}.${pad(now.getSeconds())}`;
 	await mkdir(directory, { recursive: true });
-	for (let n = 1; n < 100; n++) {
-		const copy = join(directory, `${stamp}${n > 1 ? ` (${n})` : ""} ${basename(file)}`);
-		try {
-			validate?.();
-			await copyFile(file, copy, constants.COPYFILE_FICLONE | constants.COPYFILE_EXCL);
-			// On macOS the copy keeps the file's own dates; the age that counts for pruning is the copy's.
-			await utimes(copy, now, now);
-			return copy;
+	validate?.();
+	// Cloned first under a name of its own, then linked to the dated one, which never replaces an older copy. On macOS
+	// `cp -p` keeps Finder tags and other extended attributes (Node's copyFile drops them); `-c` clones on APFS.
+	const temporary = join(directory, `.part-${randomUUID()}`);
+	try {
+		if (process.platform === "darwin") await promisify(execFile)("/bin/cp", ["-c", "-p", file, temporary], { timeout: 120_000 });
+		else await copyFile(file, temporary, constants.COPYFILE_FICLONE | constants.COPYFILE_EXCL);
+		// The copy keeps the file's own dates; the age that counts for pruning is the copy's.
+		await utimes(temporary, now, now);
+		for (let n = 1; n < 100; n++) {
+			const copy = join(directory, `${stamp}${n > 1 ? ` (${n})` : ""} ${basename(file)}`);
+			try {
+				validate?.();
+				await link(temporary, copy);
+				return copy;
+			}
+			catch (error: any) { if (error?.code !== "EEXIST") throw error; }
 		}
-		catch (error: any) { if (error?.code !== "EEXIST") throw error; }
+		throw new Error(`Could not create backup for ${file}: all backup slots for ${stamp} are taken.`);
+	} finally {
+		await rm(temporary, { force: true });
 	}
-	throw new Error(`Could not create backup for ${file}: all backup slots for ${stamp} are taken.`);
 }
 
 /** Removes copies older than `days` (by the time they were made, set in `backUp`). */
@@ -264,12 +304,14 @@ export async function pruneBackups(directory: string, days = BACKUP_DAYS, now = 
 }
 
 /** One change Pippa can take back (app: Executor.recordFileChanges). `restore`: copy `copy` back over `file`;
- * `create`: the file is new, undo moves it to the Trash; `move`/`trash`: put `to` back at `from`. `external`: a shell
+ * `create`: the file is new, undo moves it to the Trash; `folder`: the folder is new, undo removes it once it is empty;
+ * `move`/`trash`: put `to` back at `from`. `external`: a shell
  * command the person allowed online; it gets a row, but nothing to take back (`unclear` when it failed or was stopped). */
 export type Change =
-	| { kind: "restore"; file: string; copy: string }
+	| { kind: "restore"; file: string; copy: string; sha256?: string }
 	| { kind: "external"; label: string; unclear?: true }
-	| { kind: "create"; file: string }
+	| { kind: "create"; file: string; sha256?: string }
+	| { kind: "folder"; file: string }
 	| { kind: "move" | "trash"; from: string; to: string };
 
 /** What a finished tool call changed, from its own result (never from the model's text). */
@@ -289,17 +331,20 @@ export function changesOf(tool: string, details: any, isError: boolean): Change[
 		return [...kept, ...online];
 	}
 	if ((tool === "edit" || tool === "write") && before?.copy) {
-		return [{ kind: "restore", file: before.file, copy: before.copy }];
+		return [{ kind: "restore", file: before.file, copy: before.copy, ...(before.after ? { sha256: before.after } : {}) }];
 	}
 	if (isError) return [];
 	if ((tool === "edit" || tool === "write") && before) {
-		return before.created ? [{ kind: "create", file: before.file }] : [];
+		return before.created ? [{ kind: "create", file: before.file, ...(before.after ? { sha256: before.after } : {}) }] : [];
 	}
 	if (tool === "move_files") {
 		const moved: any[] = Array.isArray(details?.moved) ? details.moved : details?.from && details?.to ? [details] : [];
+		// New folders first: undo goes backwards and comes to them when what moved there is back.
+		const created: any[] = Array.isArray(details?.created) ? details.created : [];
 		// The Trash: undo needs the place inside it; without one there is nothing to take back.
-		return moved.filter((m) => typeof m?.from === "string" && typeof m?.to === "string")
-			.map((m) => ({ kind: m.trash === true ? "trash" : "move", from: m.from, to: m.to }));
+		return [...created.filter((file) => typeof file === "string").map((file): Change => ({ kind: "folder", file })),
+			...moved.filter((m) => typeof m?.from === "string" && typeof m?.to === "string")
+				.map((m): Change => ({ kind: m.trash === true ? "trash" : "move", from: m.from, to: m.to }))];
 	}
 	return [];
 }
@@ -316,12 +361,15 @@ export default function (pi: ExtensionAPI) {
 	const stoppedScripts = new Set<string>();
 	let calls = 0;
 	let scriptCalls = 0;
+	let appCalls = 0;
+	/** Calls of app_use that act: a look changes nothing, whatever becomes of its reply. */
+	const steps = new Set<string>();
 	const searchCalls = new Set<string>();
 	const found = new Set<string>();
 	const commands = new Map<string, string>();
 	let searched = false;
 	let truncated = false;
-	const reset = () => { counts.clear(); keys.clear(); unhandled.clear(); commands.clear(); stops = 0; stoppedScripts.clear(); calls = 0; scriptCalls = 0; searchCalls.clear(); found.clear(); searched = false; truncated = false; };
+	const reset = () => { counts.clear(); keys.clear(); unhandled.clear(); commands.clear(); stops = 0; stoppedScripts.clear(); calls = 0; scriptCalls = 0; appCalls = 0; steps.clear(); searchCalls.clear(); found.clear(); searched = false; truncated = false; };
 	const recordStop = (tool: string, ctx: any) => {
 		if (++stops === 3) {
 			pi.appendEntry("pippa-loop-stop", { v: 1, tool, searched, files: [...found].slice(0, 200), truncated: truncated || found.size > 200 });
@@ -334,8 +382,13 @@ export default function (pi: ExtensionAPI) {
 			const over = overScriptBudget(++scriptCalls);
 			if (over) return over;
 		}
-		const reason = (event.parentToolCallId ? undefined : overBudget(++calls, callBudget()))
-			?? loopBrake(counts, keys, event.toolCallId, event.toolName, event.input, CHANGES.has(event.toolName));
+		const app = event.toolName === APP_USE;
+		if (app && event.input?.action === "act") steps.add(event.toolCallId);
+		const overApp = app ? overAppBudget(++appCalls) : undefined;
+		// Once per answer: the chat says why she stopped and offers Continue.
+		if (app && appCalls === APP_CALLS + 1) pi.appendEntry("pippa-loop-stop", { v: 1, tool: event.toolName, steps: APP_CALLS });
+		const reason = overApp ?? (app || event.parentToolCallId ? undefined : overBudget(++calls, callBudget()))
+			?? loopBrake(counts, keys, event.toolCallId, event.toolName, countedInput(event.toolName, event.input, ctx?.cwd), CHANGES.has(event.toolName));
 		// One script counts once toward ending the answer: it may batch many items and stop several of them at once.
 		if (reason && !(event.parentToolCallId && stoppedScripts.has(event.parentToolCallId))) {
 			if (event.parentToolCallId) stoppedScripts.add(event.parentToolCallId);
@@ -363,8 +416,9 @@ export default function (pi: ExtensionAPI) {
 		dateSent = line;
 		return { action: "transform", text: transformed };
 	});
-	pi.on("agent_start", async () => reset());
-	pi.on("agent_end", async () => reset());
+	// Once per message of the person. Pi also ends and starts its loop inside one answer, after a rate limit or a
+	// compaction (`agent_end`, `agent_start`); every limit here holds on through that.
+	pi.on("before_agent_start", async (event: any) => { if (event?.messageType !== "custom") reset(); });
 	// Pi replaces the finalized message in place before it runs the calls, so the renamed call runs and is saved.
 	pi.on("message_end", (event: any) => {
 		const message = withRepairedToolNames(event?.message, pi.getActiveTools?.() ?? []);
@@ -380,14 +434,15 @@ export default function (pi: ExtensionAPI) {
 		if (missed) attempt(missed, ctx);
 		// tool_result already recorded executed calls; only rejected calls still have a key. Never count twice.
 		// A call that never reached tool_call was rejected by Pi's validation; no native request was attempted.
-		outcome(event.toolCallId, event.isError === true, missed ? undefined : nativeChangeOutcome(event.toolName, resultText(event.result?.content), event.isError === true));
+		outcome(event.toolCallId, event.isError === true, missed ? undefined
+			: nativeChangeOutcome(event.toolName, resultText(event.result?.content), event.isError === true, steps.delete(event.toolCallId)));
 	});
 
 	pi.on("tool_call", async (event: any, ctx: any) => {
 		const tool: string = event.toolName;
 		unhandled.delete(event.toolCallId);
 		const loop = attempt(event, ctx);
-		if (loop) return { block: true, reason: NATIVE_CHANGES.has(tool)
+		if (loop) return { block: true, reason: NATIVE_CHANGES.has(tool) || tool === APP_USE
 			? JSON.stringify({ done: false, status: "not_dispatched", dispatched: false, tell: loop }) : loop };
 		if (tool === "bash") commands.set(event.toolCallId, String(event.input?.command ?? ""));
 
@@ -420,9 +475,11 @@ export default function (pi: ExtensionAPI) {
 			const result = parsed.ok ? parsed.json : undefined;
 			truncated ||= result?.truncated === true || Number(result?.left_out) > 0;
 		}
-		outcome(event.toolCallId, event.isError === true, nativeChangeOutcome(event.toolName, parsed, event.isError === true));
+		outcome(event.toolCallId, event.isError === true, nativeChangeOutcome(event.toolName, parsed, event.isError === true, steps.has(event.toolCallId)));
 		const changes = changesOf(event.toolName, event.details, event.isError === true);
 		if (changes.length) pi.appendEntry("pippa-change", { v: 1, tool: event.toolName, changes });
+		// Now Undo knows them (files.ts `movesNote`).
+		if (event.toolName === "move_files" && typeof event.details?.note === "string") await rm(event.details.note, { force: true });
 		if (backup?.copy) {
 			const note = `The previous version of ${basename(backup.file)} is kept locally.`;
 			return { content: [...(event.content ?? []), { type: "text", text: note }] };

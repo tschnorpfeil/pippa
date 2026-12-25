@@ -5,6 +5,9 @@ import Foundation
 import PippaCore
 import SQLite3
 
+// Never the person's own Pippa folder.
+CheckHome.enter()
+
 // Line-buffer stdout, even into a pipe (CI), so output doesn't sit in the buffer.
 setvbuf(stdout, nil, _IOLBF, 0)
 
@@ -24,9 +27,11 @@ func checkAsync(_ name: String, _ body: () async throws -> Bool) async {
 }
 
 nonisolated(unsafe) let fm = FileManager.default
-let root = fm.temporaryDirectory.appendingPathComponent("pippa-checks-\(UUID().uuidString)", isDirectory: true)
+nonisolated(unsafe) let root = fm.temporaryDirectory.appendingPathComponent("pippa-checks-\(UUID().uuidString)", isDirectory: true)
 try fm.createDirectory(at: root, withIntermediateDirectories: true)
-defer { try? fm.removeItem(at: root) }
+// `exit` below runs no `defer`: every run used to leave its 70 MB behind.
+nonisolated func removeRoot() { try? FileManager.default.removeItem(at: root) } // `exit` comes from any thread
+atexit(removeRoot)
 setenv("PIPPA_LOG_DIR", root.appendingPathComponent("log").path, 1)
 // Identical copies go "to the Trash" in a folder of the run, never into the real Trash.
 setenv("PIPPA_CHECK_TRASH", root.appendingPathComponent("Papierkorb").path, 1)
@@ -54,6 +59,10 @@ await focused("PIPPA_RELIABILITY_CHECKS", "Reliability") {
     await runPermissionRepairChecks()
     await runDeadlineChecks()
 }
+await focused("PIPPA_SEARCH_CHECKS", "Search") { await runSearchChecks() }
+await focused("PIPPA_CONTEXT_CHECKS", "Context") { runContextChecks(); await runPickedIDChecks() }
+if let bundle = ProcessInfo.processInfo.environment["PIPPA_APP_USE_REAL"] { exit(await runAppUseRealChecks(bundle)) }
+await focused("PIPPA_APP_USE_CHECKS", "App use") { await runAppUseChecks(); await runAppUseGuardChecks() }
 await focused("PIPPA_DURABLE_JOB_CHECKS", "Durable job") { await runDurableJobChecks() }
 await focused("PIPPA_FILE_PREPARATION_CHECKS", "File preparation") { await runFilePreparationChecks() }
 await focused("PIPPA_MCP_FILE_PREPARATION_CHECKS", "MCP file preparation") { await runMCPFilePreparationChecks() }
@@ -61,9 +70,20 @@ await focused("PIPPA_DOCUMENT_PASSWORD_CHECKS", "Document password") { await run
 await focused("PIPPA_DOWNLOAD_CHECKS", "Download") { await runDownloadChecks() }
 // The real AI runtime archive from GitHub releases (about 350 MB), with its speed: only on request, it needs the network.
 await focused("PIPPA_LIVE_DOWNLOAD_CHECKS", "Live download") { await runLiveDownloadChecks() }
-await focused("PIPPA_MARKDOWN_CHECKS", "Markdown") { runMarkdownChecks() }
+await focused("PIPPA_MARKDOWN_CHECKS", "Markdown") { runMarkdownChecks(); runAnswerStreamChecks(); runAnswerRevealChecks(); runSessionRewindChecks() }
+await focused("PIPPA_NEXT_STEP_CHECKS", "Next step") { await runNextStepChecks() }
+// Tables, checklists, drafts and versions in an answer, and the documents made from it.
+await focused("PIPPA_LIVE_ARTIFACT_CHECKS", "Live artifact") { runLiveArtifactChecks(); runTableSumChecks() }
+await focused("PIPPA_SHUT_PAGE_CHECKS", "Shut page") { await runShutPageChecks() }
+// The look at a page the AI has written: what it finds, and that nothing leaves the page.
+await focused("PIPPA_PAGE_CHECK_CHECKS", "Page check") { await runPageCheckChecks() }
 // Pippa Island's geometry, spring and choreography; no windows.
-await focused("PIPPA_ISLAND_CHECKS", "Island") { runIslandChecks() }
+await focused("PIPPA_ISLAND_CHECKS", "Island") {
+    runIslandChecks()
+    runSelectionChecks()
+    runIslandActivityChecks()
+    await runIslandEventChecks()
+}
 // Mail identity, readback and insertion decisions; no native app actions.
 await focused("PIPPA_LETTER_CHECKS", "Letter") { await runLetterChecks() }
 // Installer only (PiSetup, fake HOME under .build/fake-home-*).
@@ -78,14 +98,21 @@ await focused("PIPPA_MCP_CHECKS", "MCP") {
     runMailScriptVariableChecks()
     await runMCPChecks()
     await runMCPBrowserChecks()
+    await runAppUseChecks()
+    await runAppUseGuardChecks()
     await runNativeReminderChecks()
     await runRunJournalChecks()
 }
 
 // The memory probe's window, access states and privacy; synthetic stand-ins only.
+await focused("PIPPA_BROWSER_CHECKS", "Browser") { await runMCPBrowserChecks(); await runMCPBrowserStepChecks(); await runComputeAndBudgetChecks() }
+await focused("PIPPA_FILES_CHECKS", "Files") { await runFilesChecks(); await runRunJournalChecks(); await runComputeAndBudgetChecks() }
 await focused("PIPPA_MEMORY_PROBE_CHECKS", "Memory probe") { await runMemoryProbeChecks() }
+// The Vault with made-up numbers: the filter, every road out of a page, and filling in.
+await focused("PIPPA_VAULT_CHECKS", "Vault") { await runVaultChecks() }
 await focused("PIPPA_UPDATE_CHECKS", "Update action") { runUpdateActionChecks() }
 await focused("PIPPA_PROACTIVITY_CHECKS", "Proactivity") { await runProactivityChecks(); await runRoutineChecks() }
+await focused("PIPPA_TODAY_CHECKS", "Today") { await runTodayChecks() }
 await focused("PIPPA_VOICE_CHECKS", "Voice") { await runVoiceDictationChecks() }
 
 func dir(_ name: String) -> URL {
@@ -193,7 +220,7 @@ check("Catalog: Ornith 1.5 9B (16–24 GB), Inkling 2 Mini and Qwen 4 35B (32 GB
             && Set(paths).count == paths.count && paths.contains("config.json")
             && paths.contains(where: { $0.hasSuffix(".safetensors") })
             && model.approxBytes == pinned.files.reduce(0) { $0 + $1.size }
-            && model.thinking == (model.key == qwenKey ? "low" : "medium")
+            && model.thinking == (model.key == qwenKey ? "high" : "medium")
     }
 }
 check("Model: 8 GB → no local AI (online AI instead); Intel → not supported") {
@@ -449,8 +476,19 @@ runMailSingularChecks()
 runAmountHintChecks()
 runErrorMessageChecks()
 runMarkdownChecks()
+runAnswerStreamChecks()
+runAnswerRevealChecks()
+runSessionRewindChecks()
+await runNextStepChecks()
+runLiveArtifactChecks()
+runTableSumChecks()
+await runShutPageChecks()
+await runPageCheckChecks()
 runLocalizationChecks()
 runSkillChecks()
+await runSearchChecks()
+runContextChecks()
+await runPickedIDChecks()
 await runInferenceChecks()
 await runToolChecks()
 await runOCRChecks()
@@ -472,6 +510,9 @@ await runCalendarChecks()
 runCalendarStoreChecks()
 await runResultCardChecks()
 runIslandChecks()
+runSelectionChecks()
+runIslandActivityChecks()
+await runIslandEventChecks()
 await runSetupChecks()
 await runMCPActionClassChecks()
 await runMCPMailSendChecks()
@@ -480,8 +521,13 @@ await runMailSortProbeChecks()
 runMailScriptVariableChecks()
 await runMCPChecks()
 await runComputeAndBudgetChecks()
+await runFilesChecks()
 await runMCPAppleAppsChecks()
 await runMCPBrowserChecks()
+await runMCPBrowserStepChecks()
+await runAppUseChecks()
+await runAppUseGuardChecks()
+await runVaultChecks()
 await runNativeReminderChecks()
 await runRunJournalChecks()
 await runMCPUpdateChecks()
@@ -492,7 +538,20 @@ await runLocalReflexChecks()
 runUpdateActionChecks()
 await runProactivityChecks()
 await runRoutineChecks()
+await runTodayChecks()
 await runVoiceDictationChecks()
+
+// A group that only runs by its own switch would never turn the full run red.
+check("Checks: every group with a switch of its own is part of the full run") {
+    let source = try String(contentsOf: URL(fileURLWithPath: #filePath), encoding: .utf8)
+    func calls(_ text: Substring) -> Set<String> { Set(text.matches(of: /\b(run\w+Checks)\(\)/).map { String($0.1) }) }
+    guard let end = source.range(of: "\nfunc dir(") else { return false }
+    // The network, a script of its own (scripts/check-downloads.sh), and one that the installer checks contain.
+    let known: Set = ["runLiveDownloadChecks", "runDownloadChecks", "runTerminalAutostartChecks"]
+    let missing = calls(source[..<end.lowerBound]).subtracting(calls(source[end.lowerBound...])).subtracting(known)
+    if !missing.isEmpty { print("  only by a switch: \(missing.sorted().joined(separator: ", "))") }
+    return missing.isEmpty
+}
 
 print(failures == 0 ? "All checks passed." : "\(failures) check(s) failed.")
 exit(failures == 0 ? 0 : 1)

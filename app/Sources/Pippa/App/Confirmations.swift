@@ -7,6 +7,12 @@ struct ApprovalPresentation: Equatable {
     var title: String
     var summary: String?
     var detail: String?
+    /// The shell command behind the question, whole (`grantAskText` in shell.ts). The views show it on a click.
+    var command: String?
+
+    /// `Command:` on a line of its own, right after the first paragraph, in a question that brings no buttons of its own:
+    /// anything else (a mail's text, a web page) stays in `detail`, in plain sight.
+    static let commandLabels = ["\n\nCommand:\n", "\n\nBefehl:\n"]
 
     /// Pi's `select` has no message, only a title and answers; "question\n\nsentence" may come in the title.
     static func parse(_ request: PiUIRequest) -> Self {
@@ -15,11 +21,17 @@ struct ApprovalPresentation: Equatable {
             message = String(title[cut.upperBound...])
             title = String(title[..<cut.lowerBound])
         }
+        var command: String?
+        if request.method == "confirm", request.options.isEmpty,
+           let label = commandLabels.compactMap({ message.range(of: $0) }).first, !message[..<label.lowerBound].contains("\n\n") {
+            command = String(message[label.upperBound...])
+            message = String(message[..<label.lowerBound])
+        }
         let paragraphs = message.components(separatedBy: "\n\n")
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         let fallback = title.isEmpty ? T("May Pippa do this?", table: "App") : title
         let detail = paragraphs.count > 1 ? paragraphs.dropFirst().joined(separator: "\n\n") : nil
-        return Self(title: fallback, summary: paragraphs.first, detail: detail)
+        return Self(title: fallback, summary: paragraphs.first, detail: detail, command: command)
     }
 
     /// Splits a structured metadata line ("To: anna@example.org", "Betreff: Vertrag") into its label and value.
@@ -80,9 +92,17 @@ enum Confirmations {
     }
 
     /// The buttons of a `confirm`, no then yes: the request's own words when it names them ("Don’t Send", "Send"),
-    /// otherwise Don’t Allow and Allow. The chat's card, the island and the alert all show these.
+    /// otherwise Don’t Allow and Allow. The chat's card, the island and the alert all show these. Plain Allow is for this
+    /// one time; a yes that opens more says how long it lasts (`PiUIRequest.lasting`).
+    /// A third option is a yes that lasts longer (`standingLabel`).
     static func confirmLabels(_ request: PiUIRequest) -> (no: String, yes: String) {
-        request.options.count == 2 ? (request.options[0], request.options[1]) : (T("Don’t Allow", table: "App"), T("Allow", table: "App"))
+        if [2, 3].contains(request.options.count) { return (request.options[0], request.options[1]) }
+        let yes = switch request.lasting {
+        case nil: T("Allow", table: "App")
+        case .answer?: T("Allow for This Answer", table: "App")
+        case .conversation?: T("Allow for This Conversation", table: "App")
+        }
+        return (T("Don’t Allow", table: "App"), yes)
     }
 
     /// No, then yes. No is the default button (Return) and has the focus (Space with keyboard navigation): a confirm
@@ -102,8 +122,8 @@ enum Confirmations {
         let parsed = ApprovalPresentation.parse(request)
         alert.messageText = parsed.title
         alert.informativeText = parsed.summary ?? ""
-        if let text = parsed.detail {
-            if text.count > QuestionCard.scrollsAfter {
+        if let text = parsed.command ?? parsed.detail {
+            if text.count > 700 {
                 // A long text (a whole mail) scrolls, so the buttons stay on screen; nothing is cut.
                 let scroll = NSTextView.scrollableTextView()
                 scroll.frame = NSRect(x: 0, y: 0, width: 340, height: QuestionCard.detailHeight)
@@ -129,7 +149,11 @@ enum Confirmations {
         switch request.method {
         case "confirm":
             let yes = addConfirmButtons(alert, request)
-            return .confirmed(alert.runModal() == yes)
+            let standing = standingLabel(request)
+            if let standing { alert.addButton(withTitle: standing).keyEquivalent = "" }
+            let pressed = alert.runModal()
+            if let standing, pressed == .alertThirdButtonReturn { return .value(standing) }
+            return .confirmed(pressed == yes)
         case "select" where !request.options.isEmpty && request.options.count <= 3:
             for option in request.options { alert.addButton(withTitle: option) }
             let index = alert.runModal().rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue

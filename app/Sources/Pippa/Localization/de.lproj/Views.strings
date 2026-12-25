@@ -3,7 +3,7 @@
 "Looked up on %lld sites" = "Auf %lld Websites nachgesehen";
 "Newest in Mail" = "Neueste in Mail";
 "Newest in Photos" = "Neueste in Fotos";
-"Find this email in Mail in the account shown. Pippa can’t open this exact copy for you." = "Such diese E-Mail in Mail im angezeigten Konto. Genau diese Kopie kann Pippa nicht für dich öffnen.";
+"Find this mail in Mail in the account shown. Pippa can’t open this exact copy for you." = "Such diese Mail in Mail im angezeigten Konto. Genau diese Kopie kann Pippa nicht für dich öffnen.";
 "Open in Mail" = "In Mail öffnen";
 "Open in Photos" = "In Fotos öffnen";
 "Open in Reminders" = "In Erinnerungen öffnen";
@@ -24,22 +24,21 @@
 "Back" = "Zurück";
 "Stop loading" = "Laden stoppen";
 "Reload" = "Neu laden";
-"Hide the browser" = "Browser ausblenden";
 "Done" = "Fertig";
 /* First-run choice: the AI on this Mac or an online AI (SetupCard, OnlineSetupSheet). */
 "Works right away, without any AI: drop photos or PDFs here to make one PDF." = "Geht sofort, ganz ohne KI: Fotos oder PDFs hier ablegen und daraus ein PDF machen.";
 
 "Website address" = "Webadresse";
 
-"Open a website" = "Webseite öffnen";
+"Open a website" = "Website öffnen";
 
 "Enter a web address above." = "Gib oben eine Webadresse ein.";
 
-"Enter a public website address, such as https://example.com." = "Gib die Adresse einer öffentlichen Webseite ein, etwa https://example.com.";
+"Enter a public website address, such as https://example.com." = "Gib die Adresse einer öffentlichen Website ein, etwa https://example.com.";
 
-"The website couldn’t be loaded. Try again." = "Die Webseite konnte nicht geladen werden. Versuche es erneut.";
+"The website couldn’t be loaded. Try again." = "Die Website konnte nicht geladen werden. Versuche es erneut.";
 
-"Wait for Pippa to finish before opening a website." = "Warte, bis Pippa fertig ist, bevor du eine Webseite öffnest.";
+"Wait for Pippa to finish before opening a website." = "Warte, bis Pippa fertig ist, bevor du eine Website öffnest.";
 
 /* Browser tabs per conversation, sign-in windows, opening a page the answer read (BrowserPanelView, SourceChips). */
 "Open in Pippa’s Browser" = "In Pippas Browser öffnen";
@@ -58,7 +57,6 @@
 "1 hour" = "1 Stunde";
 "30 min before appointments" = "30 Min. vor Terminen";
 "Add Routine" = "Routine hinzufügen";
-"All caught up. New items will appear here quietly." = "Alles erledigt. Neues erscheint hier in Ruhe.";
 "Appointments change" = "Termine ändern sich";
 "At" = "Um";
 "Back %@" = "Wieder da: %@";
@@ -110,8 +108,6 @@
 "Prepared · %@" = "Vorbereitet · %@";
 "Quiet — nothing new" = "Still – nichts Neues";
 "Reads only the Reminders you already allowed." = "Liest nur die Erinnerungen, die du schon erlaubt hast.";
-"Ready" = "Bereit";
-"Ready for you" = "Bereit für dich";
 "Recent activity" = "Zuletzt";
 "Reminders come due" = "Erinnerungen werden fällig";
 "Repeats" = "Wiederholt sich";
@@ -120,7 +116,6 @@
 "Run now" = "Jetzt ausführen";
 "Running…" = "Läuft …";
 "Save" = "Sichern";
-"See all in For You" = "Alles in „Für dich“";
 "Show less" = "Weniger zeigen";
 "Show more" = "Mehr zeigen";
 "Skipped" = "Übersprungen";
@@ -152,13 +147,11 @@
 
 /* Mail draft preview card (MailCardView.swift) */
 "Draft in Mail, not sent" = "Entwurf in Mail, nicht gesendet";
-"Email open in Mail, not sent" = "E-Mail in Mail offen, nicht gesendet";
+"New mail open in Mail, not sent" = "Neue Mail in Mail offen, nicht gesendet";
 "Reply open in Mail — paste text" = "Antwort in Mail offen – Text einfügen";
-"Not sent" = "Nicht gesendet";
-"Paste in Mail" = "In Mail einfügen";
 "To" = "An";
 "Subject" = "Betreff";
-"Mail didn’t confirm the text. Copy it below and paste it into the open reply." = "Mail hat den Text nicht bestätigt. Kopier ihn unten und füg ihn in die offene Antwort ein.";
+"The text may not have reached Mail. If it’s missing from the open reply, copy it and paste it there." = "Der Text ist vielleicht nicht in Mail angekommen. Fehlt er in der offenen Antwort, kopier ihn und füg ihn dort ein.";
 "Show full draft" = "Ganzen Entwurf zeigen";
 "Copy text" = "Text kopieren";
 "Copied" = "Kopiert";
@@ -179,11 +172,8 @@
 "Find any dates, deadlines, amounts due, or notice periods in this document." = "Finde alle Daten, Fristen, fälligen Beträge oder Kündigungsfristen in diesem Dokument.";
 "Find deadlines" = "Fristen finden";
 "For You only" = "Nur in „Für dich“";
-"For example: Check my unread emails for invoices" = "Zum Beispiel: Meine ungelesenen E-Mails nach Rechnungen durchsehen";
+"For example: Check my unread mails for invoices" = "Zum Beispiel: Meine ungelesenen Mails nach Rechnungen durchsehen";
 "Invoice & Letter Catcher" = "Briefe & Rechnungen";
-"Join Call" = "Am Anruf teilnehmen";
-"Later (3 hours)" = "Später (in 3 Stunden)";
-"Later (Tomorrow morning)" = "Später (morgen früh)";
 "More options" = "Weitere Optionen";
 "Morning Overview" = "Morgenüberblick";
 "Morning overview" = "Morgenüberblick";
@@ -192,9 +182,7 @@
 "On a schedule" = "Nach Zeitplan";
 "Only when new" = "Nur bei Neuem";
 "Pick one below" = "Unten auswählen";
-"Pippa checks your mail, calendar, reminders, or files in the background without sending or changing anything." = "Pippa prüft Mail, Kalender, Erinnerungen oder Dateien im Hintergrund, ohne etwas zu senden oder zu ändern.";
 "Pippa prepares" = "Pippa bereitet vor";
-"Ready (%lld)" = "Bereit (%lld)";
 "Routines" = "Routinen";
 "Set up Pippa’s AI on this Mac in Settings to use this." = "Richte dafür Pippas KI auf diesem Mac in den Einstellungen ein.";
 "Show all %lld sources" = "Alle %lld Quellen zeigen";
@@ -210,4 +198,5 @@
 "Custom check" = "Eigene Prüfung";
 "Waiting for your reply" = "Wartet auf deine Antwort";
 "Entered" = "Eingegeben";
-"Draft" = "Entwurf";
+"Show the command" = "Den Befehl zeigen";
+"Hide the command" = "Den Befehl ausblenden";

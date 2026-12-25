@@ -3,13 +3,15 @@ import SwiftUI
 
 /// A question Pi asks during an answer ("May Pippa search the web?"), right in the conversation instead of a window
 /// (`Approvals`): what she wants to do, the exact details below, and the answers. Nothing is pre-selected, so Return
-/// never allows by accident; Escape says no or cancels.
+/// never allows by accident; Escape says no or cancels, once the answers have been in sight for a moment.
 struct QuestionCard: View {
     var question: Approvals.Question
     /// Only the oldest open question takes Escape and Return.
     var handlesKeys: Bool
     private let textState: State<String>
     private let rememberState = State(initialValue: false)
+    private let inSightState = State(initialValue: false)
+    private let takesEscapeState = State(initialValue: false)
     @FocusState private var fieldFocused: Bool
 
     init(question: Approvals.Question, handlesKeys: Bool) {
@@ -20,7 +22,7 @@ struct QuestionCard: View {
 
     private var request: PiUIRequest { question.request }
     /// Escape says no or cancels, on the oldest question only.
-    private var escape: KeyboardShortcut? { handlesKeys ? .cancelAction : nil }
+    private var escape: KeyboardShortcut? { takesEscapeState.wrappedValue ? .cancelAction : nil }
     private var isPermissionGate: Bool { request.method == "confirm" }
 
     private var text: ApprovalPresentation { ApprovalPresentation.parse(request) }
@@ -52,21 +54,28 @@ struct QuestionCard: View {
             }
             // What exactly would happen (the search words, the address): right on the card, selectable to check.
             if let detail = text.detail {
-                let shown = Text(ApprovalPresentation.formatted(detail, baseFont: Typo.callout.weight(.medium),
-                                                                valueFont: Typo.callout.weight(.semibold),
-                                                                labelColor: Theme.ink2, valueColor: Theme.ink))
-                    .lineSpacing(2)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                // A long text (a whole mail) scrolls inside the card, so the buttons stay in reach; nothing is cut.
-                if detail.count > Self.scrollsAfter {
-                    ScrollView { shown.padding(.trailing, Space.m) }.frame(maxHeight: Self.detailHeight)
-                } else {
-                    shown
+                ReadToEnd(maxHeight: Self.detailHeight, surface: Theme.chatCard, arrow: Theme.ink2) {
+                    Text(ApprovalPresentation.formatted(detail, baseFont: Typo.callout, valueFont: Typo.callout.weight(.semibold),
+                                                        labelColor: Theme.ink2, valueColor: Theme.ink))
+                        .lineSpacing(2)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            if let command = text.command {
+                ReadToEnd(maxHeight: Self.detailHeight, surface: Theme.chatCard, arrow: Theme.ink2) {
+                    CommandFold(command: command, ink: Theme.ink2, quiet: Theme.ink3)
                 }
             }
             answers
+                .onScrollVisibilityChange(threshold: 0.9) { inSightState.wrappedValue = $0 }
+        }
+        .task(id: handlesKeys && inSightState.wrappedValue) {
+            takesEscapeState.wrappedValue = false
+            guard handlesKeys, inSightState.wrappedValue else { return }
+            // An Escape on its way when the question came was meant for something else.
+            try? await Task.sleep(for: .seconds(1))
+            if !Task.isCancelled { takesEscapeState.wrappedValue = true }
         }
         .padding(Space.card)
         .frame(maxWidth: Layout.cardMax, alignment: .leading)
@@ -74,19 +83,12 @@ struct QuestionCard: View {
         .accessibilityElement(children: .contain)
     }
 
-    static let scrollsAfter = 700
     static let detailHeight: CGFloat = 280
 
     @ViewBuilder private var answers: some View {
         switch request.method {
         case "confirm":
-            HStack(spacing: Space.m) {
-                Spacer(minLength: 0)
-                // A card may name its buttons in plain words (no, yes): "Don’t Send", "Send".
-                let labels = Confirmations.confirmLabels(request)
-                ActionPill(title: labels.no, shortcut: escape) { answer(.confirmed(false)) }
-                ActionPill(title: labels.yes, primary: true) { answer(.confirmed(true)) }
-            }
+            ConfirmAnswers(request: request, escape: escape, answer: answer)
         case "select":
             let choices = parsedChoices
             VStack(alignment: .leading, spacing: Space.m) {
@@ -144,11 +146,7 @@ struct QuestionCard: View {
                         RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
                             .strokeBorder(fieldFocused ? Theme.accent.opacity(0.55) : Theme.hairline, lineWidth: 1)
                     }
-                    // After the composer's own focus on appear, so a password is never typed into the chat.
-                    .task {
-                        try? await Task.sleep(for: .milliseconds(150))
-                        if handlesKeys { fieldFocused = true }
-                    }
+                    .task(id: handlesKeys) { await takeKeyboard() }
                 HStack(spacing: Space.m) {
                     Toggle(T("Remember in Keychain", table: "App"), isOn: rememberState.projectedValue)
                         .toggleStyle(.checkbox).font(Typo.callout)
@@ -169,13 +167,24 @@ struct QuestionCard: View {
                     .padding(.horizontal, Space.ml).padding(.vertical, Space.m)
                     .background(Theme.chatInset, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
                     .overlay { RoundedRectangle(cornerRadius: Radius.control, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 1) }
-                    .onAppear { if handlesKeys { fieldFocused = true } }
+                    .task(id: handlesKeys) { await takeKeyboard() }
                 HStack(spacing: Space.m) {
                     ActionPill(title: T("Cancel", table: "App"), shortcut: escape) { answer(.cancelled) }
                     ActionPill(title: T("OK", table: "App"), primary: true) { submitInput() }
                         .disabled(!canSubmitInput)
                 }
             }
+        }
+    }
+
+    /// The field gets the keyboard once it is free, now or later: from the empty question field, so a password is not typed
+    /// into the chat, but never from under the person's hands. A search word with Return would be the answer otherwise.
+    private func takeKeyboard() async {
+        while handlesKeys, !fieldFocused {
+            // After the question field's own focus when both appear.
+            try? await Task.sleep(for: .milliseconds(200))
+            if Task.isCancelled { return }
+            if FreeKeyboard.isFree() { fieldFocused = true; return }
         }
     }
 

@@ -10,8 +10,12 @@ public struct PippaSettings: Codable, Sendable, Equatable {
     /// The model whose first download the person agreed to ("Set Up"): an interrupted download goes on by itself at
     /// the next start. `nil`: no consent kept.
     public var downloadConsent: String?
+    /// The stronger model the person put off ("Not Now"): the start page no longer offers it, Settings still does.
+    public var postponedModel: String?
     /// Opt-in settings for calm proactivity (`nil` = completely off by default).
     public var proactivity: ProactivitySettings?
+    /// The day on the start page and learned routines (`nil` = nothing chosen yet).
+    public var today: TodaySettings?
 
     /// Resolved proactivity settings; defaults to disabled when unset.
     public var effectiveProactivity: ProactivitySettings {
@@ -19,7 +23,7 @@ public struct PippaSettings: Codable, Sendable, Equatable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case serverPort = "llamaPort", piInlineShortText, downloadConsent, proactivity
+        case serverPort = "llamaPort", piInlineShortText, downloadConsent, postponedModel, proactivity, today
     }
 
     public init(serverPort: Int? = nil, piInlineShortText: Bool? = nil, proactivity: ProactivitySettings? = nil) {
@@ -33,6 +37,14 @@ public struct PippaSettings: Codable, Sendable, Equatable {
         var settings = load(from: base)
         guard settings.downloadConsent != key else { return }
         settings.downloadConsent = key
+        try settings.save(to: base)
+    }
+
+    /// Change only the put-off model, in the same way.
+    public static func savePostponedModel(_ key: String?, to base: URL) throws {
+        var settings = load(from: base)
+        guard settings.postponedModel != key else { return }
+        settings.postponedModel = key
         try settings.save(to: base)
     }
 

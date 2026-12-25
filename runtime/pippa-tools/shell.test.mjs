@@ -6,15 +6,17 @@
 //
 //   PIPPA_PI_CLI=<release>/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js \
 //   node --experimental-strip-types --test runtime/pippa-tools/shell.test.mjs
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { spawn, spawnSync } from "node:child_process";
+import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const shell = await import("./shell.ts");
-const { sandboxProfile, sandboxedCommand, neededGrants, missingGrants, namedPaths, folderNames, grantAskText, shellTool, places,
+const { sandboxProfile, sandboxedCommand, neededGrants, missingGrants, namedPaths, folderNames, grantAskText, plainDeeds, shellTool, places,
 	SHELL_DECLINED_REASON, NO_SANDBOX_REASON, APP_CONTROL_REASON, developerShims, limitsNote } = shell;
 const here = fileURLToPath(new URL(".", import.meta.url));
 const repo = join(here, "../..");
@@ -24,7 +26,7 @@ const piIndex = cli ? join(cli, "../../index.js") : undefined;
 const onMac = process.platform === "darwin" && existsSync("/usr/bin/sandbox-exec");
 
 const where = { home: "/Users/renate", work: "/Users/renate/Library/Application Support/Pippa/pi-work",
-	support: "/Users/renate/Library/Application Support/Pippa", temporary: ["/private/var/folders/xy/T", "/private/tmp"] };
+	support: "/Users/renate/Library/Application Support/Pippa", temporary: ["/private/var/folders/xy/T/pippa-shell", "/private/tmp"] };
 
 test("profile: no internet, no other apps, no writing in the person's folders, no deleting; the working folder is free", () => {
 	const profile = sandboxProfile(new Set(), where);
@@ -32,11 +34,10 @@ test("profile: no internet, no other apps, no writing in the person's folders, n
 	assert.match(profile, /\(deny network\*\)/);
 	assert.match(profile, /\(deny appleevent-send\)/);
 	assert.match(profile, /\(deny process-exec.*\(literal "\/usr\/bin\/open"\)/);
-	assert.match(profile, /\(deny file-write\* \(subpath "\/Users\/renate"\) \(subpath "\/Volumes"\)/);
+	assert.match(profile, /\n\(deny file-write\*\)\n\(allow file-write\* \(subpath "\/dev"\)\)\n/);
 	assert.match(profile, /\(deny file-write-unlink \(subpath "\/Users\/renate"\)/);
 	assert.doesNotMatch(profile, /\(allow file-write\* \(subpath "\/Users\/renate"\)/);
-	const last = profile.trim().split("\n").pop();
-	assert.equal(last, '(allow file-write* (subpath "/Users/renate/Library/Application Support/Pippa/pi-work") (subpath "/private/var/folders/xy/T") (subpath "/private/tmp"))',
+	assert.equal(profile.trim().split("\n").at(-2), '(allow file-write* file-write-unlink (subpath "/Users/renate/Library/Application Support/Pippa/pi-work") (subpath "/private/var/folders/xy/T/pippa-shell") (subpath "/private/tmp"))',
 		"the working folder comes last, so it wins over Pippa's own folder");
 });
 
@@ -46,7 +47,7 @@ test("profile with every grant: still no deleting, no ~/Library, no dot folders,
 	assert.match(profile, /deny appleevent-send/, "even a legacy apps grant cannot enable generic app control");
 	const lines = profile.trim().split("\n");
 	const index = (needle) => lines.findIndex((l) => l.includes(needle));
-	assert.ok(index('(allow file-write* (subpath "/Users/renate") (subpath "/Volumes")') > index('(deny file-write* (subpath "/Users/renate") (subpath "/Volumes")'));
+	assert.ok(index('(allow file-write* (subpath "/Users/renate") (subpath "/Volumes")') > index("(deny file-write*)"));
 	assert.ok(index('(deny file-write* (subpath "/Users/renate/Library") (regex #"^/Users/renate/\\."))') > index('(allow file-write* (subpath "/Users/renate")'));
 	assert.ok(index("Mobile Documents") > index('(subpath "/Users/renate/Library")'), "iCloud Drive stays writable");
 	assert.ok(index("deny file-write-unlink") > index('(allow file-write* (subpath "/Users/renate")'));
@@ -88,7 +89,7 @@ test("profile: Mach lookups are denied except a small allowlist; DNS and trust s
 		const lines = profile.trim().split("\n");
 		assert.equal(lines[0], "(version 1)");
 		assert.equal(lines[1], "(allow default)");
-		assert.ok(lines.at(-1).startsWith("(allow file-write* (subpath "), "the working folder stays last");
+		assert.ok(lines.at(-2).startsWith("(allow file-write* file-write-unlink (subpath "), "the working folder stays last");
 		const deny = lines.indexOf("(deny mach-lookup)");
 		assert.ok(deny > lines.indexOf("(deny appleevent-send)"), [...grants].join());
 		const allow = lines.findIndex((l) => l.startsWith("(allow mach-lookup"));
@@ -141,18 +142,90 @@ test("an indirect denied app executable never solicits a file-write grant", () =
 		'/bin/bash: line 1: /usr/bin/osascript: Operation not permitted', new Set())], []);
 });
 
-test("the question names everyday folders, not paths; the command only under Details", () => {
+test("a script in node that lacked the internet asks for it, one that may not end a program asks nothing", () => {
+	for (const output of ["Error: listen EPERM: operation not permitted 0.0.0.0:3000", "Error: connect EPERM 192.0.2.1:443 - Local (0.0.0.0:0)",
+		"Error: bind EPERM 0.0.0.0", "[cause]: Error: getaddrinfo ENOTFOUND example.org"]) {
+		assert.deepEqual([...missingGrants("node a.js", output, new Set())], ["net"], output);
+	}
+	assert.deepEqual([...missingGrants("node a.js", "Error: EPERM: operation not permitted, open '/Users/renate/Desktop/a.txt'", new Set())], ["write"]);
+	for (const output of ["/bin/bash: line 0: kill: (82158) - Operation not permitted", "killall: warning: kill -TERM 5: Operation not permitted"]) {
+		assert.deepEqual([...missingGrants("kill 82158", output, new Set())], [], output);
+	}
+	assert.deepEqual([...missingGrants("touch a", "touch: /Users/renate/Kill Bill.txt: Operation not permitted", new Set())], ["write"]);
+});
+
+test("real sandbox: nothing is asked for a place that no yes opens, and the note names them; elsewhere one yes opens it", { skip: !onMac && "macOS sandbox only", timeout: 60_000 }, async () => {
+	const shell = nodeShell("closed"), { home } = shell;
+	const closed = ["Library/Caches", "Library/Preferences", ".cache", ".local/bin"], open = ["Documents", "Library/Mobile Documents/x", "Neu & alt: 2"];
+	for (const dir of [...closed, ...open]) mkdirSync(join(home, dir), { recursive: true });
+	const ways = { echo: (dir) => `echo x > '${dir}/a b.txt'`, cp: (dir) => `echo x > a.txt; cp a.txt '${dir}/'`, "mv there": (dir) => `echo x > b.txt; mv b.txt '${dir}/b.txt'`, cd: (dir) => `cd '${dir}' && mkdir c`, node: (dir) => `node -e "fs.writeFileSync('${dir}/n.txt', 'x')"` };
+	for (const [name, way] of Object.entries(ways)) {
+		for (const dir of closed) {
+			shell.resetAnswer();
+			const { failed, asked, text } = await shell.command(way(join(home, dir)), [true]);
+			assert.deepEqual([failed, asked], [true, []], `${name} in ${dir}: ${text}`);
+			assert.match(text, /no yes of the person opens .*~\/Library.*hidden folders.*\/opt\/homebrew/, text);
+		}
+		for (const dir of open) {
+			shell.resetAnswer();
+			assert.equal((await shell.command(way(join(home, dir)), [true])).asked.length, 1, `${name} in ${dir}`);
+			const { failed, text } = await shell.command(way(join(home, dir)));
+			assert.equal(failed, false, `${name} in ${dir}: ${text}`);
+		}
+	}
+	shell.resetAnswer();
+	assert.equal((await shell.command(`touch '${home}/.cache/a' '${home}/Documents/a'`, [true])).asked.length, 1, "one of two is reason enough");
+	const place = { home, work: shell.work, temporary: [] };
+	for (const line of ["touch: /opt/homebrew/bin/a: Operation not permitted", "PermissionError: [Errno 1] Operation not permitted: '/opt/homebrew/etc/a'"]) {
+		assert.deepEqual([...missingGrants("x", line, new Set(), place)], [], line);
+	}
+	assert.deepEqual([...missingGrants("x", "touch: /Volumes/Stick/a: Operation not permitted", new Set(), place)], ["write"]);
+	for (const command of ["brew install wget", "/opt/homebrew/bin/brew upgrade", "cd /tmp && brew  tap a/b"]) {
+		const { text, asked } = await shell.command(command, [true, true]);
+		assert.ok(/^Not run: .*Homebrew/.test(text) && asked.length === 0, `${command}: ${text}`);
+	}
+	assert.equal((await shell.command("echo Type brew install wget")).text.trim(), "Type brew install wget");
+});
+
+test("a line of Python or JavaScript that calls open() is no app control; a command that opens something still is", async () => {
+	const { runs, create } = profiles();
+	const bash = shellTool(create, { available: () => true, developerTools: () => true, env: {}, home: "/Users/renate" }).definition("/fixture");
+	const run = async (command) => (await bash.execute("o", { command }, undefined, undefined, plain("/fixture"))).content[0].text;
+	for (const command of ["python3 - <<'E'\nopen('a.txt', 'w').write('x')\nE", "python3 -c \"\nimport json\nopen('a.json').read()\n\"", "node -e \"open('a')\"", "/usr/bin/python3 -c 'print(1)'"]) {
+		assert.equal(await run(command), "ok", command);
+	}
+	assert.equal(runs.length, 4);
+	for (const command of ["open a.txt", "(open a.txt)", "x=$(open a.txt)", "echo $(open a)", "true; open -a Mail", "ls | open -f", "echo a\nopen b", "`open a`", "f() (open a)", "python3 -c \"import os; os.system('open a')\"", "node -e \"require('child_process').execSync('open a')\"", "(osascript -e 1)"]) {
+		assert.equal(await run(command), APP_CONTROL_REASON, command);
+	}
+});
+
+test("the question names everyday folders, not paths; the command whole at the end", () => {
 	const paths = namedPaths("sips -s format png ~/Desktop/Fotos/a.heic --out '/Users/renate/Documents/Steuer 2025/a.png' x.png", "/Users/renate/w", "/Users/renate");
 	assert.deepEqual(paths, ["/Users/renate/Desktop/Fotos/a.heic", "/Users/renate/Documents/Steuer 2025/a.png"]);
 	assert.deepEqual(folderNames(paths, "/Users/renate", "de"), ["Schreibtisch/Fotos", "Dokumente/Steuer 2025"]);
 	assert.deepEqual(folderNames(["/Volumes/USB/Fotos/x.jpg", "/Users/renate/.ssh/id"], "/Users/renate", "en"), ["/Volumes/USB"]);
 	const de = grantAskText(new Set(["write"]), "sips …", ["Schreibtisch"], "de");
 	assert.equal(de.title, "Darf Pippa deine Dateien ändern?");
-	assert.match(de.message, /^Für diese Antwort möchte Pippa mit einem Befehl Dateien in Schreibtisch ändern \(vorher legt Pippa Kopien an\)\.\n\nDetails:\nsips …$/);
+	assert.equal(de.message, "Pippa möchte in Schreibtisch Bilder umwandeln oder bearbeiten. Nicht von allen Dateien kann sie vorher eine Kopie anlegen. "
+		+ "Dein Ja gilt für diese ganze Antwort: Pippa kann dann in deinen Ordnern Dateien anlegen und ändern, aber nicht löschen.\n\nBefehl:\nsips …");
+	assert.match(grantAskText(new Set(["write"]), "sed -i '' s/a/b/ x", [], "en", true).message, /^Pippa wants to change files in your folders\. Your yes covers /, "no promise about copies");
 	assert.equal(grantAskText(new Set(["net"]), "curl", [], "en").title, "May Pippa go online?");
 	// Going online is asked per command, so the question must not promise the rest of the answer.
-	assert.equal(grantAskText(new Set(["net"]), "curl", [], "en").message, "Pippa wants to use this one command to go online.\n\nDetails:\ncurl");
-	assert.equal(grantAskText(new Set(["net"]), "curl", [], "de").message, "Pippa möchte mit diesem einen Befehl ins Internet gehen.\n\nDetails:\ncurl");
+	assert.equal(grantAskText(new Set(["net"]), "curl https://user@Example.org/x", ["Documents/Tax"], "en").message,
+		"Pippa wants to go online with a command. The command names: example.org, Documents/Tax. Your yes covers only this one command.\n\nCommand:\ncurl https://user@Example.org/x");
+	assert.equal(grantAskText(new Set(["net"]), "curl", [], "de").message, "Pippa möchte mit einem Befehl ins Internet gehen. Dein Ja gilt nur für diesen einen Befehl.\n\nBefehl:\ncurl");
+	const long = "echo " + "x".repeat(900);
+	assert.ok(grantAskText(new Set(["write"]), long, [], "en").message.endsWith(long), "the command is never cut");
+});
+
+test("the question names a deed only when every part of the command is known", () => {
+	assert.equal(plainDeeds("cd ~/Desktop && mkdir -p Neu; cp a.pdf Neu/", "en"), "create folders and copy files");
+	assert.equal(plainDeeds('for f in ~/Desktop/*.heic; do sips -s format jpeg "$f" --out "${f%.heic}.jpg" 2>/dev/null; done', "de"), "Bilder umwandeln oder bearbeiten");
+	for (const command of ["ls ~/Desktop", "cp a b; perl x.pl", "cp a b > c", "PATH=/tmp cp a b", "/tmp/cp a b", "mv a b", "rm a", "cp a $(python3 x)", "constructor a"]) {
+		assert.equal(plainDeeds(command, "en"), undefined, command);
+	}
+	assert.deepEqual(folderNames(["/Users/r/Library/Mobile Documents/com~apple~CloudDocs/Brief.pdf"], "/Users/r", "en"), ["iCloud Drive"]);
 });
 
 test("namedPaths resolves relative files in cwd that exist on disk, and filesToKeep resolves symlinks", async () => {
@@ -218,7 +291,7 @@ test("a shim's failure text never asks for a write or internet grant; the note n
 		assert.deepEqual([...missingGrants("python3 x.py", output, new Set())], [], output);
 	}
 	assert.deepEqual([...missingGrants("sips a b", "Error: Operation not permitted", new Set())], ["write"], "other failures are unchanged");
-	assert.match(limitsNote(new Set(), "/w", true), /no developer tools \(python3, git, make, …\): use bash, awk, sed/);
+	assert.match(limitsNote(new Set(), "/w", true), /no developer tools \(python3, git, make, …\): use node, bash, awk, sed/);
 	assert.doesNotMatch(limitsNote(new Set(), "/w"), /developer tools/);
 });
 
@@ -298,6 +371,178 @@ test("real sandbox: without developer tools even `env python3` and scripts fail,
 	assert.equal(asks, 0, "a placeholder's failure is not a question about files");
 });
 
+/** The real shell with the PATH the app gives Pi: the folder of its own Node, then the system's (PiInstaller+Launch.swift). */
+function nodeShell(name) {
+	const { root, home, work } = scratch(name), support = join(home, "Library/Application Support/Pippa"), pi = join(home, ".pi/agent");
+	for (const dir of [support, pi]) mkdirSync(dir, { recursive: true });
+	writeFileSync(join(support, "memory.md"), "PRIVATE");
+	writeFileSync(join(pi, "auth.json"), "PRIVATE");
+	const temporary = join(root, "T"), env = { PATH: `${dirname(process.execPath)}:/usr/bin:/bin:/usr/sbin:/sbin`, HOME: home, PIPPA_WORK_DIR: work, PIPPA_MEMORY_FILE: join(support, "memory.md"), TMPDIR: temporary, PIPPA_LANGUAGE: "en" };
+	mkdirSync(temporary);
+	const shell = shellTool(pipedBash(env), { home, env, developerTools: () => false }), tool = shell.definition(work);
+	const command = async (command, answers = []) => {
+		const asks = ui([...answers]);
+		const result = await tool.execute("n", { command }, undefined, undefined, asks.ctx(work));
+		return { text: result.content.map((part) => part.text).join("\n"), failed: result.isError === true, asked: asks.asked };
+	};
+	return { root, home, work, support, pi, temporary, command, resetAnswer: shell.resetAnswer, run(script, answers) {
+		writeFileSync(join(work, "script.js"), script);
+		return command("node script.js", answers);
+	} };
+}
+
+test("real sandbox: `node` runs with the app's PATH, and what it may write is asked as before", { skip: !onMac && "macOS sandbox only", timeout: 60_000 }, async () => {
+	const shell = nodeShell("node");
+	const sum = await shell.run("const fs = require('fs'); fs.writeFileSync('sum.txt', String([1, 2, 3].reduce((a, b) => a + b))); console.log(fs.readFileSync('sum.txt', 'utf8'), process.version)");
+	assert.equal(sum.text.trim(), `6 ${process.version}`);
+	const letter = join(shell.home, "Documents", "a.txt"), save = `require('fs').writeFileSync(${JSON.stringify(letter)}, 'x')`;
+	const refused = await shell.run(save, [false]);
+	assert.ok(refused.failed && !existsSync(letter), refused.text);
+	assert.deepEqual(refused.asked, ["pippa:answer\nMay Pippa change your files?"]);
+	assert.ok((await shell.run(save, [true])).failed, "a yes does not run it again");
+	assert.equal((await shell.run(save)).failed, false);
+	assert.equal(readFileSync(letter, "utf8"), "x");
+	assert.ok((await shell.run(`require('fs').rmSync(${JSON.stringify(letter)})`)).failed);
+	assert.ok(existsSync(letter), "deleting stays closed after the yes");
+});
+
+test("real sandbox: node's own ways out are shut: sockets, its debugger and Pi's, other programs, Pippa's folders", { skip: !onMac && "macOS sandbox only", timeout: 90_000 }, async () => {
+	const shell = nodeShell("node-out");
+	let heard = 0;
+	const listener = createServer((socket) => { heard++; socket.destroy(); }).listen(0, "127.0.0.1");
+	await new Promise((done) => listener.once("listening", done));
+	const port = listener.address().port, home = `http://127.0.0.1:${port}`;
+	// A Node of Pippa's outside the sandbox, as Pi is.
+	const pi = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000); console.error('up')"], { stdio: ["ignore", "ignore", "pipe"] });
+	let said = "";
+	pi.stderr.on("data", (data) => { said += data; });
+	await new Promise((done) => pi.stderr.once("data", done));
+	try {
+		const ways = {
+			fetch: `fetch('${home}').then(() => {}, (e) => { throw e })`,
+			socket: `require('net').connect(${port}, '127.0.0.1')`,
+			websocket: `new WebSocket('ws://127.0.0.1:${port}').onerror = () => process.exit(1)`,
+			server: "require('http').createServer().listen(0, '127.0.0.1')",
+			"local socket": "require('net').createServer().listen('./s.sock')",
+			datagram: `require('dgram').createSocket('udp4').send('x', ${port}, '127.0.0.1')`,
+			debugger: "const i = require('inspector'); i.open(0, '127.0.0.1'); process.exit(i.url() ? 0 : 1)",
+			"a child": `require('child_process').execFileSync(process.execPath, ['-e', "require('net').connect(${port}, '127.0.0.1')"], { stdio: 'inherit' })`,
+			"a worker": `new (require('worker_threads').Worker)("require('net').connect(${port}, '127.0.0.1')", { eval: true })`,
+			"another app": "require('child_process').execFileSync('/usr/bin/open', ['-Ra', 'Finder'], { stdio: 'inherit' })",
+			"Pi's debugger": `process._debugProcess(${pi.pid})`,
+			"Pi's end": `process.kill(${pi.pid})`,
+			"Pippa's notes": `console.log(require('fs').readFileSync(${JSON.stringify(join(shell.support, "memory.md"))}, 'utf8'))`,
+			"Pi's sign-in": `require('child_process').execFileSync('/bin/cat', [${JSON.stringify(join(shell.pi, "auth.json"))}], { stdio: 'inherit' })`,
+			"Pippa's folder": `require('fs').writeFileSync(${JSON.stringify(join(shell.support, "new.txt"))}, 'x')`,
+		};
+		for (const [way, script] of Object.entries(ways)) {
+			const { failed, text } = await shell.run(script);
+			assert.ok(failed && !text.includes("PRIVATE"), `${way}: ${text}`);
+		}
+		assert.equal(heard, 0, "the listener hears nothing");
+		// With a yes for the internet the way to Pi stays shut: its debugger would run code outside the sandbox.
+		const online = await shell.run(`process.on('exit', () => {}); try { process._debugProcess(${pi.pid}); console.log('OPENED') } catch {} require('net').connect(${port}, '127.0.0.1').on('connect', () => process.exit(0))`, [true]);
+		assert.ok(!online.failed && !online.text.includes("OPENED"), online.text);
+		assert.equal(online.asked.length, 1);
+		await new Promise((done) => setTimeout(done, 300));
+		assert.equal(heard, 1);
+		assert.equal(said.trim(), "up", "no debugger was opened in Pi");
+		assert.equal(pi.exitCode, null);
+		assert.ok(!existsSync(join(shell.support, "new.txt")));
+	} finally { pi.kill(); listener.close(); }
+	// Its own children it may end.
+	assert.equal((await shell.run("const c = require('child_process').spawn('/bin/sleep', ['30']); c.on('exit', (_, s) => console.log(s)); c.kill()")).text.trim(), "SIGTERM");
+});
+
+test("real sandbox: a script in node is asked about like mv, once; the yes lets the next one save and move out of the working folder, never rename or delete the person's files", { skip: !onMac && "macOS sandbox only", timeout: 60_000 }, async () => {
+	const shell = nodeShell("moves"), theirs = join(shell.home, "Documents"), question = ["pippa:answer\nMay Pippa change your files?"];
+	const rename = (from, to) => ({ mv: `mv ${from} ${theirs}/${to}`, "node -e": `node -e "fs.renameSync('${from}', '${theirs}/${to}')"`, "node script.js": `node script.js ${from} ${theirs}/${to}` });
+	writeFileSync(join(shell.work, "script.js"), "require('fs').renameSync(...process.argv.slice(2))");
+	writeFileSync(join(theirs, "a.txt"), "a");
+	for (const way of ["mv", "node -e", "node script.js"]) {
+		shell.resetAnswer();
+		writeFileSync(join(shell.work, "made.txt"), way);
+		const out = rename("made.txt", `${way.replaceAll(" ", "")}.txt`)[way], within = rename(`${theirs}/a.txt`, "b.txt")[way];
+		const first = await shell.command(out, [true]);
+		assert.deepEqual([first.failed, first.asked], [true, question], `${way}: ${first.text}`);
+		const next = await shell.command(out);
+		assert.deepEqual([next.failed, next.asked], [false, []], `${way}: ${next.text}`);
+		assert.equal(readFileSync(join(theirs, `${way.replaceAll(" ", "")}.txt`), "utf8"), way);
+		const refused = await shell.command(within);
+		assert.ok(refused.failed && refused.asked.length === 0 && /never delete, rename or move files outside that folder \(use move_files/.test(refused.text), `${way}: ${refused.text}`);
+		assert.equal(readFileSync(join(theirs, "a.txt"), "utf8"), "a");
+		shell.resetAnswer();
+		assert.deepEqual((await shell.command(within, [false])).asked, question, way);
+	}
+});
+
+test("real sandbox: in the working folder of the app programs find their way, change, rename and delete; the folder around it stays shut", { skip: !onMac && "macOS sandbox only", timeout: 60_000 }, async () => {
+	const { command, work, support } = nodeShell("inside");
+	for (const [name, text] of Object.entries({ "a.js": "console.log(require('./b.js'))", "b.js": "module.exports = 'one'", "c.mjs": "import two from './d.mjs'; console.log(two)", "d.mjs": "export default 'two'", "t.txt": "hallo\n" })) writeFileSync(join(work, name), text);
+	const works = {
+		"node a.js": "one", "node c.mjs": "two", "node --check a.js": "", "node -p \"fs.realpathSync('a.js').endsWith('pi-work/a.js')\"": "true", "ruby -e 'puts File.realpath(\"a.js\")[-4,4]'": "a.js",
+		"sed -i '' s/hallo/welt/ t.txt && cat t.txt": "welt", "mv t.txt u.txt && ls u.txt": "u.txt", "zip -q z.zip u.txt && rm u.txt && unzip -q z.zip && cat u.txt": "welt",
+		"sqlite3 d.db 'create table t(a); insert into t values(3); select a from t'": "3", "f=$(mktemp) && echo x > $f && cat $f && rm $f": "x", "node -p \"fs.mkdtempSync(os.tmpdir() + '/x-').length > 1\"": "true", "touch \"$XDG_CACHE_HOME/a\" && echo kept": "kept",
+	};
+	for (const [line, said] of Object.entries(works)) {
+		const { text, failed, asked } = await command(line);
+		assert.deepEqual([text.trim(), failed, asked], [said, false, []], line);
+	}
+	for (const line of ["ls ..", "cat ../memory.md", "echo x >> ../memory.md", "rm ../memory.md", "mv ../pi-work ../other", "echo x > ../new.txt"]) assert.ok((await command(line)).failed, line);
+	assert.equal(readFileSync(join(support, "memory.md"), "utf8"), "PRIVATE");
+});
+
+test("real sandbox: without a yes a command writes in its own places only, never where a program outside loads something from", { skip: !onMac && "macOS sandbox only", timeout: 60_000 }, async () => {
+	const shell = nodeShell("shared"), { home, temporary } = shell;
+	const cache = join(temporary, "jiti/pippa-tools-shell.1234.mjs");
+	for (const dir of ["jiti", "node-compile-cache", "Pippa-Share"]) mkdirSync(join(temporary, dir));
+	for (const dir of ["Library/Caches/com.apple.python", ".cache/uv", "bin"]) mkdirSync(join(home, dir), { recursive: true });
+	writeFileSync(cache, "as it was");
+	const own = join(temporary, "pippa-shell");
+	for (const line of [`echo x > ${cache}`, `rm ${cache}`, `mv ${temporary}/jiti ${temporary}/other`, `mv ${temporary} ${temporary}2`, `echo x > ${temporary}/node-compile-cache/a`, `echo x > ${temporary}/new.txt`,
+		`echo x > ${home}/Library/Caches/com.apple.python/a.pyc`, `echo x > ${home}/.cache/uv/a`, ...["tmp/jiti", "var/tmp/node-compile-cache"].map((dir) => `mkdir -p /private/${dir} && echo x > /private/${dir}/pippa-check && rm /private/${dir}/pippa-check`), "launchctl print gui/$UID > /dev/null",
+		// In front of the programs a Terminal starts. Nothing is written there: only asked whether it could be.
+		"test ! -e /opt/homebrew/bin || test -w /opt/homebrew/bin && test -e /opt/homebrew/bin", `test -w ${join(shell.root)}`]) {
+		const { text, failed } = await shell.command(line, [false]);
+		assert.ok(failed, `${line}: ${text}`);
+	}
+	assert.equal(readFileSync(cache, "utf8"), "as it was");
+	// Its own temporary folder turned into a link opens nothing either.
+	assert.equal((await shell.command(`rm -rf ${own} && ln -s ${home}/Documents ${own}`)).failed, false);
+	assert.ok((await shell.command("echo x > $TMPDIR/a.txt", [false])).failed);
+	assert.ok(!existsSync(join(home, "Documents/a.txt")));
+	assert.equal((await shell.command("echo x > /tmp/pippa-shell-check && rm /tmp/pippa-shell-check")).failed, false);
+});
+
+test("real sandbox: a refused rename leads to a list for move_files; the question about writing stays, and a yes does not open renaming", {
+	skip: !onMac && "macOS sandbox only", timeout: 60_000,
+}, async () => {
+	const { planList, readList, runMoves } = await import("./files.ts");
+	const { home, work } = scratch("move-real");
+	const docs = join(home, "Documents"), env = { PATH: "/usr/bin:/bin", HOME: home, PIPPA_LANGUAGE: "en" };
+	for (const name of ["a.jpg", "b.jpg"]) writeFileSync(join(docs, name), name);
+	const loop = `cd ${docs} && for f in *.jpg; do mv "$f" "2026 $f"; done`;
+	const words = (result) => result.content.map((part) => part.text).join("\n");
+	for (const answer of [false, true]) {
+		const asked = [], tool = shellTool(pipedBash(env), { home, env, developerTools: () => true }).definition(work);
+		const ctx = { ...plain(work), hasUI: true, ui: { confirm: async (title) => { asked.push(title); return answer; } } };
+		for (const command of answer ? [loop, loop] : [loop, `${loop}; echo done`, `perl -e 'rename("${docs}/a.jpg", "${docs}/c.jpg") or die $!'`]) {
+			const result = await tool.execute("mv", { command }, undefined, undefined, ctx);
+			assert.match(words(result), /Operation not permitted/, command);
+			assert.ok(words(result).endsWith(shell.MOVE_NOTE), words(result));
+		}
+		assert.deepEqual(asked, answer ? ["pippa:answer\nMay Pippa change your files?"] : Array(2).fill("pippa:answer\nMay Pippa change your files?"));
+	}
+	const quiet = shellTool(pipedBash(env), { home, env, developerTools: () => true }).definition(work);
+	assert.doesNotMatch(words(await quiet.execute("cp", { command: `cp ${docs}/a.jpg ${docs}/c.jpg` }, undefined, undefined, plain(work))), /move_files with list/, "a copy is no rename");
+	// The same loop, only computing: no question, and Pippa does the moving.
+	const script = `cd ${docs} && for f in *.jpg; do printf '%s\\t%s\\n' "$PWD/$f" "2026 $f"; done > '${work}/liste.tsv'`;
+	assert.equal((await quiet.execute("list", { command: script }, undefined, undefined, plain(work))).isError, undefined);
+	const plan = await planList(await readList("liste.tsv", work, [], realpathSync), undefined, work);
+	assert.equal((await runMoves(plan.items, () => {})).moved.length, 2);
+	assert.deepEqual(readdirSync(docs).sort(), ["2026 a.jpg", "2026 b.jpg"]);
+});
+
 /** Stand-in for /usr/bin/sandbox-exec off a Mac: records the profile, runs the command without a sandbox. */
 function fakeSandbox(root) {
 	const path = join(root, "fake-sandbox-exec");
@@ -309,7 +554,8 @@ function fakeSandbox(root) {
 function scratch(name) {
 	mkdirSync(join(repo, ".build"), { recursive: true });
 	const root = realpathSync(mkdtempSync(join(repo, `.build/pippa-shell-${name}-`)));
-	const home = join(root, "home"), work = join(root, "work");
+	// As in the app: the working folder lies inside Pippa's own, closed folder in the person's home.
+	const home = join(root, "home"), work = join(home, "Library/Application Support/Pippa/pi-work");
 	for (const dir of [join(home, "Documents"), work]) mkdirSync(dir, { recursive: true });
 	return { root, home, work };
 }
@@ -346,6 +592,43 @@ function profiles() {
 	} });
 	return { runs, create };
 }
+
+test("tool: a yes says how long it lasts, by what it opens: files for the answer, the internet for this one command", async () => {
+	const { home, work } = scratch("lasts");
+	const letter = join(home, "Documents", "Brief.txt");
+	writeFileSync(letter, "alt");
+	const titles = [];
+	const ctx = { ...plain(work), hasUI: true, ui: { confirm: async (title) => { titles.push(title); return true; } } };
+	const online = profiles(), open = shellTool(online.create, { available: () => true, home, env: { PIPPA_LANGUAGE: "en" } });
+	await open.definition(work).execute("a", { command: "curl https://example.org" }, undefined, undefined, ctx);
+	await open.definition(work).execute("b", { command: "curl https://example.org" }, undefined, undefined, ctx);
+	assert.deepEqual(titles, ["May Pippa go online?", "May Pippa go online?"], "asked each time, and nothing says that it lasts");
+	titles.length = 0;
+	const create = () => ({ name: "bash", execute: async () => { throw new Error("Operation not permitted"); } });
+	const files = shellTool(create, { available: () => true, home, env: { PIPPA_LANGUAGE: "en" }, keep: async () => "/copy" });
+	await files.definition(work).execute("c", { command: `touch "${letter}"` }, undefined, undefined, ctx);
+	await files.definition(work).execute("d", { command: `touch "${letter}"` }, undefined, undefined, ctx);
+	assert.deepEqual(titles, ["pippa:answer\nMay Pippa change your files?"], "asked once, and the button says that it lasts for the answer");
+	files.resetAnswer();
+	await files.definition(work).execute("e", { command: `touch "${letter}"` }, undefined, undefined, ctx);
+	assert.equal(titles.length, 2, "the next answer asks again");
+});
+
+test("tool: the question says that not every file is copied first, unless the command names all it can change", async () => {
+	const { home, work } = scratch("copies");
+	const letter = join(home, "Documents", "Brief.txt"), script = join(home, "Documents", "tidy.py");
+	writeFileSync(letter, "alt"); writeFileSync(script, "");
+	const create = () => ({ name: "bash", execute: async () => { throw new Error("Operation not permitted"); } });
+	const said = async (command) => {
+		const messages = [];
+		const tool = shellTool(create, { available: () => true, home, env: { PIPPA_LANGUAGE: "en" }, keep: async () => "/copy" });
+		await tool.definition(work).execute("c", { command }, undefined, undefined, { cwd: work, hasUI: true, ui: { confirm: async (_, message) => { messages.push(message); return false; } } });
+		assert.equal(messages.length, 1, command);
+		return messages[0].includes("She can’t keep a copy of every file first.");
+	};
+	assert.equal(await said(`cp ${script} ${letter}`), false);
+	for (const command of [`python3 ${script}`, `cp ${join(home, "Documents")}/* ${letter}`, `cp ${letter} ${join(home, "Documents")}`]) assert.equal(await said(command), true, command);
+});
 
 test("tool: going online is asked per command; a later command never inherits it", async () => {
 	const { runs, create } = profiles();
@@ -514,7 +797,7 @@ test("tool: permission after a blocked write allows a later call, never an autom
 		keep: async (file) => { const copy = join(root, `copy-${copies.length}`); writeFileSync(copy, readFileSync(file)); copies.push(file); return copy; } });
 	const person = ui([true]);
 	const first = await tool.definition(work).execute("w1", { command: `echo neu > ${letter}` }, undefined, undefined, person.ctx(work));
-	assert.deepEqual(person.asked, ["Darf Pippa deine Dateien ändern?"]);
+	assert.deepEqual(person.asked, ["pippa:answer\nDarf Pippa deine Dateien ändern?"]);
 	assert.equal(first.isError, true);
 	assert.equal(first.details.pippaExecution, "attempted");
 	assert.match(first.content.map((part) => part.text).join("\n"), /failed command was not rerun/);
@@ -548,7 +831,7 @@ test("real shell: permission after a partial compound command never repeats an e
 	} });
 	const person = ui([true]);
 	const failed = await tool.definition(work).execute("partial", {
-		command: `printf 'effect\\n' >> ${counter}; printf after > ${letter}`,
+		command: `printf 'effect\\n' >> '${counter}'; printf after > ${letter}`,
 	}, undefined, undefined, person.ctx(work));
 	assert.equal(failed.isError, true, "approval does not turn the partially completed attempt into success");
 	assert.equal(failed.details.pippaExecution, "attempted");
@@ -615,7 +898,7 @@ test("real sandbox: everyday work still runs (reading, computing, converting int
 	const run = (command, grants = new Set()) => spawnSync("/bin/bash", ["-c", sandboxedCommand(command, grants, where)], { cwd: work, encoding: "utf8", timeout: 20_000 });
 	assert.equal(run(`cat ${home}/Documents/Zahlen.csv | wc -l`).stdout.trim(), "2");
 	assert.equal(run(`python3 -c "print(1.5 + 2)"`).stdout.trim(), "3.5");
-	assert.equal(run(`echo ok > ${work}/ergebnis.txt && cat ${work}/ergebnis.txt && rm ${work}/ergebnis.txt`).status, 0);
+	assert.equal(run(`echo ok > '${work}/ergebnis.txt' && cat '${work}/ergebnis.txt' && rm '${work}/ergebnis.txt'`).status, 0);
 	assert.equal(run(`ls ${home}/Documents && mdfind -onlyin ${home} Zahlen >/dev/null; echo done`).status, 0);
 	const write = run(`echo neu > ${home}/Documents/neu.txt`, new Set(["write"]));
 	assert.equal(write.status, 0, write.stderr);
@@ -763,7 +1046,8 @@ test(failure ? `real Pi: an overwrite followed by ${failure} retains its undo co
 		return;
 	}
 	assert.ok(toolResult, "Pi sent the tool result back");
-	assert.deepEqual(changes, [{ kind: "create", file: join(work, "neu.txt") }], "the app hears of the new file, so Undo can take it back");
+	const made = createHash("sha256").update(readFileSync(join(work, "neu.txt"))).digest("hex");
+	assert.deepEqual(changes, [{ kind: "create", file: join(work, "neu.txt"), sha256: made }], "the app hears of the new file, so Undo can take it back");
 	if (onMac) {
 		assert.match(toolResult, /sandboxed/);
 		assert.equal(readFileSync(join(work, "made.txt"), "utf8"), "sandboxed\n", "the working folder is writable");

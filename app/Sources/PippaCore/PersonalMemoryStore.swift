@@ -1,8 +1,14 @@
+import CryptoKit
 import Foundation
 
 /// Reads and updates Pippa's plain-text `memory.md` file (`- fact` per line), matching `runtime/pippa-tools/pippa-memory.ts`.
 public enum PersonalMemoryStore {
     public static let maxEntries = 30
+
+    /// Names a fact without repeating it, the same way as `factDigest` in `pippa-memory.ts`.
+    public static func digest(_ fact: String) -> String {
+        String(SHA256.hash(data: Data(fact.utf8)).map { String(format: "%02x", $0) }.joined().prefix(16))
+    }
 
     /// Parses `- fact` lines from `memory.md`, returning empty if the file does not exist yet.
     public static func load(from url: URL) -> [String] {

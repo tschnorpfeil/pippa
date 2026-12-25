@@ -54,7 +54,7 @@ export function real(path: string): string {
 	const rest: string[] = [];
 	let current = resolve(path);
 	for (;;) {
-		try { return join(realpathSync.native(current), ...rest.reverse()); } catch { /* not there (yet) */ }
+		try { if (lstatSync(current, { throwIfNoEntry: false })) return join(realpathSync.native(current), ...rest.reverse()); } catch { /* a link to nowhere */ }
 		const up = dirname(current);
 		if (up === current) return resolve(path);
 		rest.push(basename(current));
@@ -63,7 +63,7 @@ export function real(path: string): string {
 }
 
 /** APFS compares names without case and Unicode form. */
-function fold(path: string): string {
+export function fold(path: string): string {
 	return path.normalize("NFC").toLowerCase();
 }
 
@@ -72,7 +72,10 @@ function within(path: string, folder: string): boolean {
 }
 
 function identity(path: string, follow = true): string | undefined {
-	try { const info = (follow ? statSync : lstatSync)(path, { bigint: true }); return `${info.dev}:${info.ino}`; } catch { return undefined; }
+	try {
+		const info = (follow ? statSync : lstatSync)(path, { bigint: true, throwIfNoEntry: false });
+		return info && `${info.dev}:${info.ino}`;
+	} catch { return undefined; }
 }
 
 function directoryEntryID(path: string): string | undefined {
@@ -93,54 +96,86 @@ export function invalidWorkTarget(cwd: string, where: Protection): boolean {
 	return Boolean(where.work && real(where.work) === real(cwd) && validOpenEntries(where).length === 0);
 }
 
-function protectedLocation(target: string, where: Protection, follow = true): boolean {
-	const ids = (paths: string[]) => new Set(paths.map((path) => identity(path)).filter(Boolean));
-	const rootPaths = where.roots.flatMap((p) => [resolve(p), real(p)]);
-	const rootIds = ids(where.roots), openIds = new Set(validOpenEntries(where).map((entry) => entry.id));
-	const rootNames = rootPaths.map(fold);
+/** The protected places as they are on the disk now. */
+interface Known {
+	names: string[];
+	/** By device and inode: the places, every folder above one, and the open ones inside. */
+	ids: Set<string>;
+	above: Set<string>;
+	open: Set<string>;
+	disks: Set<number>;
+}
+
+function known(where: Protection): Known {
+	const paths = where.roots.flatMap((root) => [resolve(root), real(root)]), above = new Set<string>(), disks = new Set<number>();
+	for (const path of paths) {
+		try { disks.add(statSync(path).dev); } catch { /* not there yet */ }
+		for (let current = path; ; current = dirname(current)) {
+			const id = identity(current);
+			if (id) above.add(id);
+			if (dirname(current) === current) break;
+		}
+	}
+	return { names: paths.map(fold), ids: new Set(where.roots.map((root) => identity(root)).filter((id) => id !== undefined)), above,
+		open: new Set(validOpenEntries(where).map((entry) => entry.id)), disks };
+}
+
+function protectedLocation(target: string, now: Known, follow = true, look = identity): boolean {
 	for (let current = target; ; current = dirname(current)) {
-		const id = identity(current, follow);
-		const name = fold(current);
-		if ((id && rootIds.has(id)) || rootNames.includes(name)) return true;
-		if (id && openIds.has(id)) return false;
+		const id = look(current, follow);
+		if ((id && now.ids.has(id)) || now.names.includes(fold(current))) return true;
+		if (id && now.open.has(id)) return false;
 		if (dirname(current) === current) return false;
 	}
+}
+
+/** A second name of a protected file is as good as the file. Hard links cannot cross volumes, and in a folder that only
+ * root writes in (/usr/bin, where python3, git and more are one file) nobody else can have made one. */
+function hasSecondName(target: string, now: Known): boolean {
+	try {
+		const info = statSync(target, { throwIfNoEntry: false });
+		if (!info?.isFile() || info.nlink < 2 || !now.disks.has(info.dev)) return false;
+		const folder = statSync(dirname(target));
+		return folder.uid !== 0 || (folder.mode & 0o022) !== 0;
+	} catch { return false; /* not there yet */ }
 }
 
 /** Whether an absolute path lies in a protected place, by the path it actually opens. */
 export function isProtected(path: string, where: Protection = protection()): boolean {
-	const target = real(path);
-	// Hard links cannot cross volumes. System-volume programs cannot alias files in the protected data volume.
-	try {
-		const info = statSync(target);
-		if (info.isFile() && info.nlink > 1 && where.roots.some((root) => {
-			try { return statSync(real(root)).dev === info.dev; } catch { return false; }
-		})) return true;
-	} catch { /* not there yet */ }
-	return protectedLocation(target, where);
+	const target = real(path), now = known(where);
+	return hasSecondName(target, now) || protectedLocation(target, now);
 }
 
-/** A rename or trash changes directory entries, even when the last component is an outward-pointing symlink. */
+/** A rename or trash changes directory entries, even when the last component is an outward-pointing symlink. For a call
+ * with many paths: the protected places are looked up once, each path again every time it is asked about. */
+export function movableGuard(where: Protection): (path: string) => void {
+	const now = known(where), open = new Set(where.open.flatMap((entry) => [fold(entry.path), fold(entry.target)]));
+	return (path) => {
+		// The same folders are above all spellings of the path: each is asked for once, and only a link has two answers.
+		const seen = new Map<string, { id?: string; link: boolean }>();
+		const at = (entry: string) => {
+			let found = seen.get(entry);
+			if (!found) {
+				let info;
+				try { info = lstatSync(entry, { bigint: true, throwIfNoEntry: false }); } catch { /* as if it were not there */ }
+				seen.set(entry, found = { id: info && `${info.dev}:${info.ino}`, link: info?.isSymbolicLink() === true });
+			}
+			return found;
+		};
+		const look = (entry: string, follow = true) => (follow && at(entry).link ? identity(entry) : at(entry).id);
+		const entry = join(real(dirname(path)), basename(path)), target = at(entry).link ? real(entry) : entry, entries = [...new Set([resolve(path), entry])];
+		if (entries.some((entry) => open.has(fold(entry))) || hasSecondName(target, now) || protectedLocation(target, now, true, look)
+			|| entries.some((entry) => protectedLocation(entry, now, false, look))
+			// Nor a folder with a protected place in it.
+			|| [...new Set([...entries, target])].some((entry) => {
+				const id = look(entry), name = fold(entry);
+				return now.names.some((place) => within(place, name)) || (id !== undefined && now.above.has(id));
+			})) throw new Error(PROTECTED_REASON);
+	};
+}
+
 export function assertMovableEntry(path: string, where: Protection): void {
-	const entries = [resolve(path), join(real(dirname(path)), basename(path))];
-	if (where.open.some((entry) => entries.some((path) => fold(path) === fold(entry.path) || fold(path) === fold(entry.target)))) {
-		throw new Error(PROTECTED_REASON);
-	}
-	const candidates = [...entries, real(path)];
-	const roots = where.roots.flatMap((root) => [resolve(root), real(root)]);
-	if (isProtected(path, where) || entries.some((entry) => protectedLocation(entry, where, false))
-		|| candidates.some((candidate) => roots.some((root) => within(fold(root), fold(candidate)) || isAncestorByIdentity(candidate, root)))) {
-		throw new Error(PROTECTED_REASON);
-	}
-}
-
-function isAncestorByIdentity(path: string, child: string): boolean {
-	const id = identity(path);
-	if (!id) return false;
-	for (let current = child; ; current = dirname(current)) {
-		if (identity(current) === id) return true;
-		if (dirname(current) === current) return false;
-	}
+	movableGuard(where)(path);
 }
 
 /** Base spelling used by Pi 1.5. Pi's read may then pick an existing alternate spelling. */
@@ -155,7 +190,7 @@ export function fileToolPath(path: string, cwd: string): string {
 /** Authorize the effective operation path and return the same canonical target to the filesystem caller. */
 export function checkedFile(path: string, where: Protection): string {
 	const target = real(path);
-	if (isProtected(target, where) || protectedLocation(path, where, false)) throw new Error(PROTECTED_REASON);
+	if (isProtected(target, where) || protectedLocation(path, known(where), false)) throw new Error(PROTECTED_REASON);
 	// An existing component that realpath could not resolve must not be followed by a later write.
 	for (let candidate = target; ; candidate = dirname(candidate)) {
 		try {
@@ -234,12 +269,18 @@ function lit(path: string): string {
 }
 
 /** The shell's sandbox rules: no reading or writing in protected places, the open ones excepted. Last in the profile,
- * after every grant, since in SBPL the last matching rule wins. The sandbox compares real paths. */
+ * after every grant, since in SBPL the last matching rule wins (but a rule for one operation beats any for `file-write*`:
+ * deleting in the working folder is allowed in shell.ts). The folders around an open one can be asked for their kind and
+ * date, not listed: Node, Ruby and git walk up from the file they start. The sandbox compares real paths. */
 export function sandboxRules(where: Protection = protection()): string[] {
 	const roots = [...new Set(where.roots.map(real))];
 	if (!roots.length) return [];
 	const lines = [`(deny file-read* file-write* ${roots.map((root) => `(subpath ${lit(root)})`).join(" ")})`];
 	const open = [...new Set(validOpenEntries(where).map((entry) => entry.target))];
-	if (open.length) lines.push(`(allow file-read* file-write* ${open.map((path) => `(subpath ${lit(path)})`).join(" ")})`);
+	if (!open.length) return lines;
+	const around = new Set<string>();
+	for (const path of open) for (let up = dirname(path); roots.some((root) => within(up, root)); up = dirname(up)) around.add(up);
+	if (around.size) lines.push(`(allow file-read-metadata ${[...around].map((path) => `(literal ${lit(path)})`).join(" ")})`);
+	lines.push(`(allow file-read* file-write* ${open.map((path) => `(subpath ${lit(path)})`).join(" ")})`);
 	return lines;
 }

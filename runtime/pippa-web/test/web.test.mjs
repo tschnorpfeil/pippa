@@ -190,6 +190,24 @@ test("the first search of a conversation asks with the exact search text; later 
 	assert.equal(asked.length, 2, "a new conversation asks again");
 });
 
+test("a yes says that it lasts for the conversation: to searching, and to this very page", async () => {
+	const guard = webGuard();
+	guard.sessionStart();
+	guard.agentStart();
+	const { asked, ctx } = ui(true);
+	const page = { toolName: "fetch_content", input: { url: "https://example.org/a" } };
+	await guard.toolCall({ toolName: "web_search", input: { query: "x" } }, ctx);
+	await guard.toolCall(page, ctx);
+	assert.ok(asked.length === 2 && asked.every(({ title }) => title.startsWith("pippa:conversation\n")), JSON.stringify(asked));
+	guard.agentEnd();
+	guard.agentStart();
+	await guard.toolCall({ toolName: "web_search", input: { query: "y" } }, ctx);
+	await guard.toolCall(page, ctx);
+	assert.equal(asked.length, 2, "and it does");
+	await guard.toolCall({ toolName: "fetch_content", input: { url: "https://example.org/b" } }, ctx);
+	assert.equal(asked.length, 3, "another page asks");
+});
+
 test("a no holds for that call only: the next answer asks again", async () => {
 	const guard = webGuard();
 	guard.agentStart();

@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import PiRPC
 import PippaCore
 import SwiftUI
@@ -21,14 +22,14 @@ extension IslandStyle {
     static let caption = Font.system(size: 11, design: .rounded)
 
     // Motion: critically damped like the island's own springs (`IslandSpring`), so nothing overshoots.
-    static let arrive = Animation.spring(response: 0.32, dampingFraction: 1)
-    static let fade = Animation.easeOut(duration: 0.2)
+    static let arrive = Theme.Curve.move
+    static let fade = Theme.Curve.fade
 
     static func tint(_ tone: IslandStatus.Tone) -> Color {
         switch tone {
         case .done: ok
         case .failed: bad
-        case .needsYou: accent
+        case .needsYou, .notice: accent
         case .rest, .working: white(secondary)
         }
     }
@@ -72,8 +73,8 @@ struct IslandCompactView: View {
                             .padding(.bottom, 1)
                     }
                 }
-                .animation(.easeOut(duration: 0.18), value: status.showsCompact)
-                .animation(.easeOut(duration: 0.18), value: proactivity.activeNudge != nil)
+                .animation(IslandStyle.fade, value: status.showsCompact)
+                .animation(IslandStyle.fade, value: proactivity.activeNudge != nil)
             } else {
                 // Under the menu bar symbol: the symbol right above is her mark, the capsule only says what she does.
                 IslandLine(status: status)
@@ -152,7 +153,7 @@ struct IslandMark: View {
             }
         }
         .frame(width: size, height: size)
-        .animation(.easeOut(duration: 0.18), value: status.writing)
+        .animation(IslandStyle.fade, value: status.writing)
     }
 }
 
@@ -200,6 +201,9 @@ final class IslandEdge: ObservableObject {
     @Published var lag: CGFloat = 0
     /// Vertical settle offset applied strictly to drawer content below `menuBarRow` while opening.
     @Published var drawerOffset: CGFloat = 0
+    /// How far the row with her mark stands from its place in the open panel: at the notch it travels with the shape's left
+    /// edge, exactly over the closed island's mark, so there is one mark and it moves.
+    @Published var headerShift: CGFloat = 0
     /// Opacity of drawer content below `menuBarRow` (`0...1`), letting the notch header crossfade without blinking.
     @Published var drawerAlpha: CGFloat = 1
 }
@@ -214,6 +218,14 @@ private struct IslandDrawerMotion<Content: View>: View {
             .offset(y: -edge.drawerOffset)
             .opacity(edge.drawerAlpha)
     }
+}
+
+/// Moves the row with her mark while the island opens and closes (`IslandEdge.headerShift`).
+private struct IslandHeaderMotion<Content: View>: View {
+    @ObservedObject var edge: IslandEdge
+    @ViewBuilder var content: Content
+
+    var body: some View { content.offset(x: edge.headerShift) }
 }
 
 /// The panel's last rows ride on its moving lower edge (`rides`), and what is above them is cut off where they begin
@@ -248,6 +260,8 @@ struct IslandPanelView: View {
     @ObservedObject private var settingsModel = SettingsModel.shared
     /// Dictation into the field, started only by the microphone button beside it.
     @ObservedObject private var voice = VoiceInputModel.shared
+    /// Text selected in the app in front, and what became of it.
+    @ObservedObject private var selection = IslandSelection.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     struct MenuBarRow: Equatable {
@@ -259,13 +273,13 @@ struct IslandPanelView: View {
     /// What the panel shows above its field: one at a time, crossfading.
     /// `proactive` is a calm notice: it ranks right above `empty`, so it never pushes a question, work, a download,
     /// the setup, an error or a fresh answer aside.
-    private enum Phase: Hashable { case question(String), working, makingPDF, download, setup, failed, answer, proactive(UUID), empty }
+    private enum Phase: Hashable { case question(String), working, makingPDF, download, setup, failed, answer, selected, event(String), proactive(UUID), empty }
 
     var body: some View {
         VStack(spacing: 0) {
             if let menuBarRow {
                 // Mark and line stay in the menu bar, left of the camera; the panel only grows below it.
-                header(markSize: IslandStatus.markSize)
+                IslandHeaderMotion(edge: edge) { header(markSize: IslandStatus.markSize) }
                     .padding(.leading, IslandStyle.padding)
                     .padding(.trailing, IslandStyle.wingGap + menuBarRow.besideHousing)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -287,7 +301,8 @@ struct IslandPanelView: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeight($0) }
             }
         }
-        .frame(maxHeight: .infinity, alignment: .top)
+        // `minHeight` 0: for the moment before the panel follows a taller content, the content still hangs from the top.
+        .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
         .fontDesign(.rounded)
         .environment(\.colorScheme, .dark)
         .onAppear { if island.wantsFocus { focusField() } }
@@ -321,7 +336,7 @@ struct IslandPanelView: View {
             subtitle = T("Make One PDF, summarize, or ask anything.", table: "Island")
         case .mail:
             icon = "envelope.fill"
-            title = T("Drop email for Pippa", table: "Island")
+            title = T("Drop mail for Pippa", table: "Island")
             subtitle = T("Summarize, find deadlines, or draft a reply.", table: "Island")
         case .files, nil:
             icon = "arrow.down.doc.fill"
@@ -374,7 +389,7 @@ struct IslandPanelView: View {
 
     private var preparedFilesCard: PreparedFilesCard? {
         lastAnswer?.message.cards.compactMap { card -> PreparedFilesCard? in
-            if case .preparedFiles(let prepared) = card { return prepared }
+            if case .preparedFiles(let prepared) = card, !card.finishedFiles.isEmpty { return prepared }
             return nil
         }.first
     }
@@ -403,13 +418,22 @@ struct IslandPanelView: View {
         if hasDisplayableAnswer { return .answer }
         if setupProgress != nil { return .download }
         if setupNeedsYou { return .setup }
+        // Selected text comes first: the person has just pressed the shortcut on it.
+        if selection.offered != nil { return .selected }
+        if selection.asksAboutApp { return .empty }
+        if let event = island.upcoming?.event { return .event(event.id) }
         if let nudge = proactivity.activeNudge { return .proactive(nudge.id) }
         return .empty
     }
 
     /// The panel already says what she does: the step chain with "Thinking…" or "Writing…", the PDF progress,
-    /// the download line, or the setup action.
-    private var panelShowsStatus: Bool { phase == .working || phase == .makingPDF || phase == .download || phase == .setup }
+    /// the download line, the setup action, or the event.
+    private var panelShowsStatus: Bool {
+        switch phase {
+        case .working, .makingPDF, .download, .setup, .selected, .event: true
+        default: false
+        }
+    }
 
     @ViewBuilder private var main: some View {
         switch phase {
@@ -466,7 +490,8 @@ struct IslandPanelView: View {
                     }
                 }
                 let result = lastAnswer?.message.result ?? ""
-                let written = !result.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                let newText = selectionText
+                let written = newText == nil && !result.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 if written || !draftCards.isEmpty {
                     // The answer as in the chat (bold, lists, headings, tables), scrolling inside the island when it is long.
                     ScrollView {
@@ -491,23 +516,80 @@ struct IslandPanelView: View {
                         }
                     }
                 }
+                ForEach(savedFiles, id: \.self) { IslandFileRow(file: $0) }
+                if let job = resultJob {
+                    IslandSelectionResult(text: newText, answer: result, job: job, model: selection)
+                }
+                if let answer = lastAnswer { nextSteps(answer.message, in: answer.conversationID) }
+            }
+        case .selected:
+            if let text = selection.offered { IslandSelectionCard(selection: text, model: selection) }
+        case .event:
+            if let upcoming = island.upcoming {
+                VStack(alignment: .leading, spacing: IslandStyle.gap) {
+                    selectionLine
+                    IslandEventCard(upcoming: upcoming) { island.settle(upcoming.event, opensLink: $0) }
+                }
             }
         case .proactive:
-            if let nudge = proactivity.activeNudge { IslandNudgeCard(matter: nudge, coordinator: proactivity).id(nudge.id) }
+            if let nudge = proactivity.activeNudge {
+                VStack(alignment: .leading, spacing: IslandStyle.gap) {
+                    if selection.note != nil { selectionLine }
+                    IslandNudgeCard(matter: nudge, coordinator: proactivity).id(nudge.id)
+                }
+            }
         case .empty:
             // Only what the field below does not offer already: it has the question, the microphone and the follow-up, and
             // files are dropped anywhere on the island. The invitation is for an island with nothing else to show.
             VStack(alignment: .leading, spacing: IslandStyle.buttonGap) {
                 let ready = proactivity.settings.enabled && proactivity.activeNudge == nil && !proactivity.openMatters.isEmpty
+                selectionLine
                 if showsFrontAppPill { frontAppPill }
                 if ready { readyForYouPill }
                 if let recent {
                     recentRow(recent)
-                } else if !showsFrontAppPill, !ready, chat.attachments.isEmpty {
+                } else if !showsFrontAppPill, !ready, !showsSelectionLine, chat.attachments.isEmpty {
                     Text(T("Ask me anything, or drop a file here.", table: "Island"))
                         .font(IslandStyle.body).foregroundStyle(IslandStyle.white(IslandStyle.secondary))
                 }
             }
+        }
+    }
+
+    /// The new text for the selection this answer is about.
+    private var selectionText: String? { lastAnswer.flatMap { selection.text(in: $0.message, of: $0.conversationID) } }
+
+    /// The selection this answer is about, when there is something to do with its text.
+    private var resultJob: IslandSelection.Job? {
+        guard let job = selection.job, job.task != .explain, job.conversation == lastAnswer?.conversationID, selectionText != nil || job.task != .own else { return nil }
+        return job
+    }
+
+    /// The person is at work on a selection: nothing else asks for a glance then.
+    private var isAboutSelection: Bool { selection.offered != nil || selection.asksAboutApp || (phase == .answer && resultJob != nil) }
+
+    /// Documents this answer saved. One PDF has its own card.
+    private var savedFiles: [URL] {
+        (lastAnswer?.message.cards ?? []).flatMap { card in if case .savedDocument = card { card.finishedFiles } else { [URL]() } }
+    }
+
+    private var showsSelectionLine: Bool {
+        selection.note != nil || (setup.canAnswer && IslandSelectionHint.shows(selection.reading, hidden: selection.offerHidden))
+    }
+
+    /// What Replace did, or why there is no selected text, at the top of an island with nothing more important.
+    @ViewBuilder private var selectionLine: some View {
+        if let note = selection.note {
+            IslandSelectionNote(note: note, model: selection)
+        } else if showsSelectionLine {
+            IslandSelectionHint(reading: selection.reading, model: selection)
+        }
+    }
+
+    @ViewBuilder private func nextSteps(_ message: ChatMessage, in conversation: String) -> some View {
+        let steps = IslandNextSteps.steps(for: message, in: conversation)
+        if !steps.isEmpty {
+            IslandFlow { ForEach(steps) { step in IslandQuickPill(symbol: step.symbol, title: step.title) { island.take(step) } } }
         }
     }
 
@@ -520,8 +602,8 @@ struct IslandPanelView: View {
     private var frontAppPill: some View {
         Group {
             if chat.frontApp == "Mail" {
-                IslandQuickPill(symbol: "envelope", title: T("This email", table: "Island")) {
-                    island.sendQuickPrompt(T("Summarize the email I have open in Mail and tell me if anything needs a reply.", table: "Island"))
+                IslandQuickPill(symbol: "envelope", title: T("This mail", table: "Island")) {
+                    island.sendQuickPrompt(T("Summarize the mail I have open in Mail and tell me if anything needs a reply.", table: "Island"))
                 }
             } else {
                 IslandQuickPill(symbol: "safari", title: T("This page", table: "Island")) {
@@ -554,7 +636,7 @@ struct IslandPanelView: View {
     private var showsStopInIsland: Bool { chat.isAnswering || chat.isMakingPDF }
 
     private var showsSendInIsland: Bool {
-        !showsStopInIsland && setup.canAnswer && !chat.composer.isEmpty
+        !showsStopInIsland && setup.canAnswer && chat.hasIslandQuestion
     }
 
     /// Under what she says: the answers to a question, or any dropped files and the field beside "Open Pippa".
@@ -563,10 +645,14 @@ struct IslandPanelView: View {
             IslandQuestionAnswers(question: question) { island.openChat(in: question.conversationID) }.id(question.id)
         } else {
             VStack(alignment: .leading, spacing: IslandStyle.gap) {
+                if let upcoming = island.upcoming, phase != .event(upcoming.event.id), !isAboutSelection {
+                    IslandEventCard(upcoming: upcoming, slim: true) { island.settle(upcoming.event, opensLink: $0) }
+                }
+                if let text = selection.offered, phase != .selected { IslandSelectionCard(selection: text, model: selection) }
                 if !chat.attachments.isEmpty { filesShelf }
                 if hidesDeadInput {
                     HStack(spacing: IslandStyle.buttonGap) {
-                        IslandAIBadge(setup: setup)
+                        if setup.usesOnlineAI { IslandAIBadge(setup: setup) }
                         Spacer(minLength: 0)
                         IslandOpenButton(hint: true) { island.openChat(in: conversationToOpen) }
                     }
@@ -574,12 +660,7 @@ struct IslandPanelView: View {
                     if voice.state != .idle { voiceRow.transition(.opacity) }
                     HStack(spacing: IslandStyle.buttonGap) {
                         field
-                        if showsStopInIsland || showsSendInIsland {
-                            sendOrStopButton
-                                .transition(.scale(scale: 0.85).combined(with: .opacity))
-                        }
-                        micButton
-                        IslandAIBadge(setup: setup)
+                        if setup.usesOnlineAI { IslandAIBadge(setup: setup) }
                         IslandOpenButton(hint: true) { island.openChat(in: conversationToOpen) }
                     }
                     .animation(reduceMotion ? nil : IslandStyle.fade, value: showsStopInIsland)
@@ -600,7 +681,7 @@ struct IslandPanelView: View {
                 .foregroundStyle(Color.white)
                 .contentTransition(.symbolEffect(.replace))
                 .frame(width: 28, height: IslandStyle.controlHeight)
-                .background(Circle().fill(stops ? IslandStyle.white(0.18) : IslandStyle.accentFill).frame(width: 28, height: 28))
+                .background(Circle().fill(stops ? IslandStyle.white(0.18) : IslandStyle.accentFill).frame(width: 26, height: 26))
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -746,7 +827,7 @@ struct IslandPanelView: View {
                             ElapsedSeconds(since: started).foregroundStyle(IslandStyle.white(IslandStyle.secondary))
                         } else if let duration = step.duration, duration >= 1 {
                             Text(WorkView.time(duration)).monospacedDigit().fixedSize()
-                                .foregroundStyle(IslandStyle.white(IslandStyle.tertiary + 0.06))
+                                .foregroundStyle(IslandStyle.white(IslandStyle.faint(IslandStyle.tertiary + 0.06)))
                                 .transition(.opacity)
                         }
                     }
@@ -765,7 +846,7 @@ struct IslandPanelView: View {
                             // Since the last step ended (or the question went out): thinking and writing count up too.
                             if chat.retryWait == nil, let since = all.last?.ended ?? chat.answerStarted { ElapsedSeconds(since: since).foregroundStyle(IslandStyle.white(IslandStyle.secondary)) }
                         }
-                        if let tail = now.tail { IslandAnswerTail(text: tail) }
+                        if now.writing, let message, let words = chat.liveWords(of: message.id) { IslandLiveTail(words: words).id(message.id) }
                     }
                 }
                 .transition(arrival)
@@ -833,11 +914,11 @@ struct IslandPanelView: View {
         let following = island.followUp?.id == conversation.id
         return HStack(spacing: IslandStyle.buttonGap) {
             Image(systemName: "arrow.uturn.backward").font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(IslandStyle.white(following ? IslandStyle.secondary : IslandStyle.tertiary + 0.1))
+                .foregroundStyle(IslandStyle.white(following ? IslandStyle.secondary : IslandStyle.faint(IslandStyle.tertiary + 0.1)))
             Text(conversation.title).lineLimit(1).truncationMode(.tail)
                 .foregroundStyle(IslandStyle.white(following ? IslandStyle.primary : IslandStyle.primary - 0.15))
             Text(Self.ago(conversation.updated)).fixedSize()
-                .foregroundStyle(IslandStyle.white(IslandStyle.tertiary + 0.1))
+                .foregroundStyle(IslandStyle.white(IslandStyle.faint(IslandStyle.tertiary + 0.1)))
             Spacer(minLength: 0)
         }
         .font(IslandStyle.small)
@@ -913,7 +994,7 @@ struct IslandPanelView: View {
     @ViewBuilder private func fileActionPill(_ action: IslandFileActions.Action) -> some View {
         switch action {
         case .onePDF:
-            IslandQuickPill(symbol: "doc.richtext", title: T("One PDF", table: "App"), prominent: true) {
+            IslandQuickPill(symbol: "doc.richtext", title: T("Make one PDF", table: "App")) {
                 island.makePDF()
             }
             .help(T("Make one PDF from these files, right here on your Mac", table: "App"))
@@ -931,46 +1012,53 @@ struct IslandPanelView: View {
             }
         case .draftReply:
             IslandQuickPill(title: T("Draft a reply", table: "Island")) {
-                island.sendQuickPrompt(T("Draft a polite reply to this email.", table: "Island"))
+                island.sendQuickPrompt(T("Draft a polite reply to this mail.", table: "Island"))
             }
         }
     }
 
-    /// The quick question; it grows, "Open Pippa" beside it keeps its size. It says whether the question goes on with a
+    /// The quick question; it takes what the AI badge and "Open Pippa" leave. It says whether the question goes on with a
     /// recent conversation (`Island.followUp`); the pencil beside it starts a new one instead.
     private var field: some View {
         // While she answers the chain above says so; the field only waits for the next question.
-        let followUp = chat.isAnswering ? nil : island.followUp
+        let selected = selection.offered != nil
+        let followUp = chat.isAnswering || selected ? nil : island.followUp
         let prompt = chat.isAnswering ? T("Next question…", table: "Island")
+            : selected ? T("Or say what to do with it…", table: "Island")
             // Which conversation it goes on with is right above: its answer, or the recent row on the empty island.
             : followUp != nil ? T("Follow up…", table: "Island") : T("Ask Pippa…", table: "App")
-        return TextField(prompt, text: $chat.draft, prompt: Text(prompt).foregroundStyle(IslandStyle.white(IslandStyle.secondary)))
-            .textFieldStyle(.plain)
-            .font(IslandStyle.body)
-            .foregroundStyle(IslandStyle.white(IslandStyle.primary))
-            .focused($fieldFocused)
-            .onSubmit { island.send() }
-            // ↑ in the empty field goes on with the recent conversation shown above it, as a shell recalls the last line.
-            .onKeyPress(.upArrow) {
-                guard chat.draft.isEmpty, followUp == nil, !chat.isAnswering, let recent else { return .ignored }
-                island.continueConversation(recent.id)
-                return .handled
-            }
-            // Room for the pencil, so the text does not run under it.
-            .padding(.trailing, followUp != nil ? 46 : 0)
-            .islandWell()
-            .overlay {
-                if voice.isListening {
-                    RoundedRectangle(cornerRadius: IslandStyle.wellRadius, style: .continuous)
-                        .strokeBorder(IslandStyle.bad.opacity(0.45), lineWidth: 1)
-                        .allowsHitTesting(false)
+        // Everything that belongs to the words stands inside the well: beside it, the buttons left no room for the
+        // placeholder while she works.
+        return HStack(spacing: 0) {
+            TextField(prompt, text: $chat.draft, prompt: Text(prompt).foregroundStyle(IslandStyle.white(IslandStyle.secondary)))
+                .textFieldStyle(.plain)
+                .font(IslandStyle.body)
+                .foregroundStyle(IslandStyle.white(IslandStyle.primary))
+                .focused($fieldFocused)
+                .onSubmit { island.send() }
+                // ↑ in the empty field goes on with the recent conversation shown above it, as a shell recalls the last line.
+                .onKeyPress(.upArrow) {
+                    guard chat.draft.isEmpty, followUp == nil, !selected, !chat.isAnswering, let recent else { return .ignored }
+                    island.continueConversation(recent.id)
+                    return .handled
                 }
+                .padding(.trailing, 4)
+            if followUp != nil { IslandNewConversationButton(island: island).transition(.opacity) }
+            micButton
+            if showsStopInIsland || showsSendInIsland {
+                sendOrStopButton.transition(.scale(scale: 0.85).combined(with: .opacity))
             }
-            .overlay(alignment: .trailing) {
-                if followUp != nil {
-                    IslandNewConversationButton(island: island).padding(.trailing, 4).transition(.opacity)
-                }
+        }
+        .padding(.leading, 12).padding(.trailing, 2)
+        .frame(height: IslandStyle.fieldHeight)
+        .background(RoundedRectangle(cornerRadius: IslandStyle.wellRadius, style: .continuous).fill(IslandStyle.white(0.1)))
+        .overlay {
+            if voice.isListening {
+                RoundedRectangle(cornerRadius: IslandStyle.wellRadius, style: .continuous)
+                    .strokeBorder(IslandStyle.bad.opacity(0.45), lineWidth: 1)
+                    .allowsHitTesting(false)
             }
+        }
     }
 }
 
@@ -1004,10 +1092,9 @@ enum IslandFileActions {
 }
 
 /// Compact non-focus-stealing capsule pill for glanceable quick actions and file actions inside Pippa Island.
-private struct IslandQuickPill: View {
+struct IslandQuickPill: View {
     var symbol: String? = nil
     let title: String
-    var prominent: Bool = false
     let action: () -> Void
     private let hoverState = State(initialValue: false)
 
@@ -1022,16 +1109,10 @@ private struct IslandQuickPill: View {
                     .font(.system(size: 12, weight: .medium, design: .rounded))
                     .lineLimit(1)
             }
-            .foregroundStyle(prominent ? Color.white : IslandStyle.white(IslandStyle.primary))
+            .foregroundStyle(IslandStyle.white(IslandStyle.primary))
             .padding(.horizontal, 10)
             .frame(height: 26)
-            .background(
-                Capsule().fill(
-                    prominent
-                        ? IslandStyle.accentFill.opacity(hoverState.wrappedValue ? 0.9 : 1)
-                        : IslandStyle.white(hoverState.wrappedValue ? 0.16 : 0.10)
-                )
-            )
+            .background(Capsule().fill(IslandStyle.white(hoverState.wrappedValue ? 0.16 : 0.10)))
             .contentShape(Capsule())
             .fixedSize()
         }
@@ -1070,7 +1151,7 @@ private struct IslandPreparedPDFCard: View {
                                 Text(T("Drag out to share", table: "Island"))
                                     .font(IslandStyle.caption)
                             }
-                            .foregroundStyle(IslandStyle.white(IslandStyle.tertiary + 0.14))
+                            .foregroundStyle(IslandStyle.white(IslandStyle.faint(IslandStyle.tertiary + 0.14)))
                         }
                         Spacer(minLength: 0)
                     }
@@ -1123,7 +1204,7 @@ private struct IslandVoiceBars: View {
                 }
             }
             .frame(height: 14, alignment: .center)
-            .animation(.linear(duration: 0.05), value: levels)
+            .animation(Theme.Curve.level, value: levels)
             .accessibilityHidden(true)
         }
     }
@@ -1259,6 +1340,24 @@ enum IslandChain {
     }
 }
 
+/// The words she writes right now. New words redraw neither the chat nor the island (`LiveWords`): only this follows them.
+struct IslandLiveTail: View {
+    private let words: LiveWords
+    private let grew: State<AnyPublisher<Void, Never>>
+    private let tailState: State<String?>
+
+    init(words: LiveWords) {
+        self.words = words
+        grew = State(initialValue: words.grew.throttle(for: .milliseconds(120), scheduler: DispatchQueue.main, latest: true).eraseToAnyPublisher())
+        tailState = State(initialValue: IslandChain.tail(words.read()))
+    }
+
+    var body: some View {
+        VStack(spacing: 0) { if let tail = tailState.wrappedValue { IslandAnswerTail(text: tail) } }
+            .onReceive(grew.wrappedValue) { tailState.wrappedValue = IslandChain.tail(words.read()) }
+    }
+}
+
 /// The answer as it is written: at most its last three lines, anchored at the bottom. Earlier lines keep their wrap and
 /// slide up when a new one starts, fading out at the top; once three lines are full the island's height stays put.
 struct IslandAnswerTail: View {
@@ -1291,7 +1390,7 @@ struct IslandAnswerTail: View {
                 // An answer that fits has nothing above it to fade.
                 .padding(.top, overflowsState.wrappedValue ? 0 : -8)
             }
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: text)
+            .animation(reduceMotion ? nil : IslandStyle.fade, value: text)
     }
 }
 
@@ -1329,16 +1428,19 @@ struct IslandChainRow<Label: View>: View {
             Image(systemName: "checkmark").font(.system(size: 8, weight: .bold))
                 .foregroundStyle(IslandStyle.white(IslandStyle.secondary))
                 .frame(width: 12, height: 12).background(Circle().fill(IslandStyle.white(0.1)))
+                .accessibilityLabel(T("Done", table: "Answers"))
         case .running:
             SpinRing(size: 11, lineWidth: 1.5, color: IslandStyle.accent)
         case .failed:
             Image(systemName: "exclamationmark").font(.system(size: 8, weight: .bold)).foregroundStyle(IslandStyle.bad)
                 .frame(width: 12, height: 12).background(Circle().fill(IslandStyle.bad.opacity(0.16)))
+                .accessibilityLabel(T("Did not work", table: "Answers"))
         case .thinking, .writing:
             // Not her mark or her handwriting: the header above already shows them, once is enough.
             Image(systemName: "ellipsis").font(.system(size: 10, weight: .bold))
                 .foregroundStyle(IslandStyle.accent)
-                .symbolEffect(.variableColor.iterative, options: .repeating)
+                .symbolEffect(.variableColor.iterative, options: .repeating, isActive: !Theme.reduceMotion)
+                .accessibilityHidden(true)
         }
     }
 }

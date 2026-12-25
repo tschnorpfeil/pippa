@@ -15,7 +15,12 @@
  *
  * The file stays plain text (`- fact` per line), so Pippa's settings can show it and the person can delete it. Without
  * PIPPA_MEMORY_FILE (trial runs, spikes) the facts live only as long as the process, so no run touches the real file.
+ *
+ * What went along is said by the code, not by the model: every question leaves a `pippa-memory` entry with a short digest
+ * per fact, never its text. The person can leave a fact out of one conversation (PIPPA_MEMORY_WITHOUT, digests from the
+ * app); it stays saved and `remember` still finds it.
  */
+import { createHash } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 
@@ -43,11 +48,34 @@ export function memorySection(facts: string[]): string | undefined {
 	return "What you know about the person from earlier conversations. Use it when it helps; don't recite it.\n" + renderMemory(facts).trimEnd();
 }
 
+/** Names a fact without repeating it (Swift: `PersonalMemoryStore.digest`). */
+export function factDigest(fact: string): string {
+	return createHash("sha256").update(fact).digest("hex").slice(0, 16);
+}
+
+/** The facts the person left out of this conversation, by digest. */
+export function leftOut(env: Record<string, string | undefined> = process.env): Set<string> {
+	return new Set((env.PIPPA_MEMORY_WITHOUT ?? "").split(",").map((digest) => digest.trim()).filter(Boolean));
+}
+
+/** What a refused number is, as the app's Vault names it (`VaultKind` in PippaCore), guessed from the words around it. */
+export function numberKind(fact: string): string {
+	if (/\b[A-Z]{2}\d{2}(?:\s?[A-Z0-9]){11,30}\b/i.test(fact) || /\biban\b/i.test(fact)) return "iban";
+	if (/ausweis|reisepass|passport|identity card|\bid card|steuer|\btax\b/i.test(fact)) return "idNumber";
+	if (/versicher|insurance|krankenkasse/i.test(fact)) return "insuranceNumber";
+	if (/kreditkarte|karte|credit card|debit card|\bcard\b/i.test(fact)) return "card";
+	if (/kunden|customer/i.test(fact)) return "customerNumber";
+	if (/telefon|phone|handy|mobil|\bcell\b/i.test(fact)) return "phone";
+	return "other";
+}
+
 /** Why a fact must not be stored, or `undefined`. Nine or more digits in a row (spaces, dots, dashes and slashes between
- * them count as one run) cover IBAN, account, card, ID, tax and phone numbers; dates like 09.10.2026 have eight. */
+ * them count as one run) cover IBAN, account, card, ID, tax and phone numbers; dates like 09.10.2026 have eight. A refused
+ * number ends in `[vault:<kind>]`: the app then offers the Vault with that kind. The number itself is not in it. */
 export function refusal(fact: string): string | undefined {
 	if (/\b[A-Z]{2}\d{2}(?:\s?[A-Z0-9]){11,30}\b/i.test(fact) || /\d(?:[\s./-]?\d){8,}/.test(fact) || /(?:^|[^a-z0-9])(ausweisnummer|steuer[-_\s]?id)(?:$|[^a-z0-9])/i.test(fact)) {
-		return "Not saved: Pippa never keeps account, card, ID, tax or phone numbers. Tell the person in one short sentence that you don't keep such numbers.";
+		return "Not saved: Pippa's notes never hold account, card, ID, tax or phone numbers. Tell the person in one short sentence, "
+			+ `without the number, that it belongs in the Vault; Pippa shows a button for it. [vault:${numberKind(fact)}]`;
 	}
 	if (/(?:^|[^a-z0-9])(passw(or)?d|passwort|kennwort|pin|puk|tan|zugangsdaten|login|api[-_\s]?key|secret|token|seed[-_\s]?phrase|recovery[-_\s]?code)(?:$|[^a-z0-9])/i.test(fact)) {
 		return "Not saved: Pippa never keeps passwords, PINs or sign-in details. Tell the person in one short sentence that you don't keep those.";
@@ -109,12 +137,20 @@ export default function (pi: ExtensionAPI) {
 	const save = async (facts: string[]) => { if (file) await writeFacts(file, facts); else kept = facts; };
 	// Read once per session: the section stays byte-identical for the whole session (prompt cache).
 	let section: string | undefined;
+	let used: string[] = [];
 	let loaded = false;
+	const without = leftOut();
 	pi.on("session_start", async () => { loaded = false; });
 	pi.on("before_agent_start", async (event: any) => {
-		if (!loaded) { section = memorySection(await load()); loaded = true; }
+		if (!loaded) {
+			const facts = (await load()).filter((fact) => !without.has(factDigest(fact)));
+			section = memorySection(facts);
+			used = facts.map(factDigest);
+			loaded = true;
+		}
 		const sections = event?.systemPromptOptions?.sections;
 		if (sections && section) sections.memory = section;
+		pi.appendEntry?.("pippa-memory", { v: 1, facts: sections ? used : [] });
 	});
 
 	pi.registerTool({
@@ -142,7 +178,7 @@ export default function (pi: ExtensionAPI) {
 			const parts: string[] = [];
 			if (change.forgotten.length) parts.push(`Forgotten: ${change.forgotten.join("; ")}.`);
 			else if (params?.forget) parts.push("Nothing matched to forget.");
-			if (change.added) parts.push(`Remembered: ${change.added}.`);
+			if (change.added) parts.push(`Remembered: ${change.added.replace(/\.$/, "")}.`);
 			return { content: [{ type: "text", text: parts.join(" ") }], details: { count: change.facts.length, forgotten: change.forgotten.length, dropped: change.dropped.length } };
 		},
 	});

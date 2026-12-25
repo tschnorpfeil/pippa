@@ -14,7 +14,7 @@ The [README](../README.md#will-it-run-on-my-mac) has the short version.
 
 | Mac | Local AI | Context | Thinking | Download | Memory in use |
 |---|---|---|---|---|---|
-| Apple silicon, 32 GB or more | Qwen 4 35B (oQ3h, vision) | 32K tokens | Low (`reasoning_effort`) | ~31.3 GB | ~17.8 GB |
+| Apple silicon, 32 GB or more | Qwen 4 35B (oQ3h, vision) | 32K tokens | High (`reasoning_effort`) | ~31.3 GB | ~17.8 GB |
 | Apple silicon, 24 GB | Ornith 1.5 9B (MLX 4-bit) | 32K tokens | Medium | ~5.4 GB | ~6.5 GB |
 | Apple silicon, 16 or 18 GB | Ornith 1.5 9B (MLX 4-bit) | 16K tokens | Medium | ~5.4 GB | ~6.5 GB |
 | Less than 16 GB | None; use an online AI | | | | |
@@ -30,8 +30,21 @@ the new one is verified.
 
 - **One model.** The old table by memory meant three models to tune and test. One model that fits every supported Mac
   is one thing to test and one thing to fix.
+- **One answer** may be 6,144 tokens long on 16 GB, 8,192 on 24 GB and 16,384 with Qwen 4. A small page or program takes
+  3,000 to 6,000. An answer cut off in the middle of a step goes on once by itself, shorter (`goOnAfterCut`).
 - **Ornith 1.5 9B** is built on Qwen 3.5 9B, the model Pippa used before on 16 and 24 GB. In Pi it runs at 25 to
   30 tokens per second on a 24 GB Mac and leaves the Mac usable.
+- **Qwen 4 at temperature 0.3, not the publisher's 1.0.** The 3-bit build slips English or garbled words into German
+  answers ("etwabeatmung", "gerçekten"). Three German questions, 12 answers per setting, words per 1,000 that macOS's
+  German dictionary doesn't know (rare but correct compounds are among them): 33 at 1.0, 27 at 0.6, 25 at 0.3. Without
+  multi-token prediction it was 45 and 25 at 1.0 and 0.6, and neither a minimum probability
+  of 0.1 nor thinking off or high helped. Some garbled words remain at every setting. Inkling 2 Mini, the model before,
+  had 9 at 0.6 in the same test, with shorter and plainer answers. On 14 everyday tasks in the app Qwen 4 at 0.3 wrote
+  clean German, called tools more directly and answered in 8 to 84 seconds, Inkling in 23 to 175.
+- **Qwen 4 thinks at high, not low** (it knows no medium). Asked for the last day to give notice under a 21-page lease, it
+  was right in three of three runs at high; at low in four of five, and once it argued with itself in the answer and
+  ended on a wrong date. At low it also put a gross price in a net row in two of three comparisons, at high in none.
+  Everyday tasks took a few seconds longer, hard ones about a third.
 - **oMLX instead of llama.cpp.** MLX is built for Apple silicon; oMLX serves an OpenAI-compatible API, keeps its own
   prompt cache on disk and unloads the model when idle. Pippa no longer builds or bundles an engine of her own.
 

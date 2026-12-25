@@ -141,12 +141,13 @@ public struct ModelDownloadSize: Sendable, Equatable {
         L("%.1f GB", table: "Core", ByteCount.gigabytes(bytes))
     }
 
-    /// Approximate duration with fast internet (100 Mbit/s), rounded to 5 minutes: "etwa 25 Minuten".
+    /// Approximate duration with fast internet (100 Mbit/s), up to the next step a person would say: "etwa 10 Minuten
+    /// bei schnellem Internet". Being done early is no surprise, being late is.
     public static func durationText(_ bytes: Int64, bitsPerSecond: Double = 100e6) -> String {
         let minutes = Double(max(bytes, 0)) * 8 / bitsPerSecond / 60
-        if minutes < 5 { return L("a few minutes", table: "Core") }
-        if minutes < 90 { return L("about %lld minutes", table: "Core", Int((minutes / 5).rounded()) * 5) }
-        let hours = Int((minutes / 60).rounded())
-        return hours == 1 ? L("about an hour", table: "Core") : L("about %lld hours", table: "Core", hours)
+        if minutes < 5 { return L("a few minutes with fast internet", table: "Core") }
+        if let step = [10, 15, 20, 30, 45].first(where: { minutes <= Double($0) }) { return L("about %lld minutes with fast internet", table: "Core", step) }
+        let hours = Int((minutes / 60).rounded(.up))
+        return hours == 1 ? L("about an hour with fast internet", table: "Core") : L("about %lld hours with fast internet", table: "Core", hours)
     }
 }

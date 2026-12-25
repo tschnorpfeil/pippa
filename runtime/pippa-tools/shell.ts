@@ -1,11 +1,14 @@
 /**
- * Pippa's `bash` runs inside a macOS sandbox the system enforces (`sandbox-exec`). The model can use local utilities (sips, qpdf, ffmpeg, mdfind, …, and python where Apple's developer tools are installed);
+ * Pippa's `bash` runs inside a macOS sandbox the system enforces (`sandbox-exec`). The model can use local utilities (sips, qpdf, ffmpeg, mdfind, …, python where Apple's developer tools are installed)
+ * and, on every Mac, `node`: the app puts the folder of the Node Pi runs on first on the PATH (PiInstaller+Launch.swift). It gets nothing a shell command does not get;
  * the sandbox bounds ordinary shell execution; explicit app-control calls are refused before execution.
  * This is not a sandbox around Pi's built-in file tools or all capabilities of a standard task. Wired up in pippa-tools.ts.
  *
  * Always, without asking:
  * - read everything the person can read;
- * - write in Pippa's working folder (Pi's `cwd`), the temporary folders and the programs' caches, delete there too.
+ * - write in Pippa's working folder (Pi's `cwd`), a temporary folder of its own and /tmp, delete there too. Nowhere else:
+ *   the Mac's shared temporary folder, the programs' caches and Homebrew hold what others load and run later, Pi's own
+ *   compiled extensions among them.
  *
  * Only after the person's OK (`ctx.ui.confirm`):
  * - `net`: the internet, for one command (action class `external`: a later command could send what an earlier tool
@@ -31,13 +34,21 @@
  * place is refused before it runs; one that reaches it some other way fails in the sandbox.
  */
 import { spawnSync } from "node:child_process";
-import { accessSync, constants, existsSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { accessSync, constants, existsSync, mkdirSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
-import { invalidWorkTarget, isProtected, PROTECTED_REASON, protection, sandboxRules, type Protection } from "./protected.ts";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { invalidWorkTarget, isProtected, PROTECTED_REASON, protection, real as realTarget, sandboxRules, type Protection } from "./protected.ts";
 
 export type Grant = "net" | "write";
+
+/** The grants whose yes lasts for the rest of the answer; any other is for one command. */
+const LASTING: ReadonlySet<Grant> = new Set(["write"]);
+/** Before the title of a question whose yes lasts for the answer. The app takes it off and names it on the button
+ *  (`PiUIRequest.Lasting`): Pi's `confirm` has room for a title and a message only. */
+const LASTS_FOR_ANSWER = "pippa:answer\n";
+/** The commands' own folder in the Mac's temporary one: their TMPDIR, and their caches. */
+const OWN_TEMPORARY = "pippa-shell";
 
 export const SANDBOX_EXEC = "/usr/bin/sandbox-exec";
 /** Where Apple keeps the developer-tool placeholders. */
@@ -105,7 +116,8 @@ function real(path: string): string {
 
 export function places(work: string, env: Record<string, string | undefined> = process.env, home = homedir(), protect = protection(env, home)): Places {
 	const memory = env.PIPPA_MEMORY_FILE;
-	const temporary = [...new Set([tmpdir(), env.TMPDIR ?? "", "/private/tmp", "/private/var/tmp"].filter(Boolean).map(real))];
+	// Not resolved to the end: a command may have put a link in the place of its own folder.
+	const temporary = [join(real(env.TMPDIR || tmpdir()), OWN_TEMPORARY), "/private/tmp", "/private/var/tmp"];
 	return { home: real(home), work: real(work), support: memory ? real(join(memory, "..")) : undefined, temporary, protect };
 }
 
@@ -142,24 +154,46 @@ export function sandboxProfile(grants: ReadonlySet<Grant>, where: Places, shims:
 	// Closing Apple events is not enough: Accessibility and other app-reaching Mach services stay closed, except for an allowlist.
 	lines.push("(deny mach-lookup)");
 	lines.push(`(allow mach-lookup ${[...MACH_BASE, ...(grants.has("net") ? MACH_NET : [])].map((name) => `(global-name ${lit(name)})`).join(" ")})`);
-	lines.push(`(deny process-exec (literal "/usr/bin/osascript") (literal "/usr/bin/open") (literal "/usr/bin/shortcuts") (literal "/usr/bin/automator"))`);
+	lines.push(`(deny process-exec (literal "/usr/bin/osascript") (literal "/usr/bin/open") (literal "/usr/bin/shortcuts") (literal "/usr/bin/automator") (literal "/bin/launchctl"))`);
+	// A signal makes any Node open its debugger, Pi's own too: a script allowed online could then run code outside this sandbox.
+	lines.push("(deny signal)", "(allow signal (target same-sandbox))");
 	if (shims.length) lines.push(`(deny process-exec ${shims.map((name) => `(literal ${lit(join(shimDir, name))})`).join(" ")})`);
-	lines.push(`(deny file-write* (subpath ${lit(home)}) (subpath "/Volumes") (subpath "/Users/Shared") (subpath "/Applications") (subpath "/Library"))`);
+	lines.push("(deny file-write*)", '(allow file-write* (subpath "/dev"))');
 	if (grants.has("write")) {
 		lines.push(`(allow file-write* (subpath ${lit(home)}) (subpath "/Volumes") (subpath "/Users/Shared"))`);
 		lines.push(`(deny file-write* (subpath ${lit(join(home, "Library"))}) (regex ${dotEntries(home)}))`);
 		lines.push(`(allow file-write* (subpath ${lit(join(home, "Library", "Mobile Documents"))}) (subpath ${lit(join(home, "Library", "CloudStorage"))}))`);
 	}
-	// Caches are the programs' own business (Python, Homebrew, Swift); nothing of the person's lives there.
-	lines.push(`(allow file-write* (subpath ${lit(join(home, "Library", "Caches"))}) (subpath ${lit(join(home, ".cache"))}))`);
 	lines.push(`(deny file-write-unlink (subpath ${lit(home)}) (subpath "/Volumes") (subpath "/Users/Shared"))`);
 	if (where.support) lines.push(`(deny file-write* (subpath ${lit(where.support)}))`);
 	const writable = [...where.temporary];
 	if (!where.protect || (!invalidWorkTarget(where.work, where.protect) && !isProtected(where.work, where.protect))) writable.unshift(where.work);
-	if (writable.length) lines.push(`(allow file-write* ${writable.map((path) => `(subpath ${lit(path)})`).join(" ")})`);
+	// Deleting is named: a rule for one operation wins over any rule for `file-write*`, wherever it stands.
+	lines.push(`(allow file-write* file-write-unlink ${writable.map((path) => `(subpath ${lit(path)})`).join(" ")})`);
+	// A Pi or Node started without TMPDIR keeps its compiled code in /tmp.
+	lines.push('(deny file-write* file-write-unlink (regex #"^/private/(var/)?tmp/(jiti|node-compile-cache)"))');
 	// Last: no grant and no working folder opens Pippa's own or Pi's sign-in folders, except Pippa's working folder.
 	if (where.protect) lines.push(...sandboxRules(where.protect));
 	return lines.join("\n") + "\n";
+}
+
+/** Whether a yes for the person's files opens this place: the `write` rules of `sandboxProfile`, for a real path. */
+function yesOpens(path: string, { home, protect }: Places): boolean {
+	const target = realTarget(path), inside = (folder: string) => target === folder || target.startsWith(folder + "/");
+	if (protect && isProtected(target, protect)) return false;
+	if (["/Volumes", "/Users/Shared", join(home, "Library/Mobile Documents"), join(home, "Library/CloudStorage")].some(inside)) return true;
+	return inside(home) && !inside(join(home, "Library")) && !target.startsWith(`${home}/.`);
+}
+
+/** The places a line of a failed command names: `cp: /a b/c: Operation not permitted`, `mv: rename a to /b: …`, `open '/a'`
+ * from Node and Python. A relative one counts from the last `cd`. */
+function refusedPlaces(line: string, command: string, work: string): string[] {
+	const cd = [...command.matchAll(/\bcd\s+(?:"([^"]+)"|'([^']+)'|((?:\\.|[^\s;&|])+))/g)].at(-1);
+	const base = resolve(work, cd?.[1] ?? cd?.[2] ?? cd?.[3]?.replace(/\\(.)/g, "$1") ?? "");
+	const quoted = [...line.matchAll(/'([^']+)'/g)].map((match) => match[1]);
+	const said = line.replace(/: Operation not permitted.*$/i, "").replace(/^.*?: (?=\/|[^:]*$|rename )/, "");
+	const named = quoted.length ? quoted : /^rename (.+) to (.+)$/.exec(said)?.slice(1) ?? [said];
+	return named.map((place) => resolve(base, place));
 }
 
 /** `'…'` for bash. */
@@ -172,9 +206,10 @@ export function sandboxedCommand(command: string, grants: ReadonlySet<Grant>, wh
 	return `exec ${sandbox} -p ${quote(sandboxProfile(grants, where, shims, shimDir))} /bin/bash -c ${quote(command)}`;
 }
 
-/** The first word of every part of a pipe or chain, and of `$( … )`, as written (with its folder, if any). */
+/** The first word of every part of a pipe or chain, and of `$( … )`, as written (with its folder, if any). A name right
+ * before a bracket is a call in Python or JavaScript, `open("a.txt")`: bash starts no program that way. */
 function programWords(command: string): string[] {
-	return command.split(/[;&|\n`()]|\$\(/).map((part) => {
+	return command.replace(/[\w.]+\(/g, "(").split(/[;&|\n`()]|\$\(/).map((part) => {
 		const words = part.trim().split(/\s+/).filter(Boolean);
 		while (words.length && (/^\w+=/.test(words[0]) || ["sudo", "env", "command", "exec", "nohup", "time", "nice", "xargs"].includes(words[0]))) words.shift();
 		return (words[0] ?? "").replace(/^["'\\]+|["']+$/g, "");
@@ -211,7 +246,7 @@ export function shimStarted(command: string, shims: readonly string[], env: Reco
 
 const NETWORK = new Set(["curl", "wget", "pip", "pip3", "brew", "npm", "npx", "yarn", "pnpm", "gem", "cargo", "ssh", "scp", "sftp",
 	"ftp", "telnet", "nc", "ncat", "netcat", "ping", "dig", "nslookup", "host", "whois", "softwareupdate", "mas", "uv", "pipx"]);
-const APPS = new Set(["osascript", "open", "shortcuts", "automator"]);
+const APPS = new Set(["osascript", "open", "shortcuts", "automator", "launchctl"]);
 
 /**
  * Grants a command plainly needs, to ask before it runs. Only a convenience: a command that hides its intent simply
@@ -225,26 +260,32 @@ export function neededGrants(command: string): Set<Grant> {
 	return needs;
 }
 
-const NETWORK_FAILURE = /Could not resolve host|Couldn't connect|Failed to connect|nodename nor servname|Network is unreachable|getaddrinfo|Name or service not known|Temporary failure in name resolution|Failed to establish a new connection|URLError|unable to access '|Connection refused|No route to host/i;
-const APPS_FAILURE = /Not authorized to send Apple events|\(-1743\)|errAEEventNotPermitted|\(-600\)|\/usr\/bin\/(?:osascript|open|shortcuts|automator): (?:Operation not permitted|Permission denied)/i;
+const NETWORK_FAILURE = /Could not resolve host|Couldn't connect|Failed to connect|nodename nor servname|Network is unreachable|getaddrinfo|Name or service not known|Temporary failure in name resolution|Failed to establish a new connection|URLError|unable to access '|Connection refused|No route to host|\b(?:connect|listen|bind|send) EPERM\b/i;
+const APPS_FAILURE = /Not authorized to send Apple events|\(-1743\)|errAEEventNotPermitted|\(-600\)|\/bin\/(?:osascript|open|shortcuts|automator|launchctl): (?:Operation not permitted|Permission denied)/i;
 export const APP_CONTROL_REASON = "Not run: app control is not available in Pippa’s shell. Use Pippa's native tools; Mail replies remain unsent drafts. Do not bypass this with another shell command, shortcut or URL.";
 export function noDeveloperToolsReason(name: string): string {
-	return `Not run: ${name} is not on this Mac. It comes with Apple's developer tools, which are not installed, and starting it would only open an install dialog. Use bash, awk, sed, sips, textutil or Pippa's own tools instead, or tell the person in one short sentence what you could not do. Do not install anything.`;
+	return `Not run: ${name} is not on this Mac. It comes with Apple's developer tools, which are not installed, and starting it would only open an install dialog. Use node, bash, awk, sed, sips, textutil or Pippa's own tools instead, or tell the person in one short sentence what you could not do. Do not install anything.`;
 }
+/** Homebrew writes where no yes opens anything: a question about the internet would be for nothing. */
+const BREW = /\bbrew\s+(?:install|reinstall|upgrade|update|uninstall|remove|tap|untap|link|unlink|cleanup)\b/;
+const BREW_REASON = "Not run: Pippa's shell may not change Homebrew's programs, whatever the person allows. Use what is there, or tell them in one short sentence which command to run in Terminal themselves.";
 // A placeholder the profile forbids to start: `/bin/bash: /usr/bin/python3: Operation not permitted`, `env: python3: Operation not permitted`, `xargs: git: Operation not permitted`,
 // and as a script's interpreter `/bin/bash: ./x.py: /usr/bin/python3: bad interpreter: Operation not permitted`.
 const SHIM_FAILURE = /(?:\/usr\/bin\/|\b(?:env|xargs|find): )[\w+.-]+: (?:bad interpreter: )?Operation not permitted/;
 // A refused Mach lookup or Accessibility call (`sandbox-exec`/`Sandbox` `deny(...) mach-lookup`, `bootstrap_look_up`, AX error): no file is involved.
 const MACH_OR_AX_FAILURE = /^\s*(?:(?:Sandbox:\s+\S+\(\d+\)|sandbox-exec:)\s+deny\(\d+\)\s+mach-lookup\b|bootstrap_look_up(?:\([^)\n]*\))?\s+(?:failed|error|returned)\b|(?:kAXError\w+|AXUIElement\w+\s+(?:failed|error|returned))\b)/i;
+/** `kill` of a program outside the command's own sandbox: no yes opens that. */
+const SIGNAL_FAILURE = /(?:^|[\s/])p?kill(?:all)?: /;
 const WRITE_FAILURE = /Operation not permitted/i;
 
-/** Grants a failed command lacked, judged from its output. */
-export function missingGrants(command: string, output: string, grants: ReadonlySet<Grant>): Set<Grant> {
+/** Grants a failed command lacked, judged from its output. With `where`, a place that a yes would not open is no reason to ask. */
+export function missingGrants(command: string, output: string, grants: ReadonlySet<Grant>, where?: Places): Set<Grant> {
 	const missing = new Set<Grant>();
 	if (!grants.has("net") && NETWORK_FAILURE.test(output)) missing.add("net");
 	if (APPS_FAILURE.test(output) || SHIM_FAILURE.test(output) || programs(command).some((word) => APPS.has(word))) return missing;
 	const hasWriteFailure = output.split(/\r?\n/).some(
-		(line) => WRITE_FAILURE.test(line) && !APPS_FAILURE.test(line) && !SHIM_FAILURE.test(line) && !MACH_OR_AX_FAILURE.test(line),
+		(line) => WRITE_FAILURE.test(line) && !APPS_FAILURE.test(line) && !SHIM_FAILURE.test(line) && !MACH_OR_AX_FAILURE.test(line) && !SIGNAL_FAILURE.test(line)
+			&& (!where || refusedPlaces(line, command, where.work).every((path) => path.startsWith(`${where.work}/`) || yesOpens(path, where))),
 	);
 	if (!grants.has("write") && !missing.size && hasWriteFailure) missing.add("write");
 	return missing;
@@ -282,6 +323,7 @@ export function folderNames(paths: string[], home: string, language = process.en
 		const rel = relative(home, path);
 		if (!rel || rel.startsWith("..") || isAbsolute(rel)) continue;
 		const parts = rel.split(sep);
+		if (rel.startsWith("Library/Mobile Documents")) { out.add("iCloud Drive"); continue; }
 		if (parts[0].startsWith(".") || parts[0] === "Library") continue;
 		const first = names[parts[0]] ?? parts[0];
 		out.add(parts.length > 2 ? `${first}/${parts[1]}` : first);
@@ -289,23 +331,59 @@ export function folderNames(paths: string[], home: string, language = process.en
 	return [...out].slice(0, 4);
 }
 
-/** The question for the person, in the app's language: everyday words first, the command only at the end. */
-export function grantAskText(grants: ReadonlySet<Grant>, command: string, folders: string[], language = process.env.PIPPA_LANGUAGE ?? ""): { title: string; message: string } {
-	const de = language.startsWith("de");
-	const parts: string[] = [];
-	if (grants.has("net")) parts.push(de ? "ins Internet gehen" : "go online");
-	if (grants.has("write")) {
-		const where = folders.length ? folders.join(", ") : (de ? "deinen Ordnern" : "your folders");
-		parts.push(de ? `Dateien in ${where} ändern (vorher legt Pippa Kopien an)` : `change files in ${where} (Pippa keeps copies first)`);
+/** Programs that change files in one plain way (English, German). Deleting and moving are missing: the sandbox refuses both. */
+const DEEDS: Record<string, [string, string]> = {
+	cp: ["copy files", "Dateien kopieren"], ditto: ["copy files", "Dateien kopieren"], mkdir: ["create folders", "Ordner anlegen"],
+	sips: ["convert or edit pictures", "Bilder umwandeln oder bearbeiten"], textutil: ["convert documents", "Dokumente umwandeln"],
+	zip: ["pack files", "Dateien packen"], unzip: ["unpack files", "Dateien auspacken"],
+};
+/** Programs that only read or print. */
+const READERS = new Set(["for", "done", "fi", "cd", "ls", "cat", "echo", "printf", "basename", "dirname", "date", "head", "tail", "wc", "grep", "stat", "file", "mdls", "true"]);
+
+/**
+ * What a command does to files, in plain words, or undefined when Pippa cannot tell: one unknown program, a program from
+ * an unusual folder, a file written with `>` or a changed PATH is enough. Only for the question, never for deciding.
+ */
+export function plainDeeds(command: string, language = process.env.PIPPA_LANGUAGE ?? ""): string | undefined {
+	if (/\bPATH=/.test(command) || />(?!\s*\/dev\/null|&\d)/.test(command)) return undefined;
+	const found = new Set<string>();
+	for (const word of programWords(command.replace(/(^|[;&|\n]\s*)(?:do|then|else|if|while)\s+/g, "$1"))) {
+		const name = word.replace(/^\/(?:usr\/)?bin\//, "");
+		if (Object.hasOwn(DEEDS, name)) found.add(DEEDS[name][language.startsWith("de") ? 1 : 0]);
+		else if (!READERS.has(name)) return undefined;
 	}
-	const list = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} ${de ? "und" : "and"} ${parts[parts.length - 1]}` : parts[0];
-	const shown = command.length > 300 ? command.slice(0, 299) + "…" : command;
-	// Going online holds for this one command; changing files for the rest of the answer.
-	return de
-		? { title: grants.has("net") ? "Darf Pippa ins Internet?" : "Darf Pippa deine Dateien ändern?",
-			message: `${grants.has("net") ? "Pippa möchte mit diesem einen Befehl" : "Für diese Antwort möchte Pippa mit einem Befehl"} ${list}.\n\nDetails:\n${shown}` }
-		: { title: grants.has("net") ? "May Pippa go online?" : "May Pippa change your files?",
-			message: `${grants.has("net") ? "Pippa wants to use this one command to" : "For this answer Pippa wants to use a command to"} ${list}.\n\nDetails:\n${shown}` };
+	return found.size ? [...found].join(language.startsWith("de") ? " und " : " and ") : undefined;
+}
+
+/**
+ * The question for the person, in the app's language: what the command does and where, as far as Pippa knows it from the
+ * command itself, and what a yes opens. The command follows whole after `Command:`; the app shows it on a click
+ * (`ApprovalPresentation.command`). `copies`: the command names every file it can change, and
+ * Pippa copies those first. Then nothing is said about copies: one can still fail, so it is no promise.
+ */
+export function grantAskText(grants: ReadonlySet<Grant>, command: string, folders: string[], language = process.env.PIPPA_LANGUAGE ?? "", copies = false): { title: string; message: string } {
+	const de = language.startsWith("de");
+	const net = grants.has("net");
+	const said: string[] = [];
+	if (net) {
+		const hosts = [...new Set([...command.matchAll(/https?:\/\/(?:[^\s/"'@]*@)?([\w.-]+)/gi)].map((match) => match[1].toLowerCase()))];
+		const names = [...hosts.slice(0, 3), ...folders].join(", ");
+		said.push(de ? "Pippa möchte mit einem Befehl ins Internet gehen." : "Pippa wants to go online with a command.");
+		if (names) said.push(de ? `Der Befehl nennt: ${names}.` : `The command names: ${names}.`);
+		said.push(de ? "Dein Ja gilt nur für diesen einen Befehl." : "Your yes covers only this one command.");
+	}
+	if (grants.has("write")) {
+		const deed = plainDeeds(command, language) ?? (de ? "Dateien ändern" : "change files");
+		const where = folders.length ? folders.join(", ") : (de ? "deinen Ordnern" : "your folders");
+		said.push(de ? `Pippa möchte in ${where} ${deed}.` : `Pippa wants to ${deed} in ${where}.`);
+		if (!copies) said.push(de ? "Nicht von allen Dateien kann sie vorher eine Kopie anlegen." : "She can’t keep a copy of every file first.");
+		said.push(de ? "Dein Ja gilt für diese ganze Antwort: Pippa kann dann in deinen Ordnern Dateien anlegen und ändern, aber nicht löschen."
+				: "Your yes covers this whole answer: Pippa can then create and change files in your folders, but not delete them.");
+	}
+	return {
+		title: net ? (de ? "Darf Pippa ins Internet?" : "May Pippa go online?") : (de ? "Darf Pippa deine Dateien ändern?" : "May Pippa change your files?"),
+		message: `${said.join(" ")}\n\n${de ? "Befehl" : "Command"}:\n${command}`,
+	};
 }
 
 export const SHELL_DECLINED_REASON = "Not run: the person said no. Do not try another way; tell them in one short sentence what you could not do.";
@@ -315,23 +393,33 @@ export const NO_SANDBOX_REASON = "Not run: Pippa's safe shell (sandbox-exec) is 
 export function limitsNote(grants: ReadonlySet<Grant>, work: string, noDeveloperTools = false): string {
 	const no: string[] = [];
 	if (!grants.has("write")) no.push(`write only in ${work} and temporary folders (save results there, then move_files them where they belong; for one text file use write)`);
-	no.push("never delete outside that folder (move_files to \"trash\" moves to the Trash)");
+	no.push("never delete, rename or move files outside that folder (use move_files; to \"trash\" moves to the Trash)");
+	no.push("no yes of the person opens ~/Library (caches too), hidden folders such as ~/.cache, /opt/homebrew or other programs' folders");
 	if (!grants.has("net")) no.push("no internet");
 	no.push("no app control (Pippa’s native tools cover Mail, Calendar, Reminders and Photos)");
-	if (noDeveloperTools) no.push("no developer tools (python3, git, make, …): use bash, awk, sed");
+	if (noDeveloperTools) no.push("no developer tools (python3, git, make, …): use node, bash, awk, sed");
 	return `Note: bash runs in Pippa's sandbox: ${no.join("; ")}. Do not retry the same command.`;
+}
+
+export const MOVE_NOTE = "To rename or move the person's files, which bash never may, let a script write one from<TAB>to per line into a file in the working folder and call move_files with list: that file (or with from and to for one).";
+
+/** Whether a command could not rename or move something: no yes to a question opens that, `move_files` does it. */
+export function moveRefused(command: string, output: string): boolean {
+	const refused = output.split(/\r?\n/).filter((line) => WRITE_FAILURE.test(line));
+	// `mv: rename a to b: …`; Python and Node name both paths; in a script file only the output tells.
+	return refused.some((line) => /\bmv:|\brename\b| -> /.test(line)) || (refused.length > 0 && /\b(?:mv|rename|shutil\.move)\b/.test(command));
 }
 
 /** Existing files of up to `limit` bytes among `paths`, under the person's folders: what gets a copy before a `write` run. */
 export async function filesToKeep(paths: string[], where: Places, limit = 1024 ** 3): Promise<string[]> {
 	const keep: string[] = [];
-	const home = real(where.home), work = real(where.work), temps = where.temporary.map(real);
+	const home = real(where.home), work = real(where.work);
 	for (const path of paths) {
 		const resolved = real(path);
 		if (where.protect && isProtected(resolved, where.protect)) continue;
 		const inside = (folder: string) => resolved === folder || resolved.startsWith(folder + "/");
 		if (!(inside(home) || inside("/Volumes"))) continue;
-		if (inside(work) || temps.some(inside)) continue;
+		if (inside(work) || where.temporary.some(inside)) continue;
 		try { const info = await stat(resolved); if (info.isFile() && info.size <= limit) keep.push(path); } catch { /* not there yet */ }
 	}
 	return keep.slice(0, 50);
@@ -422,6 +510,7 @@ export function shellTool(create: (cwd: string, options?: any) => any, deps: She
 					const locked = lockedShims();
 					const shim = locked.length ? shimStarted(command, locked, env, shimDir) : undefined;
 					if (shim) return notRun(noDeveloperToolsReason(shim));
+					if (programs(command).includes("brew") && BREW.test(command)) return notRun(BREW_REASON);
 					// Named outright: refused without a question (the sandbox would deny it anyway, and a write question
 					// after its failure could grant nothing there).
 					const named = namedPaths(command, cwd, where.home);
@@ -432,8 +521,12 @@ export function shellTool(create: (cwd: string, options?: any) => any, deps: She
 						if (!ctx?.hasUI || !ctx?.ui?.confirm) return false;
 						const candidates = named.length ? named : [real(cwd)];
 						const outside = candidates.filter((p) => !(p === where.work || p.startsWith(where.work + "/")));
-						const { title, message } = grantAskText(need, command, folderNames(outside, where.home, env.PIPPA_LANGUAGE ?? ""), env.PIPPA_LANGUAGE ?? "");
-						return Boolean(await ctx.ui.confirm(title, message));
+						const files = named.length ? await filesToKeep(named, where) : [];
+						// Only when every file is named outright: a pattern, a variable or a script may stand for files nobody copies.
+						const copies = deps.keep !== undefined && files.length > 0 && !/[$`*?[]/.test(command) && plainDeeds(command) !== undefined
+							&& outside.every((p) => !existsSync(p) || files.includes(p));
+						const { title, message } = grantAskText(need, command, folderNames(outside, where.home, env.PIPPA_LANGUAGE ?? ""), env.PIPPA_LANGUAGE ?? "", copies);
+						return Boolean(await ctx.ui.confirm([...need].some((g) => LASTING.has(g)) ? LASTS_FOR_ANSWER + title : title, message));
 					};
 					/** Grants of this one call: the answer's, plus `net` when the person allowed this command. */
 					const now = new Set(grants);
@@ -452,10 +545,12 @@ export function shellTool(create: (cwd: string, options?: any) => any, deps: She
 						const tool = create(cwd, { spawnHook: (spawn: any) => {
 							if (invalidWorkTarget(spawn.cwd, protect)) throw new Error(PROTECTED_REASON);
 							dispatched = true;
+							const where = places(cwd, env, home, protect), own = where.temporary[0];
+							try { mkdirSync(own, { recursive: true, mode: 0o700 }); } catch { /* the command then says what it lacks */ }
 							return {
 								...spawn,
-								env: Object.fromEntries(Object.entries(spawn.env).filter(([key]) => SHELL_ENV.has(key))),
-								command: sandboxedCommand(spawn.command, now, places(cwd, env, home, protect), sandbox, locked, shimDir),
+								env: { ...Object.fromEntries(Object.entries(spawn.env).filter(([key]) => SHELL_ENV.has(key))), TMPDIR: own, XDG_CACHE_HOME: own },
+								command: sandboxedCommand(spawn.command, now, where, sandbox, locked, shimDir),
 							};
 						} });
 						halted = false;
@@ -476,12 +571,13 @@ export function shellTool(create: (cwd: string, options?: any) => any, deps: She
 					const before = new Set([...neededGrants(command)].filter((g) => !now.has(g)));
 					if (before.size) {
 						if (!(await ask(before))) return notRun(SHELL_DECLINED_REASON);
-						for (const g of before) { now.add(g); if (g !== "net") grants.add(g); }
+						for (const g of before) { now.add(g); if (LASTING.has(g)) grants.add(g); }
 					}
 					let result = await run();
 					let allowedNow = false, reran = false;
+					const moving = moveRefused(command, textOf(result));
 					if (result?.isError) {
-						const missing = missingGrants(command, textOf(result), now);
+						const missing = missingGrants(command, textOf(result), now, where);
 						if (!signal?.aborted && result.details?.pippaExecution !== "uncertain" && missing.size && (await ask(missing)) && !signal?.aborted) {
 							allowedNow = true;
 							if (missing.has("net")) {
@@ -504,6 +600,8 @@ export function shellTool(create: (cwd: string, options?: any) => any, deps: She
 						// A command stopped by its time limit or by the person fails for that reason, not for the sandbox.
 						if (result?.isError && !halted && (!allowedNow || reran)) result = withNote(result, limitsNote(now, where.work, locked.length > 0));
 					}
+					// Also when the command went on and ended well: what it should have moved is still where it was.
+					if (moving && !halted) result = withNote(result, MOVE_NOTE);
 					// The person allowed this command online and it ran: the app records it in the answer's run journal
 					// (pippa-assist.ts `changesOf`), by the command alone, never its output. A failed or stopped run may
 					// have sent something anyway: `failed` makes its row unclear.

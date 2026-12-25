@@ -123,8 +123,9 @@ public struct PippaMCPTurnTools: Sendable {
     let turns: PippaMCPTurns
     let passwords: DocumentPasswords?
     let askPassword: DocumentPasswords.Ask?
-    public init(turns: PippaMCPTurns, passwords: DocumentPasswords? = nil, askPassword: DocumentPasswords.Ask? = nil) {
-        self.turns = turns; self.passwords = passwords; self.askPassword = askPassword
+    let calendar: Calendar, now: @Sendable () -> Date
+    public init(turns: PippaMCPTurns, passwords: DocumentPasswords? = nil, askPassword: DocumentPasswords.Ask? = nil, calendar: Calendar = Calendar(identifier: .gregorian), now: @escaping @Sendable () -> Date = { Date() }) {
+        self.turns = turns; self.passwords = passwords; self.askPassword = askPassword; self.calendar = calendar; self.now = now
     }
 
     /// Tool descriptions, short (every word costs prompt time with the local model).
@@ -133,7 +134,7 @@ public struct PippaMCPTurnTools: Sendable {
         func tool(_ name: String, _ title: String, _ description: String, _ properties: [String: Any], required: [String]) -> [String: Any] {
             ["name": name, "title": title, "description": description,
              "inputSchema": ["type": "object", "properties": properties, "required": required],
-             "annotations": PippaActionClasses.annotations(name, title: title)]
+             "annotations": PippaActionClasses.annotations(name)]
         }
         let string: [String: Any] = ["type": "string"]
         return [
@@ -210,6 +211,9 @@ public struct PippaMCPTurnTools: Sendable {
             return Self.failure("invalid_arguments", "read_document reads files on this Mac. For a web address, call fetch_content with url instead.")
         }
         path = (path as NSString).expandingTildeInPath
+        // A file from a website whose name holds a number of the Vault: the AI knows it by another one.
+        let known = path
+        path = BrowserDownloads.realPath(path) ?? path
         guard path.hasPrefix("/") else { return Self.failure("invalid_arguments", "Use the exact absolute path from the message.") }
         // Pippa's own folder and Pi's sign-in folders are never read for the model (ProtectedPaths), also behind a symlink.
         let url: URL
@@ -334,7 +338,7 @@ public struct PippaMCPTurnTools: Sendable {
         let morePages = document.isPaged && ((lastPage ?? 0) < rangeEnd)
         let nextPage: Int? = morePages ? (clipped && lastPage == from ? nil : (lastPage ?? from) + 1) : nil
 
-        var data: [String: Any] = ["name": url.lastPathComponent, "text": text, "recognizedText": document.usedOCR]
+        var data: [String: Any] = ["name": path == known ? url.lastPathComponent : (known as NSString).lastPathComponent, "text": text, "recognizedText": document.usedOCR]
         if let pageCount { data["pageCount"] = pageCount }
         if document.isPaged, let lastPage { data["pages"] = from == lastPage ? "\(from)" : "\(from)-\(lastPage)" }
         if query != nil && document.isPaged { data["matchedPages"] = matched }
@@ -351,12 +355,14 @@ public struct PippaMCPTurnTools: Sendable {
                     + " The file has readable text: to read it, call read_document again without query."
                     + (nextPage.map { " Later pages were not searched: call read_document again with from_page \($0) and the same query." } ?? "")
             } else if document.isPaged {
-                next = "Only pages of \(searched) that contain \(match.byWords ? "any of these words: " : "")\"\(query)\" are shown. " + next
+                next = "Only pages of \(searched) that contain \(match.byWords ? "any of these words: " : "")\"\(match.byBeginning ? match.terms.joined(separator: " / ") : query)\" are shown. " + next
             }
+            if match.byBeginning { next = "Nothing in \(searched) contains \"\(query)\" itself. " + next }
         }
         // A table of amounts: a small local model adds them up in its thinking until it runs out of length. Said here,
         // right where the numbers arrive, a tool call is far more likely than from the persona alone.
         if Self.manyAmounts(text) { next += " " + Self.calculateHint }
+        if let hint = CountedPeriod.explain(text, calendar: calendar, now: now()) { next += " " + hint }
         if Self.emailExtensions.contains(url.pathExtension.lowercased()) {
             // Attachments as their own files in Pippa's inbox (never beside a person's .eml), so they can be read next.
             let files = url.pathExtension.lowercased() == "eml" ? MailFiling.saveAttachments(of: url, into: MailFiling.attachmentFolder(for: url)) : []
@@ -374,19 +380,28 @@ public struct PippaMCPTurnTools: Sendable {
     }
 
     /// How `query` selects pages. The phrase counts when it is in the text; otherwise any of its words, because local
-    /// models send a list of field names ("Datum Betrag gezahlt") that no page contains as written.
+    /// models send a list of field names ("Datum Betrag gezahlt") that no page contains as written; otherwise what a long
+    /// word begins with: a contract speaks of "Kündigung" and "kündigen" where the model asks for "Kündigungsfrist".
     struct QueryMatch {
         let terms: [String]
         /// The phrase was not found, so its words are searched instead.
         let byWords: Bool
+        /// Neither was, so `terms` are beginnings of its words.
+        let byBeginning: Bool
 
-        init(_ query: String, in texts: some Sequence<String>) {
+        init(_ query: String, in texts: some Collection<String>) {
             // Short words ("der", "zum") are on every page and inside other words.
             let words = query.split { $0.isWhitespace || $0 == "/" }
                 .map { $0.trimmingCharacters(in: .punctuationCharacters.union(.symbols)) }
                 .filter { $0.count >= 4 }
-            byWords = !words.isEmpty && words != [query] && !texts.contains { Self.found(query, in: $0) }
-            terms = byWords ? words : [query]
+            func isThere(_ term: String) -> Bool { texts.contains { Self.found(term, in: $0) } }
+            let phrase = isThere(query)
+            let beginnings = phrase || words.contains(where: isThere) ? [] : words.compactMap { word in
+                word.count < 8 ? nil : stride(from: word.count - 1, through: max(6, word.count * 2 / 5), by: -1).lazy.map { String(word.prefix($0)) }.first(where: isThere)
+            }
+            byBeginning = !beginnings.isEmpty
+            byWords = !byBeginning && !words.isEmpty && words != [query] && !phrase
+            terms = byBeginning ? beginnings : byWords ? words : [query]
         }
 
         func matches(_ text: String) -> Bool { terms.contains { Self.found($0, in: text) } }

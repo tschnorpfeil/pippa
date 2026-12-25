@@ -650,7 +650,7 @@ public func runRoutineChecks() async {
         let nextLead = UpcomingMeetingPrepBuilder.nextLeadDate(events: events, now: now, leadMinutes: 30)
         let noFutureLead = UpcomingMeetingPrepBuilder.nextLeadDate(events: [events[0]], now: now, leadMinutes: 30)
         guard let draft = first.draft else { return false }
-        return draft.kind == .routine && draft.title == "In 20 Min: Steuerberater Termin"
+        return draft.kind == .routine && draft.title == "Steuerberater Termin um 14:00"
             && draft.summary.contains("14:00–14:45 · Kanzlei Mitte")
             && draft.summary.contains("Offene Erinnerung: Belege für Steuerberater einpacken")
             && !draft.preparedPrompt.contains("Steuerberater")
@@ -684,7 +684,7 @@ public func runRoutineChecks() async {
         host.readOnly = true
         let confirmations = LockedBox(0)
         host.confirmAction = { _ in confirmations.mutate { $0 += 1 }; return true }
-        host.confirmBrowser = { _, _, _ in confirmations.mutate { $0 += 1 }; return true }
+        host.confirmBrowser = { _, _, _, _ in confirmations.mutate { $0 += 1 }; return true }
         let tools = PippaMCPTools(host: host)
         let initReply = ((await mcpCall(tools, "initialize", ["protocolVersion": "2025-11-25"]))?["result"] as? [String: Any])?["instructions"] as? String ?? ""
         let listed = ((await mcpCall(tools, "tools/list"))?["result"] as? [String: Any])?["tools"] as? [[String: Any]] ?? []
@@ -692,7 +692,7 @@ public func runRoutineChecks() async {
         let allRead = !names.isEmpty && names.allSatisfy { PippaActionClasses.of($0) == .read }
         let expectedReaders = PippaMCPTools.toolList().compactMap { $0["name"] as? String }.filter { PippaActionClasses.of($0) == .read }
         var refusedAll = true
-        for name in ["calendar_add", "reminder_add", "calendar_update", "mail_draft", "mail_send", "mail_move", "browse", "prepare_files"] {
+        for name in ["calendar_add", "reminder_add", "calendar_update", "mail_draft", "mail_send", "mail_move", "browse", "prepare_files", "save_document"] {
             let (isError, payload) = toolPayload(await mcpCall(tools, "tools/call", ["name": name, "arguments": ["title": "x", "url": "https://example.com"]]))
             let ok = isError && payload["status"] as? String == "read_only" && payload["dispatched"] as? Bool == false
             if !ok { print("  read-only \(name): \(payload)") }
@@ -707,7 +707,7 @@ public func runRoutineChecks() async {
         }
         return allRead && names == expectedReaders && !names.contains("browse") && !names.contains("mail_send")
             && initReply.contains("read-only") && !initReply.contains("Mail drafts")
-            && refusedAll && !read.isError && confirmations.value == 0 && budget < 9_800 && full.count == PippaMCPTools.toolNames.count
+            && refusedAll && !read.isError && confirmations.value == 0 && budget < 10_300 && full.count == PippaMCPTools.toolNames.count
     }
 
     await checkAsync("Routines: read-only also filters host extra tools by their class") {

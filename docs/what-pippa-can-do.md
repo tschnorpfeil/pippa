@@ -12,22 +12,35 @@ version.
   </picture>
 </p>
 
-One job needs no AI at all: drop photos, scans or PDFs and press **One PDF**. Everything else uses her AI: the local AI
+One job needs no AI at all: drop photos, scans or PDFs and press **Make one PDF**. Everything else uses her AI: the local AI
 she downloads once for your Mac, or an online AI you switch on in Settings under **AI**. Each conversation is kept in
 the window's sidebar, so you can search for it and pick it up later.
 
 While using the local AI, choose **Ask [provider]…** to get one online answer. Pippa shows who will receive the question
 and which text you can include. You can shorten an excerpt before sending it. Your next question uses the Mac again.
-Settings → **AI → Sharing with online AI** has a separate rule for Mail, Documents, Calendar, Reminders and Photos.
+Settings → **AI → Choose per app** has a separate rule for Mail, Documents, Calendar, Reminders and Photos.
 An explicitly enabled **Allow Mac access** grant lets the selected online AI use Pippa’s Mac tools directly; tool
 results and direct file attachments then go to that provider without an excerpt review. The grant is off by default
 and belongs to that provider, model and account. See [privacy and permissions](privacy-and-permissions.md).
 
-**Pippa Island** sits at the notch, or under Pippa's menu bar symbol on a Mac without one. It shows what she is working
-on, such as the file she is reading. Press ⌥ Space to open it for a quick question, drop a file on it, or click
-**Open Pippa** to continue in the full window. Click your latest conversation from the past 24 hours (or press ↑ in the empty field) to keep
-asking there; a question goes on with a conversation while its answer is showing or its last message is under ten
-minutes old, and the pencil (⌘N) always starts a new one. You can switch it off in Settings under **General**.
+## Where you meet her
+
+- **The window.** A new conversation offers a few suggestions. If you say yes, it also shows your day: next events with
+  the join link, due reminders and new documents. Past conversations are in the sidebar, where you can search, export and
+  delete them; a deleted one can be brought back for ten minutes.
+- **Pippa Island** sits at the notch, or under Pippa's menu bar symbol on a Mac without one. Press ⌥ Space for a quick
+  question, drop a file on it, or click **Open Pippa** for the window. It shows what she is working on, your next event
+  ten minutes ahead, and a finished file you can drag out. It goes on with your last conversation while its answer is
+  showing or its last message is under ten minutes old; the pencil (⌘N) starts a new one. You can switch it off in
+  **Settings → General**.
+- **Selected text in another app.** Select it, press ⌥ Space and choose **Rewrite**, **Shorten**, **Explain**,
+  **Translate** or **Reply**. **Replace** puts the new text back in place of the selection, only when you press it.
+- **The keyboard.** ⌘K finds conversations, actions, routines, settings and recent files. In the message field, `@` adds a
+  person, appointment, reminder, mail, Safari tab or file, and `/` shows what Pippa can do.
+- **Your voice.** Click the microphone and talk. Your Mac turns it into text itself; nothing is sent until you press
+  **Send**.
+- **For You** holds what Pippa prepared. Add routines there, such as an evening preview or a watched folder. They only
+  read; nothing is sent or changed by itself. **Pause** keeps everything there until you resume. If you ask the same thing on three days, she offers to bring it back.
 
 ## Everyday jobs
 
@@ -45,49 +58,81 @@ explicit Mac access.
 | What you need | How Pippa helps |
 |---|---|
 | **A letter you can act on** | Ask what it says, what you need to do and by when. She quotes the passage her answer comes from, and flags full dates (with a year, including nearby ones) in her answer that do not appear in what she read; dates without a year and deadlines measured from receipt still need checking against the original. A PDF or a phone photo works. |
-| **A PDF ready to send** | Drop photos or scans and press **One PDF**, or ask for one PDF in your own words. Pippa keeps your order, checks every page and reports the real file size. Give a size limit, such as 10 MB, and she aims for it. Your originals stay unchanged. |
+| **A PDF ready to send** | Drop photos or scans and press **Make one PDF**, or ask for one PDF in your own words. Pippa keeps your order, checks every page and reports the real file size. Give a size limit, such as 10 MB, and she aims for it. Your originals stay unchanged. |
 | **An appointment or a reminder** | Ask Pippa to add it to Calendar or Reminders, or to add the deadline from a letter. She can span appointments across up to 31 days, such as a trip from Friday to Sunday, and with the local AI or an online AI that has Mac access she can put an appointment in the calendar you name (otherwise she uses your default calendar). If a named calendar does not exist, is read-only or its name is ambiguous, she adds nothing and says so. A card under her answer shows what was actually added. |
 | **What's coming up** | Ask about today, this week or a range of dates. She reads your calendar, including who organized a meeting, who accepted, your own answer, meeting links and notes, and your open reminders with their notes and priority. |
-| **A file you can't find** | Ask "Where is the invoice for my helmet?" Pippa searches your Mac's Spotlight index by content, file name and folder, optionally by year or kind, and lists the newest first. |
-| **A tidier folder** | Ask her to rename a file, move it, or sort a folder's files into subfolders. Moves never overwrite another file. A file she removes goes to the Trash, never deleted for good. |
+| **A file you can't find** | Ask "Where is the invoice for my helmet?" Pippa searches your Mac's Spotlight index by content, file name and folder, optionally by year or kind, and lists the newest first. The files appear on a card: look inside with Space, drag one out, show it in Finder or ask about it. |
+| **A tidier folder** | Ask her to rename a file, move it, or sort a folder's files into subfolders or into another folder. She also renames many at once, such as "put the date first in the names of these 120 photos": if one name does not work, she changes none and says why. Moves never overwrite another file, and never put one into a document, an app or a photo library or take one out of it, and one **Undo** takes them all back, with the folders she made for them. A file she removes goes to the Trash, never deleted for good. |
+| **A change to a text file** | Ask her to change something in it. The answer shows what was removed and added, with Undo. |
+| **A small program** | Ask for a little game, a timer or a calculator as a web page in your Downloads folder. She writes it, opens it where you don't see it and without the internet, and corrects errors that show up. She doesn't play it through, so try it yourself. She can also use small scripts of her own to get something done; this works on every Mac, with nothing to install. |
+| **A new document** | Ask for a PDF, Word or RTF document, a table as CSV or Excel, or a web page, calendar file, contact card or plain text. She saves a new file and never overwrites one. |
 | **A tidier inbox** | Ask "Sort my inbox into my folders." Pippa looks at the folders you already have in each account, with how many mails they hold and a few examples, works out first what would go where without moving anything, then moves the mails from the inbox into those folders in small batches. She never creates a folder and never moves into Trash, Junk, Sent or Drafts. She checks each moved mail in its new folder. If one does not show up, she stops and names it. Large sorting jobs are for an online AI with Mac access: in a test inbox of 240 made-up mails, it sorted all 190 that belonged in a folder correctly. The AI on this Mac did not finish that test and moved nothing wrongly. |
-| **A reply ready to review** | Pippa finds and reads your newest matching mails in Apple Mail, including document attachments, keeps the account and original message identity for a reply, and saves an unsent draft in the same thread, from a mail she read or an inbox/sent search result. Mail stays in the background, so you can keep working. Review it in Mail and send it yourself, or ask Pippa to send it: a card shows recipient, subject and text, and the mail goes out only when you press **Send**. She sends nothing else. |
+| **A reply ready to review** | Pippa finds and reads your newest matching mails in Apple Mail, including document attachments, keeps the account and original message identity for a reply, and saves an unsent draft in the same thread, from a mail she read or an inbox/sent search result. Mail stays in the background, so you can keep working. Review it in Mail and send it yourself, or ask Pippa to send it: a card shows recipient, subject and text, and the mail goes out only when you press **Send**. |
 | **A clearer piece of writing** | Shorten a text, make it clearer and friendlier, fix spelling, summarize it or turn notes into a checklist. |
 
 A few more things she can do when you ask:
 
 - **Documents.** Questions about PDFs (also locked ones: she asks for the password in a secure field the AI never sees), Word files, spreadsheets and photos of documents, with text recognition for
   scans.
-- **Charts and drawings.** Ask for a chart, a flow or an overview and it appears in the answer. A chart shows its numbers
-  as a table and saves as a picture; drawings and HTML save as files. They are shown without scripts and without
-  internet access. The island shows charts; drawings open in her window.
-- **Drafts to copy.** A draft she only writes into her answer stands on a card with recipient and subject. Copy the text,
-  or open it as a new email and send it yourself.
+- **Under an answer.** Up to three next steps, such as a reminder for a deadline. Select some text to ask about it or add
+  it to Reminders. She can read an answer aloud, and you can copy it with or without formatting.
+- **Charts and drawings.** Ask for a chart, a flow or an overview and it appears in the answer. Enlarge it in the panel,
+  zoom into a drawing, and switch between versions when she makes it again. A chart also shows its numbers as a table.
+  Drawings and pages are shown without scripts and without internet access. The island shows charts; drawings open in
+  her window.
+- **Tables to work with.** Click a heading to sort by it and to see the column's sum, average and how many rows are in it.
+  She adds up what stands there in one currency or one unit; what the sum means is yours to say. Percentages, dates and times
+  are never added. Rows that are already the sum of others stay out, and she says how many. Where a cell is not plainly a
+  number, or a row may be a total, there is no sum and she says why. Copy a table into Numbers or Excel, or save it as an
+  Excel or CSV file.
+- **Checklists.** Tick items off right in the answer; the ticks stay. **Add to Reminders** hands over what is still open,
+  with Undo.
+- **Drafts to correct.** A draft she only writes into her answer stands on a card with recipient and subject. Correct it
+  there, copy the text, or open it as a new email and send it yourself. Her first version stays one click away, and with
+  your next question she learns what you changed. An online AI without Mac access gets only the words you type, so it does
+  not learn of it by itself; a conversation you hand over holds your version.
+- **Answers to pass on.** Save a whole answer, or one chart, table or draft, as PDF, Word or a picture, print it, or use
+  the Mac's Share menu.
 - **Photos.** Find matching photos in your Photos library.
-- **The web.** Look something up online, after showing you the exact search text and getting your OK. When a page needs
-  clicking through, she opens it in a browser panel in her window, asks before each new site and each click, typed text
-  or choice, asks once for a whole form with every value on the card, reads long pages to the end, and leaves sign-ins,
-  passwords and codes to you.
+- **The web.** Look something up online, after showing you the exact search text and getting your OK.
+- **Websites.** When a page needs clicking through, she opens it in a browser panel in her window. She asks before each
+  new site and each click or entry, asks once for a whole form with every value on the card, and leaves sign-ins,
+  passwords and codes to you. One yes can cover plain clicks on a site for the answer. You see what she does, and can
+  take over or stop at any time. You can use the panel yourself, too: search in a page, change its size, show only its
+  text, save a file, or ask Pippa about it. Your sign-ins there stay on your Mac.
+- **Filling in private details.** Keep your IBAN, address or customer number in **Settings → Vault** and say “Fill in my
+  IBAN on this page”. A card shows which entry goes where. After your yes and Touch ID, or your password, Pippa types it;
+  sending the form is a question of its own. The AI needs only the entry's name. Complete long numbers from the Vault
+  stay hidden from it on websites; it can read other details a site shows, such as your address. Letters, mails and files
+  you give Pippa are read as they are. More in [Privacy and permissions](privacy-and-permissions.md#the-vault).
 - **The app in front.** Ask about what's open and she reads it; for apps that can't hand over their content, she reads
   the text its window hands to macOS Accessibility, read only, after you allow it.
+- **Working in other apps.** Off by default, under Settings → Permissions. "Put these three numbers into the open Numbers
+  table": she fills in fields, clicks buttons and chooses menu items, one visible step at a time. She asks before she
+  starts. If you allow the app for the answer, filling in fields and selecting rows need no further question. Buttons,
+  dialogs, pop-up menus and other commands still do. She never touches passwords, and Stop or Esc in that app ends it. Apps for
+  mail and messages she leaves to you: she writes a draft, or a text to copy.
 - **Remembering.** Tell her a fact about yourself, such as your doctor's name, and she keeps it for later
-  conversations. Ask her to forget it, and it's gone. She never keeps account, card or ID numbers or passwords.
+  conversations. Ask her to forget it, and it's gone. She never keeps account, card or ID numbers
+  or passwords among these facts; for a number she offers the Vault.
 
 ## Good to know
 
 - **Local AI can miss details.** Answer quality and speed depend on your Mac and the task. Check important names,
   amounts and dates against the original.
-- **Spotlight finds what it has indexed.** Files that Spotlight hasn't indexed, or cloud files that aren't downloaded,
-  can be missing. An empty result doesn't prove a file isn't there.
+- **Spotlight finds what it has indexed.** When it finds nothing, Pippa looks at the file names in Documents,
+  Desktop and Downloads herself, though not in a routine that runs in the background. What a file elsewhere says, or a cloud file that isn't downloaded, can still be missing.
 - **macOS asks first.** The first time Pippa needs your Documents folder, Calendar, Reminders, Photos or Mail, macOS
   asks you. In Pippa's Settings, the Permissions page shows what is allowed and opens the right place in System
   Settings if you want to change it. More in [Privacy and permissions](privacy-and-permissions.md).
 - **Pippa acts, then tells you.** What she can undo, such as adding a reminder, saving a draft, moving files or sorting
   mails, she does without asking. The line under her answer says what she did and what she checked in Mail, Calendar,
   Reminders or your files. **Undo** takes back the whole answer and leaves alone what you changed since. If she was
-  interrupted, the line says "unclear, please check" for that step, and she does not repeat it.
-- **Pippa asks in the conversation.** Before sending a mail, before her first web search in an answer, before each
-  command that goes online, and before a command that changes your files, a card in the conversation asks you. The
+  interrupted, the line says so, and she does not repeat that step. A click on the line lists each change, the unclear
+  ones first, and leads to it.
+- **Pippa asks in the conversation.** Before sending a mail, before her first web search in a conversation, before new
+  websites and most steps on them, before each command that goes online, and before a command that changes your files, a
+  card in the conversation asks you. The
   same question shows in Pippa Island, so you can answer it without switching windows.
 - **Busy online AI.** When an online AI says it has too many requests, Pippa waits 15, 30, 60 and 60 seconds, shows
   the countdown and continues. If it is still busy, press **Continue** after a minute. When your allowance with that

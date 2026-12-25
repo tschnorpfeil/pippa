@@ -48,11 +48,27 @@ enum ApprovalsChecks {
               && kv?.label == "To" && kv?.value == "anna@example.test" && notURL == nil && notProse == nil,
               "approval parser splits select titles and detects structured metadata lines without matching URLs or prose")
 
+        // A shell command folds behind a click, whole; what a mail or a page says never does.
+        let shell = ApprovalPresentation.parse(PiUIRequest(id: "p3", method: "confirm", title: "May Pippa change your files?",
+                                                           message: "Pippa wants to copy files in Desktop.\n\nCommand:\ncp a b\n\ncp c d"))
+        let disguised = [("Hello\n\nCommand:\nrm x", ["Don’t Send", "Send"]), ("To: a\n\nSubject: b\n\nCommand:\nx", [])].map {
+            ApprovalPresentation.parse(PiUIRequest(id: "p4", method: "confirm", title: "Send?", message: $0.0, options: $0.1))
+        }
+        check(shell.summary == "Pippa wants to copy files in Desktop." && shell.detail == nil && shell.command == "cp a b\n\ncp c d"
+              && disguised.allSatisfy { $0.command == nil && $0.detail?.contains("Command:") == true },
+              "a shell command is kept whole behind its own button; a mail that says “Command:” stays in plain sight")
+
         // mail_send names its buttons; the chat's card, the island and the alert all take them from here.
         let named = Confirmations.confirmLabels(request("q-send", options: ["Don’t Send", "Send"]))
         let plain = Confirmations.confirmLabels(request("q-plain"))
         check(named == ("Don’t Send", "Send") && plain == (T("Don’t Allow", table: "App"), T("Allow", table: "App")),
               "a confirm shows its own button words (Don’t Send / Send), otherwise Don’t Allow / Allow")
+        // A yes that opens more than this one time says so, in the words of its real scope.
+        func lasting(_ lasting: PiUIRequest.Lasting?, options: [String] = []) -> String {
+            Confirmations.confirmLabels(PiUIRequest(id: "q-lasting", method: "confirm", title: "Search the web?", message: "Your yes covers this whole answer.", options: options, lasting: lasting)).yes
+        }
+        check([lasting(nil), lasting(.answer), lasting(.conversation)] == [T("Allow", table: "App"), T("Allow for This Answer", table: "App"), T("Allow for This Conversation", table: "App")]
+              && lasting(.answer, options: ["Don’t Send", "Send"]) == "Send", "Allow is for this one time; a longer yes names the answer or the conversation, whatever the text says")
         // The alert (no view on screen): Return and the focus say no, so only a click sends.
         let sendAlert = NSAlert()
         let yesResponse = Confirmations.addConfirmButtons(sendAlert, request("q-send", options: ["Don’t Send", "Send"]))
@@ -629,17 +645,20 @@ extension ApprovalsChecks {
         chat.draft = "Entwurf in A"
         chat.frontApp = "Mail"
         chat.attachments = [URL(fileURLWithPath: "/synthetic/Scan.pdf")]
-        let count = chat.conversations.count
+        chat.along.quotes = ["Ein Satz aus A"]
+        chat.editing = chat.current?.messages.first?.id
+        let count = chat.conversations.count, along = chat.along, editing = chat.editing
         chat.makePDF()
         let pdfID = chat.pdfConversationID
-        let newComposerClean = chat.draft.isEmpty && chat.frontApp == nil && chat.attachments.isEmpty
+        let newComposerClean = chat.composer == ShareComposer() && chat.frontApp == nil
         chat.stopPDF()
         let stopped = chat.conversations.first { $0.id == chat.currentID }?.messages.last
         chat.select(a)
         check(pdfID != a && chat.conversations.count == count + 1
               && chat.conversations.first { $0.id == a }?.messages.count == 2
-              && newComposerClean && chat.draft == "Entwurf in A" && chat.attachments.isEmpty,
-              "One PDF from the answering conversation goes into a new one and keeps the answering conversation's unsent draft")
+              && newComposerClean && chat.composer == ShareComposer(text: "Entwurf in A", context: along, replaces: editing),
+              "One PDF from the answering conversation goes into a new, empty one and keeps the answering conversation's unsent draft and chips")
+        chat.composer = ShareComposer()
         check(!chat.isMakingPDF && stopped?.stopped == true && chat.isAnswering, "Stop ends the PDF at once and leaves the answer running")
         // S7: One PDF from a fresh empty composer (currentID == nil) keeps whatever text the person typed alongside the files.
         chat.currentID = nil
@@ -670,19 +689,40 @@ extension ApprovalsChecks {
         defer { PippaMCPService.baseHost = original }
         let run = UUID()
         let rows = (try? await journal.planRunActions(run: run, [RunActionDraft(tool: "move_files", object: RunObject(kind: "check.kind", fields: [:]),
-                                                                                label: "Letter.pdf")], dispatched: true)) ?? []
+                                                                                label: "Letter.pdf"),
+                                                                 RunActionDraft(tool: PippaMCPAppUseTool.name, actionClass: .external,
+                                                                                object: RunObject(kind: "app.set", fields: ["app": "test.pippa.app-use"]), label: "Testapp")],
+                                                      dispatched: true)) ?? []
         _ = try? await journal.completeRunActions(rows.map { RunActionResult(id: $0.id, verified: true) })
         let chat = ChatModel.shared, saved = (chat.conversations, chat.currentID)
         let id = "run-undo-check"
         var answer = ChatMessage(role: .assistant, text: "Moved.")
         answer.run = RunSummary(run: run, changes: 1, checked: 1, undoable: 1)
         chat.showSample([Conversation(id: id, title: "Synthetic", updated: Date(), messages: [answer])], current: id, answering: false)
+        var said: [String] = []
+        Spoken.heard = { said.append($0) }
+        defer { Spoken.heard = nil }
         chat.undoRun(in: answer.id)
-        for _ in 0..<200 where chat.undoneNotes[id] == nil { try? await Task.sleep(for: .milliseconds(10)) }
+        for _ in 0..<200 where chat.undoneNotes[id] == nil || said.isEmpty { try? await Task.sleep(for: .milliseconds(10)) }
+        check(said == [RunReceiptRow.title(RunSummary(run: run, changes: 1, checked: 1, undone: 1, appSteps: 1))], "undoing an answer is announced \(said)")
+        var event = PippaMCPWriteReceipt(action: "calendarAdd", outcome: "done", name: "Dentist")
+        let aloud = ["removed", "gone", "changed", "failed"].map { event.undo = $0; return ReceiptRow.spokenUndo(event) }
+        check(Set(aloud).count == 4 && !aloud.contains(T("Added to Calendar", table: "App")), "an Undo that did not work says why, never that something was added \(aloud)")
         let notes = chat.undoneNotes[id] ?? []
         let prompt = ChatModel.prompt("And now?", files: [], frontApp: nil, undone: notes)
         check(notes == ["Letter.pdf"] && prompt.contains("Letter.pdf") && chat.conversations.first?.messages.first?.run?.undone == 1,
               "after Undo of a whole answer, the next question tells the model what was taken back")
+        check(chat.conversations.first?.messages.first?.run == RunSummary(run: run, changes: 1, checked: 1, undone: 1, appSteps: 1),
+              "Undo of a whole answer leaves its steps in other apps counted, and never as taken back")
+        // A file card's own Undo: nothing recorded for it, so it says that it did not work.
+        let file = SavedDocumentCard(run: UUID(), path: "/nowhere/Offer.docx", folder: "Downloads", bytes: 1)
+        var other = ChatMessage(role: .assistant, text: "Saved.")
+        other.cards = [.savedDocument(file)]
+        chat.showSample([Conversation(id: id, title: "Synthetic", updated: Date(), messages: [other])], current: id, answering: false)
+        said = []
+        chat.undoFile(card: file.path, run: file.run)
+        for _ in 0..<200 where said.isEmpty { try? await Task.sleep(for: .milliseconds(10)) }
+        check(said == [T("Not undone: that didn’t work.", table: "Files")], "how Undo on a file card ended is announced \(said)")
         chat.showSample(saved.0, current: saved.1, answering: false)
 
         let partly = RunSummary(run: run, changes: 3, checked: 3, undoable: 2, undone: 1)
@@ -774,13 +814,17 @@ enum ConversationStoreChecks {
             let mixed = RunReceiptRow.title(RunSummary(run: UUID(), changes: 3, checked: 3, undoable: 3, mailMoves: 2))
             let unclearOnly = RunReceiptRow.title(RunSummary(run: UUID(), changes: 1, unclear: 1, mailMoves: 1))
             let unclearSome = RunReceiptRow.title(RunSummary(run: UUID(), changes: 18, checked: 17, unclear: 1, undoable: 17, mailMoves: 18))
-            check(unclearOnly == (german ? "1 E-Mail bitte prüfen" : "1 email needs checking")
-                  && unclearSome == (german ? "17 E-Mails verschoben · 1 bitte prüfen" : "17 emails moved · 1 needs checking"),
+            check(unclearOnly == (german ? "1 Mail bitte prüfen" : "1 mail needs checking")
+                  && unclearSome == (german ? "17 Mails verschoben · 1 bitte prüfen" : "17 mails moved · 1 needs checking"),
                   "a mail move receipt calls only mails read back in the target moved; unclear ones are counted apart")
             let old = try? JSONDecoder().decode(RunSummary.self, from: Data(#"{"run":"6F1A0C2E-AAAA-4C55-9E0B-000000000001","changes":2,"checked":2,"unclear":0,"undoable":2,"undone":0,"left":0,"failed":0}"#.utf8))
-            check(moved == (german ? "18 E-Mails verschoben" : "18 emails moved")
+            check(moved == (german ? "18 Mails verschoben" : "18 mails moved")
                   && mixed == (german ? "3 Änderungen gespeichert" : "3 changes saved") && old?.mailMoves == nil && old?.changes == 2,
-                  "a run of mail moves reads \"18 emails moved\"; mixed runs count changes; older receipts load")
+                  "a run of mail moves reads \"18 mails moved\"; mixed runs count changes; older receipts load")
+            let list = RunSummary(run: UUID(), changes: 120, checked: 120, undoable: 120), back = RunSummary(run: UUID(), changes: 120, checked: 120, undone: 119, left: 1)
+            check(RunReceiptRow.title(list) == (german ? "120 Änderungen gespeichert" : "120 changes saved")
+                  && RunReceiptRow.title(back) == (german ? "119 Änderungen rückgängig gemacht, 1 bleibt, weil sie seitdem geändert wurde" : "119 changes undone, 1 left because it changed since"),
+                  "120 renames of one list are one line, before and after Undo: \(RunReceiptRow.title(list)) / \(RunReceiptRow.title(back))")
         }
         // "Writing…" follows what comes in right now, not whether the answer has text already.
         let events: [PiRPCEvent] = [.textDelta("\n\n"), .thinkingDelta("hm"), .textDelta("Ich schaue nach."),
@@ -995,11 +1039,11 @@ enum ConversationStoreChecks {
 
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("pippa-store-check-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: root) }
-        let first = ConversationStore(folder: root.appendingPathComponent("conversations", isDirectory: true)).load()
+        let first = ConversationStore(folder: root.appendingPathComponent("conversations", isDirectory: true), sessions: root).load()
         check(first.conversations.isEmpty && first.unreadable == 0, "a first run without a folder is an empty history, not a failure")
 
         let folder = root.appendingPathComponent("conversations", isDirectory: true)
-        let store = ConversationStore(folder: folder)
+        let store = ConversationStore(folder: folder, sessions: root)
         store.save(Conversation(id: "kept", title: "Kept", updated: Date(), messages: []))
         store.flush()
         try? Data("{ not a conversation".utf8).write(to: folder.appendingPathComponent("broken.json"))
@@ -1008,7 +1052,7 @@ enum ConversationStoreChecks {
 
         let file = root.appendingPathComponent("not-a-folder")
         try? Data().write(to: file)
-        let blocked = ConversationStore(folder: file).load()
+        let blocked = ConversationStore(folder: file, sessions: root).load()
         check(blocked.conversations.isEmpty && blocked.unreadable == 1, "a folder that cannot be read is a failure, not an empty history")
 
         print(failures == 0 ? "conversation store: all checks passed" : "conversation store: \(failures) failed")
@@ -1033,6 +1077,8 @@ private final class FixtureNavigationResponse: WKNavigationResponse {
     init(_ url: URL) { self.url = url; super.init(); Self.kept.append(self) }
     override var response: URLResponse { URLResponse(url: url, mimeType: "text/html", expectedContentLength: 0, textEncodingName: nil) }
     override var isForMainFrame: Bool { true }
+    /// WebKit shows HTML; without this the stand-in counts as a file to save.
+    override var canShowMIMEType: Bool { true }
 }
 
 extension ApprovalsChecks {
@@ -1127,7 +1173,8 @@ extension ApprovalsChecks {
         turns.begin(turnB)
         approvals.approve("b.example.com", turn: turnB.id)
         var prompted = 0
-        let confirm: (String, String) async -> Bool = { _, _ in prompted += 1; return false }
+        var lasted: [Bool] = []
+        let confirm: (String, String, Bool) async -> Bool = { _, _, lasts in prompted += 1; lasted.append(lasts); return false }
         let otherIdle = await PippaMCPService.authorizeLocalNavigation(
             url: URL(string: "https://b.example.com/path")!, tabKey: "conv-a", personsStep: false,
             turns: turns, approvals: approvals, confirm: confirm)
@@ -1140,9 +1187,11 @@ extension ApprovalsChecks {
         let ownNewHost = await PippaMCPService.authorizeLocalNavigation(
             url: URL(string: "https://new.example.com/")!, tabKey: "conv-b", personsStep: false,
             turns: turns, approvals: approvals, confirm: confirm)
-        turns.end(turnB)
         check(!otherIdle && otherHandoff && ownApproved && !ownNewHost && prompted == 1,
               "browser A23: navigation approval is scoped to the active turn's conversation; other tabs never borrow or prompt inside it")
+        let acts = await PippaMCPService.authorizeLocalNavigation(url: URL(string: "https://b.example.com/logout")!, tabKey: "conv-b", personsStep: false, turns: turns, approvals: approvals, confirm: confirm)
+        turns.end(turnB)
+        check(!acts && lasted == [true, false], "browser A23: a yes to a new site lasts for the answer, one to an address that acts on an allowed site does not (\(lasted))")
 
         // A24: sign-in popups are real child views; every address they load passes the same guard as the tab.
         pool.selectConversation("p")
@@ -1168,7 +1217,7 @@ extension ApprovalsChecks {
             p.blockedNavigation = false
             let redirect = await pool.webView(child, decidePolicyFor: FixtureNavigationResponse(URL(string: address)!))
             let stayed = p.popupWebView === child
-            let navigation = await pool.webView(child, decidePolicyFor: FixtureNavigationAction(URL(string: address)))
+            let navigation = await pool.webView(child, decidePolicyFor: FixtureNavigationAction(URL(string: address)), preferences: WKWebpagePreferences()).0
             guarded = guarded && redirect == .cancel && stayed && navigation == .cancel && p.blockedNavigation && p.popupWebView == nil
         }
         check(guarded, "browser A24: in a popup, redirects and navigations to a file, 127.0.0.1, localhost or a private-DNS host are refused")

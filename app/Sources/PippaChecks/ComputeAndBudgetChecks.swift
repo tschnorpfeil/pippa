@@ -34,6 +34,17 @@ func runComputeAndBudgetChecks() async {
             && result(["op": "sum", "numbers": ["1,234.56", "-34.56", 100]]) == "1300"
             && result(["op": "sum", "numbers": Array(repeating: 0.01, count: 300)]) == "3"
     }
+    await checkAsync("compute: a list that a model wrote as text counts as the list, in the call as Pi passes it on") {
+        func sum(_ numbers: Any) async -> [String: Any] {
+            let body = try! JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                                                    "params": ["name": "compute", "arguments": ["op": "sum", "numbers": numbers]]])
+            let reply = await PippaMCPTools(host: .demo()).handle(body).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            return reply?["result"] as? [String: Any] ?? [:]
+        }
+        func holds(_ result: [String: Any], _ text: String) -> Bool { String(describing: result["content"] ?? "").contains(text) }
+        let written = await sum([#"["980.00", "64.20", "412.35"]"#]), broken = await sum([#"["980.00", "64.20""#])
+        return written["isError"] as? Bool == false && holds(written, "1456.55") && broken["isError"] as? Bool == true
+    }
     check("compute: subtract, multiply and divide go left to right") {
         result(["op": "subtract", "numbers": ["1.000,00", "184,37", "0,63"]]) == "815"
             && result(["op": "multiply", "numbers": ["19,99", 3]]) == "59.97"
@@ -174,6 +185,16 @@ func runComputeAndBudgetChecks() async {
             && phrase.data["matchedPages"] as? [Int] == [5]
             && (plain.data["text"] as? String ?? "").contains("84,20 €")
     }
+    // A contract says "Kündigung" and "kündigen"; the models ask for "Kündigungsfrist".
+    await checkAsync("read_document: a long word that is nowhere finds the pages with what it begins with, and says so") {
+        let compound = await read(["path": pdf.path, "query": "Nachzahlungsbetrag"])
+        let note = folder.appendingPathComponent("Vertrag Beispiel.txt")
+        write("Der Mieter kann spätestens am dritten Werktag kündigen.\n", note)
+        let verb = await read(["path": note.path, "query": "Kündigungsfrist"])
+        let next = compound.json["next"] as? String ?? ""
+        return compound.data["matchedPages"] as? [Int] == [2, 5] && next.contains("Nothing in pages 1-6 contains \"Nachzahlungsbetrag\"") && next.contains("contain \"Nachzahlung\"")
+            && (verb.data["text"] as? String ?? "").contains("dritten Werktag") && (verb.json["next"] as? String ?? "").contains("\"Kündigungsfrist\" itself")
+    }
     await checkAsync("read_document: short words alone never match a list, and no match says the text is readable without query") {
         let r = await read(["path": pdf.path, "query": "Kündigung der Police"])
         let next = r.json["next"] as? String ?? ""
@@ -194,17 +215,48 @@ func runComputeAndBudgetChecks() async {
             && (r.json["next"] as? String)?.contains("call compute") == true
     }
 
+    // The AI on this Mac took "drei Monate vor dem Ende des Versicherungsjahres (28.02.2027)" for "by 28.02.2027".
+    await checkAsync("read_document: a period counted from a date stands there worked out, or points to compute, and other texts stay as they are") {
+        let policy = folder.appendingPathComponent("Police Beispiel.txt")
+        write("Jahresbeitrag fällig am 01.03.2027\nKündigung: drei Monate vor dem Ende des\nVersicherungsjahres (28.02.2027)\n", policy)
+        guard (await read(["path": policy.path]).json["next"] as? String)?.contains("3 months before 2027-02-28 is 2026-11-28") == true else { return false }
+        let calendar = Calendar(identifier: .gregorian), now = calendar.date(from: DateComponents(year: 2026, month: 12, day: 25, hour: 12))!
+        func days(_ text: String) -> [String] {
+            guard let hint = CountedPeriod.explain(text, calendar: calendar, now: now) else { return ["-"] }
+            return hint.contains("compute") ? [] : hint.components(separatedBy: "; ").map { part in
+                part.components(separatedBy: " is ")[1].prefix(10) + (part.contains("already past") ? " past" : "")
+            }
+        }
+        let cases: [(String, [String])] = [
+            ("Kündigung drei Monate vor dem Ende des Versicherungsjahres (28.02.2027)", ["2026-11-28 past"]), ("Give notice at least 6 weeks before 31 March 2027.", ["2027-02-17"]),
+            ("Rückgabe binnen 14 Tagen nach dem 20. Dezember 2026 möglich", ["2027-01-03"]), ("Zahlbar 30 days from January 5, 2027", ["2027-02-04"]), ("einen Monat vor dem 31.03.2027", ["2027-02-28"]), ("Kündigungsfrist: 1 Monat vor dem 31.12.2026", ["2026-11-30 past"]),
+            // From when it counts is not the date that stands there, or no whole date: she says so or calculates.
+            ("Einwendungen innerhalb von 14 Tagen nach Zugang dieses Schreibens vom 14.12.2026", []), ("within 30 days of receipt", []), ("Die Kündigungsfrist beträgt drei Monate.", []), ("mit einer Frist von sechs\nWochen zum Quartalsende", []),
+            ("Widerspruch binnen eines Monats nach Bekanntgabe", []), ("a notice period of two weeks", []), ("zwei volle Wochen vor Beginn. Die Rechnung vom 14.12.2026 ist offen.", []), ("fünf Werktage vor dem 14.01.2027", []), ("Frist: 2 Monate vor Ablauf; Beginn 01.01.2027", []),
+            ("Der Mietvertrag läuft seit drei Jahren.", ["-"]), ("Wir haben vor drei Monaten geschrieben, am 14.12.2026.", ["-"]), ("14 Tage Urlaub an der Nordsee", ["-"]), ("fällig am 01.03.2027", ["-"]), ("In 2 Wochen ist Weihnachten.", ["-"]),
+            ("The offer covers 3 rooms and takes four days.", ["-"]), ("Lieferfrist: Januar", ["-"]), ("Die Tagesordnung nach der Pause", ["-"]), ("Version 1.14 Tage nach", ["-"]),
+        ]
+        let wrong = cases.filter { days($0.0) != $0.1 }
+        for (text, _) in wrong { print("  \(text): \(days(text))") }
+        return wrong.isEmpty
+    }
+
     // MARK: (d) prompt budget
 
     // Every request to the local model carries the whole tool list, so its size is prompt time on every turn.
     // Measured 2026-11-23 (sorted keys): 7,118 bytes at fcec7f55 (15 tools), ~9,550 bytes for all 20 tools in 1.1 after
     // tightening descriptions (adding notes_read, contacts_search, compute, calendar_update, reminder_update, and Safari
     // multi-tab arguments). Raise this ceiling only with a measured reason; shorten descriptions first.
-    let toolListCeiling = 9_800
-    check("Prompt budget: PippaMCPTools.toolList() stays under \(toolListCeiling) bytes of JSON") {
+    // Measured 2026-12-24 for `save_document` (finished PDF, Word, RTF, CSV, Excel): 465 bytes on its own, 9,790 → 10,255
+    // for the whole list. Its description is already one line; format and table come from `name` and `content`.
+    // Then each tool's title still stood there twice and each one said that it is not idempotent, which is the default:
+    // without both, `app_use` fits in while it is switched on.
+    let toolListCeiling = 10_300
+    check("Prompt budget: PippaMCPTools.toolList() stays under \(toolListCeiling) bytes of JSON, also with app_use switched on") {
         let bytes = (try? JSONSerialization.data(withJSONObject: PippaMCPTools.toolList(), options: [.sortedKeys]))?.count ?? .max
+        let withApps = (try? JSONSerialization.data(withJSONObject: PippaMCPTools.toolList() + PippaMCPAppUseTool.toolList(), options: [.sortedKeys]))?.count ?? .max
         let own = (try? JSONSerialization.data(withJSONObject: PippaMCPComputeTool.toolList(), options: [.sortedKeys]))?.count ?? .max
-        print("  tool list: \(bytes) bytes (ceiling \(toolListCeiling), headroom \(toolListCeiling - bytes)); compute alone: \(own) bytes")
-        return bytes < toolListCeiling
+        print("  tool list: \(bytes) bytes, with app_use \(withApps) (ceiling \(toolListCeiling), headroom \(toolListCeiling - bytes)); compute alone: \(own) bytes; save_document: \((try? JSONSerialization.data(withJSONObject: PippaMCPSaveDocument.toolList(), options: [.sortedKeys]))?.count ?? 0) bytes")
+        return bytes < toolListCeiling && withApps < toolListCeiling
     }
 }

@@ -2,6 +2,13 @@
 name: online-pruefen
 description: Eine allgemeine Aussage, etwa zu einer Frist, mit Quellen im Netz prüfen und wörtlich belegen.
 disable-model-invocation: true
+pippa-label: Check a Statement Online
+pippa-label-de: Aussage im Netz prüfen
+pippa-prompt: "Please check this on the web and show me where it says so: "
+pippa-prompt-de: "Prüf das bitte im Netz und zeig mir, wo es steht: "
+pippa-needs: Needs a statement, and the web search
+pippa-needs-de: Braucht eine Aussage und die Websuche
+pippa-uses: web
 ---
 Prüfe die genannte Aussage mit Primärquellen des Landes der Person: Gesetzestexte, Behörden, die ausstellende Stelle. Ratgeber und Blogs nur ergänzend. Nenne die Quelle.
 - Frag nur allgemein, ohne Bezug auf die konkreten Unterlagen. Nie Namen, Beträge, Nummern, Daten, Adressen oder sonst etwas aus den Unterlagen der Person.

@@ -11,7 +11,7 @@
       "minMemoryGiB": 15,
       "memGiB": 6.5,
       "ctx": 32768,
-      "maxTokens": 4096,
+      "maxTokens": 8192,
       "thinking": "medium",
       "reasoningStyle": "enableThinking",
       "sampling": {"temperature": 0.6, "topP": 0.95, "topK": 20},
@@ -76,14 +76,14 @@
       "memGiB": 19.5,
       "ctx": 32768,
       "maxTokens": 16384,
-      "thinking": "low",
+      "thinking": "high",
       "reasoningStyle": "qwenEffort",
       "input": [
         "text",
         "image"
       ],
       "sampling": {
-        "temperature": 1.0,
+        "temperature": 0.3,
         "topP": 0.95,
         "topK": 20
       },

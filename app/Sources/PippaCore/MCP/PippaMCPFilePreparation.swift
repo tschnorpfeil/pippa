@@ -47,7 +47,7 @@ public struct PippaMCPFilePreparation: Sendable {
             "quality": ["enum": ["original", "balanced", "compact"]],
             "size_limit_mb": ["enum": [5, 10, 20]],
           ]],
-          "annotations": PippaActionClasses.annotations(name, title: "Prepare files")]]
+          "annotations": PippaActionClasses.annotations(name)]]
     }
 
     /// Native permission repairs travel outside model-visible JSON, including when no output card exists.
@@ -94,7 +94,7 @@ public struct PippaMCPFilePreparation: Sendable {
             var request = try Request(raw)
             // Pippa's own folder and Pi's sign-in folders never become a prepared file (ProtectedPaths), also behind a symlink.
             let protected = ProtectedPaths.app()
-            do { request.paths = try request.paths.map { try protected.authorizedURL(URL(fileURLWithPath: $0)).path } }
+            do { request.paths = try request.paths.map { try protected.authorizedURL(URL(fileURLWithPath: BrowserDownloads.realPath($0) ?? $0)).path } }
             catch { throw ProtectedPathRefused() }
             let normalized = request
             let worker = Task.detached(priority: .userInitiated) { await execute(normalized, turn: turn, lease: lease) }

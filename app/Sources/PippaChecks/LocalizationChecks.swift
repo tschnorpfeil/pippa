@@ -42,10 +42,10 @@ func runLocalizationChecks() {
         let locale = Locale(identifier: "de_DE")
         func de(_ key: String) -> String { german.localizedString(forKey: key, value: "?", table: "Core") }
         let size = String(format: de("%.1f GB"), locale: locale, 16.845511648)
-        let minutes = String(format: de("about %lld minutes"), locale: locale, 10)
+        let minutes = String(format: de("about %lld minutes with fast internet"), locale: locale, 10)
         let failed = String(format: de("Stopped partway through: %@ %@, and that can be undone."), locale: locale, "Kein Platz mehr frei.", "3 Dateien geordnet")
         return size == "16,8 GB"
-            && minutes == "etwa 10 Minuten" && de("Answer stopped.") == "Antwort angehalten."
+            && minutes == "etwa 10 Minuten bei schnellem Internet" && de("Answer stopped.") == "Antwort angehalten."
             && failed == "Mittendrin abgebrochen: Kein Platz mehr frei. 3 Dateien geordnet, das lässt sich rückgängig machen."
     }
 }

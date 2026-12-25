@@ -32,14 +32,15 @@ public struct PippaMCPContactsTool: Sendable {
                 "type": "object",
                 "additionalProperties": false,
                 "required": ["query"],
-                "properties": ["query": ["type": "string"], "limit": ["type": "integer"]],
+                "properties": ["query": ["type": "string"], "limit": ["type": "integer"], "id": ["type": "string"]],
             ],
-            "annotations": (PippaActionClasses.of(name) ?? .read).annotations.merging(["title": title]) { a, _ in a },
+            "annotations": PippaActionClasses.annotations(name),
         ]]
     }
 
     public func call(_ raw: [String: Any]) async -> PippaMCPToolResult {
-        let allowed: Set<String> = ["query", "limit"]
+        // `id`: exactly the contact the person picked with @ (`Mention.open`); `query` is its name then.
+        let allowed: Set<String> = ["query", "limit", "id"]
         func parseInt(_ key: String) -> Int? {
             guard let n = raw[key] as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID() else { return nil }
             return Int(exactly: n.doubleValue)
@@ -59,6 +60,8 @@ public struct PippaMCPContactsTool: Sendable {
         guard (1...120).contains(query.count) else {
             return Self.invalid("query must be 1 to 120 characters.")
         }
+        let id = raw["id"] as? String, list = "contacts_search without id"
+        if let id, id.allSatisfy(\.isWhitespace) { return Self.invalid(GivenIDs.unknown(id, list: list)) }
         let limit = parseInt("limit") ?? Self.defaultLimit
         guard (1...Self.maxLimit).contains(limit) else {
             return Self.invalid("limit must be 1 to \(Self.maxLimit).")
@@ -87,12 +90,22 @@ public struct PippaMCPContactsTool: Sendable {
         }
 
         do {
-            let matches = try await store.search(query: query, limit: limit)
+            let matches: [ContactSummary]
+            if let id {
+                guard let one = try await store.contact(id: id) else {
+                    guard GivenIDs.gave(id) else { return Self.invalid(GivenIDs.unknown(id, list: list)) }
+                    return Self.blocked("not_found", L("This contact is no longer there.", table: "MCP"))
+                }
+                matches = [one]
+            } else {
+                matches = try await store.search(query: query, limit: limit)
+            }
             var items: [[String: Any]] = []
             var usedBytes = 0
             let budget = PippaMCPTools.structuredMaxResultBytes - 1400
             for contact in matches {
                 var entry: [String: Any] = ["name": String(contact.name.prefix(120))]
+                if let id = contact.id, !id.isEmpty { entry["id"] = id; GivenIDs.give(id) }
                 if let org = contact.organization, !org.isEmpty { entry["organization"] = String(org.prefix(120)) }
                 if !contact.emails.isEmpty { entry["emails"] = contact.emails.prefix(5).map { String($0.prefix(120)) } }
                 if !contact.phones.isEmpty { entry["phones"] = contact.phones.prefix(5).map { String($0.prefix(60)) } }

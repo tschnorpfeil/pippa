@@ -34,19 +34,19 @@ extension MCPCheckContext {
             let all = list?["tools"] as? [[String: Any]] ?? []
             let names = all.compactMap { $0["name"] as? String }
             // calendar_add/reminder_add/mail_draft and prepare_files change something on the Mac; browse and mail_send go online.
-            let tools = all.filter { !(PippaMCPWriteTools.names + [PippaMCPFilePreparation.name, PippaMCPBrowserTool.name, PippaMCPMailSend.name]).contains($0["name"] as? String ?? "") }
+            let tools = all.filter { !(PippaMCPWriteTools.names + [PippaMCPFilePreparation.name, PippaMCPSaveDocument.name, PippaMCPBrowserTool.name, PippaMCPMailSend.name]).contains($0["name"] as? String ?? "") }
             let hintsOK = tools.allSatisfy { tool in
                 let a = tool["annotations"] as? [String: Any] ?? [:]
                 return a["readOnlyHint"] as? Bool == true && a["destructiveHint"] as? Bool == false && a["openWorldHint"] as? Bool == false
                     && (tool["inputSchema"] as? [String: Any])?["type"] as? String == "object"
             }
-            // Keep the reader list under 5,000 bytes and the full 20-tool `tools/list` under 9,800 bytes (1.0 was 15 tools / 7,118 bytes;
+            // Keep the reader list under 5,000 bytes and the full 21-tool `tools/list` under 10,300 bytes (1.0 was 15 tools / 7,118 bytes;
             // 1.1 adds notes_read, contacts_search, compute, calendar_update, reminder_update and Safari multi-tab args).
             // The whole list also has its own ceiling in ComputeAndBudgetChecks.swift.
             let readerBytes = (try? JSONSerialization.data(withJSONObject: tools))?.count ?? .max
             let allBytes = (try? JSONSerialization.data(withJSONObject: all))?.count ?? .max
-            if readerBytes >= 5000 || allBytes >= 9800 { print("  tools/list bytes: readers \(readerBytes), all \(allBytes)") }
-            return names == PippaMCPTools.toolNames && hintsOK && readerBytes < 5000 && allBytes < 9800 && tools.count == 11 && all.count == 20
+            if readerBytes >= 5000 || allBytes >= 10_300 { print("  tools/list bytes: readers \(readerBytes), all \(allBytes)") }
+            return names == PippaMCPTools.toolNames && hintsOK && readerBytes < 5000 && allBytes < 10_300 && tools.count == 11 && all.count == 21
         }
         await checkAsync("MCP: browse is listed once, open world, not destructive, not read-only") {
             let s = setup()
@@ -54,7 +54,7 @@ extension MCPCheckContext {
             let browse = (list?["tools"] as? [[String: Any]] ?? []).filter { $0["name"] as? String == PippaMCPBrowserTool.name }
             let a = browse.first?["annotations"] as? [String: Any] ?? [:]
             return browse.count == 1 && a["openWorldHint"] as? Bool == true && a["destructiveHint"] as? Bool == false
-                && a["readOnlyHint"] as? Bool == false && a["idempotentHint"] as? Bool == false
+                && a["readOnlyHint"] as? Bool == false && a["idempotentHint"] == nil
         }
         await checkAsync("MCP: unknown tool is a protocol error, unknown arguments a tool error") {
             let s = setup()

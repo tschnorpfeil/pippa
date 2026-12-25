@@ -70,7 +70,7 @@ import PiRPC
           && noMemory.environment[PippaPiLaunch.memoryVariable] == memory.path)
     let none = PippaPiLaunch.Capabilities(web: false, memory: false)
     check("Required tools and the Mac tools stay whatever is off",
-          ["read", "bash", "write", "search_files", "list_folder", "move_files", "ask", "mcp__pippa__*"] == PippaPiLaunch.tools(none)
+          ["read", "bash", "edit", "write", "search_files", "list_folder", "move_files", "ask", "mcp__pippa__*"] == PippaPiLaunch.tools(none)
           && none.key != PippaPiLaunch.Capabilities.all.key && PippaPiLaunch.Capabilities(web: false).key != PippaPiLaunch.Capabilities(memory: false).key)
 
     // A background routine's Pi (package 1): reading only, whatever else is switched on.
@@ -81,7 +81,7 @@ import PiRPC
     let routineForced = PippaPiLaunch.configuration(launcher: launcher, workingDirectory: t, paths: paths, sessionID: nil, language: "de",
                                                     capabilities: readOnlyAndOnline)
     let routineTools = value(routine.arguments, after: "--tools")?.split(separator: ",").map(String.init) ?? []
-    let forbidden = ["bash", "write", "move_files", "remember", "ask", "web_search", "fetch_content", "codemode"]
+    let forbidden = ["bash", "write", "edit", "move_files", "remember", "ask", "web_search", "fetch_content", "codemode"]
     check("A read-only routine gets only reading tools, Pippa's tools and helps, no memory, web, shell, skills or questions",
           routineTools == ["read", "search_files", "list_folder", "mcp__pippa__*"] && PippaPiLaunch.tools(readOnly) == routineTools
           && !routineTools.contains { forbidden.contains($0) }
@@ -149,6 +149,13 @@ import PiRPC
     }
     check("Only the word trash means the Trash; a folder whose name contains it is a move",
           receipt.records.map(\.action) == ["move", "trash"])
+    var many = PiTurnReceipt()
+    for (id, arguments) in ["file": #"{"list":"namen.tsv"}"#, "folder": #"{"list":"namen.tsv","folder":"~/Pictures/Urlaub"}"#, "lines": #"{"list":"a\tb\nc\td"}"#].sorted(by: { $0.key < $1.key }) {
+        many.observe(.toolStarted(id: id, name: "move_files", arguments: arguments))
+        many.observe(.toolEnded(id: id, name: "move_files", isError: false, result: "120 renamed.", outcome: .done, fileAccessFailure: nil))
+    }
+    check("A list for move_files is one move line, named by its file or folder, never by its lines",
+          many.records.map(\.action) == ["move", "move", "move"] && many.records.map(\.name) == ["namen.tsv", "Urlaub", nil])
 }
 
 @MainActor func runCommandLifetimeChecks(executable: URL, temporary: URL) async throws {

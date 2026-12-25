@@ -85,6 +85,16 @@ final class SettingsModel: ObservableObject {
         inferenceSettings = settings
     }
 
+    /// "Let Pippa use other apps". On: the next question starts a Pi with `app_use`. Off: also the running answer stops
+    /// using apps (`PippaMCPHost.appUseAllowed` reads the saved choice before every step).
+    func saveAppUse(_ on: Bool) throws {
+        var settings = inferenceSettings
+        settings.appUse = on
+        try settings.save(to: PiSession.settingsDirectory)
+        inferenceSettings = settings
+        if !on { AppUsePresenter.shared.end() }
+    }
+
     /// Snapshots only: sets in-memory inference settings without writing to disk.
     func showForSnapshot(_ settings: InferenceSettings, destination: ShareDestination? = nil) {
         lookup?.cancel()
@@ -97,7 +107,7 @@ final class SettingsModel: ObservableObject {
 
 /// The pages of the settings window, in toolbar order.
 enum SettingsTab: String, CaseIterable {
-    case general, ai, permissions, updates
+    case general, ai, permissions, vault, updates
 
     /// The tab chosen last, so the window opens where the person left it.
     static let defaultsKey = "settingsTab"
@@ -107,6 +117,7 @@ enum SettingsTab: String, CaseIterable {
         case .general: T("General", table: "Settings")
         case .ai: T("AI", table: "Settings")
         case .permissions: T("Permissions", table: "Settings")
+        case .vault: T("Vault", table: "Vault")
         case .updates: T("Updates", table: "Settings")
         }
     }
@@ -116,6 +127,7 @@ enum SettingsTab: String, CaseIterable {
         case .general: "gearshape"
         case .ai: "sparkles"
         case .permissions: "hand.raised"
+        case .vault: "lock.rectangle"
         case .updates: "arrow.down.circle"
         }
     }
@@ -154,7 +166,8 @@ final class SettingsWindow {
         // A closed window keeps its pages, and SwiftUI does not show them again (no onAppear): the page may have grown or
         // shrunk meanwhile, and the permissions may have changed in System Settings.
         tabs?.fitWindow(animated: false)
-        if tabs?.selectedTab == .permissions { PermissionStatus.shared.refresh(); SavedPasswords.shared.refresh() }
+        if tabs?.selectedTab == .permissions { PermissionStatus.shared.refresh() }
+        if tabs?.selectedTab == .vault { VaultPage.shared.load(); SavedPasswords.shared.refresh() }
     }
 }
 
@@ -174,7 +187,7 @@ private final class SettingsTabsController: NSTabViewController {
             item.image = NSImage(systemSymbolName: tab.symbol, accessibilityDescription: nil)
             addTabViewItem(item)
         }
-        let saved = UserDefaults.standard.string(forKey: SettingsTab.defaultsKey).flatMap(SettingsTab.init(rawValue:)) ?? .general
+        let saved = Pippa.defaults.string(forKey: SettingsTab.defaultsKey).flatMap(SettingsTab.init(rawValue:)) ?? .general
         selectedTabViewItemIndex = SettingsTab.allCases.firstIndex(of: saved) ?? 0
     }
 
@@ -191,7 +204,7 @@ private final class SettingsTabsController: NSTabViewController {
     override func tabView(_ tabView: NSTabView, didSelect item: NSTabViewItem?) {
         super.tabView(tabView, didSelect: item)
         guard let item, let id = item.identifier as? String else { return }
-        UserDefaults.standard.set(id, forKey: SettingsTab.defaultsKey)
+        Pippa.defaults.set(id, forKey: SettingsTab.defaultsKey)
         view.window?.title = item.label
         fitWindow(animated: true)
     }
@@ -247,6 +260,7 @@ struct SettingsView: View {
     @ObservedObject var setup: SetupModel
     /// The permissions page reads the real state; snapshots pass a fixed one.
     var permissions = PermissionStatus.shared
+    var vault = VaultPage.shared
 
     var body: some View {
         Group {
@@ -254,6 +268,7 @@ struct SettingsView: View {
             case .general: GeneralSettings()
             case .ai: AISettings(settings: settings, setup: setup)
             case .permissions: PermissionSettings(status: permissions)
+            case .vault: VaultSettings(page: vault)
             case .updates: UpdateSettings()
             }
         }

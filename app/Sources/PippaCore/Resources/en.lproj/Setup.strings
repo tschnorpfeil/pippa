@@ -13,7 +13,7 @@
 "A settings file Pippa shares with other tools can’t be read. Pippa changed nothing; the details say which one." = "A settings file Pippa shares with other tools can’t be read. Pippa changed nothing; the details say which one.";
 "A file in your models folder has the name of Pippa’s AI but different contents. Pippa leaves it untouched; the details say what helps." = "A file in your models folder has the name of Pippa’s AI but different contents. Pippa leaves it untouched; the details say what helps.";
 "Pippa’s AI arrived damaged. Try Again loads it once more." = "Pippa’s AI arrived damaged. Try Again loads it once more.";
-"There isn’t enough free space on this Mac. About %@ more is needed." = "There isn’t enough free space on this Mac. About %@ more is needed. Empty the Trash or delete large files you no longer need, then click “Try Again”.";
+"There isn’t enough free space on this Mac. About %@ more is needed." = "There isn’t enough free space on this Mac. About %@ more is needed. Empty the Trash or delete large files you no longer need, then click “Check Again”.";
 "Loading stopped because the connection dropped. It picks up where it left off." = "Loading stopped because the connection dropped. It picks up where it left off.";
 "%1$@ with %2$lld GB memory" = "%1$@ with %2$lld GB memory";
 "%lld GB memory" = "%lld GB memory";

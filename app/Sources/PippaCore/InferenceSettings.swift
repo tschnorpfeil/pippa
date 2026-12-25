@@ -26,9 +26,9 @@ public enum InferenceError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .invalidConnection(let reason): reason
-        case .missingCredential: L("Please add an API key for this online AI.", table: "Core")
+        case .missingCredential: L("Please add an access key for this online AI.", table: "Core")
         case .busy: L("I’m still busy with something else. Please try again in a moment.", table: "Core")
-        case .credentialStorage: L("The API key couldn’t be saved to or read from the keychain.", table: "Core")
+        case .credentialStorage: L("The access key couldn’t be saved to or read from the keychain.", table: "Core")
         case .invalidResponse: L("Your connected AI didn’t give a valid answer for this task.", table: "Core")
         case .onlineDeclined(let service): L("I didn’t ask %@. Nothing left your Mac.", table: "Core", service)
         }
@@ -149,16 +149,18 @@ public struct InferenceSettings: Codable, Sendable, Equatable {
     /// Settings → AI → "Allow Mac access" (issue #196): the one online AI the person allowed the same Mac tools as the AI
     /// on this Mac, as it was verified when they turned it on. Missing: none, also for settings saved before.
     public var macAccess: ShareDestination?
+    /// Settings → Permissions → "Let Pippa use other apps" (`app_use`). Missing: off.
+    public var appUse: Bool
     public init(policy: InferencePolicy = .localOnly, connection: ModelConnection? = nil, subscriptionModel: String? = nil,
                 piModel: PiModelSelection? = nil, capabilities: OptionalCapabilities = OptionalCapabilities(),
                 sharing: SourceSharing = SourceSharing(), handoffModel: PiModelSelection? = nil, handoffConnection: UUID? = nil,
-                macAccess: ShareDestination? = nil) {
+                macAccess: ShareDestination? = nil, appUse: Bool = false) {
         self.policy = policy; self.connection = connection; self.subscriptionModel = subscriptionModel
         self.piModel = piModel; self.capabilities = capabilities; self.sharing = sharing; self.handoffModel = handoffModel
-        self.handoffConnection = handoffConnection; self.macAccess = macAccess
+        self.handoffConnection = handoffConnection; self.macAccess = macAccess; self.appUse = appUse
     }
     enum CodingKeys: String, CodingKey {
-        case policy, connection, subscriptionModel, piModel, capabilities, sharing, handoffModel, handoffConnection, macAccess
+        case policy, connection, subscriptionModel, piModel, capabilities, sharing, handoffModel, handoffConnection, macAccess, appUse
     }
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -171,6 +173,7 @@ public struct InferenceSettings: Codable, Sendable, Equatable {
         handoffModel = try values.decodeIfPresent(PiModelSelection.self, forKey: .handoffModel)
         handoffConnection = try values.decodeIfPresent(UUID.self, forKey: .handoffConnection)
         macAccess = try values.decodeIfPresent(ShareDestination.self, forKey: .macAccess)
+        appUse = try values.decodeIfPresent(Bool.self, forKey: .appUse) ?? false
     }
 
     /// Whether `destination` has the person's Mac access: only a verified recipient, and only while its configuration,
@@ -294,8 +297,8 @@ public enum ModelCredentialStore {
         }
         return value
     }
-    /// The ids and labels of every entry of `service`; no secret is read.
-    public static func entries(service: String) throws -> [(id: UUID, label: String)] {
+    /// The ids, labels and kinds of every entry of `service`; no secret is read.
+    public static func entries(service: String) throws -> [(id: UUID, label: String, kind: String)] {
         let request: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
                                       kSecAttrSynchronizable as String: false, kSecReturnAttributes as String: true,
                                       kSecMatchLimit as String: kSecMatchLimitAll]
@@ -305,18 +308,18 @@ public enum ModelCredentialStore {
         guard status == errSecSuccess, let items = result as? [[String: Any]] else { throw InferenceError.credentialStorage(status) }
         return items.compactMap { item in
             (item[kSecAttrAccount as String] as? String).flatMap(UUID.init(uuidString:))
-                .map { ($0, item[kSecAttrLabel as String] as? String ?? "") }
+                .map { ($0, item[kSecAttrLabel as String] as? String ?? "", item[kSecAttrDescription as String] as? String ?? "") }
         }
     }
-    /// `label`: the name Keychain Access and `entries` show for a new entry.
-    public static func save(_ value: String, for id: UUID, label: String? = nil, service: String = defaultService) throws {
+    /// `label` and `kind`: what Keychain Access and `entries` show; `nil` leaves them as they are.
+    public static func save(_ value: String, for id: UUID, label: String? = nil, kind: String? = nil, service: String = defaultService) throws {
         guard !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw InferenceError.missingCredential }
-        let attributes = [kSecValueData as String: Data(value.utf8)]
+        var attributes: [String: Any] = [kSecValueData as String: Data(value.utf8)]
+        if let label { attributes[kSecAttrLabel as String] = label }
+        if let kind { attributes[kSecAttrDescription as String] = kind }
         let status = SecItemUpdate(query(id, service: service) as CFDictionary, attributes as CFDictionary)
         if status == errSecItemNotFound {
-            var item = query(id, service: service)
-            item[kSecValueData as String] = Data(value.utf8)
-            if let label { item[kSecAttrLabel as String] = label }
+            var item = query(id, service: service).merging(attributes) { $1 }
             item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
             let added = SecItemAdd(item as CFDictionary, nil)
             guard added == errSecSuccess else { throw InferenceError.credentialStorage(added) }

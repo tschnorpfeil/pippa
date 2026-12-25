@@ -53,7 +53,7 @@
 	<key>LSMinimumSystemVersion</key>
 	<string>26.2</string>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>When you ask, Pippa reads the email you selected in Mail and the table you’re looking at in Excel, opens Numbers tables you give her to read them, and searches your photos and notes. Nothing is sent without your approval.</string>
+	<string>When you ask, Pippa reads the mail you selected in Mail and the table you’re looking at in Excel, opens Numbers tables you give her to read them, and searches your photos and notes. Nothing is sent without your approval.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>When you ask, Pippa reads your appointments for the period you ask about, and adds deadlines from your letters to Calendar, which it can remove again.</string>
 	<key>NSContactsUsageDescription</key>
@@ -71,7 +71,7 @@
 	<key>NSHumanReadableCopyright</key>
 	<string>© __YEAR__ Tobias Schnorpfeil.</string>
 	<key>NSFocusStatusUsageDescription</key>
-	<string>When you turn on calm notices, Pippa checks whether a Focus is on and then waits with her notices. She doesn’t read which Focus it is.</string>
+	<string>When you turn on For You, Pippa checks whether a Focus is on and then waits with her notices. She doesn’t read which Focus it is.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>When you click the microphone, Pippa transcribes your voice directly on this Mac into the input field. Nothing is sent until you press Send.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

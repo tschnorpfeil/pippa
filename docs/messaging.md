@@ -1,6 +1,6 @@
 # How we talk about Pippa
 
-For the website, the README, release notes and posts. Checked against version 1.3 and the market in December 2026.
+For the website, the README, release notes and posts. Checked against version 1.5 and the market in December 2026.
 
 ## What we say first
 

@@ -39,7 +39,7 @@ public struct PippaMCPNotesTool: Sendable {
                 "additionalProperties": false,
                 "properties": ["query": string, "id": string, "limit": integer],
             ],
-            "annotations": (PippaActionClasses.of(name) ?? .read).annotations.merging(["title": title]) { a, _ in a },
+            "annotations": PippaActionClasses.annotations(name),
         ]]
     }
 

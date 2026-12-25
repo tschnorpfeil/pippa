@@ -13,7 +13,7 @@ public final class SystemIntegrations: AppIntegrations, @unchecked Sendable {
         case .reminders, .calendar: return eventKit.access(integration)
         case .mail:
             guard AppleEvents.isRunning(integration) else {
-                return .unavailable(L("First open Mail and select an email there. Then try again.", table: "Core"))
+                return .unavailable(L("First open Mail and select a mail there. Then try again.", table: "Core"))
             }
             return await AppleEvents.permission(integration, ask: false)
         }
@@ -61,4 +61,5 @@ public final class SystemIntegrations: AppIntegrations, @unchecked Sendable {
     public func insertReply(_ draft: MailDraft) async throws -> MailInsertResult { try await MailReplyScript.insert(draft) }
 
     public func events(in interval: DateInterval, limit: Int) async throws -> CalendarFetch { try eventKit.read(interval, limit: limit) }
+    public func hasEvent(id: String) async throws -> Bool { try eventKit.hasEvent(id: id) }
 }

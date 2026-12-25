@@ -103,8 +103,8 @@ func handleReadinessFixture(_ request: [String: Any]) -> Bool {
     }
     check("Native file preparation is required for registration and Pi may call every Pippa MCP tool",
           PiNativeReadiness.tools.contains("mcp__pippa__prepare_files") && PippaPiLaunch.tools.contains("mcp__pippa__*"))
-    check("Pippa's browser tool is required for registration, exactly once, among twenty native tools",
-          PiNativeReadiness.tools.filter { $0 == "mcp__pippa__browse" }.count == 1 && PiNativeReadiness.tools.count == 20)
+    check("Pippa's browser tool is required for registration, exactly once, among twenty-one native tools",
+          PiNativeReadiness.tools.filter { $0 == "mcp__pippa__browse" }.count == 1 && PiNativeReadiness.tools.count == 21)
     check("Pippa 1.1 tools (notes, contacts, compute, calendar/reminder updates) are registered and classified",
           ["notes_read", "contacts_search", "compute", "calendar_update", "reminder_update"].allSatisfy { PiNativeReadiness.tools.contains("mcp__pippa__" + $0) }
           && PiTurnReceipt.pippaWriters.contains("calendar_update") && PiTurnReceipt.pippaWriters.contains("reminder_update")
@@ -114,6 +114,26 @@ func handleReadinessFixture(_ request: [String: Any]) -> Bool {
     check("Mail folders and mail moves are required for registration, and a mail move is a native write with a receipt",
           PiNativeReadiness.tools.contains("mcp__pippa__mail_folders") && PiNativeReadiness.tools.contains("mcp__pippa__mail_move")
           && PiTurnReceipt.pippaWriters.contains("mail_move") && !PiTurnReceipt.pippaWriters.contains("mail_folders"))
+    let on = PippaPiLaunch.Capabilities(apps: true)
+    let appLaunch = PippaPiLaunch.configuration(launcher: launcher, workingDirectory: temporary, paths: paths, sessionID: nil, language: "en", capabilities: on)
+    var inherited = launcher
+    inherited.environment[PippaPiLaunch.appUseVariable] = "1"
+    let restricted: [PippaPiLaunch.Capabilities] = [.all, .init(online: .init(mcpTools: ["calendar_add"]), apps: true), .init(readOnly: true, apps: true)]
+    check("app_use is required exactly while the person's switch is on, and never for a restricted online AI or a routine",
+          PippaPiLaunch.nativeTools(on) == PiNativeReadiness.tools + ["mcp__pippa__app_use"] && appLaunch.environment[PippaPiLaunch.appUseVariable] == "1"
+          && on.key == "web=1,memory=1,apps=1" && !PiNativeReadiness.tools.contains(PiNativeReadiness.appTool)
+          && restricted.allSatisfy { capabilities in
+              !PippaPiLaunch.nativeTools(capabilities).contains(PiNativeReadiness.appTool) && !capabilities.key.contains("apps")
+                  && PippaPiLaunch.configuration(launcher: inherited, workingDirectory: temporary, paths: paths, sessionID: nil, language: "en",
+                                                 capabilities: capabilities).environment[PippaPiLaunch.appUseVariable] == nil
+          })
+    check("A step in another app is a native change: done, refused, paused by the person or unclear",
+          PiTurnReceipt.pippaWriters.contains("app_use")
+          && [("{\"done\":true,\"dispatched\":true,\"data\":{}}", PiActionRecord.Outcome.done), ("{\"done\":false,\"dispatched\":false,\"status\":\"paused\"}", .blocked),
+              ("{\"done\":false,\"dispatched\":false,\"status\":\"stale_ref\"}", .blocked), ("{\"done\":false,\"dispatched\":true,\"status\":\"unclear\"}", .unclear)]
+              .allSatisfy { text, outcome in
+                  PiTurnReceipt.classify(tool: PiNativeReadiness.appTool, isError: false, result: ["content": [["type": "text", "text": text]]]) == outcome
+              })
     let (fresh, _) = make("ready")
     try await fresh.start()
     try await fresh.verifyNativeTools(timeout: .seconds(1))

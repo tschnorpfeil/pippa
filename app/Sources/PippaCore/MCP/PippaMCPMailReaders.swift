@@ -44,7 +44,7 @@ extension PippaMCPTools {
             let selected = try await host.integrations.selectedMail()
             guard MailReadScope.current?.live != false else { return Self.mailCancelled }
             guard let mail = selected else {
-                return blocked("nothing_selected", L("No email is selected in Mail. Select one and ask again.", table: "MCP"))
+                return blocked("nothing_selected", L("No mail is selected in Mail. Select one and ask again.", table: "MCP"))
             }
             let strictLocator = mail.locator.flatMap {
                 MailLocator(account: $0.account, path: $0.path, mailID: $0.mailID, accountID: $0.accountID, strict: true)
@@ -81,7 +81,7 @@ extension PippaMCPTools {
             else { found = try await host.integrations.findMail(subject: subject, sender: sender) }
             guard MailReadScope.current?.live != false else { return Self.mailCancelled }
             guard let mail = found else {
-                return blocked("not_found", L("I couldn’t find this email in the inbox.", table: "MCP"))
+                return blocked("not_found", L("I couldn’t find this mail in the inbox.", table: "MCP"))
             }
             return mailResult(mail, source: "Mail on this Mac (email from the inbox)")
         } catch is MailLookupAmbiguous {
@@ -141,6 +141,7 @@ extension PippaMCPTools {
             data["attachmentsNotSaved"] = Array(notSaved.prefix(20))
             next += "Names in attachmentsNotSaved are only names: those attachments could not be saved as files, so their content is unknown. Never say or guess what they contain; tell the person you could not read them. "
         }
+        if let hint = CountedPeriod.explain(data["body"] as? String ?? "", calendar: host.calendar, now: host.now()) { next += hint + " " }
         let attachmentCount = files.isEmpty ? mail.attachmentNames.count : files.count
         if attachmentCount > 20 { data["attachmentsOmitted"] = attachmentCount - 20; data["truncated"] = true }
         if notSaved.count > 20 { data["attachmentsNotSavedOmitted"] = notSaved.count - 20; data["truncated"] = true }

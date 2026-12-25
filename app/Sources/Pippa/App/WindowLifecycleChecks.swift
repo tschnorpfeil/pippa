@@ -64,7 +64,7 @@ enum WindowLifecycleChecks {
             let challenge = URLAuthenticationChallenge(protectionSpace: protectionSpace, proposedCredential: nil,
                                                        previousFailureCount: 0, failureResponse: nil, error: nil,
                                                        sender: FixtureChallengeSender())
-            let (result, credential) = await first.webView(first.webView, didReceive: challenge)
+            let (result, credential) = await first.webView(first.webView, respondTo: challenge)
             check("Online WebKit declines HTTP Basic authentication", result == .cancelAuthenticationChallenge && credential == nil)
         } else {
             print("– This WebKit cannot disable managed sign-in, so online browsing is unavailable")
@@ -182,6 +182,8 @@ enum WindowLifecycleChecks {
         foregroundCheck("Returning to chat clears its unread signal", ChatModel.shared.unseen == nil)
 
         let priorKey = NSApp.keyWindow
+        // Over an app that fills the display a question does not open the island: whatever is in front on this Mac.
+        IslandActivities.shared.stageForCheck = .desktop
         Island.shared.start()
         await settle()
         let island = Island.shared.presenter?.panel

@@ -1,0 +1,47 @@
+/*
+  Today.strings (de): German
+  Module PippaCore, looked up with L("…", table: "Today"): the day on the start page and learned routines.
+  Key = the English text itself. Format: "English key" = "Translation";
+*/
+
+/* The lines of the day */
+"All day" = "Ganztägig";
+"Due today" = "Heute fällig";
+"Due at %@" = "Fällig um %@";
+"1 due today" = "1 heute fällig";
+"%lld due today" = "%lld heute fällig";
+"1 overdue" = "1 überfällig";
+"%lld overdue" = "%lld überfällig";
+"Overdue since yesterday" = "Überfällig seit gestern";
+"Overdue since %@" = "Überfällig seit %@";
+"Until %@" = "Bis %@";
+"In For You" = "In „Für dich“";
+"(No title)" = "(Ohne Titel)";
+"%@ and %lld more" = "%@ und %lld weitere";
+"Tomorrow %@" = "Morgen %@";
+"Couldn’t read %@ just now" = "%@ ist gerade nicht lesbar";
+"All clear for today" = "Für heute ist alles frei";
+"No more events and no reminders due." = "Keine Termine mehr und keine fälligen Erinnerungen.";
+"No more events in your calendar." = "Keine Termine mehr in deinem Kalender.";
+"No reminders due." = "Keine fälligen Erinnerungen.";
+"Nothing new in For You." = "Nichts Neues in „Für dich“.";
+
+/* Suggestions from the day */
+"Prepare for “%@” at %@" = "Für „%@“ um %@ vorbereiten";
+"Prepare for “%@” tomorrow" = "Für „%@“ morgen vorbereiten";
+"What do I need for “%@” at %@?" = "Was brauche ich um %2$@ für „%1$@“?";
+"What do I need for “%@” tomorrow?" = "Was brauche ich morgen für „%@“?";
+"Go through %lld due reminders" = "%lld fällige Erinnerungen durchgehen";
+"Go through my due and overdue reminders with me and help me decide what to do first." = "Geh mit mir meine fälligen und überfälligen Erinnerungen durch und hilf mir zu entscheiden, was zuerst dran ist.";
+"Help me prepare for my appointment today, %@, %@. Look it up in my calendar and see what my mail and reminders say about it." = "Hilf mir, mich auf meinen Termin heute, %@, %@, vorzubereiten. Sieh in meinem Kalender nach und schau, was meine Mails und Erinnerungen dazu sagen.";
+"Help me prepare for my appointment tomorrow, %@, %@. Look it up in my calendar and see what my mail and reminders say about it." = "Hilf mir, mich auf meinen Termin morgen, %@, %@, vorzubereiten. Sieh in meinem Kalender nach und schau, was meine Mails und Erinnerungen dazu sagen.";
+"What do I need for my appointment today, %@, %@? Look it up in my calendar and see what my mail and reminders say about it." = "Was brauche ich für meinen Termin heute, %@, %@? Sieh in meinem Kalender nach und schau, was meine Mails und Erinnerungen dazu sagen.";
+"What do I need for my appointment tomorrow, %@, %@? Look it up in my calendar and see what my mail and reminders say about it." = "Was brauche ich für meinen Termin morgen, %@, %@? Sieh in meinem Kalender nach und schau, was meine Mails und Erinnerungen dazu sagen.";
+
+/* Later */
+"This morning" = "Heute Morgen";
+"This evening" = "Heute Abend";
+"Tomorrow morning" = "Morgen früh";
+"Monday" = "Montag";
+"Next Monday" = "Nächsten Montag";
+"Invitation, not answered" = "Einladung, noch nicht beantwortet";

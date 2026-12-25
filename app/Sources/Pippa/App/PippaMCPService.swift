@@ -25,12 +25,18 @@ enum PippaMCPService {
     /// Binds the MCP tools to one answer: writes outside an answer are refused (`requireActiveWriteTurn`).
     static func begin(_ turn: PippaMCPTurn) {
         currentHost.turns.begin(turn)
+        WKBrowserSession.shared.beginWork(conversation: turn.writes.conversation)
         onBeginTurn?(turn.id)
     }
     static func end(_ turn: PippaMCPTurn) {
         currentHost.turns.end(turn)
+        WKBrowserSession.shared.endWork()
         serverEgress?.onlineBrowser?.end(turn)
+        if currentHost.turns.active == nil { AppUsePresenter.shared.end() }
     }
+
+    /// An answer runs and was not stopped.
+    static var isTurnLive: Bool { currentHost.turns.active.map { !$0.writes.snapshot.cancelled } ?? false }
 
     static func cancelNativeTurn() { currentHost.turns.active?.cancelWrites() }
 
@@ -58,6 +64,33 @@ enum PippaMCPService {
         } onCancel: { turn.cancelWrites() }
         let note = PippaMCPFilePreparation.readNote(for: result, turnID: turn.id)
         return (note.card, note.line, result.isError)
+    }
+
+    /// A reminder from a passage the person selected, without the model: the same tool Pi calls, with its journal and
+    /// Undo, in a turn registry of its own like `makePDF`. `tell`: what stood in the way, in a sentence for the person.
+    static func addReminder(_ reminder: AnswerSelection.Reminder, conversation: String) async -> (receipt: PippaMCPWriteReceipt?, tell: String?) {
+        let turn = PippaMCPTurn(conversation: conversation)
+        var host = currentHost
+        host.turns = PippaMCPTurns()
+        host.onWrite = nil
+        host.onRead = nil
+        host.turns.begin(turn)
+        defer { host.turns.end(turn) }
+        var input = ["title": reminder.title]
+        input["date"] = reminder.date
+        input["notes"] = reminder.notes
+        // Its receipt carries its own turn: there, not under the answer's, Undo finds it in the journal.
+        let result = await PippaMCPWriteTools(host: host, scope: turn.writes).call("reminder_add", input)
+        let said = (try? JSONSerialization.jsonObject(with: Data(result.text.utf8))) as? [String: Any]
+        return (result.receipt, said?["tell"] as? String)
+    }
+
+    /// One reminder without the model, from a checklist's button: the writer behind Pi's own `reminder_add`, with its
+    /// journal and receipt, in a scope of its own beside whatever answer is running. `run`: the answer it is kept with.
+    static func addReminder(_ title: String, run: UUID, conversation: String) async -> PippaMCPWriteReceipt? {
+        var input = ["title": title]
+        if title.count > 200 { input["notes"] = title }
+        return await PippaMCPWriteTools(host: currentHost, scope: .init(turnID: run, conversation: conversation)).call("reminder_add", input).receipt
     }
 
     final class Notes<Note: Sendable>: @unchecked Sendable {
@@ -97,12 +130,13 @@ enum PippaMCPService {
     /// `PippaPiLaunch.configuration(…, mcp:)`, which turns them into `addMCP`. Failure stops Pi admission before any user prompt.
     /// `egress`: set for an online AI's Pi. The endpoint is new per Pi process (`invalidateEndpoint`), so its limits hold
     /// for exactly that process and never carry over to the AI on this Mac or back.
-    static func endpoint(extensions: URL, egress: PippaMCPEgress? = nil) async throws -> (endpoint: PippaPiLaunch.MCPEndpoint, extension: URL) {
+    /// `apps`: whether this Pi's server lists `app_use` (`PippaPiLaunch.Capabilities.apps`).
+    static func endpoint(extensions: URL, egress: PippaMCPEgress? = nil, apps: Bool = false) async throws -> (endpoint: PippaPiLaunch.MCPEndpoint, extension: URL) {
         let file = ProcessInfo.processInfo.environment["PIPPA_PI_MCP"] ?? extensions.appendingPathComponent("pippa-mcp.ts").path
         try Task.checkCancellation()
         guard FileManager.default.fileExists(atPath: file) else { throw EndpointFailure.extensionMissing }
-        if server != nil, serverEgress != egress { invalidateEndpoint() }
-        let running = try await started(egress: egress)
+        if server != nil, serverEgress != egress || serverApps != apps { invalidateEndpoint() }
+        let running = try await started(egress: egress, apps: apps)
         return (.init(url: running.url, token: running.token), URL(fileURLWithPath: file))
     }
 
@@ -112,7 +146,8 @@ enum PippaMCPService {
         server?.revoke()
         startingServer?.revoke()
         serverEgress?.onlineBrowser?.invalidate()
-        serverEgress = nil
+        serverEgress = nil; serverApps = false
+        AppUsePresenter.shared.end()
         server = nil; startingServer = nil
     }
 
@@ -166,9 +201,12 @@ enum PippaMCPService {
             let approvals = fresh.browserApprovals
             let turns = fresh.turns
             session.authorizeNavigation = { url, tabKey, personsStep in
-                await authorizeLocalNavigation(url: url, tabKey: tabKey, personsStep: personsStep, turns: turns, approvals: approvals) { title, message in
-                    await confirmBrowser(title: title, message: message, asksForAccess: asksForAccess)
+                await authorizeLocalNavigation(url: url, tabKey: tabKey, personsStep: personsStep, turns: turns, approvals: approvals) { title, message, lasts in
+                    await confirmBrowser(title: title, message: message, asksForAccess: asksForAccess, lasting: lasts ? .answer : nil)
                 }
+            }
+            wire(session, turns: turns, approvals: approvals) { title, message, options, advice in
+                await confirmBrowser(title: title, message: message, asksForAccess: asksForAccess, options: options, advice: advice)
             }
             fresh.browser = session
             // The banner goes to the tab of the conversation whose answer asked for it.
@@ -180,7 +218,13 @@ enum PippaMCPService {
                 }
             }
         }
-        fresh.confirmBrowser = { _, title, message in await confirmBrowser(title: title, message: message, asksForAccess: asksForAccess) }
+        fresh.confirmBrowser = { action, title, message, lasts in
+            await confirmBrowser(title: title, message: message, asksForAccess: asksForAccess,
+                                 options: action == "vault" ? [T("Don’t Fill In", table: "Vault"), T("Fill In", table: "Vault")] : [], lasting: lasts ? .answer : nil)
+        }
+        fresh.confirmBrowserClicks = { _, title, message, standing in await confirmClicks(title: title, message: message, standing: standing, asksForAccess: asksForAccess) }
+        fresh.checkPage = { await PageCheck.run($0) }
+        AppUseWiring.configure(&fresh, asksForAccess: asksForAccess)
         fresh.documentPasswords = .shared
         fresh.askDocumentPassword = { request in await askPassword(request, asksForAccess: asksForAccess) }
         // Irreversible and external tools: the same question card, answered only by its button (PippaMCPTools.gate).
@@ -195,14 +239,51 @@ enum PippaMCPService {
     /// The person's OK for `browse` and for irreversible or external tools, in Pippa's own approval. `Pippa --ask` never shows it: the question counts as
     /// declined (`PiSession.Interaction.headless`), so the run reports needs_input.
     /// `options`: for `confirm`, the labels of no and yes, in that order; empty for Don’t Allow and Allow.
-    static func confirmBrowser(title: String, message: String, asksForAccess: Bool, options: [String] = []) async -> Bool {
+    /// `advice`: the button the card advises, when it is the no. `lasting`: how long the yes holds, `nil` for this once.
+    static func confirmBrowser(title: String, message: String, asksForAccess: Bool, options: [String] = [], advice: String? = nil,
+                               lasting: PiUIRequest.Lasting? = nil) async -> Bool {
         let request = PiUIRequest(id: UUID().uuidString, method: "confirm", title: title, message: message,
-                                  options: options, placeholder: nil, prefill: nil, timeout: nil)
+                                  options: options, placeholder: nil, prefill: advice, timeout: nil, lasting: lasting)
         guard asksForAccess else {
             if case .headless(let declined) = PiSession.shared.interaction { declined(request) }
             return false
         }
         return await Confirmations.ask(request) == .confirmed(true)
+    }
+
+    /// The same card with a third button, `standing`: the yes that lasts for the answer. Only a click on it says so.
+    /// `allow`: the yes for this once in other words.
+    static func confirmClicks(title: String, message: String, allow: String? = nil, standing: String?, asksForAccess: Bool) async -> BrowserClickAnswer {
+        let options = [T("Don’t Allow", table: "App"), allow ?? T("Allow", table: "App")] + (standing.map { [$0] } ?? [])
+        let request = PiUIRequest(id: UUID().uuidString, method: "confirm", title: title, message: message,
+                                  options: options, placeholder: nil, prefill: nil, timeout: nil)
+        guard asksForAccess else {
+            if case .headless(let declined) = PiSession.shared.interaction { declined(request) }
+            return .no
+        }
+        return switch await Confirmations.ask(request) {
+        case .confirmed(true): .once
+        case .value(let chosen) where chosen == standing: .forThisAnswer
+        default: .no
+        }
+    }
+
+    /// The panel's browser tells the approvals where its pages are, and asks about files.
+    static func wire(_ session: WKBrowserSession, turns: PippaMCPTurns, approvals: PippaMCPBrowserApprovals,
+                     confirm: @escaping @MainActor (_ title: String, _ message: String, _ options: [String], _ advice: String?) async -> Bool) {
+        session.onArrival = { url, tabKey in approvals.arrived(at: url, conversation: tabKey == WKBrowserSession.defaultKey ? nil : tabKey) }
+        session.askToSave = { file, folder in
+            guard let turn = turns.active, !turn.writes.snapshot.cancelled else { return false }
+            let prompt = BrowserDownloads.prompt(name: file.name, bytes: file.bytes, site: file.site, folder: folder)
+            let no = T("Don’t Save", table: "Browser")
+            guard await confirm(prompt.title, prompt.message, [no, T("Save", table: "Browser")], file.isProgram ? no : nil) else { return false }
+            return turns.active === turn && !turn.writes.snapshot.cancelled
+        }
+        session.onPersonsFile = { file, tabKey in
+            // Into the message field of the conversation on screen; elsewhere the file waits in Downloads.
+            guard tabKey == ChatModel.shared.currentID ?? WKBrowserSession.defaultKey else { return }
+            ChatModel.shared.askAbout(file)
+        }
     }
 
     /// The secure card for a locked PDF. `Pippa --ask` never shows it: the question counts as declined.
@@ -248,6 +329,31 @@ enum PippaMCPService {
         }
     }
 
+    /// Diff cards for the text files this answer changed, after the changes it reported are recorded.
+    static func fileChangeCards(_ run: UUID?) async -> [ResultCard] {
+        guard let run, let journal = currentHost.reminderJournal else { return [] }
+        await fileChanges?.value
+        guard let rows = try? await journal.runActions(run: run) else { return [] }
+        return await Task.detached(priority: .userInitiated) { FileChangeCard.cards(run: run, rows: rows).map(ResultCard.fileChange) }.value
+    }
+
+    /// Undo from a file card: the outcome as the card says it, `nil` when there was nothing left to take back.
+    static func undoFile(_ path: String, run: UUID) async -> String? {
+        guard let journal = currentHost.reminderJournal else { return "failed" }
+        await fileChanges?.value
+        let host = currentHost
+        do {
+            let found = try await journal.undoFile(run: run, path: path, recipe: { host.runUndoRecipe($0) })
+            if found?.partly == true { return "partly" }
+            return switch found?.outcome {
+            case .undone?, .gone?: "removed"
+            case .changed?: "changed"
+            case nil: nil
+            default: "failed"
+            }
+        } catch { return "failed" }
+    }
+
     /// The receipt for one answer, after the file changes it reported are recorded. `nil`: it changed nothing.
     static func runSummary(_ run: UUID?) async -> RunSummary? {
         guard let run else { return nil }
@@ -256,6 +362,13 @@ enum PippaMCPService {
         await currentHost.recheckUnclearMail(run)
         return await currentHost.runSummaries([run])[run]
     }
+
+    /// The single changes behind a receipt; made-up ones for the sample windows, which have no journal.
+    static func runChanges(_ run: UUID) async -> [RunChange] {
+        if let sample = sampleChanges[run] { return sample }
+        return await currentHost.runChanges(run)
+    }
+    static var sampleChanges: [UUID: [RunChange]] = [:]
 
     static func runSummaries(_ runs: [UUID]) async -> [UUID: RunSummary] { await currentHost.runSummaries(runs) }
 
@@ -278,10 +391,12 @@ enum PippaMCPService {
 
     /// The limits the running server was started with.
     private static var serverEgress: PippaMCPEgress?
+    private static var serverApps = false
 
     private static func onlineHost(_ host: PippaMCPHost, egress: PippaMCPEgress) -> PippaMCPHost {
         var host = host
         var egress = egress
+        // `browse` and the server give an online AI without Mac access no names and fill nothing in (`PippaMCPHost.egress`).
         host.browser = nil
         host.onBrowserHandoff = nil
         if egress.web {
@@ -293,9 +408,10 @@ enum PippaMCPService {
             egress.onlineBrowser = PippaMCPOnlineBrowser(approvals: approvals) { turn in
                 if demo { return DemoBrowserOperator() }
                 guard let session = WKBrowserSession.makeOnline() else { return nil }
+                session.onArrival = { url, _ in approvals.arrived(at: url, conversation: turn.writes.conversation) }
                 session.authorizeNavigation = { url, _, _ in
-                    await authorizeNavigation(url, turn: turn, approvals: approvals, isCurrent: { turns.active === turn }) { title, message in
-                        await confirm?("open", title, message) == true
+                    await authorizeNavigation(url, turn: turn, approvals: approvals, isCurrent: { turns.active === turn }) { title, message, lasts in
+                        await confirm?("open", title, message, lasts) == true
                     }
                 }
                 return session
@@ -309,7 +425,7 @@ enum PippaMCPService {
     /// tab cannot borrow that turn, and a human handoff click in another tab stays allowed without prompting here.
     static func authorizeLocalNavigation(url: URL, tabKey: String, personsStep: Bool, turns: PippaMCPTurns,
                                          approvals: PippaMCPBrowserApprovals,
-                                         confirm: (_ title: String, _ message: String) async -> Bool) async -> Bool {
+                                         confirm: (_ title: String, _ message: String, _ lasts: Bool) async -> Bool) async -> Bool {
         guard PippaMCPBrowserTool.isAllowedURL(url), PippaMCPBrowserTool.normalizedHost(url) != nil else { return false }
         let activeTurn = turns.active.flatMap { turn -> PippaMCPTurn? in
             let key = turn.writes.conversation ?? WKBrowserSession.defaultKey
@@ -324,21 +440,24 @@ enum PippaMCPService {
     /// also while the question was open.
     private static func authorizeNavigation(_ url: URL, turn: PippaMCPTurn, approvals: PippaMCPBrowserApprovals,
                                             isCurrent: () -> Bool,
-                                            confirm: (_ title: String, _ message: String) async -> Bool) async -> Bool {
-        guard isCurrent(), !turn.writes.snapshot.cancelled, let host = PippaMCPBrowserTool.normalizedHost(url) else { return false }
-        if approvals.approved(host, turn: turn.id) { return true }
-        let prompt = PippaMCPBrowserTool.openHostPrompt(url)
-        guard await confirm(prompt.title, prompt.message), isCurrent(), !turn.writes.snapshot.cancelled else { return false }
+                                            confirm: (_ title: String, _ message: String, _ lasts: Bool) async -> Bool) async -> Bool {
+        guard isCurrent(), !turn.writes.snapshot.cancelled, let host = PippaMCPBrowserTool.normalizedHost(url), !approvals.refuses(url, turn: turn.id) else { return false }
+        guard approvals.needsCard(for: url, turn: turn.id) else { return true }
+        let isNew = !approvals.approved(host, turn: turn.id), prompt = PippaMCPBrowserTool.openHostPrompt(url, lasts: isNew)
+        guard await confirm(prompt.title, prompt.message, isNew) else { approvals.refuse(url, turn: turn.id); return false }
+        guard isCurrent(), !turn.writes.snapshot.cancelled else { return false }
         approvals.approve(host, turn: turn.id)
+        approvals.approve(address: url, turn: turn.id)
         return true
     }
 
-    private static func started(egress: PippaMCPEgress?) async throws -> PippaMCPServer {
-        if let server, serverEgress == egress { return server }
+    private static func started(egress: PippaMCPEgress?, apps: Bool) async throws -> PippaMCPServer {
+        if let server, serverEgress == egress, serverApps == apps { return server }
         let generation = Self.generation
         var host = currentHost
         host.egress = nil
         if let egress { host = onlineHost(host, egress: egress) }
+        host.appUse = apps ? AppUseWiring.operating() : nil
         do {
             let fresh = try PippaMCPServer(host: host)
             startingServer = fresh
@@ -356,7 +475,7 @@ enum PippaMCPService {
                 }
             } onCancel: { fresh.revoke() }
             guard generation == Self.generation, !Task.isCancelled else { fresh.revoke(); throw CancellationError() }
-            server = fresh; serverEgress = host.egress
+            server = fresh; serverEgress = host.egress; serverApps = apps
             return fresh
         } catch {
             if Task.isCancelled || generation != Self.generation { throw CancellationError() }

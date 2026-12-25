@@ -300,6 +300,65 @@ func runRunJournalChecks() async {
             && !FileManager.default.fileExists(atPath: to.path) && names.contains("report.txt") && !names.contains("Report.txt")
     }
 
+    // Swift takes both spellings of ü for one name; the folder lists the one it was given.
+    await checkAsync("Run undo: a rename from one Unicode form of a name to the other is verified and put back, in both directions") {
+        for (old, new) in [("u\u{308}bung.txt", "\u{fc}bung.txt"), ("\u{fc}bung.txt", "u\u{308}bung.txt")] {
+            let f = try RunFixture(), folder = dir("run-forms-" + UUID().uuidString).path
+            func names() throws -> [[UInt8]] { try fm.contentsOfDirectory(atPath: folder).map { Array($0.utf8) } }
+            write("exercise", URL(fileURLWithPath: folder + "/plain"))
+            guard rename(folder + "/plain", folder + "/" + old) == 0, try names() == [Array(old.utf8)],
+                  rename(folder + "/" + old, folder + "/" + new) == 0, try names() == [Array(new.utf8)] else { return false }
+            let entry: [String: Any] = ["v": 1, "tool": "move_files", "changes": [["kind": "move", "from": folder + "/" + old, "to": folder + "/" + new]]]
+            let rows = try await f.journal.recordFileChanges(run: f.run, entry: String(decoding: try JSONSerialization.data(withJSONObject: entry), as: UTF8.self))
+            let report = try await f.host.undoRun(f.run)
+            guard rows.map(\.state) == [.done], rows.map(\.verified) == [true], report.undone.count == 1, report.left.isEmpty,
+                  try names() == [Array(old.utf8)] else { print("  \(rows.map(\.state)) \(report) \(try names())"); return false }
+        }
+        return true
+    }
+
+    // What pippa-assist.ts `changesOf` notes for a list of 120 renames and 5 files in new folders.
+    let renamed = dir("run-list-" + UUID().uuidString)
+    func moves(_ pairs: [(String, String)], folders: [String]) throws -> String {
+        for (from, to) in pairs { write("photo " + from, renamed.appendingPathComponent(to)) }
+        let changes = folders.map { ["kind": "folder", "file": renamed.appendingPathComponent($0).path] }
+            + pairs.map { ["kind": "move", "from": renamed.appendingPathComponent($0.0).path, "to": renamed.appendingPathComponent($0.1).path] }
+        return String(decoding: try JSONSerialization.data(withJSONObject: ["v": 1, "tool": "move_files", "changes": changes]), as: UTF8.self)
+    }
+    func tree() -> [String] { ((try? fm.subpathsOfDirectory(atPath: renamed.path)) ?? []).sorted() }
+    await checkAsync("Run undo: 120 renames of a list and the folders made for them are one receipt and go back in one Undo") {
+        let f = try RunFixture()
+        let photos = (1...120).map { ("IMG_\($0).jpg", "2026-05-01 IMG_\($0).jpg") }
+        let more = (1...5).map { ("Alt_\($0).jpg", "Doppelte/2026/Alt_\($0).jpg") }
+        for path in ["Doppelte/2026"] { try fm.createDirectory(at: renamed.appendingPathComponent(path), withIntermediateDirectories: true) }
+        try await f.journal.recordFileChanges(run: f.run, entry: moves(photos, folders: []))
+        let list = await f.host.runSummaries([f.run])[f.run], lines = await f.host.runChanges(f.run)
+        try await f.journal.recordFileChanges(run: f.run, entry: moves(more, folders: ["Doppelte", "Doppelte/2026"]))
+        let both = await f.host.runSummaries([f.run])[f.run]
+        // Finder writes this when the person looks into the folder.
+        write("finder", renamed.appendingPathComponent("Doppelte/2026/.DS_Store"))
+        let report = try await f.host.undoRun(f.run)
+        return list == RunSummary(run: f.run, changes: 120, checked: 120, undoable: 120) && lines.count == 120
+            && both == RunSummary(run: f.run, changes: 125, checked: 125, undoable: 125)
+            && report.undone.count == 127 && report.left.isEmpty && report.failed.isEmpty && tree() == (photos + more).map(\.0).sorted()
+            && (try? String(contentsOf: renamed.appendingPathComponent("IMG_77.jpg"), encoding: .utf8)) == "photo IMG_77.jpg"
+    }
+    await checkAsync("Run undo: a new folder with anything else in it stays, with that file; the folder inside it goes") {
+        let f = try RunFixture()
+        for old in tree() { try? fm.removeItem(at: renamed.appendingPathComponent(old)) }
+        try fm.createDirectory(at: renamed.appendingPathComponent("Neu/Tief"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: renamed.appendingPathComponent("Weg"), withIntermediateDirectories: true)
+        try await f.journal.recordFileChanges(run: f.run, entry: moves([("a.jpg", "Neu/a.jpg"), ("b.jpg", "Neu/Tief/b.jpg"), ("c.jpg", "Weg/c.jpg")], folders: ["Neu", "Neu/Tief", "Weg"]))
+        write("mine", renamed.appendingPathComponent("Neu/Von mir.txt"))
+        // Not the folder Pippa made any more: another one of that name, empty or not, is not hers.
+        try fm.moveItem(at: renamed.appendingPathComponent("Weg"), to: renamed.appendingPathComponent("Weggelegt"))
+        try fm.createDirectory(at: renamed.appendingPathComponent("Weg"), withIntermediateDirectories: true)
+        let report = try await f.host.undoRun(f.run)
+        let after = await f.host.runSummaries([f.run])[f.run]
+        return tree() == ["Neu", "Neu/Von mir.txt", "Weg", "Weggelegt", "Weggelegt/c.jpg", "a.jpg", "b.jpg"]
+            && report.left.map(\.label) == ["c.jpg", "Weg", "Neu"] && after == RunSummary(run: f.run, changes: 3, checked: 3, undone: 2, left: 1) && after?.undoFinished == true
+    }
+
     await checkAsync("Run undo: one lock per answer for both Undo kinds; each sees the other's outcome, marked in its own run only") {
         let f = try RunFixture()
         let first = await f.event("Single one", 9), second = await f.event("Single two", 10)
@@ -404,5 +463,23 @@ func runRunJournalChecks() async {
         return planned.allSatisfy { $0.state == .planned } && checked.map(\.state) == [.done, .done, .unclear] && refused
             && summary == RunSummary(run: f.run, changes: 3, checked: 2, unclear: 1, undoable: 2, mailMoves: 3)
             && report.undone.map(\.label) == ["<2@x>", "<1@x>"] && mailbox.value == ["<1@x>": "INBOX", "<2@x>": "INBOX", "<3@x>": "Other"]
+    }
+
+    await checkAsync("Run changes: each change has its name and its place, what the person should look at comes first, and mails moved alike are one line") {
+        let f = try RunFixture()
+        func mail(_ id: String) -> RunActionDraft { RunActionDraft(tool: "mail_move", object: .mailMessage(kind: "mail.move", account: "a", mailbox: "INBOX", messageID: id), label: "INBOX → Bills") }
+        let drafts = [RunActionDraft(tool: "calendar_add", object: RunObject(kind: "event", fields: ["identifier": "e"]), label: "Dentist"),
+                      RunActionDraft(tool: "move", object: RunObject(kind: "file.move", fields: ["path": "/Archive/Bill.pdf"]), label: "Bill.pdf"),
+                      mail("1@x"), mail("2@x"), mail("3@x"),
+                      RunActionDraft(tool: "reminder_add", object: RunObject(kind: "reminder", fields: [:]), label: "Call back"),
+                      RunActionDraft(tool: "bash", actionClass: .external, object: RunObject(kind: "shell.online", fields: [:]), label: "curl -O")]
+        let rows = try await f.journal.planRunActions(run: f.run, drafts)
+        guard await f.host.runChanges(f.run).isEmpty else { return false }
+        try await f.journal.dispatchRunActions(rows.map(\.id))
+        try await f.journal.completeRunActions(zip(rows, [true, true, true, true, false, false, true]).map { RunActionResult(id: $0.id, verified: $1) })
+        let list = await f.host.runChanges(f.run)
+        return list.map(\.name) == ["INBOX → Bills", "Call back", "Dentist", "Bill.pdf", "INBOX → Bills", "curl -O"]
+            && list.map(\.standing) == [.unclear, .unclear, .done, .done, .done, .done] && list.map(\.mails) == [1, 0, 0, 0, 2, 0]
+            && list.map(\.place) == [.mail(message: "3@x"), .reminders, .calendar, .file(path: "/Archive/Bill.pdf"), .mail(message: nil), nil]
     }
 }

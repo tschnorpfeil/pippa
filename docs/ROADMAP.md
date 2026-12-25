@@ -7,8 +7,8 @@ decided on 2026-11-19 and shipped in 1.0.0. Older plans and measurements are in 
 
 ## Where Pippa stands
 
-The last release is 1.3.0. Pippa is a plain native chat front end for Pi: Pippa Island and one chat window with a
-conversation sidebar, a first-run card offering local or online AI, optional calm notices (Morning Brief and one
+The last release is 1.5.0. Pippa is a plain native chat front end for Pi: Pippa Island and one chat window with a
+conversation sidebar, a first-run card offering local or online AI, optional **For You** (Morning Brief and one
 watched folder, off by default), and settings for the AI (on this Mac, or an online
 AI with per-source sharing review and optional Mac access), optional abilities, the shortcut, login item, permissions
 and updates. Dropped photos and PDFs become one PDF with a button, without the model.
@@ -28,6 +28,34 @@ tiny apps out, and left life memory conditional on a bounded usefulness experime
 gate each release, not the start of new work ([pippa-1.0.md](pippa-1.0.md#tools-in-10)). Document selection, Mail
 payment totals and receipt-based deadlines remain open model-quality limits ([plan-0.6.md](plan-0.6.md),
 [omlx-switch.md](omlx-switch.md)).
+
+### Next: her own tools
+
+Decided on 2026-12-25. The overhaul ([pippa-10x.md](pippa-10x.md)) ships first; it already gives her a language on every
+Mac (the bundled Node), a check of what she wrote, and no lost text. Then Pippa keeps small programs she wrote and
+uses them again. This replaces the earlier decisions to leave out tiny apps and saved skills, for this one purpose.
+
+Why: a local AI miscounts, a program does not. "Do this every month with my bank statements" should be thought through
+once and then run the same way each time.
+
+What the person gets: they say what should happen again and again, see a trial run, and start the tool afterwards with a
+button or a routine. They change it by saying what should be different and never need to read code.
+
+What must hold:
+
+1. **It says what it guarantees, and Pippa checks it.** Before a run stands, for example, "48 files stay 48, none is
+   overwritten, the total stays the same". The app checks this, not the AI, first on copies. If it does not hold there,
+   the tool does not run; if it fails in the real run, the whole run is undone.
+2. **It reaches only what it was given:** the folders the person chose, no internet, nothing of Pippa's own.
+3. **A trial run first.** Before the first real run, and after each change of the tool, the person sees what it would do.
+4. **Undo for the whole run**, through the same journal as everything else.
+5. **It deletes and sends nothing by itself.** What cannot be undone or leaves the Mac still asks each time.
+
+JavaScript on the bundled Node, no second language: nothing to install, and the AI sees its errors at once. Languages
+with proofs such as Rattle were looked at (2026-12-25): x86-64 Linux only, a research preview, not for untrusted code.
+
+To settle in the plan: how a guarantee is written so that the app can check it, where the tools live and how they are
+found again without filling the prompt, and what a Mac with 16 to 24 GB can do.
 
 ### Pippa 1.1: less to carry, more apps
 
@@ -65,11 +93,13 @@ Contract: [Vision, section 5](VISION.md#5-calm-proactivity-12). Opt-in, one or t
 - **Real-portal browser sign-in matrix.** Multi-tab local browsing and OAuth child popups are implemented; manual
   AutoFill/Passkey testing across 5 real portals on macOS 26.2 remains open.
 
+Released in 1.5.0: the overhaul ([pippa-10x.md](pippa-10x.md)). Answers that arrive evenly, sortable tables, checklists, editable drafts and PDF/Word export; an artifact panel; file cards, text edits with a visible comparison, new documents and tables, many moves at once, all or none; written pages and scripts checked after saving; a browser panel with visible steps, Take Over and Stop; optional use of other apps (`app_use`); selected text rewritten in place; the Vault for websites; Command-K, `@` and `/`; the day on the start page and next steps under answers; Qwen 4 35B from 32 GB; VoiceOver and Increase Contrast.
+
 Released in 1.3.0: on-device dictation in the composer and Pippa Island (Apple `SpeechAnalyzer`); simpler first run, Settings and For You (**Ready** and **Routines**), a view of what Pippa remembers; at most four suggestions in a new chat, led by the open email or page; `mail_search` with `read_status: unanswered` and a mail card that keeps only the mails the answer names; locked PDFs opened with a password asked on a card the AI never sees; Mac access shown per question and drafts kept per conversation; `read_document` matching any query word and `fetch_content` with a focus topic; oMLX 0.8.8 (one 337 MB runtime download after the update); less in the idle island and a fix for its cut-off text.
 
 Released in 1.2.0: For You desk with scheduled routines, natural-language routine creation, starter packs, reactive watchers and isolated read-only checks; multi-tab local browser per conversation with LRU memory eviction, real child-window OAuth sign-in popups, compact action observations, single-card form confirmations, query-free same-host links, long-page reading and an "Open in Pippa’s Browser" bridge; expandable unsent Mail draft preview cards (without a direct Send button); one-card question selection with persistent answered-question history; decoupled concurrent One PDF, per-conversation send queue with settings/sharing re-check, burst-coalesced steering and steering-aware approval cancellation; bounded `structuredContent` on MCP readers for codemode; online onboarding data-flow summary, Recommended default model badge, default `medium` effort and fixed online failure classes with privacy-safe diagnostics; local model compaction deadlock rescue for Pi 1.6.0.
 
-Released in 1.1.0: opt-in calm notices (Settings › General › Calm notices, off by default) backed by a SQLite matter store (`proactivity.sqlite`) with human-closed task permanence, a strict daily cap of at most 2 nudges/day, quiet hours + screen-lock + optional Focus status awareness, 1-click mute per kind, a 0-token Morning Brief (`DurableJobKind.morningBriefing`) from already-authorized Calendar and Reminders with a Settings preview, a single-level watched folder scanner with content-hash deduplication and Tier-0 Apple Foundation Models triage (strictly read-only, never waking oMLX in the background), and a quiet Pippa Island nudge card with menu bar fallback; reliable "Check for Updates…" and direct "Install and Restart" when a background Sparkle update waits for quit; redesigned heypippa.app website (German and English) and updated OG preview cards.
+Released in 1.1.0: opt-in calm notices (now Settings › General › For You, off by default) backed by a SQLite matter store (`proactivity.sqlite`) with human-closed task permanence, a strict daily cap of at most 2 nudges/day, quiet hours + screen-lock + optional Focus status awareness, 1-click mute per kind, a 0-token Morning Brief (`DurableJobKind.morningBriefing`) from already-authorized Calendar and Reminders with a Settings preview, a single-level watched folder scanner with content-hash deduplication and Tier-0 Apple Foundation Models triage (strictly read-only, never waking oMLX in the background), and a quiet Pippa Island nudge card with menu bar fallback; reliable "Check for Updates…" and direct "Install and Restart" when a background Sparkle update waits for quit; redesigned heypippa.app website (German and English) and updated OG preview cards.
 
 Released in 1.0.5: native Inkling 2 Mini (`inkling-2-mini-oQ3e`, 32K context, native vision, oMLX 0.8.3 with native kernels and aggressive memory guard) on Macs with 32 GB of memory or more while 16–24 GB Macs keep Ornith 1.5 9B and upgraded Macs move old bundled model weights to Trash; mid-turn follow-up messages while Pippa works; live step status line, Stop progress ring, and compact source links; Apple Notes read, Contacts search, Safari multi-tab read, Calendar and Reminders updates with Undo, deterministic `compute`, and automatic conversation titles via Apple Foundation Models with fallback.
 

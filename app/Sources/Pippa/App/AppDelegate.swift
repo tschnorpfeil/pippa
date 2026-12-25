@@ -22,6 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         SingleInstance.listen { ChatWindow.shared.show() }
         DiagnosticsLog.shared.event("start", ["version": AppVersion.label, "macos": ProcessInfo.processInfo.operatingSystemVersionString])
+        Task { await ChatModel.shared.offerEarlierDeletions() }
         NSApp.mainMenu = mainMenu()
         statusItem = makeStatusItem()
         unreadWatch = Publishers.CombineLatest3(ChatModel.shared.$unseen, ChatModel.shared.$unseenIDs,
@@ -43,8 +44,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         SetupModel.shared.begin()
         Island.shared.start()
         Updates.shared.start()
-        // Does nothing unless calm notices are switched on in Settings.
+        // Watches nothing unless For You is switched on in Settings.
         ProactivityCoordinator.shared.start()
+        // Before the window, so the start page has its layout from the first frame.
+        TodayModel.shared.start()
         // Ordinary launches show the chat; respect a hidden launch requested by macOS.
         if !NSApp.isHidden { ChatWindow.shared.show() }
     }
@@ -105,18 +108,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(MenuAction.item(T("Quit Pippa", table: "App")) { NSApp.terminate(nil) })
         menu.delegate = MenuAction.stateUpdater {
             island.state = Island.shared.isShown ? .on : .off
-            if let nudge = ProactivityCoordinator.shared.activeNudge {
-                noticeItem.title = nudge.title
-                noticeItem.isHidden = false
-                noticeSeparator.isHidden = false
-            } else if let topReady = ProactivityCoordinator.shared.openMatters.first {
-                noticeItem.title = topReady.title
-                noticeItem.isHidden = false
-                noticeSeparator.isHidden = false
-            } else {
-                noticeItem.isHidden = true
-                noticeSeparator.isHidden = true
-            }
+            let notice = ProactivityCoordinator.shared.menuNotice
+            noticeItem.title = notice?.title ?? ""
+            noticeItem.isHidden = notice == nil
+            noticeSeparator.isHidden = notice == nil
         }
         statusMenu = menu
         return item
@@ -174,8 +169,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             updateItem.title = Updates.shared.readyVersion.map { T("Restart to Update (%@)", table: "App", $0) }
                 ?? T("Check for Updates…", table: "App")
         }
-        submenu(T("File", table: "App"), [
-            MenuAction.newConversation(key: "n", modifiers: [.command]),
+        submenu(T("File", table: "App"), AppCommands.menu(.file) + [
+            .separator(),
             edit(T("Close Window", table: "App"), #selector(NSWindow.performClose(_:)), "w"),
         ])
         submenu(T("Edit", table: "App"), [
@@ -184,9 +179,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .separator(),
             edit(T("Cut", table: "App"), #selector(NSText.cut(_:)), "x"),
             edit(T("Copy", table: "App"), #selector(NSText.copy(_:)), "c"),
-            edit(T("Paste", table: "App"), #selector(NSText.paste(_:)), "v"),
+            PasteAction.menuItem(),
             edit(T("Select All", table: "App"), #selector(NSText.selectAll(_:)), "a"),
-        ])
+        ] + AnswerTextView.menuItems() + AppCommands.menu(.edit))
+        submenu(T("View", table: "Composer"), AppCommands.menu(.view))
         submenu(T("Window", table: "App"), [
             MenuAction.item(T("Show Pippa", table: "App")) { ChatWindow.shared.show() },
             .separator(),
@@ -209,6 +205,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             async let stoppingLocalModel: Void? = server?.stop()
             async let stoppingProactivity: Void = ProactivityCoordinator.shared.shutdown()
             await PiSession.shared.shutdown()
+            await ChatModel.shared.filesSettled(within: .seconds(5))
             await stoppingProactivity
             _ = await stoppingLocalModel
             if let lateServer = PiSession.shared.ownedServer, lateServer !== server {
@@ -236,10 +233,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 /// Menu items with closures.
 @MainActor
 enum MenuAction {
-    private final class Target: NSObject {
+    private final class Target: NSObject, NSMenuItemValidation {
         let action: () -> Void
-        init(_ action: @escaping () -> Void) { self.action = action }
+        let validate: ((NSMenuItem) -> Bool)?
+        init(_ action: @escaping () -> Void, validate: ((NSMenuItem) -> Bool)?) { self.action = action; self.validate = validate }
         @objc func run() { action() }
+        func validateMenuItem(_ item: NSMenuItem) -> Bool { validate?(item) ?? true }
     }
     private final class Updater: NSObject, NSMenuDelegate {
         let update: () -> Void
@@ -257,8 +256,10 @@ enum MenuAction {
         }
     }
 
-    static func item(_ title: String, key: String = "", modifiers: NSEvent.ModifierFlags = [], _ action: @escaping () -> Void) -> NSMenuItem {
-        let target = Target(action)
+    /// `validate`: whether it can be chosen now; it may change the title.
+    static func item(_ title: String, key: String = "", modifiers: NSEvent.ModifierFlags = [], validate: ((NSMenuItem) -> Bool)? = nil,
+                     _ action: @escaping () -> Void) -> NSMenuItem {
+        let target = Target(action, validate: validate)
         retained.append(target)
         let item = NSMenuItem(title: title, action: #selector(Target.run), keyEquivalent: key)
         item.keyEquivalentModifierMask = modifiers

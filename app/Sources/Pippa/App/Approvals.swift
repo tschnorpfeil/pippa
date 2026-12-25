@@ -142,6 +142,8 @@ final class Approvals: ObservableObject {
     private var presenters: [String: Int] = [:]
     private var reveals: [String: () -> Void] = [:]
     private var answerWatch: AnyCancellable?
+    /// Since when at least one question is open.
+    private var waitsSince: Date?
 
     private init() {
         onAnswered = { question, record in
@@ -190,7 +192,9 @@ final class Approvals: ObservableObject {
         }
         return await withCheckedContinuation { continuation in
             waiting[question.id] = continuation
+            if questions.isEmpty { waitsSince = question.asked }
             questions.append(question)
+            Spoken.say(T("Pippa has a question", table: "Island") + ": " + ApprovalPresentation.parse(question.request).title)
             for reveal in reveals.values { reveal() }
             if !NSApp.isActive { NSApp.requestUserAttention(.informationalRequest) }
         }
@@ -202,6 +206,10 @@ final class Approvals: ObservableObject {
         guard let continuation = waiting.removeValue(forKey: id) else { return }
         let removed = questions.first { $0.id == id }
         questions.removeAll { $0.id == id }
+        if questions.isEmpty, let since = waitsSince {
+            waitsSince = nil
+            ChatModel.shared.waited(for: Date().timeIntervalSince(since))
+        }
         if let removed {
             var record = AnsweredQuestion.from(removed, response: response)
             if let note, record.outcome == .cancelled { record.answer = note }

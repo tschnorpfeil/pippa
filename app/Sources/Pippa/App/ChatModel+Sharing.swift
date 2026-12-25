@@ -80,6 +80,8 @@ extension ChatModel {
     /// reads the files it does not have yet. `composer`: what it is made from, the composer itself unless a retry says.
     func startReview(_ destination: ShareDestination, handoff: Bool, composer: ShareComposer? = nil, explicit: Bool = false) {
         if VoiceInputModel.shared.isActive { VoiceInputModel.shared.stopForImmediateAction() }
+        // Asked again: what sending would replace stands over the message field, as for any edit, and Cancel leaves it there.
+        if let question = composer?.replaces, question != editing, let old = current?.messages.first(where: { $0.id == question }) { edit(old) }
         if currentID == nil {
             let id = UUID().uuidString.lowercased()
             let words = (composer?.text ?? draft).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -87,11 +89,13 @@ extension ChatModel {
             startConversation(id, title: title)
         }
         let rules = SettingsModel.shared.inferenceSettings.sharing
-        let fresh = handoff ? lastAnswerHere().map { [$0] } ?? [] : []
-        let unread = desk.open(in: currentID, destination: destination, handoff: handoff,
-                               composer: composer ?? self.composer, fresh: fresh, rules: rules, explicit: explicit)
+        let composer = composer ?? self.composer
+        let along = contextPieces(composer.context)
+        let fresh = (handoff ? lastAnswerHere(before: composer.replaces).map { [$0] } ?? [] : []) + along.map(\.piece)
+        let unread = desk.open(in: currentID, destination: destination, handoff: handoff, composer: composer, fresh: fresh,
+                               context: Dictionary(uniqueKeysWithValues: along.map { ($0.piece.id, $0.key) }), rules: rules, explicit: explicit)
         problem = nil
-        ChatWindow.shared.show()
+        if startForCheck == nil { ChatWindow.shared.show() }
         guard !unread.isEmpty, let reviewID = review?.id else { return }
         Task {
             var passwords: [URL: String] = [:]
@@ -133,8 +137,8 @@ extension ChatModel {
     }
 
     /// Pippa's last answer here, by the AI on this Mac, as a part: its sources are what its tools read.
-    private func lastAnswerHere() -> SharePiece? {
-        guard let current, let index = current.messages.lastIndex(where: { $0.role == .assistant }) else { return nil }
+    private func lastAnswerHere(before replaced: UUID?) -> SharePiece? {
+        guard let current, let index = current.messages.prefix(while: { $0.id != replaced }).lastIndex(where: { $0.role == .assistant }) else { return nil }
         let answer = current.messages[index]
         let text = answer.result.trimmingCharacters(in: .whitespacesAndNewlines)
         guard answer.destination == nil, answer.error == nil, !text.isEmpty else { return nil }
@@ -142,6 +146,24 @@ extension ChatModel {
         let sources = current.localSources(through: index)
         return SharePiece(sources: sources, title: T("Pippa’s answer on this Mac", table: "App"), text: text)
     }
+
+    /// Quotes and what was picked with @, as parts the person checks like any other. A quoted passage may rest on anything
+    /// this conversation read; a picked thing shares only what its chip says, never its content.
+    func contextPieces(_ context: QuestionContext) -> [(key: String, piece: SharePiece)] {
+        let quotes = context.quotes.map { quote in
+            if let selection = current?.messages.selection(quoted: quote) { return (QuestionContext.key(quote: quote), selection.piece) }
+            let sources = current.map { $0.messages.isEmpty ? Set($0.retriedSources ?? []) : $0.localSources(through: $0.messages.count - 1) }
+            return (QuestionContext.key(quote: quote),
+                    SharePiece(sources: sources ?? Set(SharingSource.allCases), title: T("Quoted passage", table: "Composer"), text: SharePiece.bounded(quote)))
+        }
+        return quotes + context.mentions.map { mention in
+            (mention.id, SharePiece(sources: Self.sources(of: mention), title: mention.title,
+                                    text: [mention.title, mention.detail, mention.kind == .tab ? mention.key : ""].filter { !$0.isEmpty }.joined(separator: "\n")))
+        }
+    }
+
+    /// A web page can show anything, so it counts as every source.
+    private static func sources(of mention: Mention) -> Set<SharingSource> { mention.source.map { [$0] } ?? Set(SharingSource.allCases) }
 
     static func localHistorySources(in history: ArraySlice<ChatMessage>) -> Set<SharingSource> {
         var sources = Set<SharingSource>()
@@ -152,6 +174,10 @@ extension ChatModel {
             for file in message.files {
                 sources.formUnion(SharingSource.sources(forFile: URL(fileURLWithPath: file)))
             }
+            // What was picked with @ names a mail or an event, also in an answer that opened nothing.
+            for mention in message.along?.mentions ?? [] { sources.formUnion(Self.sources(of: mention)) }
+            sources.formUnion(message.selection?.sources ?? [])
+            for quote in message.along?.quotes ?? [] { sources.formUnion(history.selection(quoted: quote)?.sources ?? []) }
         }
         return sources
     }
@@ -177,9 +203,11 @@ extension ChatModel {
         let now = current.handoff ? ShareDestination.handoff(settings) : ShareDestination.active(settings)
         switch desk.approve(current: currentID, destination: now, composer: composer, rules: settings.sharing) {
         case .send(let approval, let sent, let clearComposer):
+            // Only while the message field still says so.
+            let replaces = editing == sent.composer.replaces ? editing : nil
             if clearComposer { composer = ShareComposer(); frontApp = nil }
-            ask(approval.question, files: sent.files.map(\.path), outgoing: .approved(approval), in: sent.conversation, handoff: sent.handoff,
-                destination: approval.destination.label, shared: approval.parts.map(\.title), review: sent)
+            ask(approval.question, files: sent.files.map(\.path), along: sent.composer.context, outgoing: .approved(approval), in: sent.conversation, handoff: sent.handoff,
+                destination: approval.destination.label, shared: approval.parts.map(\.title), review: sent, replacing: replaces)
         case .destinationChanged:
             desk.setProblem(PiSession.Failure.destinationChanged.localizedDescription)
         case .parked, .nothing:

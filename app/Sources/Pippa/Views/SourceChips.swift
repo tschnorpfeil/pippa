@@ -68,7 +68,9 @@ private struct SourceChip: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .disabled(source.location.isEmpty)
+        // Not `.disabled`, which dims the name of a source that has nothing to open.
+        .allowsHitTesting(!source.location.isEmpty)
+        .accessibilityRemoveTraits(source.location.isEmpty ? .isButton : [])
         .onHover { hovering in withAnimation(Theme.quick) { hoverState.wrappedValue = hovering && !source.location.isEmpty } }
         .help(source.detail.map { "\(source.name) · \($0)" } ?? source.name)
         .contextMenu {
@@ -181,7 +183,8 @@ private struct SourcePopoverRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(!canOpen)
+        .allowsHitTesting(canOpen)
+        .accessibilityRemoveTraits(canOpen ? [] : .isButton)
         .onHover { hovering in withAnimation(Theme.quick) { hoverState.wrappedValue = canOpen && hovering } }
         .contextMenu {
             if let url = SourceChips.browsable(source) {

@@ -79,6 +79,11 @@ public enum PiRPCEvent: Sendable, Equatable {
     case retryScheduled(attempt: Int, maxAttempts: Int, delayMs: Int, error: String)
     /// Pi's tries end (`auto_retry_end`): a later try succeeded, or they ran out or were stopped (`finalError`).
     case retryEnded(success: Bool, attempt: Int, finalError: String?)
+    /// The conversation had no room for the whole answer: Pi shortens it (`compaction_start`, `overflow`).
+    case makingRoom
+    /// Pi dropped its last, failed or cut answer and writes it again from the start (a `context_edit` that removes it,
+    /// then `agent_start`): what was said of it comes once more.
+    case startsOver
     /// Pi does not continue on its own (`agent_settled`). Cancellation can happen between assistant messages,
     /// so `aborted` is authoritative even when the last assistant stopped for tool use or completed normally.
     case settled(aborted: Bool)
@@ -86,6 +91,10 @@ public enum PiRPCEvent: Sendable, Equatable {
 
 /// A confirmation request from an extension (`extension_ui_request` with `confirm`, `select`, `input` or `editor`).
 public struct PiUIRequest: Sendable, Equatable {
+    /// How long a yes lasts when it opens more than this one time. Whoever grants it says so: Pippa's own code, or her
+    /// extension in front of the title ("pippa:answer", first line), because Pi's `confirm` carries a title and a text only.
+    public enum Lasting: String, Sendable { case answer, conversation }
+
     public let id: String
     public let method: String
     public let title: String
@@ -94,11 +103,18 @@ public struct PiUIRequest: Sendable, Equatable {
     public let placeholder: String?
     public let prefill: String?
     public let timeout: Int?
+    public let lasting: Lasting?
 
     public init(id: String, method: String, title: String, message: String, options: [String] = [],
-                placeholder: String? = nil, prefill: String? = nil, timeout: Int? = nil) {
+                placeholder: String? = nil, prefill: String? = nil, timeout: Int? = nil, lasting: Lasting? = nil) {
         self.id = id; self.method = method; self.title = title; self.message = message; self.options = options
-        self.placeholder = placeholder; self.prefill = prefill; self.timeout = timeout
+        self.placeholder = placeholder; self.prefill = prefill; self.timeout = timeout; self.lasting = lasting
+    }
+
+    /// Takes the mark off a title from Pi. Only a first line that is exactly one counts.
+    static func read(title: String) -> (title: String, lasting: Lasting?) {
+        guard title.hasPrefix("pippa:"), let end = title.firstIndex(of: "\n"), let lasting = Lasting(rawValue: String(title[..<end].dropFirst("pippa:".count))) else { return (title, nil) }
+        return (String(title[title.index(after: end)...]), lasting)
     }
 }
 

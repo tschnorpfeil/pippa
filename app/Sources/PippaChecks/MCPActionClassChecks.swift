@@ -17,7 +17,7 @@ func runMCPActionClassChecks() async {
     check("Action classes: readers read; events, reminders, drafts, prepared files, moves and write undoable") {
         let readers = ["calendar_read", "reminders_read", "mail_search", "mail_read", "mail_folders", "photos_search", "front_read",
                        "notes_read", "contacts_search", "compute", "read_document", "read", "search_files", "list_folder"]
-        let undoable = ["calendar_add", "reminder_add", "calendar_update", "reminder_update", "mail_draft", "mail_move", "prepare_files", "move_files", "write"]
+        let undoable = ["calendar_add", "reminder_add", "calendar_update", "reminder_update", "mail_draft", "mail_move", "prepare_files", "save_document", "move_files", "write", "edit"]
         return readers.allSatisfy { PippaActionClasses.of($0) == .read } && undoable.allSatisfy { PippaActionClasses.of($0) == .undoable }
             && ["bash", "browse", "web_search", "fetch_content", "mail_send"].allSatisfy { PippaActionClasses.of($0) == .external }
     }
@@ -34,7 +34,7 @@ func runMCPActionClassChecks() async {
             guard let name = tool["name"] as? String, let c = PippaActionClasses.of(name) else { return false }
             let a = tool["annotations"] as? [String: Any] ?? [:], e = expected(c)
             let ok = a["readOnlyHint"] as? Bool == e.readOnly && a["destructiveHint"] as? Bool == e.destructive
-                && a["openWorldHint"] as? Bool == e.openWorld && a["title"] as? String == tool["title"] as? String
+                && a["openWorldHint"] as? Bool == e.openWorld && a["title"] == nil && tool["title"] is String
             if !ok { print("  \(name): \(a)") }
             return ok
         }

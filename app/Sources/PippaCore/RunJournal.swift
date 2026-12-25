@@ -160,16 +160,25 @@ public struct RunSummary: Codable, Sendable, Equatable {
     public var failed: Int
     /// Rows that are mail moves (`mail.move`); `nil` when there are none (and in receipts saved before mail moves).
     public var mailMoves: Int?
+    /// Steps in other apps (`app_use`), counted apart from `changes`: Pippa cannot tell what the app made of them and
+    /// cannot undo them. `nil` when there are none.
+    public var appSteps: Int?
+    public var appUnclear: Int?
     public init(run: UUID, changes: Int = 0, checked: Int = 0, unclear: Int = 0, undoable: Int = 0, undone: Int = 0, left: Int = 0, failed: Int = 0,
-                mailMoves: Int? = nil) {
+                mailMoves: Int? = nil, appSteps: Int? = nil, appUnclear: Int? = nil) {
         self.run = run; self.changes = changes; self.checked = checked; self.unclear = unclear; self.undoable = undoable
         self.undone = undone; self.left = left; self.failed = failed; self.mailMoves = mailMoves
+        self.appSteps = appSteps; self.appUnclear = appUnclear
     }
 
     public init(run: UUID, rows: [RunAction], canUndo: (String) -> Bool) {
         self.init(run: run)
-        // A row found never carried out (`not_moved`) changed nothing.
-        for row in rows where row.state != .planned && row.note != "not_moved" {
+        for row in rows where row.happened {
+            if row.tool == PippaMCPAppUseTool.name {
+                appSteps = (appSteps ?? 0) + 1
+                if row.state != .done { appUnclear = (appUnclear ?? 0) + 1 }
+                continue
+            }
             changes += 1
             if row.object.kind == MailMover.kind { mailMoves = (mailMoves ?? 0) + 1 }
             if row.verified == true { checked += 1 }
@@ -193,8 +202,66 @@ public struct RunSummary: Codable, Sendable, Equatable {
     /// something is unclear, nothing else names the change, or the run can undo more than the receipts offer. Rows Undo
     /// already tried count on both sides, so a receipt shown for its Undo stays to show the outcome.
     public func shows(beside receipts: [PippaMCPWriteReceipt]) -> Bool {
+        if appSteps != nil { return true }
         let offered = receipts.filter { $0.outcome == "done" && $0.created != nil }.count
         return changes > 0 && (changes > 1 || unclear > 0 || receipts.isEmpty || undoable + undone + left + failed > offered)
+    }
+}
+
+private extension RunAction {
+    /// It did, or may have done, something. A row found never carried out (`not_moved`) changed nothing. A folder made for
+    /// files that moved is part of their moves: 120 files in a new folder are 120 changes.
+    var happened: Bool { state != .planned && note != "not_moved" && object.kind != RunFileRecipes.folderKind }
+}
+
+/// One change of an answer, for the list under its receipt: what it touched, how it stands and where to look at it.
+public struct RunChange: Sendable, Equatable, Identifiable {
+    /// In the order of the list: what the person should look at comes first.
+    public enum Standing: Int, Sendable { case unclear, failed, left, done, undone }
+    public enum Place: Sendable, Equatable { case calendar, reminders, mail(message: String?), file(path: String) }
+    public var id: UUID
+    public var name: String
+    public var standing: Standing
+    /// `nil`: nothing Pippa could open (a step on a website, in another app or in the shell).
+    public var place: Place?
+    /// Mails moved between the same two folders are one line.
+    public var mails = 0
+
+    public init(id: UUID = UUID(), name: String, standing: Standing, place: Place? = nil, mails: Int = 0) {
+        self.id = id; self.name = name; self.standing = standing; self.place = place; self.mails = mails
+    }
+
+    init(_ row: RunAction) {
+        let fields = row.object.fields
+        let standing: Standing = switch row.state {
+        case .undone: .undone
+        case .undoFailed: .failed
+        case .done: row.note == "changed" ? .left : .done
+        case .planned, .dispatched, .unclear: .unclear
+        }
+        let place: Place? = switch row.object.kind.split(separator: ".").first {
+        case "event": .calendar
+        case "reminder": .reminders
+        case "mail": .mail(message: fields["messageID"])
+        case "file": fields["path"].map { .file(path: $0) }
+        default: nil
+        }
+        self.init(id: row.id, name: row.label, standing: standing, place: place, mails: row.object.kind == MailMover.kind ? 1 : 0)
+    }
+
+    public static func list(_ rows: [RunAction]) -> [RunChange] { sorted(rows.filter(\.happened).map(RunChange.init)) }
+
+    /// What needs the person first, else in the order it happened.
+    public static func sorted(_ changes: [RunChange]) -> [RunChange] {
+        var list: [RunChange] = []
+        for change in changes {
+            // Each unclear mail keeps its own line: it can be opened and looked at.
+            if change.mails > 0, change.standing != .unclear, let same = list.firstIndex(where: { $0.mails > 0 && $0.name == change.name && $0.standing == change.standing }) {
+                list[same].mails += 1
+                list[same].place = .mail(message: nil)
+            } else { list.append(change) }
+        }
+        return list.enumerated().sorted { ($0.element.standing.rawValue, $0.offset) < ($1.element.standing.rawValue, $1.offset) }.map(\.element)
     }
 }
 
@@ -288,8 +355,8 @@ extension Executor {
         }
     }
 
-    /// File changes Pi made (`pippa-change` from pippa-assist.ts: a write with a kept copy, a new file, a move, the
-    /// Trash). Pi changed them before Pippa heard of it, so each is recorded done or unclear after reading it back.
+    /// File changes Pi made (`pippa-change` from pippa-assist.ts: a write with a kept copy, a new file, a new folder, a
+    /// move, the Trash). Pi changed them before Pippa heard of it, so each is recorded done or unclear after reading it back.
     @discardableResult
     public func recordFileChanges(run: UUID, entry json: String) throws -> [RunAction] {
         guard let record = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any],
@@ -314,7 +381,7 @@ extension Executor {
             case "restore":
                 guard let target = path("file"), let copy = path("copy") else { continue }
                 file = target; extra = ["copy": copy]; before = ["copy": copy]
-            case "create":
+            case "create", "folder":
                 file = path("file"); extra = [:]; before = nil
             case "move", "trash":
                 guard let from = path("from") else { continue }
@@ -336,9 +403,23 @@ extension Executor {
                     kind = "move.otherVolume"
                 }
             }
+            // Changed again in the same answer (two edits, a new file then edited): the row that is there already says how
+            // to take it all back, to the version before the answer. Only the identity Undo compares against moves on.
+            // Only when the new kept copy is what Pippa wrote before: otherwise the person saved in between, and one row
+            // for both would take their work back too.
+            var expected = identity, fields = extra
+            if current == "restore" || current == "create", let now = expected {
+                let wrote = change["sha256"] as? String ?? now.sha256
+                if current == "restore", matched, let copy = extra["copy"],
+                   let found = try? DurableFileIdentity.capture(URL(fileURLWithPath: copy)).sha256,
+                   try absorbFileChange(run: run, path: file, identity: now, copy: found, wrote: wrote) { continue }
+                fields["wrote"] = wrote
+                // Saved over before Pippa could read it back: Undo then finds it changed.
+                expected = DurableFileIdentity(size: now.size, modified: now.modified, device: now.device, inode: now.inode, sha256: wrote)
+            }
             let name = "file." + (kind ?? current)
-            let object = folder.map { RunObject.folder(kind: name, path: file, entry: $0, extra: extra) }
-                ?? .file(kind: name, path: file, identity: identity, extra: extra)
+            let object = folder.map { RunObject.folder(kind: name, path: file, entry: $0, extra: fields) }
+                ?? .file(kind: name, path: file, identity: expected, extra: fields)
             drafts.append(RunActionDraft(tool: tool, object: object, before: before, after: ["path": file], label: url.lastPathComponent))
             results.append(matched)
         }
@@ -347,6 +428,45 @@ extension Executor {
         try unclearRunActions(Array(failed))
         _ = try completeRunActions(zip(rows, results).filter { !failed.contains($0.0.id) }.map { RunActionResult(id: $0.id, verified: $1) })
         return try runActions(run: run).filter { row in rows.contains { $0.id == row.id } }
+    }
+
+    /// `true`: the run has a done row that restores or removes the file at `path`, and `copy` (the version just kept)
+    /// is what that row wrote, so nobody else saved in between. The row then expects what was written now.
+    private func absorbFileChange(run: UUID, path: String, identity: DurableFileIdentity, copy: String, wrote: String) throws -> Bool {
+        try runTransaction {
+            // By the real path: a saved document's row and Pi's change may spell the same folder differently.
+            func real(_ path: String) -> String { URL(fileURLWithPath: path).resolvingSymlinksInPath().path }
+            let target = real(path)
+            // A row Pippa's own tools added (`save_document`) names what it wrote by the file's hash.
+            guard var row = try rows("WHERE run=? ORDER BY seq DESC", [.text(run.uuidString)]).first(where: { $0.object.fields["path"].map(real) == target }),
+                  row.state == .done, ["file.restore", "file.create"].contains(row.object.kind),
+                  (row.object.fields["wrote"] ?? row.object.fields["sha256"]) == copy, let kept = row.object.fields["path"] else { return false }
+            var extra = ["wrote": wrote]
+            extra["copy"] = row.object.fields["copy"]
+            let expected = DurableFileIdentity(size: identity.size, modified: identity.modified, device: identity.device,
+                                               inode: identity.inode, sha256: wrote)
+            row.object = .file(kind: row.object.kind, path: kept, identity: expected, extra: extra)
+            try save(row)
+            return true
+        }
+    }
+
+    /// Undo for the one file a card shows: its rows of `run`, newest first, each only if the file is unchanged since
+    /// Pippa wrote it. `partly`: the last change was taken back, an earlier one stays because the person saved in
+    /// between. `nil`: nothing to take back (pruned, or already undone).
+    public func undoFile(run: UUID, path: String, recipe: @Sendable (String) -> RunUndoRecipe?) async throws -> (outcome: RunUndoOutcome, partly: Bool)? {
+        try beginRunUndo(run)
+        defer { endRunUndo(run) }
+        let found = try runActions(run: run).reversed().filter { $0.object.key == path && $0.state == .done && $0.note != "changed" }
+        var result: (outcome: RunUndoOutcome, partly: Bool)?
+        for row in found {
+            guard let undo = recipe(row.object.kind) else { continue }
+            let outcome = await undo(row)
+            try runTransaction { try save(Self.applying(outcome, to: row)) }
+            result = (outcome, result?.outcome == .undone && outcome != .undone)
+            if outcome != .undone { break }
+        }
+        return result
     }
 
     /// The person's Undo on one receipt row of `run`, or a stop that took the object back: its row in that run takes the
@@ -537,11 +657,15 @@ extension Executor {
 /// and what Pippa recorded (path, inode, hash); anything else, including one that is gone or was moved away, stays and
 /// counts as changed: Undo never recreates what the person removed.
 public enum RunFileRecipes {
+    /// A folder Pippa made for what she moved there.
+    static let folderKind = "file.folder"
+
     public static func recipe(_ kind: String) -> RunUndoRecipe? {
         switch kind {
         case "file.create": return { row in undoCreate(row) }
         case "file.restore": return { row in undoRestore(row) }
         case "file.move", "file.trash": return { row in undoMove(row) }
+        case folderKind: return { row in undoFolder(row) }
         // `file.move.otherVolume`: copied across volumes; it has a row, but no Undo.
         default: return nil
         }
@@ -564,14 +688,15 @@ public enum RunFileRecipes {
         return UInt64(info.st_dev)
     }
 
-    /// Nothing is at `from` any more, or only the same entry as `to` under another case of its name (a case-only rename
-    /// on a case-insensitive volume): the folder lists the name of `to`, not that of `from`.
+    /// Nothing is at `from` any more, or only the same entry as `to` under another case or Unicode form of its name (such a
+    /// rename on a volume that takes both for one): the folder lists the name of `to`, not that of `from`. By their bytes:
+    /// Swift takes both Unicode forms for equal.
     static func vacated(_ from: String, by to: String) -> Bool {
         var a = stat(), b = stat()
         guard lstat(from, &a) == 0 else { return true }
-        guard lstat(to, &b) == 0, a.st_dev == b.st_dev, a.st_ino == b.st_ino, from != to else { return false }
+        guard lstat(to, &b) == 0, a.st_dev == b.st_dev, a.st_ino == b.st_ino, !from.utf8.elementsEqual(to.utf8) else { return false }
         let parent = (from as NSString).deletingLastPathComponent, name = (from as NSString).lastPathComponent
-        return !((try? FileManager.default.contentsOfDirectory(atPath: parent)) ?? [name]).contains(name)
+        return !((try? FileManager.default.contentsOfDirectory(atPath: parent)) ?? [name]).contains { $0.utf8.elementsEqual(name.utf8) }
     }
 
     private static func unchanged(_ row: RunAction) -> RunUndoOutcome? {
@@ -591,6 +716,18 @@ public enum RunFileRecipes {
         catch { return .failed }
     }
 
+    /// The folder goes once it is empty again: Undo goes backwards, so what was moved there is back already. With anything
+    /// else in it, it stays. Finder's own `.DS_Store` is nothing of the person's.
+    static func undoFolder(_ row: RunAction) -> RunUndoOutcome {
+        if let stop = unchanged(row) { return stop }
+        let path = row.object.fields["path"]!, finder = ".DS_Store"
+        guard let inside = try? FileManager.default.contentsOfDirectory(atPath: path) else { return .failed }
+        guard inside.allSatisfy({ $0 == finder }) else { return .changed }
+        if !inside.isEmpty { unlink((path as NSString).appendingPathComponent(finder)) }
+        // Refuses a folder that got something in it meanwhile.
+        return rmdir(path) == 0 ? .undone : .failed
+    }
+
     /// The old version comes back from the kept copy; the version Pi wrote goes to the Trash (never deleted).
     static func undoRestore(_ row: RunAction) -> RunUndoOutcome {
         if let stop = unchanged(row) { return stop }
@@ -603,13 +740,13 @@ public enum RunFileRecipes {
         } catch { return .failed }
     }
 
-    /// Back to the old place, only if it is free; never overwrites. A case-only rename goes back under its old name.
+    /// Back to the old place, only if it is free; never overwrites. A rename of only case or Unicode form goes back under its old name.
     static func undoMove(_ row: RunAction) -> RunUndoOutcome {
         if let stop = unchanged(row) { return stop }
         guard let from = row.object.fields["from"], let path = row.object.fields["path"] else { return .failed }
         guard vacated(from, by: path) else { return .changed }
         if FileManager.default.fileExists(atPath: from) {
-            // The same entry under another case: an exclusive rename would refuse its own name.
+            // The same entry under another form of its name: an exclusive rename would refuse its own name.
             return rename(path, from) == 0 ? .undone : .failed
         }
         try? FileManager.default.createDirectory(at: URL(fileURLWithPath: from).deletingLastPathComponent(), withIntermediateDirectories: true)

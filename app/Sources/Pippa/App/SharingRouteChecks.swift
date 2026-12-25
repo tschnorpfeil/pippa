@@ -23,7 +23,7 @@ enum SharingRouteChecks {
 
         var retry = Conversation(id: "local-retry", title: "Fixture", updated: Date(), messages: [
             ChatMessage(role: .user, text: "Read the mail"), mailTurn])
-        retry.removeTurnForRetry()
+        retry.remove(from: 0)
         retry.messages.append(followUp)
         let reloaded = try? JSONDecoder().decode(Conversation.self, from: JSONEncoder().encode(retry))
         check(reloaded?.localSources(through: 0) == [.mail], "replacing a local turn for Retry preserves its sources after a reload")
@@ -159,7 +159,7 @@ enum SharingRouteChecks {
         let trusted = PiSession.LaunchRoute(key: "pi|openai|gpt-fixture|account-a").online(openai, .init(), rules: SourceSharing(), macAccess: .init())
         check(trusted.hasMacAccess && trusted.egress == nil && trusted.destination == openai
               && trusted.capabilities == local.capabilities && PippaPiLaunch.tools(trusted.capabilities) == PippaPiLaunch.tools(local.capabilities)
-              && ["read", "bash", "write", "mcp__pippa__*"].allSatisfy(PippaPiLaunch.tools(trusted.capabilities).contains)
+              && ["read", "bash", "edit", "write", "mcp__pippa__*"].allSatisfy(PippaPiLaunch.tools(trusted.capabilities).contains)
               && PippaPiLaunch.nativeTools(trusted.capabilities) == PiNativeReadiness.tools,
               "with Mac access the online AI gets the tools of the AI on this Mac, and is still shown as the online AI")
         check((try? PiSession.message(.local(prompt), route: trusted)) == prompt && changed(refused(.approved(approval), trusted)),

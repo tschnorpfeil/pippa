@@ -352,6 +352,13 @@ public struct WatchedFolderScanner: Sendable {
         return String(data: data, encoding: .windowsCP1252) ?? String(data: data, encoding: .isoLatin1)
     }
 
+    private static let newDocument = ["New document: ", "Neues Dokument: "]
+
+    /// The title for a list whose symbol already says that this is a document: the file's name first.
+    public static func shortTitle(_ title: String) -> String {
+        newDocument.first(where: title.hasPrefix).map { String(title.dropFirst($0.count)) } ?? title
+    }
+
     private static func makeMatterDraft(
         fileURL: URL,
         identity: DurableFileIdentity,
@@ -360,9 +367,7 @@ public struct WatchedFolderScanner: Sendable {
     ) -> ProactiveMatterDraft {
         let isGerman = language.lowercased().hasPrefix("de")
         let safeFileName = sanitizeFilename(fileURL.lastPathComponent)
-        let defaultTitle = isGerman
-            ? "Neues Dokument: \(safeFileName)"
-            : "New document: \(safeFileName)"
+        let defaultTitle = newDocument[isGerman ? 1 : 0] + safeFileName
         let title = verdict.title.flatMap { sanitizeSnippet($0, maxLength: 80) } ?? defaultTitle
 
         var summaryParts: [String] = []

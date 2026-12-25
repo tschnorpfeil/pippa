@@ -2,12 +2,20 @@ import Foundation
 
 /// Common version and paths of Pippa.
 public enum Pippa {
-    public static let version = "1.3.0"
+    public static let version = "1.5.0"
     /// The app's bundle identifier.
     public static let bundleID = "io.github.tschnorpfeil.pippa"
 
+    /// The person's settings. A check or picture run gets its own, empty at the start, so always these and never
+    /// `UserDefaults.standard`: macOS keeps preferences apart from the home folder Foundation sees.
+    public nonisolated(unsafe) static let defaults: UserDefaults = {   // thread-safe by its documentation
+        CheckHome.isSafe
+        return CheckHome.defaults("app") ?? .standard
+    }()
+
     /// ~/Library/Application Support/Pippa
     public static var supportDirectory: URL {
+        CheckHome.isSafe
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         return base.appendingPathComponent("Pippa", isDirectory: true)
     }

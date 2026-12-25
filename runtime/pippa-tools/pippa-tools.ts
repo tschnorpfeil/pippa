@@ -9,12 +9,16 @@
  *   Both return facts (facts.mjs): at most 20 entries with name, full path, kind, size, full modification time and a
  *   Markdown file's front-matter `updated`; sorted, the newest file marked, the rest counted; JSON that always fits
  *   the result cap (budget.ts).
- * - `move_files`: rename or move one item (`from`, `to`; `to: "trash"` moves it to the macOS Trash), or sort many
- *   files into (new) subfolders in one call (`folder`, `groups: [{into, files}]`). Never overwrites, never deletes for
- *   good; every move can be undone (pippa-assist.ts `changesOf`).
+ * - `move_files`: rename or move one item (`from`, `to`; `to: "trash"` moves it to the macOS Trash), sort many files
+ *   into (new) folders in one call (`folder`, `groups: [{into, files}]`), or do what a script worked out for up to 1,000
+ *   (`list`: a file with one `from<TAB>to` per line, all or nothing). Never overwrites, never deletes for good; every
+ *   move and every new folder can be undone (pippa-assist.ts `changesOf`).
  * - `read`: Pi's own read, with documents (PDF, Word, …) returned as text in the same call (document.ts). A document
  *   too long for one result comes back as notes on all of it, taken part by part by the model (digest.ts; notes kept
  *   in PIPPA_DIGEST_DIR, set by the app).
+ * - `write` and `edit`: Pi's own, behind the same guard, with a copy of the old file first; the app shows what changed
+ *   (from the copy and the file, not from the arguments) with Undo. The result says in one line whether a saved program
+ *   holds; a long program that could not be saved waits in the working folder (written.ts).
  * - `ask`: one question to the person with 2-4 choices or their own words, as a card in the chat and on Pippa Island
  *   (ask.ts).
  * - `bash`: Pi's own shell tool, run inside a macOS sandbox (shell.ts): writing outside Pippa's working folder and the
@@ -30,24 +34,35 @@
  * provider request, and a cap on each tool result from the model's context window.
  */
 import { constants } from "node:fs";
-import { access, mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { basename, dirname } from "node:path";
+import { access, mkdir, readFile, rm } from "node:fs/promises";
+import { basename } from "node:path";
+import { isUtf8 } from "node:buffer";
+import { createHash } from "node:crypto";
 import { Type } from "@earendil-works/pi-ai";
 import { createBashToolDefinition, createEditToolDefinition, createReadToolDefinition, createWriteToolDefinition, detectSupportedImageMimeTypeFromFile } from "@earendil-works/pi-coding-agent";
 import { backupDirectory, backUp } from "./pippa-assist.ts";
 import { capResult, FACT_RESULT_CHARS, resultLimit, shortenParameters } from "./budget.ts";
-import { exists, folderLabel, isTrash, moveOne, planMoves, resolvePath, trashOne } from "./files.ts";
+import { exists, isTrash, moveArguments, moveOne, movesNote, movesPutBack, movesText, planList, planMoves, putBackMoves, readList, resolvePath, runMoves, trashOne } from "./files.ts";
 import { search } from "./search.mjs";
-import { shellTool } from "./shell.ts";
+import { places, shellTool } from "./shell.ts";
 import { listFolder } from "./list-folder.ts";
 import { readTool } from "./document.ts";
 import { askTool } from "./ask.ts";
 import { registerLocalContextGuard } from "./context-guard.mjs";
 import { blockReason, egress, hideWorkingFolder, onlyAllowedTools, readOnly, readOnlyBlockReason } from "./egress.ts";
-import { assertMovableEntry, checkedFile, fileToolPath, guarded, isProtected, PROTECTED_REASON, protection, toolCallReason } from "./protected.ts";
+import { checkedFile, fileToolPath, guarded, isProtected, movableGuard, PROTECTED_REASON, protection, toolCallReason } from "./protected.ts";
 import { refuseRedirects } from "./transport.ts";
+import { guardVault } from "./vault.ts";
+import { checkWritten, goOnAfterCut, isUnsaved, keepText, pageLook, pruneUnsaved, saveText, withPath } from "./written.ts";
 
 type ExtensionAPI = any;
+
+/** Pi reads and writes text as UTF-8: any other bytes come back as replacement characters, and saving them destroys the
+ * file. Such a file is left as it is, by `edit` and by `write`. */
+function assertUtf8(path: string, bytes: Buffer): Buffer {
+	if (isUtf8(bytes)) return bytes;
+	throw new Error(`Not changed: ${basename(path)} is not UTF-8 text (another encoding such as Latin-1 or UTF-16, or not a text file), so saving it would destroy characters. Do not try to change it another way. Tell the person; if they want, save the new text under another name.`);
+}
 
 
 /** Short versions for Pi's built-in tools (Pi 1.1.0: read 303, bash 270, edit 330, write 141 characters). */
@@ -55,12 +70,13 @@ export const BUILTIN_DESCRIPTIONS: Record<string, string> = {
 	read: "Read a file: text, image, or a document (PDF, Word, Excel, RTF, Pages …) as text; long files in parts by line (offset/limit).",
 	write: "Save text to a file; create or overwrite.",
 	edit: "Replace exact, unique text passages in a file.",
-	bash: "Run a command when no dedicated tool fits; save text with write.",
+	bash: "Run a command when no dedicated tool fits, or a script with node; save text with write.",
 };
 
 export default function (pi: ExtensionAPI) {
 	// A provider request is never replayed to another address (transport.ts).
 	refuseRedirects();
+	guardVault(pi);
 	// An online AI answers: only `ask`, every other call blocked, no working-folder path (egress.ts).
 	// If both online egress and read-only mode are set, fail closed and register no tools.
 	const online = egress();
@@ -91,14 +107,16 @@ export default function (pi: ExtensionAPI) {
 	// protected place runs, and no copy of it is kept (pippa-assist.ts). In read-only mode, any non-read tool is also blocked.
 	const where = protection();
 	const outside = (path: string) => !isProtected(path, where);
-	pi.on("tool_call", (event: any, ctx: any) => {
+	pi.on("tool_call", async (event: any, ctx: any) => {
 		const name = String(event?.toolName ?? "");
 		if (readOnlyGuard) {
 			const denied = readOnlyBlockReason(readOnlyGuard, name);
 			if (denied) return { block: true, reason: denied };
 		}
 		const reason = toolCallReason(name, event?.input, ctx?.cwd ?? process.cwd(), where);
-		return reason ? { block: true, reason } : undefined;
+		if (!reason) return undefined;
+		const { path, file_path, content } = event?.input ?? {};
+		return { block: true, reason: reason + (name === "write" ? keepText(path ?? file_path, content, where) : "") };
 	});
 	pi.on("before_provider_request", (event: any) => {
 		const filtered = readOnlyGuard ? (onlyAllowedTools(readOnlyGuard, event?.payload) ?? event?.payload) : event?.payload;
@@ -107,6 +125,14 @@ export default function (pi: ExtensionAPI) {
 	});
 	const backups = backupDirectory();
 	if (!readOnlyGuard) {
+		if (backups) {
+			const back = putBackMoves(backups, movableGuard(where)).catch(() => {});
+			pi.on("before_agent_start", async () => {
+				await back;
+				const content = await movesPutBack(backups);
+				return content ? { message: { customType: "pippa-moves-back", content, display: false } } : undefined;
+			});
+		}
 		const shell = shellTool(createBashToolDefinition, { keep: backups ? (file) => backUp(file, backups) : undefined, protection: where });
 		pi.on("agent_start", () => shell.resetAnswer());
 		pi.registerTool(shell.definition(process.cwd()));
@@ -118,14 +144,20 @@ export default function (pi: ExtensionAPI) {
 		detectImageMimeType: (path) => detectSupportedImageMimeTypeFromFile(checked(path)),
 	} }), undefined, { path: (raw, cwd) => checked(fileToolPath(raw, cwd)) }).definition(process.cwd()));
 	if (!readOnlyGuard) {
+		// Now: pippa-mcp.ts takes the server's key out of the environment.
+		const look = pageLook();
+		void pruneUnsaved(where);
+		goOnAfterCut(pi);
 		for (const create of [createWriteToolDefinition, createEditToolDefinition]) {
 			const cwd = process.cwd();
 			pi.registerTool({
 				...create(cwd),
+				...(create === createWriteToolDefinition && { prepareArguments: (args: any) => withPath(args, where) }),
 				async execute(id: string, params: any, signal: AbortSignal | undefined, onUpdate: any, ctx: any) {
 					let file: string | undefined;
-					let before: { file: string; copy?: string; created?: boolean } | undefined;
-					let attempted = false;
+					let before: { file: string; copy?: string; created?: boolean; after?: string } | undefined;
+					let was: string | undefined, saved = false;
+					const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 					// Pi resolves the input before passing it to these operations. Freeze the canonical target for
 					// edit's read and write and revalidate it after awaiting the backup.
 					const target = (path: string) => {
@@ -135,10 +167,11 @@ export default function (pi: ExtensionAPI) {
 					};
 					const tool = create(cwd, { operations: {
 						access: (path: string) => access(target(path), constants.R_OK | constants.W_OK),
-						readFile: (path: string) => readFile(target(path)),
+						readFile: async (path: string) => assertUtf8(path, await readFile(target(path))),
 						mkdir: async (dir: string) => { await mkdir(checked(dir), { recursive: true }); },
 						writeFile: async (path: string, content: string) => {
 							const resolved = target(path);
+							if (await exists(resolved)) was = sha256(assertUtf8(resolved, await readFile(resolved)));
 							if (backups) {
 								const created = !(await exists(resolved));
 								try {
@@ -150,17 +183,29 @@ export default function (pi: ExtensionAPI) {
 							}
 							signal?.throwIfAborted();
 							const destination = target(path);
-							attempted = true;
-							await writeFile(destination, content, "utf8");
+							try {
+								await saveText(destination, content, () => { target(path); });
+								saved = true;
+							} finally {
+								// What is on disk now, also after a write that failed halfway: the app tells a later save
+								// by the person apart from Pippa's own by it.
+								if (before) before.after = await readFile(destination).then(sha256, () => undefined);
+							}
 						},
 					} });
 					try {
 						const result = await tool.execute(id, params, signal, onUpdate, ctx);
-						return before ? { ...result, details: { ...result.details, pippaBefore: before } } : result;
+						const said = file && await checkWritten(file, look, signal);
+						return { ...result, content: [...result.content, ...(said ? [{ type: "text", text: said }] : [])],
+							details: before ? { ...result.details, pippaBefore: before } : result.details };
 					} catch (error) {
-						if (!attempted || !before?.copy) throw error;
-						return { content: [{ type: "text", text: String(error instanceof Error ? error.message : error) }],
-							details: { pippaBefore: before }, isError: true };
+						const message = error instanceof Error ? error.message : String(error);
+						// Not after Stop: the person wants nothing more of it. `edit` has no whole text to keep.
+						const damaged = !saved && before?.copy !== undefined && before.after !== was;
+						const state = damaged ? "The file is damaged now: only a part of the new text is in it. Undo in Pippa brings the old version back." : undefined;
+						const text = message + (state ? `. ${state}` : "") + (signal?.aborted ? "" : keepText(params?.path, params?.content, where, undefined, state));
+						if (!before?.copy || !(saved || damaged)) throw new Error(text);
+						return { content: [{ type: "text", text }], details: { pippaBefore: before }, isError: true };
 					}
 				},
 			});
@@ -192,7 +237,7 @@ export default function (pi: ExtensionAPI) {
 		annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
 		async execute(_id: string, params: any) {
 			const result = await search(String(params?.query ?? ""), params?.year ? String(params.year) : undefined, undefined,
-				{ kind: params?.kind ? String(params.kind) : undefined, sort: params?.sort === "name" ? "name" : "newest", maxChars: FACT_RESULT_CHARS, keep: outside });
+				{ kind: params?.kind ? String(params.kind) : undefined, sort: params?.sort === "name" ? "name" : "newest", maxChars: FACT_RESULT_CHARS, keep: outside, names: !readOnlyGuard });
 			return { content: [{ type: "text", text: JSON.stringify(result) }], details: result };
 		},
 	});
@@ -221,53 +266,44 @@ export default function (pi: ExtensionAPI) {
 	if (!readOnlyGuard) pi.registerTool(guarded({
 		name: "move_files",
 		label: "Dateien einsortieren",
-		description: "Rename or move one item: from, to (new name, folder, or \"trash\" for the Trash). Sort many: folder, groups (subfolders, created if missing). Never overwrites.",
+		description: "Rename or move one item: from, to (new name, folder, or \"trash\" for the Trash). Sort many: folder (where they are now), groups (its subfolders or whole paths, created if missing). Rename many: list, a file in your working folder with one from<TAB>to per line (whole paths, or names and folder), written by a script. Never overwrites.",
 		parameters: Type.Object({
 			from: Type.Optional(Type.String()),
 			to: Type.Optional(Type.String()),
 			folder: Type.Optional(Type.String()),
 			// Grouped by target: each subfolder name is written once (output tokens). Typed objects, not a map (files.ts planMoves).
 			groups: Type.Optional(Type.Array(Type.Object({ into: Type.String(), files: Type.Array(Type.String()) }))),
+			list: Type.Optional(Type.String()),
 		}),
 		annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
 		executionMode: "sequential",
-		async execute(_id: string, params: any, _signal: AbortSignal | undefined, _onUpdate: unknown, ctx: any) {
+		prepareArguments: moveArguments,
+		async execute(_id: string, params: any, signal: AbortSignal | undefined, _onUpdate: unknown, ctx: any) {
 			const cwd = ctx?.cwd ?? process.cwd();
-			const check = (path: string) => assertMovableEntry(path, where);
-			if (params?.from && isTrash(params?.to) && !params?.groups) return trashOne(params.from, cwd, check);
-			if (params?.from && params?.to && !params?.groups) return moveOne(params.from, params.to, cwd, check);
-			const plan = await planMoves(params?.folder, params?.groups, cwd);
-			if (!(await exists(plan.folder))) throw new Error(`There is no folder at ${plan.folder}. Nothing was changed.`);
-			const moved: { from: string; to: string }[] = [];
-			const failed: { name: string; error: string }[] = [];
-			for (const item of plan.items) {
-				if (item.error) { failed.push({ name: item.name, error: item.error }); continue; }
-				try {
-					// Checked again right before the move: never overwrite, even if something appeared since planning.
-					if (await exists(item.to)) throw new Error(`'${basename(item.to)}' already exists there`);
-					check(item.from);
-					check(item.to);
-					if (isProtected(item.into, where)) throw new Error(PROTECTED_REASON);
-					await mkdir(item.into, { recursive: true });
-					check(item.from);
-					check(item.to);
-					await rename(item.from, item.to);
-					moved.push({ from: item.from, to: item.to });
-				} catch (error) {
-					failed.push({ name: item.name, error: String((error as Error)?.message ?? error) });
-				}
+			const check = movableGuard(where);
+			// What is not understood must not change what is: `from` and `to` beside it could be a whole folder.
+			const unknown = Object.keys(params ?? {}).filter((key) => !["from", "to", "folder", "groups", "list"].includes(key));
+			if (unknown.length) throw new Error(`Unknown arguments: ${unknown.join(", ")}. Use from and to for one item, folder and groups or list for many. Nothing was changed.`);
+			const one = params?.from !== undefined || params?.to !== undefined, groups = params?.groups?.length ? params.groups : undefined;
+			if (params?.list && (one || groups)) throw new Error("Use list alone, or with folder when its names are relative. Nothing was changed.");
+			if (params?.from && isTrash(params?.to) && !groups) return trashOne(params.from, cwd, check, signal);
+			if (params?.from && params?.to && !groups) return moveOne(params.from, params.to, cwd, check, isUnsaved(resolvePath(params.from, cwd), where), signal);
+			const plan = params?.list
+				? await planList(await readList(params.list, cwd, places(cwd).temporary, checked), params.folder, cwd, check)
+				: await planMoves(params?.folder, groups, cwd, check);
+			if (!(await exists(plan.folder))) throw new Error(`There is no folder at ${plan.folder}. folder is where the files are now; groups name its subfolders, new ones too, or whole paths. Nothing was changed.`);
+			if (backups) await mkdir(backups, { recursive: true }).catch(() => {});
+			const note = backups && movesNote(backups);
+			const done = await runMoves(plan.items, check, params?.list ? "all" : "each", signal, note);
+			const text = movesText(done, plan.folder);
+			// Nothing changed: an error, so the receipt says "not moved" (partial success stays a normal result, and so does a
+			// new folder that could not go again: Undo needs it).
+			if (!done.moved.length && !done.created.length) {
+				if (note) await rm(note, { force: true });
+				throw new Error(`${text || "No files given."} Nothing was changed.`);
 			}
-			const counts = new Map<string, number>();
-			for (const m of moved) {
-				const label = folderLabel(dirname(m.to), plan.folder);
-				counts.set(label, (counts.get(label) ?? 0) + 1);
-			}
-			const summary = [...counts].map(([label, n]) => `${n} → ${label}`).join(", ");
-			const errors = failed.map((f) => `${f.name}: ${f.error}`).join("; ");
-			const text = [moved.length ? `${moved.length} moved: ${summary}.` : "", failed.length ? `Not moved: ${errors}.` : ""].filter(Boolean).join(" ");
-			// Nothing moved: an error, so the receipt says "not moved" (partial success stays a normal result).
-			if (moved.length === 0) throw new Error(`${text || "No files given."} Nothing was changed.`);
-			return { content: [{ type: "text", text }], details: { folder: plan.folder, moved, failed } };
+			// pippa-assist.ts removes the note once the app knows of the moves.
+			return { content: [{ type: "text", text }], details: { folder: plan.folder, ...done, note } };
 		},
 	}, () => where));
 }

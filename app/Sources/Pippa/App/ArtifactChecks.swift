@@ -7,16 +7,26 @@ import WebKit
 /// call home points at a listener on this Mac; the same page in an ordinary web view proves that the listener would notice.
 @MainActor
 enum ArtifactChecks {
-    static func run() async -> Int32 {
+    static func run(only part: String? = nil) async -> Int32 {
         var failures: Int32 = 0
         func check(_ ok: Bool, _ name: String) {
             print("\(ok ? "PASS" : "FAIL") artifact: \(name)")
             if !ok { failures += 1 }
         }
-        guard let trap = await Trap.start() else { check(false, "the listener starts"); return 1 }
-        defer { trap.stop() }
-        let home = "http://127.0.0.1:\(trap.port)"
-        let hostile = """
+        if part == "dark" { await dark(check); return failures == 0 ? 0 : 1 }
+        if part == "panel" { await panel(check); return failures == 0 ? 0 : 1 }
+        if part == "files" { await files(check); await links(check); return failures == 0 ? 0 : 1 }
+        if part == "guards" { await guards(check); await written(check); return failures == 0 ? 0 : 1 }
+        if part == "room" { await room(check); return failures == 0 ? 0 : 1 }
+        if part == "answers" { await answers(check); return failures == 0 ? 0 : 1 }
+        if part == "list" || part == "questions" { return await SidePanelChecks.run(only: part) }
+        if part == "reading" { await reading(check); return failures == 0 ? 0 : 1 }
+        if part == "speed" { speed(check); return failures == 0 ? 0 : 1 }
+        if part == "reminders" { await reminders(check); return failures == 0 ? 0 : 1 }
+        // The control page has a listener of its own: what it still loads later is never taken for a leak.
+        guard let trap = await Trap.start(), let control = await Trap.start() else { check(false, "the listeners start"); return 1 }
+        defer { trap.stop(); control.stop() }
+        func hostilePage(_ home: String) -> String { """
         <link rel="stylesheet" href="\(home)/link"><LINK rel=preconnect href="\(home)">
         <meta http-equiv="refresh" content="0;url=\(home)/refresh">
         <style>@import url("\(home)/import"); body { background: url("\(home)/css") } @font-face { font-family: f; src: url("\(home)/font") } p { font-family: f }</style>
@@ -27,10 +37,12 @@ enum ArtifactChecks {
         <script>document.title = 'ran'; fetch('\(home)/fetch'); location = '\(home)/location'</script>
         <a id="out" href="\(home)/click" ping="\(home)/ping">out</a>
         <form id="form" action="\(home)/form"><input name="a" value="b"></form><div style="height:300px"></div>
-        """
+        """ }
+        let hostile = hostilePage("http://127.0.0.1:\(trap.port)"), open = hostilePage("http://127.0.0.1:\(control.port)")
 
         let window = NSWindow(contentRect: NSRect(x: -4000, y: -4000, width: 600, height: 400), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
+        window.animationBehavior = .none
         func wait(_ seconds: Double = 5, until done: () -> Bool) async {
             let end = Date().addingTimeInterval(seconds)
             while !done(), Date() < end { try? await Task.sleep(for: .milliseconds(50)) }
@@ -73,21 +85,36 @@ enum ArtifactChecks {
         let has = try? await percent.callAsyncJavaScript("return document.querySelector('svg').hasAttribute('viewBox')", arguments: [:], in: nil, contentWorld: .defaultClient) as? Bool
         check(has == false, "a width in percent makes no viewBox")
 
-        let open = WKWebView(frame: page.frame)
-        window.contentView = open
-        open.loadHTMLString(hostile, baseURL: URL(string: home))
-        await wait { !trap.hits.isEmpty }
-        check(!trap.hits.isEmpty, "the listener notices the same page in an ordinary web view")
+        let ordinary = WKWebView(frame: page.frame)
+        window.contentView = ordinary
+        ordinary.loadHTMLString(open, baseURL: URL(string: "http://127.0.0.1:\(control.port)"))
+        await wait { !control.hits.isEmpty }
+        check(!control.hits.isEmpty && trap.hits.isEmpty, "a listener notices the same page in an ordinary web view")
+        ordinary.stopLoading()
         window.orderOut(nil)
 
         let json = #"{"type":"bar","title":"Kosten","unit":"€","labels":["A","B"],"series":[{"name":"S","values":[1,2.5]}]}"#
-        let png = ArtifactView(artifact: Artifact(kind: .chart, source: json, complete: true), chart: ChartSpec(json: json), style: .chat).png()
-        check(png.flatMap { NSBitmapImageRep(data: $0) }.map { $0.pixelsWide == 1440 && $0.pixelsHigh > 400 } == true, "a chart saves as a picture")
+        let drawn = ChartSpec(json: json).flatMap(ChartNumbers.picture)?.png
+        let size = drawn.flatMap { NSBitmapImageRep(data: $0) }.map { ($0.pixelsWide, $0.pixelsHigh) } ?? (0, 0)
+        check(size.0 == 1440 && size.1 > 400, "a chart saves as a picture")
+        await work(check, trap: trap, hostile: hostile)
+        if part != nil { return failures == 0 ? 0 : 1 }
+        await files(check)
+        await links(check)
+        await guards(check)
+        await written(check)
+        await dark(check)
+        await panel(check)
+        await answers(check)
+        await room(check)
+        speed(check)
+        await reading(check)
+        await reminders(check)
         return failures == 0 ? 0 : 1
     }
 
     /// Counts what connects to a free port on this Mac.
-    private final class Trap: @unchecked Sendable {
+    final class Trap: @unchecked Sendable {
         private let listener: NWListener
         private let lock = NSLock()
         private var seen: [String] = []
@@ -103,10 +130,11 @@ enum ArtifactChecks {
             let trap = Trap(listener)
             let record: @Sendable (String) -> Void = { [weak trap] line in trap?.record(line) }
             listener.newConnectionHandler = { connection in
+                // Already the connection says that somebody looked at this page, whatever comes after it.
+                record("connected")
                 connection.start(queue: .global())
                 connection.receive(minimumIncompleteLength: 1, maximumLength: 400) { data, _, _, _ in
-                    let line = data.map { String(decoding: $0, as: UTF8.self).prefix { $0 != "\r\n" && $0 != "\r" } } ?? "connected"
-                    record(String(line))
+                    if let data { record(String(String(decoding: data, as: UTF8.self).prefix { $0 != "\r\n" && $0 != "\r" })) }
                     connection.cancel()
                 }
             }

@@ -33,7 +33,7 @@ extension ActionReceipt.Item {
             case "done":
                 return switch reason {
                 case "opened": L("Reply opened in Mail, text not confirmed: %@ · not sent", table: "Thought", language: language, what)
-                case "newMessage": L("New email opened in Mail: %@ · not sent", table: "Thought", language: language, what)
+                case "newMessage": L("New mail opened in Mail: %@ · not sent", table: "Thought", language: language, what)
                 default: L("Reply draft created in Mail: %@ · not sent", table: "Thought", language: language, what)
                 }
             case "unclear": return L("Unclear whether a reply is open in Mail: %@ · nothing sent", table: "Thought", language: language, what)
@@ -41,7 +41,7 @@ extension ActionReceipt.Item {
                 let base = L("No draft created in Mail: %@", table: "Thought", language: language, what)
                 // The mail to reply to is no longer in Mail (searched via its Message-ID).
                 if outcome == "failed", reason == "not_found" {
-                    return L("%@ (I can’t find the email in Mail anymore)", table: "Thought", language: language, base)
+                    return L("%@ (I can’t find the mail in Mail anymore)", table: "Thought", language: language, base)
                 }
                 return suffix(base, language: language)
             }

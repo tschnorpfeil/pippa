@@ -42,7 +42,7 @@ public struct PippaMCPEgress: Sendable, Equatable {
             && arguments["calendar"] != nil && arguments["if_free"] as? Bool != true
         let tell: String = switch reason {
         case "reply_needs_mail":
-            L("No draft was created. Without Mac access I can only start a new draft, outside the email thread.", table: "MCP")
+            L("No draft was created. Without Mac access I can only start a new draft, outside the mail thread.", table: "MCP")
         case "needs_calendar" where namedCalendarOnly:
             L("For this question I can only add events to your default calendar.", table: "MCP")
         case "needs_calendar":

@@ -57,8 +57,27 @@ public struct PippaMCPHost: Sendable {
     public var contacts: any ContactsReading = SystemContactsStore()
     /// Pippa's browser panel for `browse` (PippaMCPBrowser.swift). `nil`: the tool says it is not available.
     public var browser: (any BrowserOperating)?
-    /// The person's OK before `browse` opens a new host or clicks, types or chooses. `nil`: nothing happens.
-    public var confirmBrowser: (@Sendable (_ action: String, _ title: String, _ message: String) async -> Bool)?
+    /// The person's OK before `browse` opens a new host or clicks, types or chooses. `lasts`: the yes opens more than this
+    /// step, for the rest of the answer, and its button says so. `nil`: nothing happens.
+    public var confirmBrowser: (@Sendable (_ action: String, _ title: String, _ message: String, _ lasts: Bool) async -> Bool)?
+    /// The same card with a third button `standing`, one of the two yeses for the page's site during this answer
+    /// (PippaMCPBrowser.swift). `nil`: `browse` asks for every step.
+    public var confirmBrowserClicks: (@Sendable (_ action: String, _ title: String, _ message: String, _ standing: String) async -> BrowserClickAnswer)?
+    /// How long a step waits while the person has the page, before the answer goes on without it.
+    public var browserPatience: Duration = .seconds(120)
+    /// Other apps for `app_use` (PippaMCPAppUse.swift). `nil`, the default: the tool is neither listed nor known. The app
+    /// sets it only while the person's switch is on and the AI may use Mac tools.
+    public var appUse: (any AppOperating)?
+    /// The switch as it is now: turning it off ends the tool in the running answer too.
+    public var appUseAllowed: @Sendable () -> Bool = { true }
+    /// What was seen and allowed in the running answer (shared by every copy of this host).
+    public var appUseSession = AppUseSession()
+    /// The frame, the line and Stop. `nil`: Pippa may look but does nothing.
+    public var appUseStage: (any AppUseStaging)?
+    /// The person's answer on the card of `app_use`. `nil`: nothing is read or done.
+    public var confirmAppUse: (@MainActor @Sendable (AppUseCard) async -> AppUseAnswer)?
+    /// Before the looks that follow a step; checks do not wait.
+    public var appUseWaits: [Duration] = [.milliseconds(300), .milliseconds(600)]
     /// The person's yes on a card before an `irreversible` or `external` tool runs (`PippaMCPTools.gate`). The app answers
     /// from a button on its question card; `Pippa --ask` answers no. `nil`: nothing of those classes runs.
     public var confirmAction: (@Sendable (PippaMCPConfirmation) async -> Bool)?
@@ -68,8 +87,13 @@ public struct PippaMCPHost: Sendable {
     public var askDocumentPassword: DocumentPasswords.Ask?
     /// Checks only: extra tools that pass the same class gate. The app never sets any.
     public var extraTools: [PippaMCPHostTool] = []
+    /// What `browse` may fill in, and what it takes out of a page.
+    public var vault = Vault.shared
     /// A login, 2FA or CAPTCHA page is the person's to finish: the app reveals its browser panel.
     public var onBrowserHandoff: (@Sendable (_ reason: String, _ url: String?) -> Void)?
+    /// Opens a page `write`, `edit` or `save_document` has just saved, alone and in no window, and says what came of it (PageCheck.swift).
+    /// `nil`: nobody looks.
+    public var checkPage: (@Sendable (_ html: String) async -> String)?
     /// Hosts the person already allowed in this answer (shared by every copy of this host).
     public var browserApprovals = PippaMCPBrowserApprovals()
     /// Set for an online AI's Pi process: only these tools are listed and callable, with scrubbed results (PippaMCPEgress).

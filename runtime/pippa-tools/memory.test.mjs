@@ -57,6 +57,17 @@ test("remember: never numbers like IBAN, account, card, tax or phone, never pass
 	}
 });
 
+test("remember: a refused number names its kind for the Vault and never repeats the text; a password names none", () => {
+	for (const [fact, kind] of [["My IBAN is DE89 3704 0044 0532 0130 00", "iban"], ["Steuer-ID 12 345 678 901", "idNumber"], ["Ausweisnummer T22000129", "idNumber"],
+		["Krankenkasse: Versichertennummer A123456789 0", "insuranceNumber"], ["Kundennummer 123 456 789", "customerNumber"], ["Handy 0171 23456789", "phone"],
+		["Kreditkarte 4111-1111-1111-1111", "card"], ["Merk dir 4111-1111-1111-1111", "other"]]) {
+		const why = memory.apply([], { add: fact }).error;
+		assert.ok(why.endsWith(`[vault:${kind}]`), `${fact}: ${why}`);
+		for (const piece of fact.match(/\d{3,}/g) ?? []) assert.ok(!why.includes(piece), why);
+	}
+	for (const fact of ["PIN 1234", "Passwort für Mail ist sonne"]) assert.doesNotMatch(memory.refusal(fact), /vault/i);
+});
+
 test("memory file: plain lines, foreign lines ignored, written whole and private", async () => {
 	const file = join(root, "a", "memory.md");
 	assert.deepEqual(await memory.readFacts(file), [], "missing file = knows nothing");
@@ -88,7 +99,7 @@ test("extension: section read once per session and unchanged after remember; too
 	assert.equal((await turn()).memory, first.memory, "same section for the rest of the session (prompt cache)");
 	await pi.emit("session_start", { reason: "startup" }, {});
 	assert.match((await turn()).memory, /Landlord: Ms Kraus/, "next session sees the new fact");
-	await assert.rejects(pi.tools.remember.execute("t2", { add: "IBAN DE89370400440532013000" }), /never keeps/);
+	await assert.rejects(pi.tools.remember.execute("t2", { add: "IBAN DE89370400440532013000" }), /never hold/);
 	assert.deepEqual(await memory.readFacts(file), ["Lives in Köln", "Landlord: Ms Kraus"], "refused fact is not written");
 	const forgot = await pi.tools.remember.execute("t3", { forget: "*" });
 	assert.match(forgot.content[0].text, /Forgotten: Lives in Köln; Landlord: Ms Kraus/);
@@ -107,3 +118,30 @@ test("extension without PIPPA_MEMORY_FILE (trial runs): facts stay in the proces
 	assert.match(event.systemPromptOptions.sections.memory, /Lives in Köln/);
 });
 
+
+test("facts left out of a conversation stay out of the section, and each question says which ones went along", async () => {
+	assert.equal(memory.factDigest("Wohnt in Köln"), "0479aa0fd6711f40", "the same name as in PersonalMemoryStore.digest");
+	const file = join(root, "left-out.md"), out = "Hausarzt ist Dr. Sommer";
+	await memory.writeFacts(file, ["Wohnt in Köln", out]);
+	const saved = { PIPPA_MEMORY_FILE: process.env.PIPPA_MEMORY_FILE, PIPPA_MEMORY_WITHOUT: process.env.PIPPA_MEMORY_WITHOUT };
+	process.env.PIPPA_MEMORY_FILE = file;
+	process.env.PIPPA_MEMORY_WITHOUT = ` ${memory.factDigest(out)}, ,nonsense`;
+	try {
+		const pi = standIn(), entries = [];
+		pi.appendEntry = (type, data) => entries.push({ type, data });
+		memory.default(pi);
+		await pi.emit("session_start", {});
+		const sections = {};
+		await pi.emit("before_agent_start", { systemPromptOptions: { sections } });
+		assert.match(sections.memory, /Wohnt in Köln/);
+		assert.doesNotMatch(sections.memory, /Sommer/);
+		await pi.emit("before_agent_start", {});
+		assert.deepEqual(entries, [
+			{ type: "pippa-memory", data: { v: 1, facts: [memory.factDigest("Wohnt in Köln")] } },
+			{ type: "pippa-memory", data: { v: 1, facts: [] } },
+		], "by digest only, and none where Pi takes no section");
+		assert.match(await readFile(file, "utf8"), /Sommer/, "it stays saved");
+	} finally {
+		for (const [name, value] of Object.entries(saved)) if (value === undefined) delete process.env[name]; else process.env[name] = value;
+	}
+});

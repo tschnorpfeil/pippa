@@ -26,12 +26,13 @@ enum OnlineServiceNames {
         return displayName(for: id, fallback: destination.provider)
     }
 
-    /// Short plain-language subtitle for the consumer picker in OnlineSetupSheet.
+    /// Short plain-language subtitle for the consumer picker in OnlineSetupSheet: what the person needs to have. Pi signs
+    /// in to ChatGPT and Claude with a paid subscription, and to Google only with an access key.
     static func subtitle(for id: String) -> String? {
         switch id.lowercased() {
-        case "openai", "openai-codex": return T("Sign in with your ChatGPT account", table: "Settings")
-        case "anthropic": return T("Sign in with your Claude account", table: "Settings")
-        case "google", "google-gemini-cli": return T("Sign in with your Google account", table: "Settings")
+        case "openai", "openai-codex": return T("Sign in with your ChatGPT subscription", table: "Settings")
+        case "anthropic": return T("Sign in with your Claude subscription", table: "Settings")
+        case "google": return T("Use your own access key", table: "Settings")
         default: return nil
         }
     }

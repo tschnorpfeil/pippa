@@ -3,7 +3,7 @@
 "Looked up on %lld sites" = "Looked up on %lld sites";
 "Newest in Mail" = "Newest in Mail";
 "Newest in Photos" = "Newest in Photos";
-"Find this email in Mail in the account shown. Pippa can’t open this exact copy for you." = "Find this email in Mail in the account shown. Pippa can’t open this exact copy for you.";
+"Find this mail in Mail in the account shown. Pippa can’t open this exact copy for you." = "Find this mail in Mail in the account shown. Pippa can’t open this exact copy for you.";
 "Open in Mail" = "Open in Mail";
 "Open in Photos" = "Open in Photos";
 "Open in Reminders" = "Open in Reminders";
@@ -24,7 +24,6 @@
 "Back" = "Back";
 "Stop loading" = "Stop loading";
 "Reload" = "Reload";
-"Hide the browser" = "Hide the browser";
 "Done" = "Done";
 /* First-run choice: the AI on this Mac or an online AI (SetupCard, OnlineSetupSheet). */
 "Works right away, without any AI: drop photos or PDFs here to make one PDF." = "Works right away, without any AI: drop photos or PDFs here to make one PDF.";
@@ -58,7 +57,6 @@
 "1 hour" = "1 hour";
 "30 min before appointments" = "30 min before appointments";
 "Add Routine" = "Add Routine";
-"All caught up. New items will appear here quietly." = "All caught up. New items will appear here quietly.";
 "Appointments change" = "Appointments change";
 "At" = "At";
 "Back %@" = "Back %@";
@@ -110,8 +108,6 @@
 "Prepared · %@" = "Prepared · %@";
 "Quiet — nothing new" = "Quiet — nothing new";
 "Reads only the Reminders you already allowed." = "Reads only the Reminders you already allowed.";
-"Ready" = "Ready";
-"Ready for you" = "Ready for you";
 "Recent activity" = "Recent activity";
 "Reminders come due" = "Reminders come due";
 "Repeats" = "Repeats";
@@ -120,7 +116,6 @@
 "Run now" = "Run now";
 "Running…" = "Running…";
 "Save" = "Save";
-"See all in For You" = "See all in For You";
 "Show less" = "Show less";
 "Show more" = "Show more";
 "Skipped" = "Skipped";
@@ -152,13 +147,11 @@
 
 /* Mail draft preview card (MailCardView.swift) */
 "Draft in Mail, not sent" = "Draft in Mail, not sent";
-"Email open in Mail, not sent" = "Email open in Mail, not sent";
+"New mail open in Mail, not sent" = "New mail open in Mail, not sent";
 "Reply open in Mail — paste text" = "Reply open in Mail — paste text";
-"Not sent" = "Not sent";
-"Paste in Mail" = "Paste in Mail";
 "To" = "To";
 "Subject" = "Subject";
-"Mail didn’t confirm the text. Copy it below and paste it into the open reply." = "Mail didn’t confirm the text. Copy it below and paste it into the open reply.";
+"The text may not have reached Mail. If it’s missing from the open reply, copy it and paste it there." = "The text may not have reached Mail. If it’s missing from the open reply, copy it and paste it there.";
 "Show full draft" = "Show full draft";
 "Copy text" = "Copy text";
 "Copied" = "Copied";
@@ -179,11 +172,8 @@
 "Find any dates, deadlines, amounts due, or notice periods in this document." = "Find any dates, deadlines, amounts due, or notice periods in this document.";
 "Find deadlines" = "Find deadlines";
 "For You only" = "For You only";
-"For example: Check my unread emails for invoices" = "For example: Check my unread emails for invoices";
+"For example: Check my unread mails for invoices" = "For example: Check my unread mails for invoices";
 "Invoice & Letter Catcher" = "Invoice & Letter Catcher";
-"Join Call" = "Join Call";
-"Later (3 hours)" = "Later (3 hours)";
-"Later (Tomorrow morning)" = "Later (Tomorrow morning)";
 "More options" = "More options";
 "Morning Overview" = "Morning Overview";
 "Morning overview" = "Morning overview";
@@ -192,9 +182,7 @@
 "On a schedule" = "On a schedule";
 "Only when new" = "Only when new";
 "Pick one below" = "Pick one below";
-"Pippa checks your mail, calendar, reminders, or files in the background without sending or changing anything." = "Pippa checks your mail, calendar, reminders, or files in the background without sending or changing anything.";
 "Pippa prepares" = "Pippa prepares";
-"Ready (%lld)" = "Ready (%lld)";
 "Routines" = "Routines";
 "Set up Pippa’s AI on this Mac in Settings to use this." = "Set up Pippa’s AI on this Mac in Settings to use this.";
 "Show all %lld sources" = "Show all %lld sources";
@@ -210,4 +198,5 @@
 "Custom check" = "Custom check";
 "Waiting for your reply" = "Waiting for your reply";
 "Entered" = "Entered";
-"Draft" = "Draft";
+"Show the command" = "Show the command";
+"Hide the command" = "Hide the command";

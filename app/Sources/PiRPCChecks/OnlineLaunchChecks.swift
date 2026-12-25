@@ -22,7 +22,7 @@ import PiRPC
 
     check("Online AI: only ask, web access and the allowed writers; no read, bash, write, file tools, notes or MCP wildcard",
           tools == ["ask", "web_search", "fetch_content", "mcp__pippa__calendar_add", "mcp__pippa__mail_draft"]
-          && !tools.contains { ["read", "bash", "write", "search_files", "list_folder", "move_files", "remember", "mcp__pippa__*"].contains($0) })
+          && !tools.contains { ["read", "bash", "edit", "write", "search_files", "list_folder", "move_files", "remember", "mcp__pippa__*"].contains($0) })
     check("Online AI: personal notes never load, even with the notes switch on, and no notes file reaches the extensions",
           configured.extensions == ["pippa-tools.ts", "pippa-assist.ts"].map { t.appendingPathComponent($0) } + [web]
           && configured.environment[PippaPiLaunch.memoryVariable] == nil)

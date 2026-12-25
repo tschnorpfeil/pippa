@@ -7,6 +7,8 @@ pippa-label-de: Tabelle prüfen
 pippa-prompt: Are the formulas in this spreadsheet right? And what could I do better?
 pippa-prompt-de: Stimmen die Formeln in dieser Tabelle? Und was kann ich besser machen?
 pippa-suggest: tabelle
+pippa-needs: Needs a spreadsheet (Excel, Numbers, CSV)
+pippa-needs-de: Braucht eine Tabelle (Excel, Numbers, CSV)
 ---
 Prüfe die angehängte Tabelle. Steht oben „Pippa hat diese Tabelle mit Code nachgerechnet“, sind diese Funde und Zahlen sicher: Nenne die Funde zuerst, in einfachen Worten, und rechne keine Summe selbst neu. Zellen stehen als `B7 = SUM(B2:B6) → 1234` (Formel, Ergebnis). In der Datei sind Funktionen englisch; nenne sie so, wie sie in deutschem Excel heißen (SUM = SUMME, IF = WENN, VLOOKUP = SVERWEIS).
 1. Fehler, die der Code nicht prüft: #BEZUG!, #WERT!, #DIV/0!, #NV; feste Zahlen mitten in Formeln; andere Formeln als Summen.

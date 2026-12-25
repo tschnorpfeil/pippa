@@ -1,0 +1,103 @@
+/*
+  Browser.strings (de): German
+  Module Pippa, looked up with T("…", table: "Browser"): Pippa's browser.
+  Key = the English text itself. Format: "English key" = "Translation";
+*/
+
+/* The page's bar and its menu */
+"Forward" = "Vorwärts";
+"Secure connection" = "Sichere Verbindung";
+"More for this page" = "Mehr zu dieser Seite";
+"Show Text Only" = "Nur Text anzeigen";
+"Show the Page" = "Seite anzeigen";
+"Find in Page…" = "Auf der Seite suchen …";
+"Size: %@" = "Größe: %@";
+"Larger" = "Größer";
+"Smaller" = "Kleiner";
+"Actual Size" = "Originalgröße";
+"Open in Your Usual Browser" = "In deinem üblichen Browser öffnen";
+"Loading the page" = "Seite wird geladen";
+"Loading %@" = "%@ wird geladen";
+"Find in this page" = "Auf dieser Seite suchen";
+"Not found" = "Nicht gefunden";
+"Previous" = "Vorherige Stelle";
+"Next" = "Nächste Stelle";
+"Close" = "Schließen";
+"This page has very little text" = "Auf dieser Seite steht nur wenig Text";
+
+/* No page to show */
+"Try Again" = "Erneut versuchen";
+"Pippa can’t open this address" = "Pippa kann diese Adresse nicht öffnen";
+"The browser opens public websites only, never this Mac, your home network or files." = "Der Browser öffnet nur öffentliche Websites, nie diesen Mac, dein Heimnetz oder Dateien.";
+"Your Mac is offline" = "Dein Mac ist offline";
+"Connect to the internet, then try again." = "Verbinde dich mit dem Internet und versuch es dann noch einmal.";
+"There is no website at this address" = "Unter dieser Adresse gibt es keine Website";
+"Check the address for a typo." = "Prüf die Adresse auf Tippfehler.";
+"The connection isn’t secure" = "Die Verbindung ist nicht sicher";
+"Somebody could read along or change the page, so it stays closed." = "Jemand könnte mitlesen oder die Seite verändern, deshalb bleibt sie zu.";
+"The website takes too long to answer" = "Die Website braucht zu lange für eine Antwort";
+"It may be busy. Try again in a moment." = "Vielleicht ist dort gerade viel los. Versuch es gleich noch einmal.";
+"The website couldn’t be loaded" = "Die Website konnte nicht geladen werden";
+"Try again, or open the page in your usual browser." = "Versuch es noch einmal oder öffne die Seite in deinem üblichen Browser.";
+"The page stopped working" = "Die Seite funktioniert nicht mehr";
+"Load it again to go on." = "Lade sie neu, um weiterzumachen.";
+
+/* What Pippa does in the page, and who has it */
+"Pippa asks you in the chat" = "Pippa fragt dich im Chat";
+"Pippa is using this page" = "Pippa benutzt diese Seite";
+"Pippa opens %@" = "Pippa öffnet %@";
+"Pippa reads the page" = "Pippa liest die Seite";
+"Pippa clicks in the page" = "Pippa klickt auf der Seite";
+"Pippa clicks “%@”" = "Pippa klickt auf „%@“";
+"Pippa fills in a field" = "Pippa füllt ein Feld aus";
+"Pippa fills in “%@”" = "Pippa füllt „%@“ aus";
+"Pippa chooses from a list" = "Pippa wählt aus einer Liste";
+"Pippa chooses in “%@”" = "Pippa wählt in „%@“ aus";
+"Pippa fills in the form" = "Pippa füllt das Formular aus";
+"Pippa presses %@" = "Pippa drückt: %@";
+"Pippa scrolls" = "Pippa scrollt";
+"Pippa waits for the page" = "Pippa wartet auf die Seite";
+"Pippa goes back a page" = "Pippa geht eine Seite zurück";
+"Pippa waits for you" = "Pippa wartet auf dich";
+"Pippa waits while you use the page" = "Pippa wartet, während du die Seite benutzt";
+"Take Over" = "Selbst weitermachen";
+"Continue" = "Weiter";
+"Stop" = "Stoppen";
+"Use the page yourself. Pippa waits until you choose Continue." = "Benutze die Seite selbst. Pippa wartet, bis du auf Weiter klickst.";
+"Stop the answer" = "Antwort stoppen";
+
+/* Asking about the page */
+"Ask About This Page" = "Zu dieser Seite fragen";
+"Starts a question about the page in the message field" = "Beginnt eine Frage zur Seite im Nachrichtenfeld";
+"The online AI you chose can’t see this browser. Choose the AI on this Mac, or allow Mac access." = "Die gewählte Online-KI kann diesen Browser nicht sehen. Wähle die KI auf diesem Mac oder erlaube den Mac-Zugriff.";
+"About the page on %@ in the browser: " = "Zur Seite von %@ im Browser: ";
+
+/* Files from pages */
+"The website wants to save “%@”" = "Die Website möchte „%@“ sichern";
+"Save “%@”?" = "„%@“ sichern?";
+"From %@" = "Von %@";
+"This file can start something on your Mac. Only save it if you trust the website." = "Diese Datei kann auf deinem Mac etwas starten. Sichere sie nur, wenn du der Website vertraust.";
+"Don’t Save" = "Nicht sichern";
+"Save" = "Sichern";
+"Loading “%@”" = "„%@“ wird geladen";
+"Cancel" = "Abbrechen";
+"“%@” is saved" = "„%@“ ist gesichert";
+"It’s in %@ and in your message field." = "Sie liegt im Ordner „%@“ und in deinem Nachrichtenfeld.";
+"Show in Finder" = "Im Finder zeigen";
+"“%@” couldn’t be saved" = "„%@“ konnte nicht gesichert werden";
+"Nothing was kept." = "Es wurde nichts behalten.";
+"Loading is paused on this page" = "Das Laden ist hier angehalten";
+"Loading paused. Scroll or click." = "Laden angehalten. Scrolle oder klicke.";
+"After a click by Pippa this page may show things, but not load or send anything until you use it." = "Nach einem Klick von Pippa darf die Seite etwas zeigen, aber nichts laden oder senden, bis du sie selbst benutzt.";
+"This page isn’t answering." = "Diese Seite reagiert nicht.";
+"End Page" = "Seite beenden";
+"Delete Cookies and Sign-Ins…" = "Cookies und Anmeldungen löschen …";
+"Delete cookies and sign-ins of %@?" = "Cookies und Anmeldungen von %@ löschen?";
+"Delete cookies and sign-ins of all websites?" = "Cookies und Anmeldungen aller Websites löschen?";
+"Everything stored for it in Pippa’s browser is deleted, and you’ll be signed out there. Open pages load again, and what you typed in them is lost. You can’t undo this." = "Alles, was dafür in Pippas Browser gespeichert ist, wird gelöscht, und du bist dort abgemeldet. Offene Seiten laden neu, und was du darin getippt hast, ist weg. Das lässt sich nicht rückgängig machen.";
+"Everything websites stored in Pippa’s browser is deleted, and you’ll be signed out of all of them. Open pages load again, and what you typed in them is lost. You can’t undo this." = "Alles, was Websites in Pippas Browser gespeichert haben, wird gelöscht, und du bist auf allen abgemeldet. Offene Seiten laden neu, und was du darin getippt hast, ist weg. Das lässt sich nicht rückgängig machen.";
+"Not everything was deleted" = "Es wurde nicht alles gelöscht";
+"Quit Pippa, open her again and try once more." = "Beende Pippa, öffne sie wieder und versuche es noch einmal.";
+"Cookies and sign-ins of all websites" = "Cookies und Anmeldungen aller Websites";
+"They stay on this Mac, so you’re still signed in next time." = "Sie bleiben auf diesem Mac, damit du beim nächsten Mal noch angemeldet bist.";
+"Deleted. Websites you open from now on can store new ones." = "Gelöscht. Websites, die du ab jetzt öffnest, können neue speichern.";
