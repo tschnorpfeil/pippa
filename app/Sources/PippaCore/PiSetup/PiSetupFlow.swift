@@ -186,8 +186,10 @@ public final class PiSetupFlow: @unchecked Sendable {
     }
 
     /// After "Load": runtime, then the model (both resumable and verified), then the rest as in `prepare`.
-    /// Progress runs over both by their sizes.
-    public func download(progress: @escaping @Sendable (Double, TimeInterval?) -> Void) async -> PiSetupState {
+    /// Progress runs over both by their sizes. `beforeSwitch` runs once everything is there: the earlier AI goes to the
+    /// Trash after it, so an answer it is still writing can end first.
+    public func download(beforeSwitch: @Sendable () async -> Void = {},
+                         progress: @escaping @Sendable (Double, TimeInterval?) -> Void) async -> PiSetupState {
         let runtimeBytes = Double(runtime?.remainingBytes ?? 0)
         let modelBytes = Double(model.approxBytes ?? 1)
         let share = runtimeBytes / max(1, runtimeBytes + modelBytes)
@@ -205,6 +207,7 @@ public final class PiSetupFlow: @unchecked Sendable {
             progress(share + fraction * (1 - share), remaining)
         }
         if case .failed(let failure) = result.outcome { return .failed(PiSetupProblem(failure)) }
+        await beforeSwitch()
         return prepare()
     }
 }

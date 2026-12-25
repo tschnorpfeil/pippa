@@ -183,10 +183,20 @@ final class SetupModel: ObservableObject {
         begin()
     }
 
-    /// "Not Now" on the start page.
+    /// No answer and no routine is being written by the AI on this Mac any more.
+    private static func answersEnded() async {
+        while !Task.isCancelled, ChatModel.shared.isAnswering || RoutineAIRunner.shared.isRunning {
+            try? await Task.sleep(for: .seconds(1))
+        }
+    }
+
+    /// "Not Now" on the start page. It also takes back an earlier "Load It" whose download failed: nothing loads by itself.
     func postponeUpgrade() {
         isUpgradePostponed = true
+        hadDownloadConsent = false
+        resumeConsent = false
         guard !isSnapshot, let flow, let roots else { return }
+        try? PippaSettings.saveDownloadConsent(nil, to: roots.support)
         try? PippaSettings.savePostponedModel(flow.model.key, to: roots.support)
     }
 
@@ -212,7 +222,7 @@ final class SetupModel: ObservableObject {
                 self?.setWaitingForNetwork(false, attempt: attempt)
             }
             guard !Task.isCancelled, self?.attemptID == attempt else { return }
-            let result = await flow.download { progress, remaining in
+            let result = await flow.download(beforeSwitch: { await Self.answersEnded() }) { progress, remaining in
                 Task { @MainActor in self?.progress(progress, remaining, attempt: attempt) }
             }
             self?.finish(result, attempt: attempt)

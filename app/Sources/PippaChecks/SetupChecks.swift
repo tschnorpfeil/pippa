@@ -869,7 +869,7 @@ func runSetupFlowChecks() async {
             PiSetupFlow(roots: r, model: model, contextWindow: 32768, searchRoots: [], runtime: runtime,
                         download: stubDownload(data, fail: fails ? URLError(.networkConnectionLost) : nil), freeSpace: { _ in free })
         }
-        func usesInkling() -> Bool {
+        @Sendable func usesInkling() -> Bool {
             PiInstaller.providerModelIDs(modelsJSON: r.modelsJSON) == [inkling]
                 && (try? PiLocalServer.plan(roots: r, modelID: inkling, runtime: runtime)) != nil
         }
@@ -892,8 +892,10 @@ func runSetupFlowChecks() async {
         var brokeOff = false
         if case .failed? = status.upgrade { brokeOff = status.isReady && usesInkling() }
         // There: the stronger one answers, nothing is offered any more.
-        status.finish(await next.download { _, _ in }, earlierAnswers: next.earlierModel != nil)
-        let done = status == PiSetupStatus(state: .ready(adoptedFrom: nil)) && next.earlierModel == nil
+        // The earlier one is still in its place while an answer may be running.
+        let whileAnswering = Recorder<Bool>()
+        status.finish(await next.download(beforeSwitch: { whileAnswering.add(usesInkling()) }) { _, _ in }, earlierAnswers: next.earlierModel != nil)
+        let done = whileAnswering.all == [true] && status == PiSetupStatus(state: .ready(adoptedFrom: nil)) && next.earlierModel == nil
             && PiInstaller.providerModelIDs(modelsJSON: r.modelsJSON) == [model.key]
         // A first setup has nothing to fall back on: asking still means not ready.
         let fresh = fakeHome("flow-earlier-none"); defer { discard(fresh) }
