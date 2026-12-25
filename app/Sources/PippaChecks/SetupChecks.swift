@@ -860,7 +860,11 @@ func runSetupFlowChecks() async {
         }
         let limitBefore = answerLimit()
 
-        let (model, data) = dummyModel()
+        let (dummy, data) = dummyModel()
+        // Moved to a smaller Mac with everything on it: the earlier AI needs more memory than there is, so it does not count.
+        let smaller = PiSetupFlow(roots: r, model: catalog.model("ornith-1.5-9b-mlx-4bit")!, contextWindow: 16384, searchRoots: [], runtime: runtime)
+        let tooBig = smaller.installedEarlierModel == nil
+        let model = { var model = dummy; model.minMemoryGiB = 31; return model }()
         func flow(_ free: Int64 = .max, fails: Bool = false) -> PiSetupFlow {
             PiSetupFlow(roots: r, model: model, contextWindow: 32768, searchRoots: [], runtime: runtime,
                         download: stubDownload(data, fail: fails ? URLError(.networkConnectionLost) : nil), freeSpace: { _ in free })
@@ -897,8 +901,8 @@ func runSetupFlowChecks() async {
         let first = PiSetupFlow(roots: rFresh, model: model, contextWindow: 4096, searchRoots: [], runtime: installedRuntime(rFresh), freeSpace: { _ in .max })
         var firstStatus = PiSetupStatus()
         firstStatus.finish(first.prepare(), earlierAnswers: first.earlierModel != nil)
-        let ok = asked && during && refused && brokeOff && done && !firstStatus.isReady && firstStatus.upgrade == nil
-        if !ok { print("   ", asked, limitBefore ?? 0, answerLimit() ?? 0, during, refused, brokeOff, done, status, firstStatus) }
+        let ok = tooBig && asked && during && refused && brokeOff && done && !firstStatus.isReady && firstStatus.upgrade == nil
+        if !ok { print("   ", tooBig, asked, limitBefore ?? 0, answerLimit() ?? 0, during, refused, brokeOff, done, status, firstStatus) }
         return ok
     }
 

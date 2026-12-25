@@ -161,11 +161,12 @@ public final class PiSetupFlow: @unchecked Sendable {
         return .ready(adoptedFrom: lock.withLock { adopted })
     }
 
-    /// Another model of the catalog that models.json lists and that is still installed. Fast, without changing anything.
+    /// Another model of the catalog that models.json lists, that is still installed and that this Mac has the memory for:
+    /// `model` is the largest that fits, so one that needs more came with the data of a bigger Mac. Fast, without changing anything.
     public var installedEarlierModel: CatalogModel? {
         let catalog = ModelCatalog.bundled()
         return PiInstaller.providerModelIDs(modelsJSON: installer.roots.modelsJSON).lazy.compactMap { [self] id -> CatalogModel? in
-            guard id != model.key, let candidate = catalog.model(id), let folder = installer.modelDirectory(candidate),
+            guard id != model.key, let candidate = catalog.model(id), candidate.requiredMemoryGiB <= model.requiredMemoryGiB, let folder = installer.modelDirectory(candidate),
                   ModelDownloader(directory: folder).isInstalled(candidate) else { return nil }
             return candidate
         }.first
