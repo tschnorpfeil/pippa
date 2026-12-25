@@ -197,7 +197,7 @@ func runFilesChecks() async {
               book.text.contains("Kategorie"), xml.contains("<v>1200.5</v>") else { return false }
         let count = try fm.contentsOfDirectory(atPath: documents.path).count
         for (content, reason) in [("Das ist kein CSV.\nNur Text.", "neither a Markdown table"), ("Kategorie;Betrag", "neither"), ("Namen\nAnna\nBen", "neither"),
-                                  ("Kategorie,Betrag\nMiete,1200,50\nStrom,80", "Row 2 has 3 cells, the first has 2"), ("a;b\n\"offen;1\n2;3", "neither")] {
+                                  ("Kategorie,Betrag\nMiete,1200,50\nStrom,80", "Row 2 has 3 cells, the first has 2"), ("a;b\n1;\"offen\n2;3", "neither")] {
             for name in ["x.csv", "x.xlsx"] {
                 let refused = await tool.call(["name": name, "content": content])
                 guard refused.isError, refused.text.contains("Nothing was saved"), refused.text.contains(reason) else { print("  \(name) \(content): \(refused.text)"); return false }
