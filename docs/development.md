@@ -349,9 +349,16 @@ You's item in hand, its keys and Undo (`ProactiveMatterStore.applyUndoable` and 
   the end of the process have no public name in WebKit; where one is missing, the line is "Not checked". The line never
   changes what was saved. A page or script of 1,000 characters to 1 MB that could not be saved waits in a folder of its
   own in `pi-work/unsaved` for a week, and the error names the file for `move_files`, which makes the folder it belongs
-  in; over a file that stays as it is, it names a free name beside it. Old ones are deleted from inside the shell's
-  sandbox, so a link in that place leads to nothing. Nothing is kept that has a word for a secret or a run of 20 letters
-  and digits in it, and no other kind of file: no rule tells a letter from a list of passwords.
+  in; over a file that stays as it is, it names a free name beside it. A `write` without `path` ends in
+  `prepareArguments`, before any guard or backup: a page or script waits there too, named after its `<title>` or its
+  kind, and the error has the whole `move_files` call, to Downloads when the call names no place. Any other text gets
+  Pi's own error. Old ones are deleted from inside the shell's sandbox, so a link in that place leads to nothing.
+  Nothing is kept that has a word for a secret or a run of 20 letters and digits in it, and no other kind of file: no
+  rule tells a letter from a list of passwords.
+  An answer that reaches the model's output limit in the middle of a call goes on once by itself (`goOnAfterCut`): the
+  half call never runs and leaves the conversation, and the AI reads that it was cut and how many characters fit. oMLX
+  keeps a half call back, so it is known only by its tokens: far more than the words and thoughts that arrived. The entry
+  `pippa-cut-off` tells the app, which shows a step meanwhile, and after a second cut a sentence with a way on.
 - `protected.ts` and native `ProtectedPaths` keep app settings, account configuration and sessions out of model-facing
   filesystem tools. The working-directory exception is tied to its original entry; the shell receives an explicit
   environment without provider keys, MCP tokens or SSH-agent variables such as `SSH_AUTH_SOCK`; commands that need
@@ -603,7 +610,8 @@ PIPPA_ASK_RESULT {"status":"completed"}
 ```
 
 Statuses and exit codes are `completed` (0), `failed` (1), `needs_access` (2), and `needs_input` (3). A tool failure
-or an answer cut off by the output limit keeps the run failed even if the model later answers. `completed` describes
+or an answer cut off by the output limit keeps the run failed even if the model later answers, unless the AI went on by
+itself after a call that was cut (`goOnAfterCut`). `completed` describes
 execution only: verify the answer, quoted sources, dates and any card/Undo behavior separately. The existing
 unsupported-date warning remains.
 

@@ -20,8 +20,8 @@ const cli = process.env.PIPPA_PI_CLI || (payload && join(payload, "release/node_
 const node = process.env.PIPPA_PI_NODE || (payload && existsSync(join(payload, "bin/node")) ? join(payload, "bin/node") : process.execPath);
 const here = fileURLToPath(new URL(".", import.meta.url));
 
-/** The real Pi makes exactly these tool calls. What came of each, what Pippa noted for Undo and what the AI was asked. `started`: called with
- * the process when the first call starts. */
+/** The real Pi makes exactly these tool calls. What came of each, what Pippa noted for Undo (`changes`) and for the app (`notes`), and what the
+ * AI was asked. `calls`: or a function that gives the pieces of every answer, by its number. `started`: called with the process when the first call starts. */
 async function run(root, work, tools, calls, imports = [], extra = {}, started = undefined) {
 	const agent = join(root, "agent");
 	await mkdir(agent, { recursive: true });
@@ -33,13 +33,11 @@ async function run(root, work, tools, calls, imports = [], extra = {}, started =
 		req.on("end", () => {
 			asked.push(body);
 			res.writeHead(200, { "Content-Type": "text/event-stream" });
-			const chunk = (delta, finish_reason) => `data: ${JSON.stringify({ id: "x", object: "chat.completion.chunk", created: 0, model: "m",
-				choices: [{ index: 0, delta, finish_reason }] })}\n\n`;
-			if (++requests === 1) {
-				res.write(chunk({ role: "assistant", tool_calls: calls.map(([name, args], index) =>
-					({ index, id: `call_${index}`, type: "function", function: { name, arguments: JSON.stringify(args) } })) }, null));
-				res.write(chunk({}, "tool_calls"));
-			} else res.write(chunk({ role: "assistant", content: "done" }, "stop"));
+			requests++;
+			const pieces = typeof calls === "function" ? calls(requests) : requests > 1 ? [[{ content: "done" }, "stop"]]
+				: [[{ tool_calls: calls.map(([name, args], index) => ({ index, id: `call_${index}`, type: "function", function: { name, arguments: JSON.stringify(args) } })) }, null], [{}, "tool_calls"]];
+			for (const [delta, finish_reason, usage] of pieces) res.write(`data: ${JSON.stringify({ id: "x", object: "chat.completion.chunk", created: 0, model: "m",
+				choices: [{ index: 0, delta: { role: "assistant", ...delta }, finish_reason }], usage })}\n\n`);
 			res.end("data: [DONE]\n\n");
 		});
 	}).listen(0, "127.0.0.1");
@@ -53,7 +51,7 @@ async function run(root, work, tools, calls, imports = [], extra = {}, started =
 			PI_TELEMETRY: "0", PIPPA_BACKUP_DIR: join(root, "backups"), ...extra }, stdio: ["pipe", "pipe", "pipe"],
 	});
 	try {
-		const ended = new Map(), changes = [];
+		const ended = new Map(), changes = [], notes = [];
 		let buffer = "", stderr = "";
 		child.stderr.on("data", (data) => { stderr += data; });
 		await new Promise((resolve, reject) => {
@@ -66,6 +64,7 @@ async function run(root, work, tools, calls, imports = [], extra = {}, started =
 					buffer = buffer.slice(end + 1);
 					if (event?.type === "tool_execution_start" && started) { started(child); started = undefined; }
 					if (event?.type === "tool_execution_end") ended.set(event.toolCallId, event);
+					if (event?.type === "entry_appended" && event.entry.type === "custom") notes.push([event.entry.customType, event.entry.data]);
 					if (event?.type === "entry_appended" && event.entry.customType === "pippa-change") changes.push(...event.entry.data.changes);
 					// Nobody says yes here.
 					if (event?.type === "extension_ui_request" && event.method === "confirm") child.stdin.write(JSON.stringify({ type: "extension_ui_response", id: event.id, confirmed: false }) + "\n");
@@ -74,7 +73,7 @@ async function run(root, work, tools, calls, imports = [], extra = {}, started =
 			});
 			child.stdin.write(JSON.stringify({ id: "1", type: "prompt", message: "Go." }) + "\n");
 		});
-		return { ended, changes, asked };
+		return { ended, changes, notes, asked };
 	} finally {
 		// Gone before the next one starts or its files are removed.
 		if (child.exitCode === null && child.signalCode === null) { const over = once(child, "exit"); child.kill(); await over; }
@@ -222,6 +221,100 @@ test("real Pi: a saved program comes with a line about it, a refused text waits 
 	} finally {
 		app.close();
 		await chmod(shut, 0o700);
+		await rm(root, { recursive: true, force: true });
+	}
+});
+
+test("real Pi: a page without a path is kept, and one call brings it to its place", {
+	skip: !cli && "PIPPA_PI_PAYLOAD or PIPPA_PI_CLI not set", timeout: 90_000,
+}, async () => {
+	const root = realpathSync(await mkdtemp(join(tmpdir(), "pippa-pathless-realpi-")));
+	const support = join(root, "Library/Application Support/Pippa"), work = join(support, "pi-work"), theirs = join(root, "Downloads"), sites = join(root, "Sites");
+	for (const dir of [work, theirs, sites, join(root, "backups")]) await mkdir(dir, { recursive: true });
+	await writeFile(join(theirs, "Uhr.html"), "taken");
+	await writeFile(join(support, "memory.html"), "Pippa's own");
+	const filler = "<!-- lang -->\n".repeat(100), page = (title) => `<!doctype html>\n<title>${title}</title>\n${filler}`;
+	// Without a path, and where the call in the error leads.
+	const kept = [
+		[{ content: page(" Mein Spiel:\n „Tetris“ &amp; mehr / 2 ") }, join(theirs, "Mein Spiel Tetris mehr 2.html")],
+		[{ content: page("Uhr") }, join(theirs, "Uhr-2.html")],
+		[{ content: filler }, join(theirs, "page.html")],
+		[{ content: `${filler}2`, path: " " }, join(theirs, "page.html")],
+		[{ content: `#!/bin/bash\n${"echo lang\n".repeat(200)}` }, join(theirs, "script.sh")],
+		[{ content: page("Karte"), file_path: join(sites, "Plan.html") }, join(sites, "Plan.html")],
+		[{ content: page("Rad"), filename: "Rad 3.html" }, join(theirs, "Rad 3.html")],
+		[{ content: page("Meins"), file_path: join(support, "memory.html") }, join(theirs, "memory.html")],
+	];
+	// A letter is no program and nobody's guess, and `edit` has no whole text.
+	const plain = [["write", { content: "Liebe Anna, danke für den Brief.\n".repeat(50) }], ["edit", { edits: [{ oldText: "1", newText: page("Edit") }] }], ["write", { path: join(theirs, "leer.html") }]];
+	const env = { PIPPA_WORK_DIR: work }, waiting = join(work, "unsaved");
+	try {
+		for (const extra of [{ PIPPA_READ_ONLY: "1" }, { PIPPA_EGRESS: "online", PIPPA_EGRESS_TOOLS: "ask" }]) {
+			const shut = await run(root, work, "read,edit,write,ask", [["write", kept[0][0]]], [], { ...env, ...extra });
+			assert.equal(shut.ended.get("call_0").isError, true);
+			assert.equal(existsSync(waiting), false, "where nothing may be written, nothing is kept");
+		}
+		const { ended, changes } = await run(root, work, "read,edit,write", [...kept.map(([args]) => ["write", args]), ...plain], [], env);
+		const said = (index) => { const { isError, result } = ended.get(`call_${index}`); assert.equal(isError, true); return result.content.map((part) => part.text).join("\n"); };
+		const moves = kept.map(([, place], index) => {
+			const [, from, to] = /^Not saved, because path was missing, but the text is kept: do not write it again, (?:and unless the person named another place, )?call move_files with from: (.*), to: (.*)\.$/.exec(said(index)) ?? [];
+			assert.ok(from?.startsWith(waiting) && to === place, said(index));
+			return ["move_files", { from, to }];
+		});
+		assert.equal(new Set(moves.map(([, { from }]) => from)).size, kept.length, "none takes the place of another");
+		for (const index of plain.keys()) assert.match(said(kept.length + index), /^Validation failed for tool/);
+		assert.deepEqual([changes, (await readdir(theirs)).sort(), (await readdir(waiting)).length], [[], ["Uhr.html"], kept.length], "nothing was saved anywhere else, and Undo has nothing to do");
+		const chosen = [0, 1, 2, 4, 5, 6, 7], moved = await run(root, work, "move_files", chosen.map((index) => moves[index]), [], env);
+		for (const [call, index] of chosen.entries()) {
+			assert.equal(moved.ended.get(`call_${call}`).isError, false, JSON.stringify(moved.ended.get(`call_${call}`).result));
+			assert.equal(await readFile(kept[index][1], "utf8"), kept[index][0].content);
+		}
+		// Over and over the same: the brakes count it like any other failed call.
+		const again = await run(root, work, "write", Array.from({ length: 7 }, () => ["write", kept[0][0]]), [], env);
+		assert.deepEqual(again.notes.map(([kind, { tool }]) => [kind, tool]), [["pippa-loop-stop", "write"]]);
+	} finally {
+		await rm(root, { recursive: true, force: true });
+	}
+});
+
+test("real Pi: an answer cut off in the middle of a write goes on once, shorter, and never runs half a call", {
+	skip: !cli && "PIPPA_PI_PAYLOAD or PIPPA_PI_CLI not set", timeout: 90_000,
+}, async () => {
+	const root = realpathSync(await mkdtemp(join(tmpdir(), "pippa-cut-realpi-"))), work = join(root, "work"), file = join(root, "Spiel.html");
+	await mkdir(work, { recursive: true });
+	const full = { prompt_tokens: 900, completion_tokens: 1024, total_tokens: 1924 }, lead = "Ich schreibe dir das Spiel.";
+	const call = (args, name = "write") => ({ tool_calls: [{ index: 0, id: "call_0", type: "function", function: { name, arguments: args } }] });
+	const whole = JSON.stringify({ path: file, content: "<p>kurz</p>" }), half = JSON.stringify({ path: file, content: "x".repeat(2_000) }).slice(0, -500);
+	// Pippa's own server keeps half a call back: only the words before it arrive. Others pass on what they have.
+	const cut = { kept: [[{ content: lead }, null], [{}, "length", full]], thought: [[{ reasoning_content: "Hm. ".repeat(400) }, null], [{}, "length", full]],
+		passed: [[{ content: lead }, null], [call(half), null], [{}, "length", full]], bash: [[call("{\"command\":\"rm -r a", "bash"), null], [{}, "length", full]] };
+	const done = [[{ content: "Fertig." }, "stop", { ...full, completion_tokens: 9 }]], saved = [[call(whole), null], [{}, "tool_calls", { ...full, completion_tokens: 30 }]];
+	const play = async (...answers) => { const played = await run(root, work, "bash,write", (n) => answers[n - 1] ?? done); return { ...played, cuts: played.notes.filter(([kind]) => kind === "pippa-cut-off").map(([, { again }]) => again) }; };
+	try {
+		for (const way of ["kept", "thought", "passed", "bash"]) {
+			await rm(file, { force: true });
+			const { ended, asked, cuts } = await play(cut[way], saved);
+			assert.deepEqual([way, asked.length, cuts, [...ended.values()].map(({ isError }) => isError)], [way, 3, [true], [false]]);
+			assert.equal(await readFile(file, "utf8"), "<p>kurz</p>");
+			const { messages, max_tokens, max_completion_tokens } = JSON.parse(asked[1]), last = messages.at(-1);
+			assert.match(JSON.stringify(last), /cut off at its limit of 1024 tokens.*about 1500 characters/);
+			assert.deepEqual([last.role, messages.filter(({ role }) => role === "assistant" || role === "tool")], ["user", []], "what was cut takes no room");
+			assert.equal(max_tokens ?? max_completion_tokens, 1024, "and the next answer may be as long");
+		}
+		// Cut again: that is the end, said to the app. Without this Pi asks for the same call for ever.
+		for (const way of ["kept", "passed"]) {
+			const { ended, asked, cuts } = await play(cut[way], cut[way], cut[way], cut[way]);
+			assert.deepEqual([way, asked.length, cuts, ended.size], [way, 2, [true, false], 0]);
+		}
+		// Words the person can read, or thoughts that took all the room: no call was cut.
+		for (const [kind, text] of [["content", "Wort und Satz. ".repeat(140)], ["reasoning_content", "Wort und Satz. ".repeat(250)]]) {
+			const { asked, cuts } = await play([[{ [kind]: text }, null], [{}, "length", full]]);
+			assert.deepEqual([kind, asked.length, cuts], [kind, 1, []]);
+		}
+		// Below the model's own limit it was the conversation that was too long: Pi's own way, shortened and tried again.
+		const { asked, cuts } = await play([[{ content: lead }, null], [call(half), null], [{}, "length", { ...full, completion_tokens: 500 }]]);
+		assert.deepEqual([asked.length, cuts, /cut off at its limit/.test(asked[1])], [2, [], false]);
+	} finally {
 		await rm(root, { recursive: true, force: true });
 	}
 });

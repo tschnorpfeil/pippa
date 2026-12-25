@@ -53,7 +53,8 @@ enum HeadlessAsk {
     /// from the answer text) and from the questions `--ask` declined. Failed beats needs_access beats needs_input.
     struct Outcome {
         private var failed = false
-        /// The last model turn failed; Pi trying again after it (`retryScheduled`) means it does not count.
+        /// The last model turn failed; Pi trying again after it (`retryScheduled`), or the AI going on by itself after its
+        /// answer was cut off, means it does not count.
         private var modelFailed = false
         private var access = false
         /// Tools Pi stopped before any effect for a reason that is not access (e.g. a declined question).
@@ -77,6 +78,8 @@ enum HeadlessAsk {
                 // "length" is a turn cut off by the model's output limit: ChatModel reports it as failed too.
                 if reason == "error" || reason == "aborted" || reason == "length" || error != nil { modelFailed = true }
             case .retryScheduled:
+                modelFailed = false
+            case .notice(let text, "pippa-cut-off") where ChatModel.goesOn(afterCut: text):
                 modelFailed = false
             case .settled(let aborted):
                 if aborted { failed = true }

@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 const here = fileURLToPath(new URL(".", import.meta.url));
 await mkdir(join(here, "../../.build"), { recursive: true });
 const root = await mkdtemp(join(here, "../../.build/pippa-written-test-"));
-const { checkWritten, keepText, pageLook, pruneUnsaved, saveText } = await import("./written.ts");
+const { checkWritten, goOnAfterCut, keepText, pageLook, pruneUnsaved, saveText, withPath } = await import("./written.ts");
 const { protection } = await import("./protected.ts");
 
 test("a saved program: its syntax with the line of the mistake, and nothing of it runs", async () => {
@@ -191,9 +191,30 @@ test("a program that could not be saved waits in the working folder: long ones o
 			assert.deepEqual(await readdir(theirs), ["Brief.html"]);
 		} finally { process.env.HOME = before; }
 	}
+	// Without a path: named after its kind, and what is no program gets Pi's own error (real-pi-edit.test.mjs has the rest).
+	await rm(waiting, { recursive: true, force: true });
+	const kinds = { "drawing.svg": "<?xml version=\"1.0\"?>\n<svg></svg>", "script.py": "# Uhr\nimport os", "script.js": "// Uhr\nconst uhr = 1;" };
+	for (const [name, text] of Object.entries(kinds)) assert.throws(() => withPath({ content: `${text}\n${long}` }, where), (error) => error.message.endsWith(`/Downloads/${name}.`), name);
+	for (const args of [{ content: `Von mir an dich, import und export.\n${long}` }, { content: "<p>kurz</p>" }, { content: `<p>Kennwort: x</p>${long}` }, { content: `<p>{{vault:IBAN}}</p>${long}` }, { content: `<p>${long}`, path: "a.html" }, {}, undefined]) assert.equal(withPath(args, where), args);
 	// No working folder that is surely Pippa's: nothing is kept, and nothing deleted.
 	const elsewhere = protection({ HOME: home, PIPPA_WORK_DIR: join(home, "nowhere") });
-	assert.equal(await keepText("/x/a.html", long, elsewhere), "");
+	assert.equal(keepText("/x/a.html", long, elsewhere), "");
+	assert.doesNotThrow(() => withPath({ content: `<p>${long}` }, elsewhere));
 	await pruneUnsaved(elsewhere);
 	await rm(home, { recursive: true });
+});
+
+test("after an answer was cut off the AI goes on once for each message of the person", () => {
+	const on = {};
+	goOnAfterCut({ on: (name, handler) => { on[name] = handler; } });
+	const cut = () => {
+		const message = { role: "assistant", stopReason: "length", content: [], usage: { output: 4096 } };
+		on.message_end({ message });
+		return on.turn_end({ message, messageEntryId: "a", entries: ["another's"] }, { model: { maxTokens: 4096 } });
+	};
+	const went = [cut()];
+	for (const messageType of ["none", "custom", "user"]) { if (messageType !== "none") on.before_agent_start({ messageType }); went.push(cut()); }
+	assert.deepEqual(went.map((result) => result.continue === true), [true, false, false, true], "Pi's own next start inside one answer changes nothing");
+	assert.ok(went.every(({ entries }) => entries[0] === "another's"));
+	assert.match(went[0].entries.at(-1).content, /about 6000 characters fit/);
 });

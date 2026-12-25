@@ -53,7 +53,7 @@ import { blockReason, egress, hideWorkingFolder, onlyAllowedTools, readOnly, rea
 import { checkedFile, fileToolPath, guarded, isProtected, movableGuard, PROTECTED_REASON, protection, toolCallReason } from "./protected.ts";
 import { refuseRedirects } from "./transport.ts";
 import { guardVault } from "./vault.ts";
-import { checkWritten, isUnsaved, keepText, pageLook, pruneUnsaved, saveText } from "./written.ts";
+import { checkWritten, goOnAfterCut, isUnsaved, keepText, pageLook, pruneUnsaved, saveText, withPath } from "./written.ts";
 
 type ExtensionAPI = any;
 
@@ -116,7 +116,7 @@ export default function (pi: ExtensionAPI) {
 		const reason = toolCallReason(name, event?.input, ctx?.cwd ?? process.cwd(), where);
 		if (!reason) return undefined;
 		const { path, file_path, content } = event?.input ?? {};
-		return { block: true, reason: reason + (name === "write" ? await keepText(path ?? file_path, content, where) : "") };
+		return { block: true, reason: reason + (name === "write" ? keepText(path ?? file_path, content, where) : "") };
 	});
 	pi.on("before_provider_request", (event: any) => {
 		const filtered = readOnlyGuard ? (onlyAllowedTools(readOnlyGuard, event?.payload) ?? event?.payload) : event?.payload;
@@ -147,10 +147,12 @@ export default function (pi: ExtensionAPI) {
 		// Now: pippa-mcp.ts takes the server's key out of the environment.
 		const look = pageLook();
 		void pruneUnsaved(where);
+		goOnAfterCut(pi);
 		for (const create of [createWriteToolDefinition, createEditToolDefinition]) {
 			const cwd = process.cwd();
 			pi.registerTool({
 				...create(cwd),
+				...(create === createWriteToolDefinition && { prepareArguments: (args: any) => withPath(args, where) }),
 				async execute(id: string, params: any, signal: AbortSignal | undefined, onUpdate: any, ctx: any) {
 					let file: string | undefined;
 					let before: { file: string; copy?: string; created?: boolean; after?: string } | undefined;
@@ -201,7 +203,7 @@ export default function (pi: ExtensionAPI) {
 						// Not after Stop: the person wants nothing more of it. `edit` has no whole text to keep.
 						const damaged = !saved && before?.copy !== undefined && before.after !== was;
 						const state = damaged ? "The file is damaged now: only a part of the new text is in it. Undo in Pippa brings the old version back." : undefined;
-						const text = message + (state ? `. ${state}` : "") + (signal?.aborted ? "" : await keepText(params?.path, params?.content, where, undefined, state));
+						const text = message + (state ? `. ${state}` : "") + (signal?.aborted ? "" : keepText(params?.path, params?.content, where, undefined, state));
 						if (!before?.copy || !(saved || damaged)) throw new Error(text);
 						return { content: [{ type: "text", text }], details: { pippaBefore: before }, isError: true };
 					}

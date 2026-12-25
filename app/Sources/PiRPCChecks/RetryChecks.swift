@@ -21,6 +21,13 @@ func emitRetryFixture(_ name: String) {
         failed(); scheduled(1, 15_000); failed(); scheduled(2, 30_000); failed()
         emit(["type": "auto_retry_end", "success": false, "attempt": 2, "finalError": limit])
         emit(["type": "agent_settled", "aborted": false])
+    case "retry-cut-off":
+        // written.ts `goOnAfterCut`: the app's entry, and beside it the message only the AI reads.
+        assistant("Lead", stop: "length")
+        emit(["type": "entry_appended", "entry": ["type": "custom", "customType": "pippa-cut-off", "data": ["v": 1, "again": true]]])
+        emit(["type": "entry_appended", "entry": ["type": "custom_message", "customType": "pippa-cut-off", "content": "[Make the call again]", "display": false]])
+        assistant("Done", stop: "stop")
+        emit(["type": "agent_settled", "aborted": false])
     default:
         // Waits until Stop: `abort_retry`, then `abort`.
         failed(); scheduled(1, 60_000)
@@ -48,6 +55,11 @@ func emitRetryFixture(_ name: String) {
               == [.retryScheduled(attempt: 1, maxAttempts: 4, delayMs: 15_000, error: limit),
                   .retryScheduled(attempt: 2, maxAttempts: 4, delayMs: 30_000, error: limit)]
           && exhausted.suffix(2) == [.retryEnded(success: false, attempt: 2, finalError: limit), .settled(aborted: false)])
+
+    let cutOff = try await collect("retry-cut-off")
+    let notices = cutOff.compactMap { if case .notice(let text, let kind) = $0 { kind + text } else { nil } }
+    check("An answer cut off in the middle of a call tells the app once that the AI goes on",
+          notices.count == 1 && notices[0].hasPrefix("pippa-cut-off{") && notices[0].contains(#""again":true"#) && cutOff.last == .settled(aborted: false))
 
     var stopped: [PiRPCEvent] = []
     for try await event in try await client.prompt("retry-wait") {

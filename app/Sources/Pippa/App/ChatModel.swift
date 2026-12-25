@@ -1096,6 +1096,16 @@ final class ChatModel: ObservableObject {
         case .textDelta: AppUsePresenter.shared.rest()
         default: break
         }
+        // "Too long, writing a shorter version" is over with the next step or the end of the AI's turn.
+        switch event {
+        case .toolStarted, .assistantEnded:
+            updateLast(in: id) { message in
+                guard let index = message.steps.firstIndex(where: { $0.id == Self.shorterStep && !$0.done }) else { return }
+                message.steps[index].done = true
+                message.steps[index].ended = Date()
+            }
+        default: break
+        }
         let writing = Self.writing(isWriting, after: event)
         if writing != isWriting { isWriting = writing }
         switch event {
@@ -1197,6 +1207,7 @@ final class ChatModel: ObservableObject {
         case .notice(let text, let kind) where kind == "error" || kind == "warning":
             updateLast(in: id) { $0.error = text }
         case .notice(let text, "pippa-loop-stop"): stoppedAtStepLimit(text, in: id)
+        case .notice(let text, "pippa-cut-off"): cutOff(goesOn: Self.goesOn(afterCut: text), in: id)
         case .notice(let text, "pippa-change"):
             recordChange(text, in: id)
         case .notice(let text, "pippa-memory"):
@@ -1204,6 +1215,26 @@ final class ChatModel: ObservableObject {
             if let facts = report?["facts"] as? [String] { updateLast(in: id) { $0.facts = facts } }
         default:
             break
+        }
+    }
+
+    private static let shorterStep = "pippa-cut-off"
+
+    /// Whether the AI goes on by itself after its answer was cut off, from Pi's `pippa-cut-off` entry (written.ts).
+    nonisolated static func goesOn(afterCut text: String) -> Bool { text.contains(#""again":true"#) }
+
+    /// The answer reached its limit in the middle of a step, so nothing of that step was done. The first time the AI goes
+    /// on by itself, and a running step says so; the second time the answer ends with a sentence and a way on.
+    private func cutOff(goesOn: Bool, in id: String) {
+        updateLast(in: id) {
+            guard goesOn else {
+                $0.error = T("That was too long for one answer and was cut off. None of it was saved. Ask for a shorter version, or for one part at a time.", table: "App")
+                return
+            }
+            $0.error = nil
+            if !$0.text.isEmpty, !$0.text.hasSuffix("\n") { $0.text += "\n\n" }
+            $0.steps.append(ChatStep(id: Self.shorterStep, label: T("Too long, writing a shorter version", table: "App"), started: Date()))
+            $0.lead = $0.text.count
         }
     }
 

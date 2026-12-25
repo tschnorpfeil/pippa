@@ -100,6 +100,22 @@ enum AnswerRetryChecks {
         check(answer?.error == ChatModel.limitMessage(.quota) && answer?.resumeAfter == nil && chat.retryWait == nil,
               "a used-up allowance says so and offers no Continue")
 
+        // Cut off in the middle of a call (written.ts `goOnAfterCut`): once the AI goes on, then the answer says what to do.
+        start()
+        chat.apply(.textDelta("Ich schreibe das Spiel."), in: "r")
+        chat.apply(.assistantEnded(text: "", stopReason: "length", error: nil), in: "r")
+        let tooMuch = answer?.error
+        chat.apply(.notice(#"{"v":1,"again":true}"#, kind: "pippa-cut-off"), in: "r")
+        let shorter = answer?.steps.last
+        check(tooMuch != nil && answer?.error == nil && shorter?.done == false && shorter?.label == T("Too long, writing a shorter version", table: "App")
+              && answer?.text == "Ich schreibe das Spiel.\n\n", "an answer cut off in the middle of a call is no failure while the AI writes a shorter one, and a step says so")
+        chat.apply(.toolStarted(id: "w", name: "write", arguments: #"{"path":"/x/Spiel.html"}"#), in: "r")
+        check(answer?.steps.map(\.done) == [true, false], "that step ends when the shorter text is there")
+        chat.apply(.assistantEnded(text: "", stopReason: "length", error: nil), in: "r")
+        chat.apply(.notice(#"{"v":1,"again":false}"#, kind: "pippa-cut-off"), in: "r")
+        check(answer?.error == T("That was too long for one answer and was cut off. None of it was saved. Ask for a shorter version, or for one part at a time.", table: "App")
+              && answer?.error != tooMuch, "cut off a second time, the answer says that nothing was saved and how to go on")
+
         // Any other online failure: a calm sentence by its class, never the provider's raw text with keys or addresses.
         let raw = #"503 {"error":{"message":"upstream unavailable for key sk-proj-abcdef1234567890XYZ (anna@example.com)","stack":"at /srv/app.js:1"}}"#
         DiagnosticsLog.shared.flush()
