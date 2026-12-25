@@ -10,9 +10,9 @@
  * it a second time (9,000 characters take the AI on this Mac about two minutes).
  */
 import { execFile } from "node:child_process";
-import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { constants, existsSync } from "node:fs";
+import { access, mkdir, open, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, join, parse } from "node:path";
 import { serverConfig } from "./pippa-mcp.ts";
 import { checkedFile, fileToolPath, isProtected, real, type Protection } from "./protected.ts";
@@ -76,6 +76,26 @@ export async function checkWritten(file: string, look?: PageLook, signal?: Abort
 	} catch { return "Not checked: the look at the file broke off."; }
 }
 
+/** Saves a text whole or not at all, so that a full disk costs nobody the old version: written into a copy beside the file,
+ * which then takes its name. The copy brings mode, rules, tags and dates along. Where nothing can be made beside the file
+ * it is written in place, as Pi itself does. `check` runs right before the names change. */
+export async function saveText(file: string, text: string, check: () => void = () => {}): Promise<void> {
+	if (!existsSync(file)) {
+		const made = await open(file, "wx");
+		try { await made.writeFile(text, "utf8"); } catch (error) { await rm(file, { force: true }); throw error; } finally { await made.close(); }
+		return;
+	}
+	await access(file, constants.W_OK);
+	if (!(await access(dirname(file), constants.W_OK).then(() => true, () => false))) return writeFile(file, text, "utf8");
+	const beside = join(dirname(file), `.pippa-${randomUUID()}`);
+	try {
+		await new Promise<void>((done, fail) => execFile("/bin/cp", ["-p", file, beside], (error, _out, said) => { if (error) fail(new Error(said.trim() || error.message)); else done(); }));
+		await writeFile(beside, text, "utf8");
+		check();
+		await rename(beside, file);
+	} finally { await rm(beside, { force: true }); }
+}
+
 /** Where such texts wait, below the working folder: each in a folder of its own, named after the place it was meant for. */
 export const UNSAVED = "unsaved";
 const KEEP_DAYS = 7;
@@ -100,7 +120,7 @@ export function isUnsaved(path: string, where: Protection): boolean {
 }
 
 /** Keeps the text of a `write` that was refused; what to tell the AI about it, or "" when it was not kept. */
-export async function keepText(path: unknown, text: unknown, where: Protection, cwd = process.cwd()): Promise<string> {
+export async function keepText(path: unknown, text: unknown, where: Protection, cwd = process.cwd(), state = "The file that is there stays as it is."): Promise<string> {
 	const work = where.open[0]?.target;
 	if (!work || typeof path !== "string" || typeof text !== "string" || text.length < 1_000 || text.length > 1_000_000) return "";
 	if (!PROGRAM.test(path) || HIDDEN.test(path) || SECRET.test(text)) return "";
@@ -117,6 +137,6 @@ export async function keepText(path: unknown, text: unknown, where: Protection, 
 		const { dir, name, ext } = parse(meant);
 		let free = 2;
 		while (existsSync(join(dir, `${name}-${free}${ext}`))) free++;
-		return `${kept}. The file that is there stays as it is. To save the text beside it, call move_files with from: ${file}, to: ${join(dir, `${name}-${free}${ext}`)}.`;
+		return `${kept}. ${state} To save the text beside it, call move_files with from: ${file}, to: ${join(dir, `${name}-${free}${ext}`)}.`;
 	} catch { return ""; }
 }

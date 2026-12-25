@@ -10,7 +10,7 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
-import { assertMovableEntry, isProtected, namedPaths, protection, PROTECTED_REASON, sandboxRules, toolCallReason } from "./protected.ts";
+import { assertMovableEntry, isProtected, movableGuard, namedPaths, protection, PROTECTED_REASON, sandboxRules, toolCallReason } from "./protected.ts";
 import { guardFetch, refuseRedirects } from "./transport.ts";
 import { places, sandboxProfile } from "./shell.ts";
 
@@ -44,6 +44,65 @@ test("Pippa's folder and ~/.pi are protected by real location; the working folde
 		const no = [join(support, "pi-work/note.txt"), join(support, "pi-work/new.txt"), join(support, "pi-work"), join(home, "Documents/a.txt"),
 			join(home, "Library/Application Support/Other/x"), join(home, ".pippa-elsewhere")];
 		for (const path of no) assert.equal(isProtected(path, where), false, path);
+	} finally { await rm(home, { recursive: true, force: true }); }
+});
+
+test("the guard of one call looks at every path anew, and at the protected places once, however many there are", async () => {
+	const { home, support, env } = await fixture();
+	const { default: fs } = await import("node:fs"), { syncBuiltinESMExports } = await import("node:module");
+	const kept = [fs.statSync, fs.lstatSync, fs.realpathSync.native];
+	let looks = 0;
+	try {
+		const places = Array.from({ length: 40 }, (_, i) => join(home, "Library", `Place ${i}`));
+		for (const path of places) await mkdir(path);
+		const cost = (roots) => {
+			const guard = movableGuard(protection({ ...env, PIPPA_PROTECTED_PATHS: JSON.stringify(roots) }, home));
+			looks = 0;
+			for (let i = 0; i < 10; i++) guard(join(home, "Documents/a.txt"));
+			return looks / 10;
+		};
+		const counted = (act) => (...args) => { looks++; return act(...args); };
+		[fs.statSync, fs.lstatSync, fs.realpathSync.native] = kept.map(counted);
+		syncBuiltinESMExports();
+		const few = cost([]), many = cost(places);
+		assert.equal(many, few);
+		assert.ok(few > 5 && few < 30, `${few} looks at the disk for one path`);
+		[fs.statSync, fs.lstatSync, fs.realpathSync.native] = kept;
+		syncBuiltinESMExports();
+		// A folder that turns into a link into a protected place while the call runs, and a protected folder under another name.
+		const guard = movableGuard(protection(env, home)), folder = join(home, "Documents/Neu"), file = join(folder, "x.txt");
+		await mkdir(folder);
+		guard(file);
+		assert.throws(() => guard(`/System/Volumes/Data${join(home, "Library")}`), /protected/, "a folder above a protected one, by another name");
+		await rm(folder, { recursive: true });
+		await symlink(join(support, "pi-sessions"), folder);
+		assert.throws(() => guard(file), /protected/);
+		await rename(join(support, "pi-sessions"), join(home, "Documents/anders"));
+		await rename(support, join(home, "Documents/Anderswo"));
+		assert.throws(() => guard(join(home, "Documents/Anderswo/memory.md")), /protected/);
+		assert.throws(() => guard(home), /protected/);
+	} finally {
+		[fs.statSync, fs.lstatSync, fs.realpathSync.native] = kept;
+		syncBuiltinESMExports();
+		await rm(home, { recursive: true, force: true });
+	}
+});
+
+test("a folder that becomes a link into a protected place while a list moves: refused there, and the list goes back", async () => {
+	const { home, support, env } = await fixture();
+	const { mkdirSync, readdirSync, rmdirSync, symlinkSync } = await import("node:fs"), { planList, runMoves } = await import("./files.ts");
+	try {
+		const docs = join(home, "Documents"), target = join(docs, "Ziel"), check = movableGuard(protection(env, home));
+		mkdirSync(target);
+		for (const name of ["b.txt", "c.txt"]) await writeFile(join(docs, name), name);
+		const plan = await planList("a.txt\ta2.txt\nb.txt\tZiel/b.txt\nc.txt\tc2.txt", docs, docs, check);
+		const swap = (path) => {
+			if (path === join(docs, "b.txt")) { rmdirSync(target); symlinkSync(join(support, "pi-sessions"), target); }
+			check(path);
+		};
+		const done = await runMoves(plan.items, swap, "all");
+		assert.match(done.failed[0].error, /protected/);
+		assert.deepEqual([done.moved, readdirSync(join(support, "pi-sessions")), readdirSync(docs).sort()], [[], [], ["Ziel", "a.txt", "b.txt", "c.txt", "sessions"]]);
 	} finally { await rm(home, { recursive: true, force: true }); }
 });
 

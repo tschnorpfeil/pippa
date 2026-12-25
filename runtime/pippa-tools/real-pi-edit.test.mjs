@@ -6,8 +6,9 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
+import { once } from "node:events";
 import { existsSync, realpathSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -19,8 +20,9 @@ const cli = process.env.PIPPA_PI_CLI || (payload && join(payload, "release/node_
 const node = process.env.PIPPA_PI_NODE || (payload && existsSync(join(payload, "bin/node")) ? join(payload, "bin/node") : process.execPath);
 const here = fileURLToPath(new URL(".", import.meta.url));
 
-/** The real Pi makes exactly these tool calls. What came of each, and what Pippa noted for Undo. */
-async function run(root, work, tools, calls, imports = [], extra = {}) {
+/** The real Pi makes exactly these tool calls. What came of each, and what Pippa noted for Undo. `started`: called with
+ * the process when the first call starts. */
+async function run(root, work, tools, calls, imports = [], extra = {}, started = undefined) {
 	const agent = join(root, "agent");
 	await mkdir(agent, { recursive: true });
 	let requests = 0;
@@ -53,11 +55,13 @@ async function run(root, work, tools, calls, imports = [], extra = {}) {
 		child.stderr.on("data", (data) => { stderr += data; });
 		await new Promise((resolve, reject) => {
 			const timer = setTimeout(() => reject(new Error(`No answer: ${stderr.slice(-1500)}`)), 60_000);
+			child.on("exit", () => { clearTimeout(timer); resolve(); });
 			child.stdout.on("data", (data) => {
 				buffer += data;
 				for (let end; (end = buffer.indexOf("\n")) >= 0;) {
 					let event; try { event = JSON.parse(buffer.slice(0, end)); } catch { event = undefined; }
 					buffer = buffer.slice(end + 1);
+					if (event?.type === "tool_execution_start" && started) { started(child); started = undefined; }
 					if (event?.type === "tool_execution_end") ended.set(event.toolCallId, event);
 					if (event?.type === "entry_appended" && event.entry.customType === "pippa-change") changes.push(...event.entry.data.changes);
 					// Nobody says yes here.
@@ -69,7 +73,8 @@ async function run(root, work, tools, calls, imports = [], extra = {}) {
 		});
 		return { ended, changes };
 	} finally {
-		child.kill();
+		// Gone before the next one starts or its files are removed.
+		if (child.exitCode === null && child.signalCode === null) { const over = once(child, "exit"); child.kill(); await over; }
 		server.closeAllConnections();
 		server.close();
 	}
@@ -88,22 +93,32 @@ test("real Pi: edit and write refuse a file that is not UTF-8 instead of destroy
 	await writeFile(good, "\uFEFFGebühr für Müll\nPreis 10\n");
 	const half = join(work, "Halb.txt");
 	await writeFile(half, "alt\n");
-	// A disk that fills up halfway: half of the new text lands, then the write fails.
+	// A disk that fills up halfway: half of the new text lands, then the write fails. In a folder where nothing can be made
+	// beside a file, that is the file itself.
+	const shut = join(work, "Zu"), worse = join(shut, "Halb.txt");
+	await mkdir(shut);
+	await writeFile(worse, "alt\n");
+	await chmod(shut, 0o555);
 	const failing = join(root, "failing.mjs");
 	await writeFile(failing, `import fs from "node:fs/promises"; import { syncBuiltinESMExports } from "node:module";
 const write = fs.writeFile;
+const open = fs.open;
+fs.open = async (path, ...rest) => { const file = await open(path, ...rest); file.writeFile = (data) => fs.writeFile(path, data); return file; };
 fs.writeFile = async (path, data, ...rest) => {
-	if (!String(path).endsWith("Halb.txt")) return write(path, data, ...rest);
+	if (!/Halb|Neu|pippa-/.test(String(path)) || String(data).includes("Preis")) return write(path, data, ...rest);
 	await write(path, String(data).slice(0, String(data).length / 2), ...rest);
 	throw new Error("ENOSPC: no space left on device");
 };
 syncBuiltinESMExports();
 `);
+	const page = "<!doctype html>".padEnd(2_000, "x");
 	const calls = [
 		["edit", { path: latin, edits: [{ oldText: "Preis 10", newText: "Preis 12" }] }],
 		["write", { path: other, content: "Preis 12\n" }],
 		["edit", { path: good, edits: [{ oldText: "Preis 10", newText: "Preis 12" }] }],
 		["write", { path: half, content: "neu neu neu neu\n" }],
+		["write", { path: worse, content: "neu neu neu neu\n" }],
+		["write", { path: join(work, "Neu.html"), content: page }],
 	];
 	try {
 		const { ended, changes } = await run(root, work, "read,edit,write", calls, ["--import", failing]);
@@ -118,10 +133,17 @@ syncBuiltinESMExports();
 		assert.equal(ended.get("call_3").isError, true);
 		assert.equal(changes.length, 2);
 		// Pi runs calls side by side: either may be noted first.
-		const noted = (path) => changes.find((change) => change.file.endsWith(path)).sha256;
-		assert.equal(noted("Halb.txt"), createHash("sha256").update(await readFile(half)).digest("hex"), "what is on disk, not what was meant to be");
+		const noted = (path) => changes.find((change) => change.file.endsWith(path)).sha256, said = (index) => JSON.stringify(ended.get(`call_${index}`).result);
+		assert.equal(await readFile(half, "utf8"), "alt\n", "nothing of it was lost, so there is nothing to undo");
+		assert.doesNotMatch(said(3), /damaged/);
+		assert.equal(ended.get("call_4").isError, true);
+		assert.match(said(4), /The file is damaged now: only a part of the new text is in it\. Undo in Pippa brings the old version back\./);
+		assert.equal(noted("Zu/Halb.txt"), createHash("sha256").update(await readFile(worse)).digest("hex"), "what is on disk, not what was meant to be");
+		assert.equal(ended.get("call_5").isError, true);
+		assert.equal(existsSync(join(work, "Neu.html")), false, "no empty file");
 		assert.match(noted("Gut.txt"), /^[0-9a-f]{64}$/, "what Pippa wrote is named, so a later edit can tell the person's save apart");
 	} finally {
+		await chmod(shut, 0o755);
 		await rm(root, { recursive: true, force: true });
 	}
 });
@@ -170,7 +192,7 @@ test("real Pi: a saved program comes with a line about it, a refused text waits 
 		assert.ok(!b[0] && b[1].includes("Checked: the syntax is wrong, line 1: SyntaxError: "), b[1]);
 		assert.equal(await readFile(join(theirs, "b.js"), "utf8"), "let a = (1;\n", "a mistake takes nothing back");
 		assert.ok(!brief[0] && !brief[1].includes("hecked"), brief[1]);
-		assert.deepEqual(changes.map((change) => change.kind).sort(), ["create", "create", "restore", "restore"], "Undo knows all three, and the one that may have begun");
+		assert.deepEqual(changes.map((change) => change.kind).sort(), ["create", "create", "restore"], "Undo knows all three, and nothing of a file that stayed as it was");
 		assert.ok(memory[0] && !memory[1].includes("unsaved"), memory[1]);
 		// From where the error says it goes where it belongs, in one call and without the text once more.
 		const moves = [[tetris, "Tetris/index.html", page], [snake, "Snake/index.html", page + "2"], [rechner, "Rechner.html", page]].map(([[isError, text], name, content]) => {
@@ -293,6 +315,47 @@ test("real Pi: a script writes the list, one call renames 120 photos, and Undo l
 		assert.deepEqual(changes[120], { kind: "folder", file: join(root, "Doppelte") });
 	} finally {
 		execFileSync("/bin/chmod", ["-RN", fixed, sticky]);
+		await rm(root, { recursive: true, force: true });
+	}
+});
+
+test("real Pi: Stop and an end in the middle of many moves leave nothing without a receipt", {
+	skip: !cli && "PIPPA_PI_PAYLOAD or PIPPA_PI_CLI not set", timeout: 120_000,
+}, async () => {
+	const root = await realpath(await mkdtemp(join(tmpdir(), "pippa-stop-realpi-")));
+	const work = join(root, "work"), photos = join(root, "Pictures"), names = Array.from({ length: 1000 }, (_, i) => `IMG_${i}.jpg`);
+	for (const dir of [work, photos]) await mkdir(dir, { recursive: true });
+	for (const name of names) await writeFile(join(photos, name), name);
+	await writeFile(join(work, "namen.tsv"), names.map((name) => `${photos}/${name}\t${photos}/Neu/${name}`).join("\n"));
+	const list = ["move_files", { list: "namen.tsv" }], there = async () => (await readdir(join(photos, "Neu")).catch(() => [])).length;
+	/** Once some of them moved. */
+	const midway = (act) => (child) => { const timer = setInterval(async () => { if (await there() > 20) { clearInterval(timer); act(child); } }, 2); };
+	const abort = midway((child) => child.stdin.write(JSON.stringify({ id: "stop", type: "abort" }) + "\n"));
+	try {
+		const stopped = await run(root, work, "move_files", [list], [], {}, abort);
+		assert.match(JSON.stringify(stopped.ended.get("call_0").result), /stopped.*were taken back\. Nothing was changed/);
+		assert.deepEqual([(await readdir(photos)).length, stopped.changes], [1000, []]);
+		const groups = await run(root, work, "move_files", [["move_files", { folder: photos, groups: [{ into: "Neu", files: names }] }]], [], {}, abort);
+		const moved = await there();
+		assert.ok(moved > 20 && moved < 1000, `${moved} moved`);
+		assert.deepEqual([groups.changes.length, groups.changes[0]], [moved + 1, { kind: "folder", file: join(photos, "Neu") }], "Undo knows every one");
+		for (const name of await readdir(join(photos, "Neu"))) await rename(join(photos, "Neu", name), join(photos, name));
+		await rm(join(photos, "Neu"), { recursive: true });
+		const killed = await run(root, work, "move_files", [list], [], {}, midway((child) => child.kill("SIGKILL")));
+		assert.deepEqual([killed.ended.size, killed.changes], [0, []]);
+		const left = await there();
+		assert.ok(left > 20 && left < 1000, `${left} moved, and nobody knows`);
+		// This one may end before it is through; then the one after it goes on.
+		for (let i = 0; i < 20 && existsSync(join(photos, "Neu")); i++) await run(root, work, "list_folder", [["list_folder", { path: photos }]]);
+		assert.deepEqual((await readdir(photos)).sort(), [...names].sort());
+		assert.deepEqual((await readdir(join(root, "backups"))).filter((name) => name.startsWith(".moves")), []);
+		// What has its receipt stays where it is at the next start.
+		const whole = await run(root, work, "move_files", [list]);
+		assert.equal(whole.changes.length, 1001);
+		assert.deepEqual((await readdir(join(root, "backups"))).filter((name) => name.startsWith(".moves")), []);
+		await run(root, work, "list_folder", [["list_folder", { path: photos }]]);
+		assert.equal(await there(), 1000);
+	} finally {
 		await rm(root, { recursive: true, force: true });
 	}
 });

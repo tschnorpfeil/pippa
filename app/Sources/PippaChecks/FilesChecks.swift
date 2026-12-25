@@ -47,7 +47,20 @@ func runFilesChecks() async {
     check("csv: semicolon where the comma is decimal, quoting, no formula survives, numbers keep their sign") {
         let table = DocumentTable(header: ["A", "B"], rows: [["=HYPERLINK(\"x\")", "-12,50"], ["+49 170", "@SUM"], ["a;b", "-"]])
         let text = String(decoding: CSVWriter.data([table], semicolon: true), as: UTF8.self)
-        return text == "\u{FEFF}A;B\r\n\"'=HYPERLINK(\"\"x\"\")\";-12,50\r\n'+49 170;'@SUM\r\n\"a;b\";-\r\n"
+        return text == "\u{FEFF}A;B\r\n\"'=HYPERLINK(\"\"x\"\")\";-12,50\r\n+49 170;'@SUM\r\n\"a;b\";-\r\n"
+    }
+    check("csv: a phone number stays as it is; whatever else starts with a plus is still guarded") {
+        func written(_ cell: String) -> String { String(decoding: CSVWriter.data([DocumentTable(header: ["A"], rows: [[cell]])], semicolon: true), as: UTF8.self).components(separatedBy: "\r\n")[1] }
+        return ["+49 30 1234567", "+49 (0)30/123-45", "+49170", " +43 1 58858"].allSatisfy { written($0) == $0 }
+            && ["+A1", "+49 30 A1", "+1+1", "+1*2", "+1=1", "+cmd|x", "+", "+ (", "=1", "-1-1", "+49 30 1,=A1", "+SUM(1)", "+1.5e3 "].allSatisfy { written($0).drop { $0 == "\"" }.hasPrefix("'") }
+    }
+    check("xlsx: beside commas between the cells a point is the decimal sign, whatever language the words are") {
+        func cells(_ text: String) throws -> String { String(decoding: ZipReader(try DocumentExport.data(markdown: text, format: .xlsx))!.read("xl/worksheets/sheet1.xml")!, as: UTF8.self) }
+        let words = "Zutat,Menge in Kilogramm\nWeizenmehl,1.250\n"
+        let sure = try cells(words + "Zucker und Zimt,0.5\n"), alone = try cells(words + "Zucker und Zimt,2.125\n"), quoted = try cells("Zutat,Menge in Gramm\nWeizenmehl,\"1.250,50\"\nZucker und Zimt,\"20,00\"\n")
+        let semicolon = try cells("Zutat;Menge in Gramm\nWeizenmehl;1.250,50\nZucker und Zimt;20,00\n")
+        return sure.contains("<v>1.25</v>") && sure.contains("<v>0.5</v>") && !alone.contains("<v>1250</v>") && !alone.contains("<v>2125</v>") && alone.contains("1.250")
+            && quoted.contains("<v>1250.5</v>") && semicolon.contains("<v>1250.5</v>")
     }
     check("xlsx: numbers are numbers, formula-like text is a string, sheet reads back") {
         let table = DocumentTable(title: "Kosten: 2026/27", header: ["Posten", "Betrag", "Tag"],
@@ -203,6 +216,9 @@ func runFilesChecks() async {
               tab.text == "\u{FEFF}a\tb\r\n1,5\t2\r\n", markdown.text == "\u{FEFF}A\r\neins\r\n" else { print("  \(plain) \(comma) \(tab) \(markdown)"); return false }
         // A space after the separator, as people write it, does not make the quotes part of the cell.
         let spaced = await saved("Orte.csv", "Name, Ort\nAnna, \"Berlin, Mitte\"\nBen,  \"Bonn\"\nEva, 3\" Rohr")
+        // A semicolon in a heading alone does not make it the mark between the cells.
+        let note = await saved("Notiz.csv", "Name,Notiz; kurz\nAnna,neu\nBen,alt")
+        guard note.text == "\u{FEFF}Name,Notiz; kurz\r\nAnna,neu\r\nBen,alt\r\n" else { print("  \(note)"); return false }
         guard spaced.text == "\u{FEFF}Name, Ort\r\nAnna,\"Berlin, Mitte\"\r\nBen,Bonn\r\nEva,\" 3\"\" Rohr\"\r\n", spaced.rows == 3 else { print("  \(spaced)"); return false }
         guard case .savedDocument(let sheet)? = await tool.call(["name": "Kategorien.xlsx", "content": "Kategorie;Betrag\nMiete;1200,50\nStrom;80,00"]).card,
               let book = XLSXReader.workbook(try Data(contentsOf: sheet.url)), sheet.rows == 2,
@@ -210,7 +226,11 @@ func runFilesChecks() async {
               book.text.contains("Kategorie"), xml.contains("<v>1200.5</v>") else { return false }
         let count = try fm.contentsOfDirectory(atPath: documents.path).count
         for (content, reason) in [("Das ist kein CSV.\nNur Text.", "neither a Markdown table"), ("Kategorie;Betrag", "neither"), ("Namen\nAnna\nBen", "neither"),
-                                  ("Kategorie,Betrag\nMiete,1200,50\nStrom,80", "Row 2 has 3 cells, the first has 2"), ("a;b\n1;\"offen\n2;3", "neither")] {
+                                  ("Kategorie,Betrag\nMiete,1200,50\nStrom,80", "Row 2 has 3 cells, the first has 2"), ("a;b\n1;\"offen\n2;3", "neither"),
+                                  // Every row has a comma as well, and that would cut the amounts in two.
+                                  ("Posten;Betrag (netto, EUR)\nMiete;1.200,00\nStrom;85,50;Abschlag\nGas;90,10", "Row 3 has 3 cells, the first has 2"),
+                                  ("Posten;Betrag (netto, EUR)\nMiete;1.200,00\nSumme 1.200,00", "Row 3 has 1 cells, the first has 2"),
+                                  ("Posten\tBetrag, netto\nMiete\t1,00\nGas\t2,00\tneu", "Row 3 has 3 cells, the first has 2")] {
             for name in ["x.csv", "x.xlsx"] {
                 let refused = await tool.call(["name": name, "content": content])
                 guard refused.isError, refused.text.contains("Nothing was saved"), refused.text.contains(reason) else { print("  \(name) \(content): \(refused.text)"); return false }

@@ -44,22 +44,28 @@ consent; Pippa does the moving (`files.ts`). A list is checked as a whole first 
 missing source, a taken or repeated target, a protected place, another disk or a line that is not understood is named
 with its reason. So are a locked file, a read-only folder that would change its place, and two spellings of one target
 (`ß` and `ss`, a link on the way). Chains and swaps are refused too: each line must be possible as things are. A line
-whose two names are the same is left out. If a move still fails, the finished ones go back and their new folders go;
-what cannot go back is named with its place and stays in the receipt for Undo. No way of calling the tool moves anything
-into a package it is not in already: a folder Finder shows as one file (`NSWorkspace.isFilePackage`, asked once per call
-through `osascript`). `groups` still moves what it can and names the rest. Its targets lie below `folder`, or anywhere
-as a whole path. Missing folders are made; for `from` and `to` only the last one. Folder names only Finder shows
-(`~/Dokumente`) are refused with the name on disk. When the sandbox refuses a rename in `bash`, the result says how to
-hand over a list; a yes to changing files never opens renaming. The loop brake counts a list written anew under the same
-name as another call.
+whose two names are the same is left out, and `folder` counts only where a name is not a whole path. If a move still
+fails, the finished ones go back and their new folders go; what cannot go back is named with its place and stays in the
+receipt for Undo. Stop counts as such a failure; with `groups`, what moved until then stays, with its receipt. The app
+hears of moves only when all are done, so they are written down first (`noteMoves`, a hidden file in the backup folder);
+should Pi end in between, the next start puts them back, each only while the same file is still there and its old place
+is free (`putBackMoves`). Nothing goes into a package or out of one, nor from there to the Trash: a folder Finder shows
+as one file (`NSWorkspace.isFilePackage`, asked once per call through `osascript`). The guard looks up the protected
+places once per call and every path anew (`movableGuard`). `groups` still moves what it can and names the rest. Its
+targets lie below `folder`, or anywhere as a whole path. Missing folders are made; for `from` and `to` only the last
+one. Folder names only Finder shows (`~/Dokumente`) are refused with the name on disk. When the sandbox refuses a rename
+in `bash`, the result says how to hand over a list; a yes to changing files never opens renaming. The loop brake counts
+a list written anew under the same name as another call.
 
 `save_document` goes by the ending of `name` (`DocumentFormat`): Markdown becomes PDF, Word or RTF; a Markdown table or
 CSV text becomes CSV or Excel; HTML, Markdown, plain text, ICS, VCF, SVG, JSON, XML, CSS, JavaScript, TSV and YAML are
 saved as written, ICS and VCF with CRLF. The endings are an allow list by one rule: a text a person opens, nothing macOS
 runs or follows on a double click. CSV text keeps its cells and its separator and is written like every table: byte
-order mark, CRLF and an apostrophe before a cell a spreadsheet would run. It counts as CSV only when every row has the
-same number of cells, two or more (`CSVReader`); spaces before an opening quote are no part of the cell; anything else
-is refused with the row that differs.
+order mark, CRLF and an apostrophe before a cell a spreadsheet would run; a phone number with `+` stays as it is. For
+Excel, a comma between the cells makes the point the decimal sign, whatever language the words are in; "1.250" alone in
+its column stays text. It counts as CSV only when every row has the same number of cells, two or more (`CSVReader`);
+spaces before an opening quote are no part of the cell; anything else is refused with the row that differs, and an
+uneven table with semicolons or tabs is never read with commas instead.
 
 `mail_folders` lists an account's folders with counts and sample mails. `mail_move` moves inbox mails into one existing
 folder of the same account per call, never into Trash, Junk, Sent or Drafts: a dry run first, then batches, each
@@ -320,25 +326,28 @@ You's item in hand, its keys and Undo (`ProactiveMatterStore.applyUndoable` and 
   Pippa.app that lies there instead of in Applications.
   A PDF or Word text too long for one result comes back from `read` as notes on the whole document, taken part by
   part by the model and kept per document in `PIPPA_DIGEST_DIR` (`digest.ts`).
-- `written.ts`: what becomes of a text `write` or `edit` saves. The result of the tool says in one line whether a
-  program holds: `node --check` for `.js`, `.mjs` and `.cjs`, `JSON.parse`, `bash -n`; nothing of it runs. An `.html`
-  page goes to the app (`pippa/check_page` on the MCP server, which is no tool and is listed to nobody), and
-  `PageCheck` in PippaCore opens it in no window with its scripts on. A second after it has loaded, the line names
-  uncaught errors and `console.error` with their line in the file, says whether the picture of the page is more than
-  one color, and names what the page wanted to load, films and sounds too. An empty page is looked at again for up to
-  four seconds, with its animations brought to their end; that it stays empty is said, but never as a mistake. A page
-  that has not come to an end after 6 seconds is named, and every page is ended with its process. WebGL does not show
-  in such a picture, so the line says that this was not checked. The words of the page stand in quotation marks,
-  short, and are marked as data. Three guards shut the page in: its own policy, WebKit's switches (no calls, no early
-  connections, no speech, no camera, no clipboard) and a proxy that does not exist; the navigation delegate refuses
-  every other page. What the switches take away, and what only a person can give (an answer to `prompt` or `confirm`,
-  a film that plays), is replaced by a refusal, which is named and not counted as an error. The switches and the end
-  of the process have no public name in WebKit; where one is missing, the line is "Not checked". The line never
-  changes what was saved. A page or script of 1,000 characters to 1 MB that could not be saved waits in a folder of
-  its own in `pi-work/unsaved` for a week, and the error names the file for `move_files`, which makes the folder it
-  belongs in; over a file that stays as it is, it names a free name beside it. Old ones are deleted from inside the
-  shell's sandbox, so a link in that place leads to nothing. Nothing is kept that has a word for a secret or a run of
-  20 letters and digits in it, and no other kind of file: no rule tells a letter from a list of passwords.
+- `written.ts`: what becomes of a text `write` or `edit` saves. It is saved whole or not at all, so a full disk leaves
+  the old version: into a copy beside the file (mode, rules, tags and dates come along), which then takes its name. Only
+  where nothing can be made beside the file it is written in place; if that breaks off, the result says that the file is
+  damaged and that Undo brings the old version back. The result of the tool says in one line whether a program holds:
+  `node --check` for `.js`, `.mjs` and `.cjs`, `JSON.parse`, `bash -n`; nothing of it runs. An `.html` page goes to the
+  app (`pippa/check_page` on the MCP server, which is no tool and is listed to nobody), and `PageCheck` in PippaCore
+  opens it in no window with its scripts on. A second after it has loaded, the line names uncaught errors and
+  `console.error` with their line in the file, says whether the picture of the page is more than one color, and names
+  what the page wanted to load, films and sounds too. An empty page is looked at again for up to four seconds, with its
+  animations brought to their end; that it stays empty is said, but never as a mistake. A page that has not come to an
+  end after 6 seconds is named, and every page is ended with its process. WebGL does not show in such a picture, so the
+  line says that this was not checked. The words of the page stand in quotation marks, short, and are marked as data.
+  Three guards shut the page in: its own policy, WebKit's switches (no calls, no early connections, no speech, no
+  camera, no clipboard) and a proxy that does not exist; the navigation delegate refuses every other page. What the
+  switches take away, and what only a person can give (an answer to `prompt` or `confirm`, a film that plays), is
+  replaced by a refusal, which is named and not counted as an error. The switches and the end of the process have no
+  public name in WebKit; where one is missing, the line is "Not checked". The line never changes what was saved. A page
+  or script of 1,000 characters to 1 MB that could not be saved waits in a folder of its own in `pi-work/unsaved` for a
+  week, and the error names the file for `move_files`, which makes the folder it belongs in; over a file that stays as
+  it is, it names a free name beside it. Old ones are deleted from inside the shell's sandbox, so a link in that place
+  leads to nothing. Nothing is kept that has a word for a secret or a run of 20 letters and digits in it, and no other
+  kind of file: no rule tells a letter from a list of passwords.
 - `protected.ts` and native `ProtectedPaths` keep app settings, account configuration and sessions out of model-facing
   filesystem tools. The working-directory exception is tied to its original entry; the shell receives an explicit
   environment without provider keys, MCP tokens or SSH-agent variables such as `SSH_AUTH_SOCK`; commands that need

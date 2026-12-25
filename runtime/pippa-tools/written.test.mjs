@@ -4,8 +4,9 @@
 //
 //   node --experimental-strip-types --test runtime/pippa-tools/written.test.mjs
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, readFile, rm, symlink, utimes, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -15,7 +16,7 @@ import { fileURLToPath } from "node:url";
 const here = fileURLToPath(new URL(".", import.meta.url));
 await mkdir(join(here, "../../.build"), { recursive: true });
 const root = await mkdtemp(join(here, "../../.build/pippa-written-test-"));
-const { checkWritten, keepText, pageLook, pruneUnsaved } = await import("./written.ts");
+const { checkWritten, keepText, pageLook, pruneUnsaved, saveText } = await import("./written.ts");
 const { protection } = await import("./protected.ts");
 
 test("a saved program: its syntax with the line of the mistake, and nothing of it runs", async () => {
@@ -76,6 +77,55 @@ test("a saved page goes to the app's look with its text and the key; no app, too
 	assert.match(await checkWritten(file, look), /^Not checked: /, "the app is gone");
 	assert.equal(pageLook({}), undefined);
 	assert.match(await checkWritten(file, pageLook({})), /^Not checked: /);
+});
+
+test("saving replaces a file whole and keeps what belongs to it; on a full disk the old version stays and no empty file is left", {
+	skip: process.platform !== "darwin" && "needs a Mac", timeout: 60_000,
+}, async () => {
+	const dir = await mkdtemp(join(tmpdir(), "pippa-full-")), disk = join(dir, "disk"), image = join(dir, "full.dmg"), sh = (...args) => execFileSync(args[0], args.slice(1), { encoding: "utf8" });
+	await mkdir(disk);
+	const about = (file) => [sh("/usr/bin/stat", "-f", "%Sp %SB", file), sh("/bin/ls", "-le", file).split("\n").slice(1).join(), sh("/usr/bin/xattr", "-p", "com.example.tag", file)];
+	const page = join(dir, "Seite.html"), link = join(dir, "Link.html");
+	await writeFile(page, "alt");
+	await chmod(page, 0o640);
+	sh("/usr/bin/xattr", "-w", "com.example.tag", "rot", page);
+	sh("/bin/chmod", "+a", "everyone deny execute", page);
+	sh("/usr/bin/touch", "-t", "202001010101", page);
+	const before = about(page);
+	await saveText(page, "neu");
+	assert.deepEqual([await readFile(page, "utf8"), about(page)], ["neu", before], "mode, rules, tags and the day it was made");
+	await symlink(page, link);
+	// The guard ran out between the copy and the change of names.
+	await assert.rejects(saveText(page, "anders", () => { throw new Error("protected"); }), /protected/);
+	await chmod(page, 0o440);
+	await assert.rejects(saveText(page, "anders"), /EACCES/, "a read-only file stays one");
+	sh("/usr/bin/chflags", "uchg", page);
+	await assert.rejects(saveText(page, "anders"), /EPERM/, "a locked one too, without a locked copy beside it");
+	sh("/usr/bin/chflags", "nouchg", page);
+	assert.deepEqual([await readFile(link, "utf8"), (await readdir(dir)).sort()], ["neu", ["Link.html", "Seite.html", "disk"]]);
+	sh("/usr/bin/hdiutil", "create", "-quiet", "-size", "4m", "-fs", "HFS+", "-volname", "PippaFull", image);
+	sh("/usr/bin/hdiutil", "attach", "-quiet", "-nobrowse", "-mountpoint", disk, image);
+	try {
+		const old = "alt ".repeat(5_000), file = join(disk, "Seite.html"), shut = join(disk, "Zu");
+		await writeFile(file, old);
+		await mkdir(shut);
+		await writeFile(join(shut, "Seite.html"), old);
+		await chmod(shut, 0o555);
+		for (let size = 1 << 20; size >= 4096; size >>= 1) for (let i = 0; ; i++) try { await writeFile(join(disk, `voll-${size}-${i}`), Buffer.alloc(size, 1)); } catch { break; }
+		// Room for a name and a little more, not for the text.
+		await rm(join(disk, "voll-4096-0"));
+		const long = "neu ".repeat(100_000);
+		await assert.rejects(saveText(file, long), /[Nn]o space left/);
+		assert.equal(await readFile(file, "utf8"), old);
+		await assert.rejects(saveText(join(disk, "Neu.html"), long), /ENOSPC/);
+		assert.deepEqual((await readdir(disk)).filter((name) => !/^voll-|^\.fseventsd|^\.Trash/.test(name)).sort(), ["Seite.html", "Zu"]);
+		// Nothing can be made beside this one: saved as before, and told apart by who asks (pippa-tools.ts).
+		await assert.rejects(saveText(join(shut, "Seite.html"), long), /ENOSPC/);
+		assert.notEqual(await readFile(join(shut, "Seite.html"), "utf8"), old);
+	} finally {
+		sh("/usr/bin/hdiutil", "detach", "-quiet", "-force", disk);
+		await rm(dir, { recursive: true, force: true });
+	}
 });
 
 test("a program that could not be saved waits in the working folder: long ones only, each in its own place, nothing that may be secret, and not for ever", async () => {

@@ -24,7 +24,8 @@ public enum DocumentExport {
         case .csv, .xlsx:
             let found = try tables(in: markdown)
             if format == .csv, let separator = found.separator { return CSVWriter.data(found.tables, separator: separator) }
-            return try data(tables: found.tables, format: format, decimalComma: NumberConvention.decimalComma(in: markdown))
+            // Where a comma parts the cells, a point is the decimal sign, in whatever language the words are.
+            return try data(tables: found.tables, format: format, decimalComma: found.separator == "," ? false : NumberConvention.decimalComma(in: markdown))
         default: return text(markdown, format: format)
         }
     }
