@@ -219,14 +219,13 @@ func runComputeAndBudgetChecks() async {
     await checkAsync("read_document: a period counted from a date stands there worked out, or points to compute, and other texts stay as they are") {
         let policy = folder.appendingPathComponent("Police Beispiel.txt")
         write("Jahresbeitrag fällig am 01.03.2027\nKündigung: drei Monate vor dem Ende des\nVersicherungsjahres (28.02.2027)\n", policy)
-        let r = await read(["path": policy.path]), found = (r.data["periods"] as? [[String: Any]])?.first
-        guard found?["day"] as? String == "2026-11-28", (found?["text"] as? String)?.hasPrefix("drei Monate vor") == true, (r.json["next"] as? String)?.contains("In periods") == true else { print("  \(r.json)"); return false }
+        guard (await read(["path": policy.path]).json["next"] as? String)?.contains("3 months before 2027-02-28 is 2026-11-28") == true else { return false }
         let calendar = Calendar(identifier: .gregorian), now = calendar.date(from: DateComponents(year: 2026, month: 12, day: 25, hour: 12))!
         func days(_ text: String) -> [String] {
-            var data: [String: Any] = [:]
-            guard let hint = CountedPeriod.explain(text, in: &data, calendar: calendar, now: now) else { return ["-"] }
-            let all = data["periods"] as? [[String: Any]] ?? []
-            return all.isEmpty && hint.contains("compute") ? [] : all.map { "\($0["day"] ?? "")\($0["past"] as? Bool == true ? " past" : "")" }
+            guard let hint = CountedPeriod.explain(text, calendar: calendar, now: now) else { return ["-"] }
+            return hint.contains("compute") ? [] : hint.components(separatedBy: "; ").map { part in
+                part.components(separatedBy: " is ")[1].prefix(10) + (part.contains("already past") ? " past" : "")
+            }
         }
         let cases: [(String, [String])] = [
             ("Kündigung drei Monate vor dem Ende des Versicherungsjahres (28.02.2027)", ["2026-11-28 past"]), ("Give notice at least 6 weeks before 31 March 2027.", ["2027-02-17"]),

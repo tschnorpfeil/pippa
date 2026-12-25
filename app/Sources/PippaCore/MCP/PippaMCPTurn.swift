@@ -362,7 +362,7 @@ public struct PippaMCPTurnTools: Sendable {
         // A table of amounts: a small local model adds them up in its thinking until it runs out of length. Said here,
         // right where the numbers arrive, a tool call is far more likely than from the persona alone.
         if Self.manyAmounts(text) { next += " " + Self.calculateHint }
-        if let hint = CountedPeriod.explain(text, in: &data, calendar: calendar, now: now()) { next += " " + hint }
+        if let hint = CountedPeriod.explain(text, calendar: calendar, now: now()) { next += " " + hint }
         if Self.emailExtensions.contains(url.pathExtension.lowercased()) {
             // Attachments as their own files in Pippa's inbox (never beside a person's .eml), so they can be read next.
             let files = url.pathExtension.lowercased() == "eml" ? MailFiling.saveAttachments(of: url, into: MailFiling.attachmentFolder(for: url)) : []

@@ -18,20 +18,19 @@ public enum CountedPeriod {
     /// It counts from the day something arrived, which the person knows and the text does not.
     private static let arrival = "Zugang|Erhalt|Empfang|Zustellung|Bekanntgabe|Eingang|receipt|receiving|delivery"
 
-    /// What to say next about a text with such a period, `nil` without one. The days that can be worked out go into `data`:
-    /// beside the text, because its words stand there too.
-    public static func explain(_ text: String, in data: inout [String: Any], calendar: Calendar, now: Date) -> String? {
+    /// What to say next about a text with such a period, `nil` without one. The day stands in this sentence and not in a
+    /// field of its own: the AI on this Mac overlooked the field (1 of 6 answers right, 5 of 6 like this). Only numbers go in, no words of the text.
+    public static func explain(_ text: String, calendar: Calendar, now: Date) -> String? {
         let whole = NSRange(text.startIndex..., in: text), found = counted.matches(in: text, range: whole)
         guard !found.isEmpty || bare.firstMatch(in: text, range: whole) != nil else { return nil }
         let days = found.lazy.compactMap { day(of: $0, in: text, calendar: calendar, now: now) }.prefix(limit)
         guard !days.isEmpty else {
             return "It counts a period from a day: work the day to act by out with compute (add_days, add_weeks, add_months; n negative for before), or say from when it counts."
         }
-        data["periods"] = Array(days)
-        return "In periods stand the days its periods come to: act by that day, not by the date in the text, and say so when it is past."
+        return "Deadlines in it, worked out: " + days.joined(separator: "; ") + "."
     }
 
-    private static func day(of match: NSTextCheckingResult, in text: String, calendar: Calendar, now: Date) -> [String: Any]? {
+    private static func day(of match: NSTextCheckingResult, in text: String, calendar: Calendar, now: Date) -> String? {
         guard let whole = Range(match.range, in: text), let count = Range(match.range(at: 1), in: text), let unit = Range(match.range(at: 2), in: text), let side = Range(match.range(at: 3), in: text) else { return nil }
         let number = text[count].lowercased(), name = text[unit].lowercased(), before = ["vor", "before", "prior"].contains(text[side].lowercased())
         guard let n = Int(number) ?? words[number] ?? (number.hasPrefix("ein") ? 1 : nil), text[side].lowercased() != "zum", !["werk", "arbeits", "business", "working"].contains(where: name.hasPrefix) else { return nil }
@@ -44,10 +43,9 @@ public enum CountedPeriod {
         let component: Calendar.Component = name.hasPrefix("mon") ? .month : name.hasPrefix("jahr") || name.hasPrefix("year") ? .year : .day
         let step = name.hasPrefix("woche") || name.hasPrefix("week") ? n * 7 : n
         guard let day = calendar.date(byAdding: component, value: before ? -step : step, to: anchor) else { return nil }
-        let parts = calendar.dateComponents([.year, .month, .day], from: day)
-        var entry: [String: Any] = ["text": (text[whole] + rest[..<date.range.upperBound]).replacingOccurrences(of: "\n", with: " "),
-                                    "day": String(format: "%04d-%02d-%02d", parts.year!, parts.month!, parts.day!)]
-        if calendar.startOfDay(for: day) < calendar.startOfDay(for: now) { entry["past"] = true }
-        return entry
+        func iso(_ day: Date) -> String { let p = calendar.dateComponents([.year, .month, .day], from: day); return String(format: "%04d-%02d-%02d", p.year!, p.month!, p.day!) }
+        let unitName = component == .month ? "month" : component == .year ? "year" : step == n ? "day" : "week"
+        let past = calendar.startOfDay(for: day) < calendar.startOfDay(for: now)
+        return "\(n) \(unitName)\(n == 1 ? "" : "s") \(before ? "before" : "after") \(iso(anchor)) is \(iso(day))" + (past ? ", already past" : "") + ": that is the day to act by, not \(iso(anchor))"
     }
 }
