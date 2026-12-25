@@ -154,15 +154,20 @@ func runVaultChecks() async {
         return both == ["[private] [private], [private]"] && spread == ["Konto [private]", "", " Ende"] && vault.cleanPage(["a", "b"]) == ["a", "b"]
     }
 
-    check("Vault filter: a long text takes no time worth mentioning") {
+    // Four times the text may take about four times as long. How long in seconds says more about what else this Mac is doing.
+    check("Vault filter: the time a page takes grows with its length and not faster") {
         let vault = Vault(store: MemoryVaultStore(), unlock: NothingToUnlock())
         try filled(vault)
-        let text = String(repeating: "Zeile mit 4111 und DE89 %20 &nbsp; <b>Wort</b> ", count: 20_000) + iban
-        let start = ContinuousClock.now
-        let cleaned = vault.cleanPage([text])[0]
-        let took = ContinuousClock.now - start
-        if took > .seconds(8) { print("  took \(took) for \(text.utf8.count) bytes") }
-        return cleaned.hasSuffix("[private]") && took < .seconds(8)
+        func time(_ lines: Int) -> Duration? {
+            let text = String(repeating: "Zeile mit 4111 und DE89 %20 &nbsp; <b>Wort</b> ", count: lines) + iban
+            let start = ContinuousClock.now
+            guard vault.cleanPage([text])[0].hasSuffix("[private]") else { return nil }
+            return ContinuousClock.now - start
+        }
+        // The best of a few tries: a pause of the Mac in the middle of one is no growth.
+        guard let short = (0..<3).compactMap({ _ in time(2_500) }).min(), let long = (0..<2).compactMap({ _ in time(10_000) }).min() else { return false }
+        if long > short * 10 { print("  \(short) → \(long)") }
+        return long <= short * 10
     }
 
     await checkAsync("Vault filter: while the Keychain doesn't answer, pages are read without long numbers, nothing is filled in, and no answer stops") {
