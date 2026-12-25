@@ -352,7 +352,7 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
         configuration.userContentController.add(BrowserPlaceMessages(session: self), contentWorld: world, name: "pippaPlace")
         if let ruleList { configuration.userContentController.add(ruleList) }
         configuration.defaultWebpagePreferences.allowsContentJavaScript = true
-        Self.shutSideDoors(configuration.preferences)
+        ShutPage.shutSideDoors(configuration.preferences)
         // A page nobody looks at still needs a width: at none, half of it counts as invisible. The panel gives it its own.
         let view = BrowserPageView(frame: CGRect(x: 0, y: 0, width: 1024, height: 768), configuration: configuration)
         view.navigationDelegate = self

@@ -1,11 +1,14 @@
 /**
- * Pippa's `bash` runs inside a macOS sandbox the system enforces (`sandbox-exec`). The model can use local utilities (sips, qpdf, ffmpeg, mdfind, …, and python where Apple's developer tools are installed);
+ * Pippa's `bash` runs inside a macOS sandbox the system enforces (`sandbox-exec`). The model can use local utilities (sips, qpdf, ffmpeg, mdfind, …, python where Apple's developer tools are installed)
+ * and, on every Mac, `node`: the Node Pi itself runs on, last on the command's PATH (`withNode`). It gets nothing a shell command does not get;
  * the sandbox bounds ordinary shell execution; explicit app-control calls are refused before execution.
  * This is not a sandbox around Pi's built-in file tools or all capabilities of a standard task. Wired up in pippa-tools.ts.
  *
  * Always, without asking:
  * - read everything the person can read;
- * - write in Pippa's working folder (Pi's `cwd`), the temporary folders and the programs' caches, delete there too.
+ * - write in Pippa's working folder (Pi's `cwd`), a temporary folder of its own and /tmp, delete there too. Nowhere else:
+ *   the Mac's shared temporary folder, the programs' caches and Homebrew hold what others load and run later, Pi's own
+ *   compiled extensions among them.
  *
  * Only after the person's OK (`ctx.ui.confirm`):
  * - `net`: the internet, for one command (action class `external`: a later command could send what an earlier tool
@@ -31,10 +34,10 @@
  * place is refused before it runs; one that reaches it some other way fails in the sandbox.
  */
 import { spawnSync } from "node:child_process";
-import { accessSync, constants, existsSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { accessSync, constants, existsSync, mkdirSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { invalidWorkTarget, isProtected, PROTECTED_REASON, protection, sandboxRules, type Protection } from "./protected.ts";
 
 export type Grant = "net" | "write";
@@ -44,6 +47,8 @@ const LASTING: ReadonlySet<Grant> = new Set(["write"]);
 /** Before the title of a question whose yes lasts for the answer. The app takes it off and names it on the button
  *  (`PiUIRequest.Lasting`): Pi's `confirm` has room for a title and a message only. */
 const LASTS_FOR_ANSWER = "pippa:answer\n";
+/** The commands' own folder in the Mac's temporary one: their TMPDIR, and their caches. */
+const OWN_TEMPORARY = "pippa-shell";
 
 export const SANDBOX_EXEC = "/usr/bin/sandbox-exec";
 /** Where Apple keeps the developer-tool placeholders. */
@@ -111,7 +116,8 @@ function real(path: string): string {
 
 export function places(work: string, env: Record<string, string | undefined> = process.env, home = homedir(), protect = protection(env, home)): Places {
 	const memory = env.PIPPA_MEMORY_FILE;
-	const temporary = [...new Set([tmpdir(), env.TMPDIR ?? "", "/private/tmp", "/private/var/tmp"].filter(Boolean).map(real))];
+	// Not resolved to the end: a command may have put a link in the place of its own folder.
+	const temporary = [join(real(env.TMPDIR || tmpdir()), OWN_TEMPORARY), "/private/tmp", "/private/var/tmp"];
 	return { home: real(home), work: real(work), support: memory ? real(join(memory, "..")) : undefined, temporary, protect };
 }
 
@@ -148,21 +154,24 @@ export function sandboxProfile(grants: ReadonlySet<Grant>, where: Places, shims:
 	// Closing Apple events is not enough: Accessibility and other app-reaching Mach services stay closed, except for an allowlist.
 	lines.push("(deny mach-lookup)");
 	lines.push(`(allow mach-lookup ${[...MACH_BASE, ...(grants.has("net") ? MACH_NET : [])].map((name) => `(global-name ${lit(name)})`).join(" ")})`);
-	lines.push(`(deny process-exec (literal "/usr/bin/osascript") (literal "/usr/bin/open") (literal "/usr/bin/shortcuts") (literal "/usr/bin/automator"))`);
+	lines.push(`(deny process-exec (literal "/usr/bin/osascript") (literal "/usr/bin/open") (literal "/usr/bin/shortcuts") (literal "/usr/bin/automator") (literal "/bin/launchctl"))`);
+	// A signal makes any Node open its debugger, Pi's own too: a script allowed online could then run code outside this sandbox.
+	lines.push("(deny signal)", "(allow signal (target same-sandbox))");
 	if (shims.length) lines.push(`(deny process-exec ${shims.map((name) => `(literal ${lit(join(shimDir, name))})`).join(" ")})`);
-	lines.push(`(deny file-write* (subpath ${lit(home)}) (subpath "/Volumes") (subpath "/Users/Shared") (subpath "/Applications") (subpath "/Library"))`);
+	lines.push("(deny file-write*)", '(allow file-write* (subpath "/dev"))');
 	if (grants.has("write")) {
 		lines.push(`(allow file-write* (subpath ${lit(home)}) (subpath "/Volumes") (subpath "/Users/Shared"))`);
 		lines.push(`(deny file-write* (subpath ${lit(join(home, "Library"))}) (regex ${dotEntries(home)}))`);
 		lines.push(`(allow file-write* (subpath ${lit(join(home, "Library", "Mobile Documents"))}) (subpath ${lit(join(home, "Library", "CloudStorage"))}))`);
 	}
-	// Caches are the programs' own business (Python, Homebrew, Swift); nothing of the person's lives there.
-	lines.push(`(allow file-write* (subpath ${lit(join(home, "Library", "Caches"))}) (subpath ${lit(join(home, ".cache"))}))`);
 	lines.push(`(deny file-write-unlink (subpath ${lit(home)}) (subpath "/Volumes") (subpath "/Users/Shared"))`);
 	if (where.support) lines.push(`(deny file-write* (subpath ${lit(where.support)}))`);
 	const writable = [...where.temporary];
 	if (!where.protect || (!invalidWorkTarget(where.work, where.protect) && !isProtected(where.work, where.protect))) writable.unshift(where.work);
-	if (writable.length) lines.push(`(allow file-write* ${writable.map((path) => `(subpath ${lit(path)})`).join(" ")})`);
+	// Deleting is named: a rule for one operation wins over any rule for `file-write*`, wherever it stands.
+	lines.push(`(allow file-write* file-write-unlink ${writable.map((path) => `(subpath ${lit(path)})`).join(" ")})`);
+	// A Pi or Node started without TMPDIR keeps its compiled code in /tmp.
+	lines.push('(deny file-write* file-write-unlink (regex #"^/private/(var/)?tmp/(jiti|node-compile-cache)"))');
 	// Last: no grant and no working folder opens Pippa's own or Pi's sign-in folders, except Pippa's working folder.
 	if (where.protect) lines.push(...sandboxRules(where.protect));
 	return lines.join("\n") + "\n";
@@ -217,7 +226,7 @@ export function shimStarted(command: string, shims: readonly string[], env: Reco
 
 const NETWORK = new Set(["curl", "wget", "pip", "pip3", "brew", "npm", "npx", "yarn", "pnpm", "gem", "cargo", "ssh", "scp", "sftp",
 	"ftp", "telnet", "nc", "ncat", "netcat", "ping", "dig", "nslookup", "host", "whois", "softwareupdate", "mas", "uv", "pipx"]);
-const APPS = new Set(["osascript", "open", "shortcuts", "automator"]);
+const APPS = new Set(["osascript", "open", "shortcuts", "automator", "launchctl"]);
 
 /**
  * Grants a command plainly needs, to ask before it runs. Only a convenience: a command that hides its intent simply
@@ -231,17 +240,19 @@ export function neededGrants(command: string): Set<Grant> {
 	return needs;
 }
 
-const NETWORK_FAILURE = /Could not resolve host|Couldn't connect|Failed to connect|nodename nor servname|Network is unreachable|getaddrinfo|Name or service not known|Temporary failure in name resolution|Failed to establish a new connection|URLError|unable to access '|Connection refused|No route to host/i;
-const APPS_FAILURE = /Not authorized to send Apple events|\(-1743\)|errAEEventNotPermitted|\(-600\)|\/usr\/bin\/(?:osascript|open|shortcuts|automator): (?:Operation not permitted|Permission denied)/i;
+const NETWORK_FAILURE = /Could not resolve host|Couldn't connect|Failed to connect|nodename nor servname|Network is unreachable|getaddrinfo|Name or service not known|Temporary failure in name resolution|Failed to establish a new connection|URLError|unable to access '|Connection refused|No route to host|\b(?:connect|listen|bind|send) EPERM\b/i;
+const APPS_FAILURE = /Not authorized to send Apple events|\(-1743\)|errAEEventNotPermitted|\(-600\)|\/bin\/(?:osascript|open|shortcuts|automator|launchctl): (?:Operation not permitted|Permission denied)/i;
 export const APP_CONTROL_REASON = "Not run: app control is not available in Pippa’s shell. Use Pippa's native tools; Mail replies remain unsent drafts. Do not bypass this with another shell command, shortcut or URL.";
 export function noDeveloperToolsReason(name: string): string {
-	return `Not run: ${name} is not on this Mac. It comes with Apple's developer tools, which are not installed, and starting it would only open an install dialog. Use bash, awk, sed, sips, textutil or Pippa's own tools instead, or tell the person in one short sentence what you could not do. Do not install anything.`;
+	return `Not run: ${name} is not on this Mac. It comes with Apple's developer tools, which are not installed, and starting it would only open an install dialog. Use node, bash, awk, sed, sips, textutil or Pippa's own tools instead, or tell the person in one short sentence what you could not do. Do not install anything.`;
 }
 // A placeholder the profile forbids to start: `/bin/bash: /usr/bin/python3: Operation not permitted`, `env: python3: Operation not permitted`, `xargs: git: Operation not permitted`,
 // and as a script's interpreter `/bin/bash: ./x.py: /usr/bin/python3: bad interpreter: Operation not permitted`.
 const SHIM_FAILURE = /(?:\/usr\/bin\/|\b(?:env|xargs|find): )[\w+.-]+: (?:bad interpreter: )?Operation not permitted/;
 // A refused Mach lookup or Accessibility call (`sandbox-exec`/`Sandbox` `deny(...) mach-lookup`, `bootstrap_look_up`, AX error): no file is involved.
 const MACH_OR_AX_FAILURE = /^\s*(?:(?:Sandbox:\s+\S+\(\d+\)|sandbox-exec:)\s+deny\(\d+\)\s+mach-lookup\b|bootstrap_look_up(?:\([^)\n]*\))?\s+(?:failed|error|returned)\b|(?:kAXError\w+|AXUIElement\w+\s+(?:failed|error|returned))\b)/i;
+/** `kill` of a program outside the command's own sandbox: no yes opens that. */
+const SIGNAL_FAILURE = /(?:^|[\s/])p?kill(?:all)?: /;
 const WRITE_FAILURE = /Operation not permitted/i;
 
 /** Grants a failed command lacked, judged from its output. */
@@ -250,7 +261,7 @@ export function missingGrants(command: string, output: string, grants: ReadonlyS
 	if (!grants.has("net") && NETWORK_FAILURE.test(output)) missing.add("net");
 	if (APPS_FAILURE.test(output) || SHIM_FAILURE.test(output) || programs(command).some((word) => APPS.has(word))) return missing;
 	const hasWriteFailure = output.split(/\r?\n/).some(
-		(line) => WRITE_FAILURE.test(line) && !APPS_FAILURE.test(line) && !SHIM_FAILURE.test(line) && !MACH_OR_AX_FAILURE.test(line),
+		(line) => WRITE_FAILURE.test(line) && !APPS_FAILURE.test(line) && !SHIM_FAILURE.test(line) && !MACH_OR_AX_FAILURE.test(line) && !SIGNAL_FAILURE.test(line),
 	);
 	if (!grants.has("write") && !missing.size && hasWriteFailure) missing.add("write");
 	return missing;
@@ -358,23 +369,23 @@ export const NO_SANDBOX_REASON = "Not run: Pippa's safe shell (sandbox-exec) is 
 export function limitsNote(grants: ReadonlySet<Grant>, work: string, noDeveloperTools = false): string {
 	const no: string[] = [];
 	if (!grants.has("write")) no.push(`write only in ${work} and temporary folders (save results there, then move_files them where they belong; for one text file use write)`);
-	no.push("never delete outside that folder (move_files to \"trash\" moves to the Trash)");
+	no.push("never delete, rename or move files outside that folder (use move_files; to \"trash\" moves to the Trash)");
 	if (!grants.has("net")) no.push("no internet");
 	no.push("no app control (Pippa’s native tools cover Mail, Calendar, Reminders and Photos)");
-	if (noDeveloperTools) no.push("no developer tools (python3, git, make, …): use bash, awk, sed");
+	if (noDeveloperTools) no.push("no developer tools (python3, git, make, …): use node, bash, awk, sed");
 	return `Note: bash runs in Pippa's sandbox: ${no.join("; ")}. Do not retry the same command.`;
 }
 
 /** Existing files of up to `limit` bytes among `paths`, under the person's folders: what gets a copy before a `write` run. */
 export async function filesToKeep(paths: string[], where: Places, limit = 1024 ** 3): Promise<string[]> {
 	const keep: string[] = [];
-	const home = real(where.home), work = real(where.work), temps = where.temporary.map(real);
+	const home = real(where.home), work = real(where.work);
 	for (const path of paths) {
 		const resolved = real(path);
 		if (where.protect && isProtected(resolved, where.protect)) continue;
 		const inside = (folder: string) => resolved === folder || resolved.startsWith(folder + "/");
 		if (!(inside(home) || inside("/Volumes"))) continue;
-		if (inside(work) || temps.some(inside)) continue;
+		if (inside(work) || where.temporary.some(inside)) continue;
 		try { const info = await stat(resolved); if (info.isFile() && info.size <= limit) keep.push(path); } catch { /* not there yet */ }
 	}
 	return keep.slice(0, 50);
@@ -427,6 +438,11 @@ export interface ShellDeps {
 
 const SHELL_ENV = new Set(["PATH", "HOME", "TMPDIR", "TMP", "TEMP", "USER", "LOGNAME", "SHELL", "LANG", "LANGUAGE", "LC_ALL",
 	"LC_COLLATE", "LC_CTYPE", "LC_MESSAGES", "LC_MONETARY", "LC_NUMERIC", "LC_TIME", "TERM", "TERM_PROGRAM", "TZ"]);
+
+/** The command's PATH with the folder of the Node Pi runs on (in the app Contents/Helpers) at its end, unless it is there. */
+export function withNode(path = "/usr/bin:/bin:/usr/sbin:/sbin", node = dirname(process.execPath)): string {
+	return path.split(":").includes(node) ? path : `${path}:${node}`;
+}
 
 /**
  * Pi's own bash tool (`create` = `createBashToolDefinition`), run through the sandbox. `write` holds for one answer
@@ -499,10 +515,12 @@ export function shellTool(create: (cwd: string, options?: any) => any, deps: She
 						const tool = create(cwd, { spawnHook: (spawn: any) => {
 							if (invalidWorkTarget(spawn.cwd, protect)) throw new Error(PROTECTED_REASON);
 							dispatched = true;
+							const where = places(cwd, env, home, protect), own = where.temporary[0];
+							try { mkdirSync(own, { recursive: true, mode: 0o700 }); } catch { /* the command then says what it lacks */ }
 							return {
 								...spawn,
-								env: Object.fromEntries(Object.entries(spawn.env).filter(([key]) => SHELL_ENV.has(key))),
-								command: sandboxedCommand(spawn.command, now, places(cwd, env, home, protect), sandbox, locked, shimDir),
+								env: { ...Object.fromEntries(Object.entries(spawn.env).filter(([key]) => SHELL_ENV.has(key))), PATH: withNode(spawn.env.PATH), TMPDIR: own, XDG_CACHE_HOME: own },
+								command: sandboxedCommand(spawn.command, now, where, sandbox, locked, shimDir),
 							};
 						} });
 						halted = false;

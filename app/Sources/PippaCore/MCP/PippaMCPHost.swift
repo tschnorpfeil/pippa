@@ -91,6 +91,9 @@ public struct PippaMCPHost: Sendable {
     public var vault = Vault.shared
     /// A login, 2FA or CAPTCHA page is the person's to finish: the app reveals its browser panel.
     public var onBrowserHandoff: (@Sendable (_ reason: String, _ url: String?) -> Void)?
+    /// Opens a page `write` or `edit` has just saved, alone and in no window, and says what came of it (PageCheck.swift).
+    /// `nil`: nobody looks.
+    public var checkPage: (@Sendable (_ html: String) async -> String)?
     /// Hosts the person already allowed in this answer (shared by every copy of this host).
     public var browserApprovals = PippaMCPBrowserApprovals()
     /// Set for an online AI's Pi process: only these tools are listed and callable, with scrubbed results (PippaMCPEgress).

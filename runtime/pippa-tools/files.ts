@@ -186,15 +186,17 @@ export function folderLabel(into: string, folder: string): string {
 	return into === home || into.startsWith(`${home}/`) ? `~${into.slice(home.length)}/` : `${into}/`;
 }
 
-/** One file or folder renamed or moved (`move_files` with `from`, `to`); validates both, never overwrites. */
-export async function moveOne(rawFrom: string, rawTo: string, cwd: string, check: (path: string) => void) {
+/** One file or folder renamed or moved (`move_files` with `from`, `to`); validates both, never overwrites. `creates`: a
+ * missing target folder is made, as `write` would have done; otherwise it is more likely a misspelt one. */
+export async function moveOne(rawFrom: string, rawTo: string, cwd: string, check: (path: string) => void, creates = false) {
 	const from = resolvePath(rawFrom, cwd);
 	const to = await moveTarget(from, rawTo, cwd);
 	if (!(await exists(from))) throw new Error(`Not found: ${from}`);
 	if (from === to || ((await exists(to)) && !(await sameEntry(from, to)))) throw new Error(`Something named '${basename(to)}' already exists in ${dirname(to)}. Nothing was changed.`);
-	if (!(await exists(dirname(to)))) throw new Error(`The folder ${dirname(to)} does not exist. Nothing was changed.`);
+	if (!creates && !(await exists(dirname(to)))) throw new Error(`The folder ${dirname(to)} does not exist. Nothing was changed.`);
 	check(from);
 	check(to);
+	if (creates) await mkdir(dirname(to), { recursive: true });
 	try {
 		await rename(from, to);
 	} catch (error: any) {

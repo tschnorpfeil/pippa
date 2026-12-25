@@ -106,7 +106,7 @@ test("sandbox: no reading or writing in protected places with any grant; the wor
 	const work = join(support, "pi-work");
 	try {
 		const profile = sandboxProfile(new Set(["net", "write"]), places(work, env, home, where));
-		assert.deepEqual(profile.trim().split("\n").slice(-2), sandboxRules(where), "the protected rules come last");
+		assert.deepEqual(profile.trim().split("\n").slice(-3), sandboxRules(where), "the protected rules come last");
 		const run = (command) => { try { return execFileSync("/usr/bin/sandbox-exec", ["-p", profile, "/bin/bash", "-c", command], { cwd: work, encoding: "utf8", stdio: "pipe" }); } catch (error) { return `FAILED ${error.stderr}`; } };
 		for (const command of [`cat "$HOME/.pi/agent/auth.json"`, "cat alias.json", `cat ../inference-settings.json`, `ls "${support}"`,
 			`cat "/System/Volumes/Data${home}/.PI/agent/auth.json"`, `ln "${home}/.pi/agent/auth.json" hard`, `printf x > ../inference-settings.json`,

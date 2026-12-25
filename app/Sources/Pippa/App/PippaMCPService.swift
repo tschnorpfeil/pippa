@@ -223,6 +223,7 @@ enum PippaMCPService {
                                  options: action == "vault" ? [T("Don’t Fill In", table: "Vault"), T("Fill In", table: "Vault")] : [], lasting: lasts ? .answer : nil)
         }
         fresh.confirmBrowserClicks = { _, title, message, standing in await confirmClicks(title: title, message: message, standing: standing, asksForAccess: asksForAccess) }
+        fresh.checkPage = { await PageCheck.run($0) }
         AppUseWiring.configure(&fresh, asksForAccess: asksForAccess)
         fresh.documentPasswords = .shared
         fresh.askDocumentPassword = { request in await askPassword(request, asksForAccess: asksForAccess) }

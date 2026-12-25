@@ -231,12 +231,18 @@ Instead of the App Sandbox, Pippa has her own controls:
 
 - **A sandbox for her command line.** Pippa can run small utilities, for example to convert a file. These commands run
   inside a sandbox that macOS enforces. Without asking, they may read what you can read and write only in Pippa's
-  working folder and temporary folders. Each command that goes online needs your OK first. A yes covers that one
+  working folder, a temporary folder of their own and `/tmp`. Each command that goes online needs your OK first. A yes covers that one
   command, not the rest of the answer. Changing files in your own folders needs your OK once per answer, and existing
   files the command names get a backup copy first. They can't delete files for
-  good outside those folders, write to `~/Library` (except iCloud Drive and cloud folders), hidden folders such as
-  `~/.ssh` or Pippa's own folder, or control other apps. On a Mac without Apple's developer tools, they never start
+  good or rename them outside those folders, write to `~/Library` (except iCloud Drive and cloud folders), hidden folders such as
+  `~/.ssh` or Pippa's own folder, control other apps, or end programs they didn't start. The same holds for small
+  scripts she writes and runs there with the Node.js that comes with Pippa. On a Mac without Apple's developer tools, they never start
   python3, git or the other placeholders that would only open Apple's install dialog.
+- **A look at pages she writes.** When Pippa saves a web page for you, such as a small game, she opens it in the
+  background to see whether it works. That page is shut in: it can't reach the internet or look up an address, open
+  another page or a window, make a sound, use the camera, microphone or clipboard, read your files or see what other
+  websites stored. It is closed again after a few seconds.
+  When you open the page yourself, your browser's rules apply.
 - **Fixed tools for Mac apps.** Unless you turn on the switch below, changes to other apps go only through dedicated
   tools: add an event, add a reminder,
   save an unsent Mail draft, move inbox mails into an existing folder, and send one saved draft. Each tool has a fixed
@@ -306,7 +312,9 @@ given. Check results, especially for actions you didn't expect.
   are not part of it.
 - **Copies before changes.** Before she edits or overwrites an existing file (up to 1 GB), a copy goes to
   `~/Library/Application Support/Pippa/Backups`. Copies are kept for 30 days, also when a task failed or you pressed
-  Stop. Moves never overwrite another file, and a file she removes goes to the Trash.
+  Stop. Moves never overwrite another file, and a file she removes goes to the Trash. A web page or script she
+  wrote but couldn't save waits in her working folder for a week, so she can still put it in its place. Not if it
+  contains something that looks like a password or key.
 - **PDF passwords stay out of the AI.** When a PDF is locked, Pippa asks for its password in a field of her own. It
   goes straight to macOS to open the file: never to the AI, the conversation or a log. Pippa keeps it in memory until
   she quits. If you tick **Remember in Keychain**, it is saved in your macOS Keychain on this Mac and also tried on

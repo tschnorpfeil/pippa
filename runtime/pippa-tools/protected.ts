@@ -234,12 +234,18 @@ function lit(path: string): string {
 }
 
 /** The shell's sandbox rules: no reading or writing in protected places, the open ones excepted. Last in the profile,
- * after every grant, since in SBPL the last matching rule wins. The sandbox compares real paths. */
+ * after every grant, since in SBPL the last matching rule wins (but a rule for one operation beats any for `file-write*`:
+ * deleting in the working folder is allowed in shell.ts). The folders around an open one can be asked for their kind and
+ * date, not listed: Node, Ruby and git walk up from the file they start. The sandbox compares real paths. */
 export function sandboxRules(where: Protection = protection()): string[] {
 	const roots = [...new Set(where.roots.map(real))];
 	if (!roots.length) return [];
 	const lines = [`(deny file-read* file-write* ${roots.map((root) => `(subpath ${lit(root)})`).join(" ")})`];
 	const open = [...new Set(validOpenEntries(where).map((entry) => entry.target))];
-	if (open.length) lines.push(`(allow file-read* file-write* ${open.map((path) => `(subpath ${lit(path)})`).join(" ")})`);
+	if (!open.length) return lines;
+	const around = new Set<string>();
+	for (const path of open) for (let up = dirname(path); roots.some((root) => within(up, root)); up = dirname(up)) around.add(up);
+	if (around.size) lines.push(`(allow file-read-metadata ${[...around].map((path) => `(literal ${lit(path)})`).join(" ")})`);
+	lines.push(`(allow file-read* file-write* ${open.map((path) => `(subpath ${lit(path)})`).join(" ")})`);
 	return lines;
 }

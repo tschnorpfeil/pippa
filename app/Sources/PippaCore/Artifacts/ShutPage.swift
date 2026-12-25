@@ -20,6 +20,26 @@ open class ShutPage: WKWebView {
         return configuration
     }
 
+    /// Ways past the block, or to something outside the page that is not blocked: calls (WebRTC), WebTransport, and workers that
+    /// other pages of a site share. Pages do without them, as many browsers do. A page that is left is gone for good: kept in
+    /// memory, it would come back with what it had planned.
+    /// `also`: more that goes, by WebKit's own names. Returns what this WebKit knew and switched off.
+    @discardableResult
+    public static func shutSideDoors(_ preferences: WKPreferences, also: [String] = []) -> Set<String> {
+        typealias Switch = @convention(c) (AnyObject, Selector, Bool) -> Void
+        let cache = NSSelectorFromString("_setUsesPageCache:"), one = NSSelectorFromString("_setEnabled:forFeature:"), all = NSSelectorFromString("_features")
+        if preferences.responds(to: cache), let method = preferences.method(for: cache) { unsafeBitCast(method, to: Switch.self)(preferences, cache, false) }
+        guard WKPreferences.responds(to: all), preferences.responds(to: one), let method = preferences.method(for: one) else { return [] }
+        let doors = ["PeerConnectionEnabled", "WebTransportEnabled", "SharedWorkerEnabled", "ServiceWorkersEnabled"] + also
+        var off: Set<String> = []
+        for case let feature as NSObject in WKPreferences.perform(all)?.takeUnretainedValue() as? [Any] ?? [] {
+            guard let name = feature.value(forKey: "key") as? String, doors.contains(name) else { continue }
+            unsafeBitCast(method, to: (@convention(c) (AnyObject, Selector, Bool, AnyObject) -> Void).self)(preferences, one, false, feature)
+            off.insert(name)
+        }
+        return off
+    }
+
     override open func hitTest(_ point: NSPoint) -> NSView? { isShut ? super.hitTest(point) : nil }
     override open var acceptsFirstResponder: Bool { isShut && super.acceptsFirstResponder }
     override open func isAccessibilityHidden() -> Bool { !isShut || super.isAccessibilityHidden() }
