@@ -4,7 +4,7 @@
 //   PIPPA_PI_CLI=<release>/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js \
 //   node --experimental-strip-types --test runtime/pippa-tools/real-pi-edit.test.mjs
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, realpathSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
@@ -255,6 +255,15 @@ test("real Pi: a script writes the list, one call renames 120 photos, and Undo l
 	for (const dir of [work, photos, agent]) await mkdir(dir, { recursive: true });
 	await writeFile(join(agent, "secret.tsv"), "KEY-12345\n");
 	for (let i = 1; i <= 120; i++) await writeFile(join(photos, `IMG_${i}.jpg`), `${i}`);
+	// Nothing says before that this one may not go: a rule on the file itself.
+	const fixed = join(root, "Fest"), sticky = join(root, "Bleibt");
+	for (const dir of [fixed, sticky]) {
+		await mkdir(dir);
+		for (const name of ["a.txt", "b.txt", "c.txt"]) await writeFile(join(dir, name), name);
+		execFileSync("/bin/chmod", ["+a", "everyone deny delete", join(dir, "b.txt")]);
+	}
+	// Here the same rule holds for every new folder, so the one made on the way cannot go again.
+	execFileSync("/bin/chmod", ["+a", "everyone deny delete,directory_inherit,only_inherit", sticky]);
 	try {
 		const { ended, changes } = await run(root, work, "bash,move_files", [
 			["bash", { command: `cd ${photos} && for f in *.jpg; do printf '%s\\t%s\\n' "$PWD/$f" "2026-05-01 $f"; done > ${work}/namen.tsv` }],
@@ -263,18 +272,27 @@ test("real Pi: a script writes the list, one call renames 120 photos, and Undo l
 			["move_files", { list: `${photos}/2026-05-01 IMG_1.jpg\t${agent}/models.json` }],
 			["move_files", { list: "namen.tsv", from: photos }],
 			["move_files", { folder: photos, groups: [{ into: join(root, "Doppelte"), files: ["2026-05-01 IMG_1.jpg", "2026-05-01 IMG_2.jpg"] }] }],
+			...[fixed, sticky].map((folder) => ["move_files", { folder, list: "a.txt\tNeu/a.txt\nb.txt\tNeu/b.txt\nc.txt\tNeu/c.txt" }]),
 		]);
 		const said = (index) => JSON.stringify(ended.get(`call_${index}`).result);
 		assert.equal((await readdir(photos)).filter((name) => /^2026-05-01 IMG_\d+\.jpg$/.test(name)).length, 118, said(1));
 		assert.match(said(1), /120 renamed in /);
 		assert.deepEqual((await readdir(join(root, "Doppelte"))).sort(), ["2026-05-01 IMG_1.jpg", "2026-05-01 IMG_2.jpg"], said(5));
-		assert.deepEqual([0, 1, 2, 3, 4, 5].map((index) => ended.get(`call_${index}`).isError), [false, false, true, true, true, false]);
+		assert.deepEqual([0, 1, 2, 3, 4, 5, 6, 7].map((index) => ended.get(`call_${index}`).isError), [false, false, true, true, true, false, true, false]);
+		assert.deepEqual((await readdir(fixed)).sort(), ["a.txt", "b.txt", "c.txt"], said(6));
+		assert.match(said(6), /Not moved: line 2 \(b\.txt\): EACCES.*the move before it was taken back\. Nothing was changed\./);
+		// Something is left: no error, so Undo learns of it.
+		assert.deepEqual([(await readdir(sticky)).sort(), await readdir(join(sticky, "Neu"))], [["Neu", "a.txt", "b.txt", "c.txt"], []], said(7));
+		assert.match(said(7), /New: Neu\/\. Not moved: line 2 \(b\.txt\): EACCES/);
+		assert.doesNotMatch(said(7), /Nothing was changed/);
 		assert.match(said(2), /this path is protected/);
 		assert.match(said(3), /this path is protected/);
 		assert.doesNotMatch(said(2) + said(3), /KEY-12345/, "no line of a protected file comes back in an error");
-		assert.deepEqual([changes.length, changes.filter((change) => change.kind === "move").length], [123, 122]);
+		assert.deepEqual([changes.length, changes.filter((change) => change.kind === "move").length], [124, 122]);
+		assert.deepEqual(changes[123], { kind: "folder", file: join(sticky, "Neu") });
 		assert.deepEqual(changes[120], { kind: "folder", file: join(root, "Doppelte") });
 	} finally {
+		execFileSync("/bin/chmod", ["-RN", fixed, sticky]);
 		await rm(root, { recursive: true, force: true });
 	}
 });

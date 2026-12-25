@@ -48,8 +48,9 @@ public enum CSVReader {
             } else if character == "\"", closed {
                 // Two quotes inside a quoted cell are one.
                 field.append("\""); quoted = true; closed = false
-            } else if character == "\"", field.isEmpty {
-                quoted = true
+            } else if character == "\"", field.allSatisfy({ $0 == " " }) {
+                // Spaces before the opening quote are no part of the cell: `Anna, "Berlin, Mitte"`.
+                field = ""; quoted = true
             } else if character == separator {
                 row.append(field); field = ""; closed = false
             } else if character.isNewline {

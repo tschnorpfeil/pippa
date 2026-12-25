@@ -1,9 +1,10 @@
 /** File helpers for Pippa's narrow file tools (pippa-tools.ts). */
 import { execFile } from "node:child_process";
 import { constants } from "node:fs";
-import { access, copyFile, lstat, mkdir, readdir, readFile, rename, rmdir, stat, unlink } from "node:fs/promises";
+import { access, copyFile, lstat, mkdir, readdir, readFile, realpath, rename, rmdir, stat, unlink } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, resolve } from "node:path";
+import { fold } from "./protected.ts";
 
 /** Like Pi itself: leading @ dropped, ~ expanded, relative to the working folder. */
 export function resolvePath(raw: unknown, cwd: string): string {
@@ -66,6 +67,8 @@ async function shownName(path: string): Promise<string | undefined> {
 async function moveTarget(from: string, text: string, folder: string): Promise<string> {
 	const plainName = !text.includes("/") && !text.startsWith("~");
 	const to = place(text, plainName ? dirname(from) : folder);
+	// Its own name: no move, and for a folder not one into itself.
+	if (to === from) return to;
 	if (text.endsWith("/")) return join(to, basename(from));
 	// "Move it to Archiv": a folder of that name in `folder` counts too.
 	for (const into of plainName ? [to, place(text, folder)] : [to]) {
@@ -147,9 +150,53 @@ async function missingFolders(dir: string): Promise<string[]> {
 	return missing;
 }
 
-/** APFS compares names without case and Unicode form. */
-function fold(path: string): string {
-	return path.normalize("NFC").toLowerCase();
+/** The folder itself, however its path is written: links followed, folders that are not there yet as they are named. */
+async function realFolder(dir: string): Promise<string> {
+	return realpath(dir).catch(async () => (dirname(dir) === dir ? dir : join(await realFolder(dirname(dir)), basename(dir))));
+}
+
+/** The same text for two paths of one entry. APFS also takes ß and ss, or ﬁ and fi, for the same letters, but not ı and i. */
+async function entryKey(path: string): Promise<string> {
+	return fold(fold(join(await realFolder(dirname(path)), basename(path))).replace(/[^ı]+/g, (part) => part.toUpperCase()));
+}
+
+/** For osascript: whether Finder shows each folder as one file; for one that is not there yet its ending decides. */
+const ASK_FINDER = `ObjC.import("AppKit"); ObjC.import("CoreServices");
+function run(paths) {
+	return JSON.stringify(paths.map((path) => $.NSFileManager.defaultManager.fileExistsAtPath(path)
+		? $.NSWorkspace.sharedWorkspace.isFilePackageAtPath(path)
+		: $.UTTypeConformsTo($.UTTypeCreatePreferredIdentifierForTag($.kUTTagClassFilenameExtension, $(path).pathExtension, $()), $.kUTTypePackage)));
+}`;
+
+/** Which of these folders Finder shows as one file (a package). Without an answer each one with an ending counts as one. */
+async function packages(folders: string[]): Promise<Set<string>> {
+	const found = new Set<string>();
+	for (let at = 0; at < folders.length; at += 500) {
+		const part = folders.slice(at, at + 500);
+		const shown = await new Promise<boolean[]>((done) => execFile("/usr/bin/osascript", ["-l", "JavaScript", "-e", ASK_FINDER, ...part], { timeout: 15_000 }, (_error, answer) => {
+			try { done(JSON.parse(answer)); } catch { done(part.map((folder) => extname(folder) !== "")); }
+		}));
+		part.forEach((folder, index) => { if (shown[index]) found.add(folder); });
+	}
+	return found;
+}
+
+/** Refuses what would vanish inside a package: the person sees one file there, not a folder. Moves within one are fine.
+ * Asked once for all items, and only about folders they do not lie in already. */
+async function refusePackages(items: PlannedMove[]): Promise<void> {
+	const ways = new Map<PlannedMove, string[]>(), ask = new Set<string>();
+	for (const item of items) {
+		if (item.error) continue;
+		const from = `${await realFolder(dirname(item.from))}/`, way: string[] = [];
+		for (let at = await realFolder(dirname(item.to)); at !== dirname(at) && !from.startsWith(`${at}/`); at = dirname(at)) way.unshift(at);
+		ways.set(item, way);
+		for (const folder of way) if (extname(folder) || (await exists(folder))) ask.add(folder);
+	}
+	const shown = await packages([...ask]);
+	for (const [item, way] of ways) {
+		const hit = way.find((folder) => shown.has(folder));
+		if (hit) item.error = `Finder shows '${basename(hit)}' as one file, so nothing goes inside; choose another name or folder`;
+	}
 }
 
 /** Why `from` cannot become `to`. Folders on the way are made: for one item (`one`) the last one only, since more are more
@@ -173,6 +220,10 @@ async function obstacle({ from, to }: PlannedMove, guard: Guard, one: boolean, d
 		// A copy to another disk and the original removed: nothing to undo, so never for many at once.
 		if (!one && (await stat(parent)).dev !== (await lstat(from)).dev) return "is on another disk; use from and to for it";
 		for (const folder of [dirname(from), parent]) await access(folder, constants.W_OK);
+		// A file that is only read-only moves; a locked entry does not, nor a read-only folder to another one.
+		const info = await lstat(from), refused = info.isSymbolicLink() ? "" : await access(from, constants.W_OK).then(() => "", (problem) => problem.code);
+		if (refused === "EPERM") return "it is locked; the person can unlock it in Finder (Get Info)";
+		if (refused === "EACCES" && info.isDirectory() && dirname(from) !== dirname(to)) return "a read-only folder cannot move to another one";
 	} catch (error) {
 		return String((error as Error)?.message ?? error);
 	}
@@ -213,11 +264,13 @@ export async function planMoves(rawFolder: unknown, rawGroups: unknown, cwd: str
 				for (const other of inside ? [cwd] : [cwd, dirname(into)]) if (resolvePath(name, other) !== from && (await exists(resolvePath(name, other)))) item.error = `there are two files of this name, in ${folder} and ${other}; give the whole path`;
 			}
 			if (item.error) continue;
-			if (targets.has(fold(item.to))) item.error = `'${basename(item.to)}' already exists there`;
+			const key = await entryKey(item.to);
+			if (targets.has(key)) item.error = `'${basename(item.to)}' already exists there`;
 			else item.error = await obstacle(item, guard, false);
-			if (!item.error) targets.add(fold(item.to));
+			if (!item.error) targets.add(key);
 		}
 	}
+	await refusePackages(items);
 	return { folder, items };
 }
 
@@ -251,7 +304,7 @@ export async function planList(text: string, rawFolder: unknown, cwd: string, gu
 	const lines = text.replace(/^\uFEFF/, "").split(/\r?\n/).map((line, index) => ({ line, number: index + 1 })).filter(({ line }) => line.trim());
 	if (!lines.length) throw new Error("The list is empty: write one from<TAB>to per line. Nothing was changed.");
 	if (lines.length > MAX_LIST_LINES) throw new Error(`The list has ${lines.length} lines; one call takes ${MAX_LIST_LINES}. Split it into several files. Nothing was changed.`);
-	const items: PlannedMove[] = [], sources = new Map<string, number>(), targets = new Map<string, number>();
+	const items: PlannedMove[] = [], keys: { from: string; to: string }[] = [], sources = new Map<string, number>(), targets = new Map<string, number>();
 	for (const [index, { line, number }] of lines.entries()) {
 		const [name, to, ...more] = line.split("\t");
 		const item: PlannedMove = { name: `line ${number} (${name.slice(0, 120)})`, from: place(name, folder), to: "" };
@@ -268,32 +321,34 @@ export async function planList(text: string, rawFolder: unknown, cwd: string, gu
 			// A folder given the name of one that is there: the name is taken, it does not go inside.
 			if (!to.endsWith("/") && item.to !== meant && (await isFolder(item.from))) item.error = `'${basename(to)}' already exists there`;
 		} catch (error) { item.error = (error as Error).message; }
-		if (item.error) continue;
-		const twice = sources.get(fold(item.from)) ?? targets.get(fold(item.to));
-		if (twice !== undefined) item.error = `the same ${sources.has(fold(item.from)) ? "file" : "target"} as line ${lines[twice].number}`;
-		else { sources.set(fold(item.from), index); targets.set(fold(item.to), index); }
+		// A script also writes lines for files that have their name already: no moves, unless there is no such file.
+		if (item.error || item.from === item.to) continue;
+		const key = keys[index] = { from: await entryKey(item.from), to: await entryKey(item.to) };
+		const twice = sources.get(key.from) ?? targets.get(key.to);
+		if (twice !== undefined) item.error = `the same ${sources.has(key.from) ? "file" : "target"} as line ${lines[twice].number}`;
+		else { sources.set(key.from, index); targets.set(key.to, index); }
 	}
-	/** The other line that moves `path` or a folder it is in. */
-	const other = (path: string, among: Map<string, number>, self: number): number | undefined => {
-		for (let at = fold(path); at !== dirname(at); at = dirname(at)) {
+	/** The other line that moves the entry `key` or a folder it is in. */
+	const other = (key: string, among: Map<string, number>, self: number): number | undefined => {
+		for (let at = key; at !== dirname(at); at = dirname(at)) {
 			const hit = among.get(at);
 			if (hit !== undefined && hit !== self) return lines[hit].number;
 		}
 	};
 	for (const [index, item] of items.entries()) {
 		if (item.error) continue;
-		if (item.from === item.to && (await exists(item.from))) continue;
-		const moving = other(item.from, sources, index) ?? other(item.to, sources, index) ?? other(item.to, targets, index);
+		if (item.from === item.to) { if (!(await exists(item.from))) item.error = "not found"; continue; }
+		const key = keys[index], moving = other(key.from, sources, index) ?? other(key.to, sources, index) ?? other(key.to, targets, index);
 		item.error = moving !== undefined ? `depends on line ${moving}; give one of them a list and a call of its own (a swap needs a name in between)`
 			: await obstacle(item, guard, false);
 	}
+	const changes = items.filter((item) => item.from !== item.to);
+	await refusePackages(changes);
 	const wrong = items.filter((item) => item.error);
 	if (wrong.length) {
 		throw new Error(`Nothing was moved: ${wrong.length} of ${items.length} lines cannot be done. ${wrong.slice(0, 5).map((item) => `${item.name}: ${item.error}.`).join(" ")}`
 			+ `${wrong.length > 5 ? ` And ${wrong.length - 5} more.` : ""} Correct the list, with whole paths or names in folder, and call again with it.`);
 	}
-	// A script also writes lines for files that have their name already.
-	const changes = items.filter((item) => item.from !== item.to);
 	if (!changes.length) throw new Error("Every file in the list has its name and place already. Nothing was changed.");
 	return { folder, items: changes };
 }
@@ -305,8 +360,10 @@ export interface MovesDone {
 	created: string[];
 }
 
-/** Carries out a plan. Everything is checked again right before each move: never overwrite, even if something appeared since. */
-export async function runMoves(items: PlannedMove[], guard: Guard, one = false): Promise<MovesDone> {
+/** Carries out a plan. Everything is checked again right before each move: never overwrite, even if something appeared since.
+ * `one` may also go to another disk. With `each` what fails stays and the rest moves; with `all`, for a list, the first
+ * failure stops it and takes back what moved. */
+export async function runMoves(items: PlannedMove[], guard: Guard, mode: "one" | "each" | "all" = "each"): Promise<MovesDone> {
 	const done: MovesDone = { moved: [], failed: [], created: [] };
 	for (const { name, from, to, error } of items) {
 		if (error) { done.failed.push({ name, error }); continue; }
@@ -320,10 +377,11 @@ export async function runMoves(items: PlannedMove[], guard: Guard, one = false):
 			if ((await exists(to)) && !(await sameEntry(from, to))) throw new Error(`'${basename(to)}' already exists there`);
 			guard(from);
 			guard(to);
-			await rename(from, to).catch((problem) => { if (!one || problem?.code !== "EXDEV") throw problem; return copyAcross(from, to, guard); });
+			await rename(from, to).catch((problem) => { if (mode !== "one" || problem?.code !== "EXDEV") throw problem; return copyAcross(from, to, guard); });
 			done.moved.push({ from, to });
 		} catch (problem) {
 			done.failed.push({ name, error: String((problem as Error)?.message ?? problem) });
+			if (mode === "all") { await takeBack(done, guard); break; }
 		}
 	}
 	// A folder made for something that then did not move goes again; `rmdir` leaves one with anything in it.
@@ -331,6 +389,27 @@ export async function runMoves(items: PlannedMove[], guard: Guard, one = false):
 		await rmdir(dir).then(() => { done.created = done.created.filter((made) => made !== dir); }, () => {});
 	}
 	return done;
+}
+
+/** After the failed line of a list: every move before it goes back, the last one first, and never over anything. One that
+ * cannot stays in `moved`, so Undo knows it, and is told with the place it is at. */
+async function takeBack(done: MovesDone, guard: Guard): Promise<void> {
+	const before = done.moved.length, stuck: { from: string; to: string; error: string }[] = [];
+	for (const { from, to } of done.moved.reverse()) {
+		try {
+			guard(to);
+			guard(from);
+			if ((await exists(from)) && !(await sameEntry(to, from))) throw new Error(`'${basename(from)}' already exists there`);
+			await rename(to, from);
+		} catch (problem) { stuck.unshift({ from, to, error: String((problem as Error)?.message ?? problem) }); }
+	}
+	done.moved = stuck.map(({ from, to }) => ({ from, to }));
+	const back = before - stuck.length, was = back === 1 ? "was" : "were";
+	const which = !stuck.length ? (before === 1 ? "the move" : `the ${before} moves`) : `${back} of the ${before} moves`;
+	if (before) done.failed[0].error += `; the list stopped there and ${which} before it ${was} taken back`;
+	for (const { from, to, error } of stuck.slice(0, 10)) done.failed.push({ name: from, error: `could not go back and is now ${to}: ${error}` });
+	// Every one is named, however many: this is where the person's files are.
+	if (stuck.length > 10) done.failed.push({ name: stuck.slice(10).map(({ to }) => to).join(", "), error: "there now, could not go back either" });
 }
 
 /** A file moved to another disk. The rename must not copy the target of a symlink entry. */
@@ -360,7 +439,7 @@ export function movesText({ moved, failed, created }: MovesDone, folder: string)
 	const some = (parts: string[], separator = ", ") => parts.slice(0, 20).join(separator) + (parts.length > 20 ? ` and ${parts.length - 20} more` : "");
 	return [
 		moved.length && counts.get("renamed") === moved.length ? `${moved.length} renamed in ${folderLabel(folder, folder)}.`
-			: moved.length ? `${moved.length} moved in ${folderLabel(folder, folder)}: ${some([...counts].map(([label, n]) => `${n} ${label}`))}.` : "",
+			: moved.length ? `${moved.length} moved${sources.size === 1 ? ` in ${folderLabel(folder, folder)}` : ""}: ${some([...counts].map(([label, n]) => `${n} ${label}`))}.` : "",
 		created.length ? `New: ${some(created.map((dir) => folderLabel(dir, folder)))}.` : "",
 		failed.length ? `Not moved: ${some(failed.map((f) => `${f.name}: ${f.error}`), "; ")}.` : "",
 	].filter(Boolean).join(" ");
@@ -375,9 +454,10 @@ export async function moveOne(rawFrom: string, rawTo: string, cwd: string, guard
 	try {
 		item.to = await moveTarget(from, String(rawTo).trim().replace(/^@/, ""), base(from, cwd));
 		item.error = await obstacle(item, guard, true, deep);
+		await refusePackages([item]);
 	} catch (error) { item.error = (error as Error).message; }
 	if (item.error) throw new Error(`Not moved to ${item.to === from ? rawTo : item.to}: ${item.error}. Nothing was changed.`);
-	const { failed, created } = await runMoves([item], guard, true);
+	const { failed, created } = await runMoves([item], guard, "one");
 	if (failed.length) throw new Error(`Not moved to ${item.to}: ${failed[0].error}`);
 	return { content: [{ type: "text", text: `Moved to ${item.to}.${created.length ? ` ${basename(created[0])} is a new folder.` : ""}` }], details: { from, to: item.to, created } };
 }

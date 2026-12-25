@@ -63,7 +63,7 @@ export function real(path: string): string {
 }
 
 /** APFS compares names without case and Unicode form. */
-function fold(path: string): string {
+export function fold(path: string): string {
 	return path.normalize("NFC").toLowerCase();
 }
 
