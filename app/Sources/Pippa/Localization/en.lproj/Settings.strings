@@ -266,3 +266,14 @@
 "Turn on For You" = "Turn on For You";
 "With the AI on this Mac" = "With the AI on this Mac";
 "Nothing saved yet" = "Nothing saved yet";
+"Messages" = "Messages";
+"Only the AI on this Mac can search your chats, never an online AI." = "Only the AI on this Mac can search your chats, never an online AI.";
+"Finds messages in your chats when you ask. Never sends anything." = "Finds messages in your chats when you ask. Never sends anything.";
+"Reads what WhatsApp for Mac keeps on this Mac. After an update of WhatsApp, the search may stop working until Pippa is updated too." = "Reads what WhatsApp for Mac keeps on this Mac. After an update of WhatsApp, the search may stop working until Pippa is updated too.";
+"%@ answers you now. To search WhatsApp, switch to the AI on this Mac." = "%@ answers you now. To search WhatsApp, switch to the AI on this Mac.";
+"Install WhatsApp for Mac first and link it with your phone." = "Install WhatsApp for Mac first and link it with your phone.";
+"This folder holds your WhatsApp chats. Click Allow so Pippa can read them." = "This folder holds your WhatsApp chats. Click Allow so Pippa can read them.";
+"Allow" = "Allow";
+"Pippa found no chats there. Try again and click Allow without opening another folder." = "Pippa found no chats there. Try again and click Allow without opening another folder.";
+"WhatsApp now stores its chats in a way this version of Pippa can’t read." = "WhatsApp now stores its chats in a way this version of Pippa can’t read.";
+"WhatsApp is busy just now. Please try again." = "WhatsApp is busy just now. Please try again.";

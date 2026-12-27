@@ -104,6 +104,17 @@ final class SettingsModel: ObservableObject {
         if !on { AppUsePresenter.shared.end() }
     }
 
+    /// "WhatsApp": the folder the person chose, or `nil` for off. The next question starts a Pi with or without
+    /// `whatsapp_search`; off also ends it in the running answer (`PippaMCPHost.whatsAppAllowed`).
+    func saveWhatsApp(folder: Data?) throws {
+        var settings = inferenceSettings
+        settings.whatsAppFolder = folder
+        try settings.save(to: PiSession.settingsDirectory)
+        inferenceSettings = settings
+        // Off and on again brings another folder permission: a Pi that is still running would keep the old one.
+        PiSession.shared.settingsChanged()
+    }
+
     /// Snapshots only: sets in-memory inference settings without writing to disk.
     func showForSnapshot(_ settings: InferenceSettings, destination: ShareDestination? = nil) {
         lookup?.cancel()

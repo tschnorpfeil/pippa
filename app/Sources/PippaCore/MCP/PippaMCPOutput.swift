@@ -163,7 +163,7 @@ extension PippaMCPTools {
             data["truncated"] = true
             return true
         }
-        for key in ["mails", "reminders", "photos", "notes", "contacts"] {
+        for key in ["mails", "reminders", "photos", "notes", "contacts", "messages"] {
             if var list = data[key] as? [Any], !list.isEmpty {
                 // Whole entries from the end; several at once while they clearly stay within the excess.
                 var dropped = 0

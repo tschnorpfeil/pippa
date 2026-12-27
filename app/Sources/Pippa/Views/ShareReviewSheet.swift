@@ -89,8 +89,11 @@ struct ShareReviewSheet: View {
             ForEach(pieces) { piece in
                 Text(piece.title + " · " + Self.origin(piece)).font(Typo.caption).foregroundStyle(Theme.ink3).lineLimit(2)
             }
-            Text(T("To include an app or file type, set it to “Ask before sharing” in Sharing Settings and add it again.", table: "App"))
-                .font(Typo.caption).foregroundStyle(Theme.ink3)
+            // For WhatsApp there is no such setting.
+            if pieces.contains(where: { !$0.sources.contains(.chats) }) {
+                Text(T("To include an app or file type, set it to “Ask before sharing” in Sharing Settings and add it again.", table: "App"))
+                    .font(Typo.caption).foregroundStyle(Theme.ink3)
+            }
         }
     }
 

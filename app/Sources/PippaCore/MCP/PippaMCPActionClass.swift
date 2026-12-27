@@ -28,7 +28,7 @@ public enum PippaActionClasses {
     public static let table: [String: PippaActionClass] = [
         // Pippa's MCP server: readers.
         "calendar_read": .read, "reminders_read": .read, "mail_search": .read, "mail_read": .read, "mail_folders": .read,
-        "photos_search": .read, "front_read": .read, "notes_read": .read, "contacts_search": .read, "compute": .read, "read_document": .read,
+        "photos_search": .read, "front_read": .read, "notes_read": .read, "contacts_search": .read, PippaMCPWhatsAppTool.name: .read, "compute": .read, "read_document": .read,
         // Pippa's MCP server: changes on this Mac with a receipt and Undo (events, reminders), an unsent draft, or new
         // files next to the originals (`prepare_files`).
         "calendar_add": .undoable, "reminder_add": .undoable, "calendar_update": .undoable, "reminder_update": .undoable, "mail_draft": .undoable, "prepare_files": .undoable,

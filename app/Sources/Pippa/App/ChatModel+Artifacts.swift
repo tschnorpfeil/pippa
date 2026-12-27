@@ -60,9 +60,20 @@ extension ChatModel {
     }
 
     /// `question`: one that is replaced, with all below it.
-    func news(in id: String, before question: UUID? = nil) -> News {
-        let messages = conversations.first { $0.id == id }?.messages ?? [], stay = messages.prefix { $0.id != question }
-        return news(stay, without: messages[stay.count...], in: id)
+    /// `online`: for an online AI with Mac access. What may rest on WhatsApp chats is not told there, and stays news for this Mac's.
+    func news(in id: String, before question: UUID? = nil, online: Bool = false) -> News {
+        let conversation = conversations.first { $0.id == id }
+        let messages = conversation?.messages ?? [], stay = messages.prefix { $0.id != question }
+        var news = news(stay, without: messages[stay.count...], in: id)
+        if online, let conversation {
+            // What was undone has a title, and that may come from a chat.
+            if Self.localHistorySources(in: messages[...]).union(conversation.retriedSources ?? []).contains(.chats) { news.undone = [] }
+            news.answers.removeAll { answer in
+                guard let index = messages.firstIndex(where: { $0.id == answer.id }) else { return true }
+                return conversation.restsOnChats(at: index)
+            }
+        }
+        return news
     }
 
     func news(_ stay: ArraySlice<ChatMessage>, without gone: ArraySlice<ChatMessage>, in id: String) -> News {

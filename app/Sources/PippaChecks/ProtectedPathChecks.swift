@@ -56,7 +56,7 @@ func runProtectedPathChecks() async {
     check("Protected paths: the extensions get the same places; a working folder that holds a protected one is not open") {
         let env = ProtectedPaths.app(support: support, home: home, extra: [URL(fileURLWithPath: "/tmp/pinned")], environment: [:]).environment
         let listed = (try? JSONSerialization.jsonObject(with: Data((env["PIPPA_PROTECTED_PATHS"] ?? "").utf8))) as? [String] ?? []
-        return listed == [support.path, home.appendingPathComponent(".pi").path, "/tmp/pinned"] && env["PIPPA_WORK_DIR"] == work.path
+        return listed == [support.path, home.appendingPathComponent(".pi").path, WhatsAppChats.usualFolder(home: home).path, "/tmp/pinned"] && env["PIPPA_WORK_DIR"] == work.path
             && ProtectedPaths(roots: [support], open: [home]).open.isEmpty
             && ProtectedPaths.app(support: support, home: home, environment: ["PI_CODING_AGENT_DIR": "/tmp/agent-dir"]).roots.map(\.path).contains("/tmp/agent-dir")
     }

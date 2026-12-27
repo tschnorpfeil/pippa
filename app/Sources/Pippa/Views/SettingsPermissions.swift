@@ -226,6 +226,7 @@ struct PermissionSettings: View {
                 }
             }
 
+            WhatsAppSettings()
             SelectionAppsSettings()
             AppUseSettings(access: effectiveAccess(for: .accessibility), isRequesting: status.requesting.contains(.accessibility)) { status.request(.accessibility) }
 

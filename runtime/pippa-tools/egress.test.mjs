@@ -68,8 +68,8 @@ test("readiness online: exactly the allowed Pippa tools, and any other one regis
 	assert.deepEqual(requiredTools({}).required, REQUIRED_TOOLS);
 	const expected = requiredTools(online);
 	assert.deepEqual(expected.required, ["mcp__pippa__calendar_add"]);
-	assert.equal(expected.forbidden.length, REQUIRED_TOOLS.length);
-	assert.ok(expected.forbidden.includes("mcp__pippa__app_use"));
+	assert.equal(expected.forbidden.length, REQUIRED_TOOLS.length + 1);
+	assert.ok(expected.forbidden.includes("mcp__pippa__app_use") && expected.forbidden.includes("mcp__pippa__whatsapp_search"));
 	const config = serverConfig({ PIPPA_MCP_URL: "http://127.0.0.1:1/mcp", PIPPA_MCP_TOKEN: "ab".repeat(32) });
 	const fake = (names) => ({
 		getMcpServers: () => [{ name: "pippa", config: { ...config } }],
@@ -98,6 +98,24 @@ test("app_use: required with the person's switch, a mismatch without it, for a r
 	assert.equal(await state({ PIPPA_EGRESS: "online", PIPPA_EGRESS_TOOLS: `ask,${appUse}`, PIPPA_APP_USE: "1" }, [appUse]), "registrationMismatch",
 		"not even when the app's own list named it");
 	assert.match(readOnlyBlockReason(readOnly({ PIPPA_READ_ONLY: "1" }), appUse), /read_only/);
+});
+
+test("whatsapp_search: required once the person chose the folder, a mismatch otherwise, for a routine and for a restricted online AI", async () => {
+	const chats = "mcp__pippa__whatsapp_search";
+	const config = serverConfig({ PIPPA_MCP_URL: "http://127.0.0.1:1/mcp", PIPPA_MCP_TOKEN: "ab".repeat(32) });
+	const fake = (names) => ({
+		getMcpServers: () => [{ name: "pippa", config: { ...config } }],
+		getAllTools: () => names.map((name) => ({ name })), getActiveTools: () => names,
+	});
+	const state = async (env, names) => (await discoverNativeTools(fake(names), config, 0, undefined, requiredTools(env))).status;
+	const all = [...REQUIRED_TOOLS, chats];
+	assert.equal(await state({ PIPPA_WHATSAPP: "1" }, all), "ready");
+	assert.equal(await state({ PIPPA_WHATSAPP: "1" }, REQUIRED_TOOLS), "toolsUnavailable");
+	assert.equal(await state({}, all), "registrationMismatch");
+	assert.equal(await state({ PIPPA_READ_ONLY: "1", PIPPA_WHATSAPP: "1" }, [...READ_ONLY_TOOLS, chats]), "registrationMismatch");
+	assert.equal(await state({ PIPPA_EGRESS: "online", PIPPA_EGRESS_TOOLS: `ask,${chats}`, PIPPA_WHATSAPP: "1" }, [chats]), "registrationMismatch",
+		"not even when the app's own list named it");
+	assert.match(readOnlyBlockReason(readOnly({ PIPPA_READ_ONLY: "1" }), chats), /read_only/);
 });
 
 test("read-only mode: allows only local and MCP readers, blocks writes/shell/ask/online, never loads codemode", async () => {
@@ -129,7 +147,7 @@ test("read-only mode: allows only local and MCP readers, blocks writes/shell/ask
 	// Combining read-only and online egress fails closed.
 	const conflict = requiredTools({ PIPPA_READ_ONLY: "1", ...online });
 	assert.deepEqual(conflict.required, []);
-	assert.deepEqual(conflict.forbidden, [...REQUIRED_TOOLS, "mcp__pippa__app_use"]);
+	assert.deepEqual(conflict.forbidden, [...REQUIRED_TOOLS, "mcp__pippa__app_use", "mcp__pippa__whatsapp_search"]);
 
 	const config = serverConfig({ PIPPA_MCP_URL: "http://127.0.0.1:1/mcp", PIPPA_MCP_TOKEN: "ab".repeat(32), PIPPA_READ_ONLY: "1" });
 	const fake = (names) => ({

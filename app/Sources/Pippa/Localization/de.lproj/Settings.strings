@@ -266,3 +266,14 @@
 "Turn on For You" = "„Für dich“ einschalten";
 "With the AI on this Mac" = "Mit der KI auf diesem Mac";
 "Nothing saved yet" = "Noch nichts gemerkt";
+"Messages" = "Nachrichten";
+"Only the AI on this Mac can search your chats, never an online AI." = "Nur die KI auf diesem Mac kann deine Chats durchsuchen, nie eine Online-KI.";
+"Finds messages in your chats when you ask. Never sends anything." = "Findet Nachrichten in deinen Chats, wenn du fragst. Sendet nie etwas.";
+"Reads what WhatsApp for Mac keeps on this Mac. After an update of WhatsApp, the search may stop working until Pippa is updated too." = "Liest, was WhatsApp auf diesem Mac speichert. Nach einem WhatsApp-Update kann die Suche ausfallen, bis auch Pippa ein Update bekommt.";
+"%@ answers you now. To search WhatsApp, switch to the AI on this Mac." = "Gerade antwortet dir %@. Um WhatsApp zu durchsuchen, wechsle zur KI auf diesem Mac.";
+"Install WhatsApp for Mac first and link it with your phone." = "Installiere zuerst WhatsApp für den Mac und verbinde es mit deinem Handy.";
+"This folder holds your WhatsApp chats. Click Allow so Pippa can read them." = "In diesem Ordner liegen deine WhatsApp-Chats. Klick auf „Erlauben“, damit Pippa sie lesen kann.";
+"Allow" = "Erlauben";
+"Pippa found no chats there. Try again and click Allow without opening another folder." = "Dort hat Pippa keine Chats gefunden. Versuch es noch einmal und klick auf „Erlauben“, ohne einen anderen Ordner zu öffnen.";
+"WhatsApp now stores its chats in a way this version of Pippa can’t read." = "WhatsApp speichert Chats jetzt so, dass diese Version von Pippa sie nicht lesen kann.";
+"WhatsApp is busy just now. Please try again." = "WhatsApp ist gerade beschäftigt. Versuch es bitte noch einmal.";

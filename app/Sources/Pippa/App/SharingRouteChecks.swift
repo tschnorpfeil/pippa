@@ -28,6 +28,23 @@ enum SharingRouteChecks {
         let reloaded = try? JSONDecoder().decode(Conversation.self, from: JSONEncoder().encode(retry))
         check(reloaded?.localSources(through: 0) == [.mail], "replacing a local turn for Retry preserves its sources after a reload")
 
+        // An online AI with Mac access: ticks and quotes of an answer that read WhatsApp stay here, those of its own go along.
+        let model = ChatModel.shared, before = model.conversations, shown = model.currentID
+        func ticked(_ text: String, _ sources: [SharingSource], _ destination: String? = nil) -> ChatMessage {
+            var message = ChatMessage(role: .assistant, text: "- [x] " + text, provenance: sources, destination: destination)
+            message.known = "- [ ] " + text
+            return message
+        }
+        let own = ticked("Online list", [], "Fixture AI"), early = ticked("Mail list", [.mail]), chats = ticked("Mum’s recipe", [.chats]), later = ticked("From the recipe", [])
+        model.conversations = [Conversation(id: "chats", title: "Fixture", updated: Date(), messages: [early, chats, later, own])]
+        model.currentID = "chats"
+        check(model.news(in: "chats").answers.map(\.id) == [early.id, chats.id, later.id, own.id]
+              && model.news(in: "chats", online: true).answers.map(\.id) == [early.id, own.id]
+              && model.conversations[0].restsOnChats(at: 2) && !model.conversations[0].restsOnChats(at: 0)
+              && model.restsOnChats("Mum’s recipe") && !model.restsOnChats("Online list"),
+              "what may rest on WhatsApp chats never goes to an online AI, also not with Mac access")
+        model.conversations = before; model.currentID = shown
+
         let gpt = PiModelSelection(providerID: "openai", modelID: "gpt-fixture", providerName: "OpenAI")
         // Recipients are digests of the effective endpoint and account (`PiRecipient`); these stand in for two accounts.
         let openai = ShareDestination(gpt, recipient: "account-a")

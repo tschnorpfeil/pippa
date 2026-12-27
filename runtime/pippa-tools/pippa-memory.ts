@@ -139,9 +139,13 @@ export default function (pi: ExtensionAPI) {
 	let section: string | undefined;
 	let used: string[] = [];
 	let loaded = false;
+	// WhatsApp chats stay with the AI on this Mac; saved facts also go to an online AI with Mac access.
+	let readChats = false;
+	pi.on("tool_execution_start", (event: any) => { if (event?.toolName === "mcp__pippa__whatsapp_search") readChats = true; });
 	const without = leftOut();
 	pi.on("session_start", async () => { loaded = false; });
 	pi.on("before_agent_start", async (event: any) => {
+		if (event?.messageType !== "custom") readChats = false; // Pi going on in the same answer is no new question.
 		if (!loaded) {
 			const facts = (await load()).filter((fact) => !without.has(factDigest(fact)));
 			section = memorySection(facts);
@@ -169,6 +173,9 @@ export default function (pi: ExtensionAPI) {
 		annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 		executionMode: "sequential",
 		async execute(_id: string, params: any) {
+			if (readChats && String(params?.add ?? "").trim()) {
+				throw new Error("Not saved: nothing from WhatsApp goes into Pippa's notes in the answer that read it. Do not try again. If the person asked for it, say they can tell you the fact in their next message.");
+			}
 			const before = await load();
 			const change = apply(before, params ?? {});
 			if (change.error) throw new Error(change.error);

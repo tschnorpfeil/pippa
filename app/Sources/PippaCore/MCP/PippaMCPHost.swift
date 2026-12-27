@@ -78,6 +78,11 @@ public struct PippaMCPHost: Sendable {
     public var confirmAppUse: (@MainActor @Sendable (AppUseCard) async -> AppUseAnswer)?
     /// Before the looks that follow a step; checks do not wait.
     public var appUseWaits: [Duration] = [.milliseconds(300), .milliseconds(600)]
+    /// The person's WhatsApp chats for `whatsapp_search`. `nil`, the default: the tool is neither listed nor known. The app
+    /// sets it only for the AI on this Mac, after the person chose the folder.
+    public var whatsApp: WhatsAppChats?
+    /// The switch as it is now: turning it off ends the tool in the running answer too.
+    public var whatsAppAllowed: @Sendable () -> Bool = { true }
     /// The person's yes on a card before an `irreversible` or `external` tool runs (`PippaMCPTools.gate`). The app answers
     /// from a button on its question card; `Pippa --ask` answers no. `nil`: nothing of those classes runs.
     public var confirmAction: (@Sendable (PippaMCPConfirmation) async -> Bool)?

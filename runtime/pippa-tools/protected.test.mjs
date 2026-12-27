@@ -139,7 +139,8 @@ test("the app's list adds places; the defaults stay without it; a working folder
 	for (const root of ["/Users/fixture/.pi", "/Users/fixture/Library/Application Support/Pippa", "/Volumes/Other/agent", "/tmp/pinned", "/Users/fixture/elsewhere/memory.md"]) {
 		assert.ok(given.roots.includes(root), root);
 	}
-	assert.deepEqual(protection({ HOME: home, PIPPA_PROTECTED_PATHS: "not json" }, home).roots, ["/Users/fixture/.pi", "/Users/fixture/Library/Application Support/Pippa"]);
+	assert.deepEqual(protection({ HOME: home, PIPPA_PROTECTED_PATHS: "not json" }, home).roots, ["/Users/fixture/.pi", "/Users/fixture/Library/Application Support/Pippa",
+		"/Users/fixture/Library/Group Containers/group.net.whatsapp.WhatsApp.shared"]);
 	assert.deepEqual(protection({ HOME: home, PIPPA_WORK_DIR: home }, home).open, [], "the home folder holds ~/.pi: never open");
 });
 

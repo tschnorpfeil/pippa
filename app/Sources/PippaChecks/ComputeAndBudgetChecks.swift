@@ -252,11 +252,14 @@ func runComputeAndBudgetChecks() async {
     // Then each tool's title still stood there twice and each one said that it is not idempotent, which is the default:
     // without both, `app_use` fits in while it is switched on.
     let toolListCeiling = 10_300
-    check("Prompt budget: PippaMCPTools.toolList() stays under \(toolListCeiling) bytes of JSON, also with app_use switched on") {
-        let bytes = (try? JSONSerialization.data(withJSONObject: PippaMCPTools.toolList(), options: [.sortedKeys]))?.count ?? .max
-        let withApps = (try? JSONSerialization.data(withJSONObject: PippaMCPTools.toolList() + PippaMCPAppUseTool.toolList(), options: [.sortedKeys]))?.count ?? .max
-        let own = (try? JSONSerialization.data(withJSONObject: PippaMCPComputeTool.toolList(), options: [.sortedKeys]))?.count ?? .max
-        print("  tool list: \(bytes) bytes, with app_use \(withApps) (ceiling \(toolListCeiling), headroom \(toolListCeiling - bytes)); compute alone: \(own) bytes; save_document: \((try? JSONSerialization.data(withJSONObject: PippaMCPSaveDocument.toolList(), options: [.sortedKeys]))?.count ?? 0) bytes")
-        return bytes < toolListCeiling && withApps < toolListCeiling
+    // Measured 2026-12-27 for `whatsapp_search`: about 540 bytes, one line of description. Each optional tool alone stays below
+    // the ceiling; only a person who turned on both pays for both.
+    let everySwitchCeiling = 10_650
+    check("Prompt budget: PippaMCPTools.toolList() stays under \(toolListCeiling) bytes of JSON, also with app_use or WhatsApp switched on, and under \(everySwitchCeiling) with both") {
+        func size(_ tools: [[String: Any]]) -> Int { (try? JSONSerialization.data(withJSONObject: tools, options: [.sortedKeys]))?.count ?? .max }
+        let list = PippaMCPTools.toolList(), apps = PippaMCPAppUseTool.toolList(), chats = PippaMCPWhatsAppTool.toolList()
+        let sizes = [size(list), size(list + apps), size(list + chats)], both = size(list + apps + chats)
+        print("  tool list: \(sizes[0]) bytes, with app_use \(sizes[1]), with WhatsApp \(sizes[2]) (ceiling \(toolListCeiling)), with both \(both); compute alone: \(size(PippaMCPComputeTool.toolList())) bytes; save_document: \(size(PippaMCPSaveDocument.toolList())) bytes")
+        return sizes.allSatisfy { $0 < toolListCeiling } && both < everySwitchCeiling
     }
 }

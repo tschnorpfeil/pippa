@@ -520,7 +520,7 @@ final class PiSession {
         // An existing session must start in the folder it was created in, or Pi doesn't find it.
         let cwd = PiSessionFiles.pinnedWorkingDirectory(id: PippaPiLaunch.piSessionID(session), in: Self.sessionDirectory) ?? work
         var mcp: (endpoint: PippaPiLaunch.MCPEndpoint, extension: URL)
-        do { mcp = try await PippaMCPService.endpoint(extensions: extensions, egress: route.egress, apps: route.capabilities.apps) }
+        do { mcp = try await PippaMCPService.endpoint(extensions: extensions, egress: route.egress, apps: route.capabilities.apps, whatsApp: route.capabilities.whatsApp) }
         catch { throw Failure.nativeTools(String(describing: error)) }
         mcp.endpoint.exposure = route.mcpExposure
         let language = Bundle.module.preferredLocalizations.first ?? "en"
@@ -563,9 +563,10 @@ final class PiSession {
 
         /// The capabilities chosen in Settings → AI for this route become part of the key, so a change reaches the next
         /// question, also in an open conversation, while an answer that is running keeps its Pi.
-        func with(_ choice: OptionalCapabilities.Choice, apps: Bool = false) -> Self {
+        func with(_ choice: OptionalCapabilities.Choice, apps: Bool = false, whatsApp: Bool = false) -> Self {
             var route = self
             route.capabilities = PippaPiLaunch.Capabilities(web: choice.web, memory: choice.memory, apps: apps)
+            route.capabilities.whatsApp = whatsApp
             route.key += "|" + route.capabilities.key
             return route
         }
@@ -661,7 +662,7 @@ final class PiSession {
         guard let connection else {
             await removeOnlineProvider(from: modelsJSON)
             return LaunchRoute(key: "local|" + (try Self.installTarget(ProcessInfo.processInfo.environment)).model)
-                .with(settings.capabilities.local, apps: settings.appUse)
+                .with(settings.capabilities.local, apps: settings.appUse, whatsApp: settings.whatsAppFolder != nil)
         }
         let key = try await Task.detached { try ModelCredentialStore.read(connection.id) }.value ?? ""
         _ = try await Task.detached { try PiOnlineProvider.sync(connection, modelsJSON: modelsJSON) }.value

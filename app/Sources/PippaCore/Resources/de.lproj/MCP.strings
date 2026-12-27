@@ -166,3 +166,10 @@
 "This contact is no longer there." = "Diesen Kontakt gibt es nicht mehr.";
 "This page is no longer open. Safari shows something else at %@ now." = "Diese Seite ist nicht mehr offen. Safari zeigt unter %@ jetzt etwas anderes.";
 "This page is no longer open in Safari." = "Diese Seite ist in Safari nicht mehr offen.";
+"Pippa can’t open your WhatsApp chats anymore. Turn WhatsApp off and on again in Pippa’s settings under Permissions." = "Pippa kommt nicht mehr an deine WhatsApp-Chats. Schalte WhatsApp in Pippas Einstellungen unter „Zugriff“ aus und wieder ein.";
+"WhatsApp now stores its chats in a way this version of Pippa can’t read." = "WhatsApp speichert Chats jetzt so, dass diese Version von Pippa sie nicht lesen kann.";
+"Pippa couldn’t read WhatsApp just now. Please try again." = "Pippa konnte WhatsApp gerade nicht lesen. Versuch es bitte noch einmal.";
+"WhatsApp is turned off in Pippa’s settings." = "WhatsApp ist in Pippas Einstellungen ausgeschaltet.";
+"Read WhatsApp: %@" = "WhatsApp gelesen: %@";
+"Searched WhatsApp for “%@”: %lld found" = "WhatsApp durchsucht nach „%@“: %lld gefunden";
+"newest messages" = "neueste Nachrichten";

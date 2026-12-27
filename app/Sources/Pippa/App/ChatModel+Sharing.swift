@@ -40,7 +40,7 @@ extension ChatModel {
                 case .mail: piece = try await extraction.selectedMail()
                 case .calendar: piece = try await extraction.calendar()
                 case .reminders: piece = try await extraction.reminders()
-                case .documents, .photos, .contacts: piece = nil
+                case .documents, .photos, .contacts, .chats: piece = nil
                 }
             } catch {
                 piece = nil; problem = error.localizedDescription
@@ -160,6 +160,13 @@ extension ChatModel {
             (mention.id, SharePiece(sources: Self.sources(of: mention), title: mention.title,
                                     text: [mention.title, mention.detail, mention.kind == .tab ? mention.key : ""].filter { !$0.isEmpty }.joined(separator: "\n")))
         }
+    }
+
+    /// A quoted passage from this Mac's AI that may rest on WhatsApp chats: no online AI gets it, also not one with Mac access.
+    func restsOnChats(_ quote: String) -> Bool {
+        guard let current, current.messages.selection(quoted: quote) == nil else { return false }
+        let sources = current.messages.isEmpty ? Set(current.retriedSources ?? []) : current.localSources(through: current.messages.count - 1)
+        return sources.contains(.chats) && !current.messages.contains { $0.destination != nil && $0.text.contains(quote) }
     }
 
     /// A web page can show anything, so it counts as every source.

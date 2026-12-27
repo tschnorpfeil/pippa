@@ -127,6 +127,20 @@ func handleReadinessFixture(_ request: [String: Any]) -> Bool {
                   && PippaPiLaunch.configuration(launcher: inherited, workingDirectory: temporary, paths: paths, sessionID: nil, language: "en",
                                                  capabilities: capabilities).environment[PippaPiLaunch.appUseVariable] == nil
           })
+    var chats = PippaPiLaunch.Capabilities()
+    chats.whatsApp = true
+    inherited.environment[PippaPiLaunch.whatsAppVariable] = "1"
+    var barred: [PippaPiLaunch.Capabilities] = [.init(online: .init(mcpTools: ["calendar_add"])), .init(readOnly: true)]
+    for i in barred.indices { barred[i].whatsApp = true }
+    barred.append(.all)
+    check("whatsapp_search is required exactly while WhatsApp is on for the AI on this Mac, and never for a restricted online AI or a routine",
+          PippaPiLaunch.nativeTools(chats) == PiNativeReadiness.tools + ["mcp__pippa__whatsapp_search"]
+          && PippaPiLaunch.configuration(launcher: launcher, workingDirectory: temporary, paths: paths, sessionID: nil, language: "en", capabilities: chats).environment[PippaPiLaunch.whatsAppVariable] == "1"
+          && chats.key.contains("whatsapp=1") && barred.allSatisfy { capabilities in
+              !PippaPiLaunch.nativeTools(capabilities).contains(PiNativeReadiness.whatsAppTool) && !capabilities.key.contains("whatsapp")
+                  && PippaPiLaunch.configuration(launcher: inherited, workingDirectory: temporary, paths: paths, sessionID: nil, language: "en",
+                                                 capabilities: capabilities).environment[PippaPiLaunch.whatsAppVariable] == nil
+          })
     check("A step in another app is a native change: done, refused, paused by the person or unclear",
           PiTurnReceipt.pippaWriters.contains("app_use")
           && [("{\"done\":true,\"dispatched\":true,\"data\":{}}", PiActionRecord.Outcome.done), ("{\"done\":false,\"dispatched\":false,\"status\":\"paused\"}", .blocked),

@@ -86,7 +86,7 @@ If the online AI changes while a review is open, nothing is sent and Pippa asks 
 failed is never sent again on its own: **Try again** opens the review.
 
 **Mac access is optional.** Click the access status beside **+** or open **Settings → AI → Mac access**.
-Check the model and account before you confirm. This gives that model the same Mac tools as Pippa’s built-in AI,
+Check the model and account before you confirm. This gives that model the same Mac tools as Pippa’s built-in AI, except the WhatsApp search,
 including Mail, Calendar, Reminders, Photos, files and the command line. The provider can receive what the tools
 read, your attachments, the app in front and any enabled personal notes without a review. It also uses the same browser
 as the AI on this Mac, so it reads pages you are signed in to there, and it can ask to fill in Vault entries. **Choose per app**
@@ -180,8 +180,24 @@ something was denied, a blocked action offers **Open System Settings** too.
 | Photos | Shows the matching photos from your library. She doesn't change or upload anything. |
 | Automation (Mail and others) | Searches and reads your mail and lists your Mail folders, reads what's open in the app in front when you ask about it, searches and reads unlocked notes, reads your open Safari tabs, saves unsent drafts, moves inbox mails into existing folders, and sends a draft after you press **Send** on its card. |
 | Contacts | Looks up names, email addresses and phone numbers when you ask. |
+| WhatsApp's folder | Only after you turn on **WhatsApp** in Settings → Permissions and choose the folder yourself. She searches and reads your chats when you ask, and changes nothing there. See below. |
 | Microphone | Only while you click the microphone button to dictate: Pippa transcribes your voice directly on this Mac (using Apple's on-device `SpeechAnalyzer`) into the editable input field. Nothing listens in the background and nothing is sent until you press **Send**. |
 | Accessibility | Two things, both only after you ask. When you ask about the app in front and it can't hand over its content any other way, Pippa reads the text its front window hands to Accessibility, which can include text scrolled out of view. And when you press Pippa's shortcut, she reads the text you have selected there (see below). There she changes something only when you press **Replace** or its **Undo**, and only that one selection. She skips password fields. Only if you turn on **Let Pippa use other apps** (off by default) does she also fill in fields and click buttons, in apps you allow; see below. Pippa explains this before macOS asks. |
+
+### WhatsApp
+
+WhatsApp for Mac keeps your chats on this Mac. With **WhatsApp** turned on, Pippa can search them.
+
+- **Off until you choose.** You turn it on in Settings → Permissions and allow WhatsApp's folder in the macOS dialog.
+  When you turn it off, Pippa forgets the folder.
+- **Only on this Mac.** Only the local AI can search your chats. An online AI can't, not even with Mac access, and what was
+  read from them is not offered for sharing, also not a passage you quote from such an answer. Routines can't either.
+- **What you show an online AI yourself.** Text you copy or select in WhatsApp, or WhatsApp in front when you ask an online
+  AI with Mac access about the open window, is treated like any other app and goes to that AI.
+- **Read only.** Pippa sends nothing and changes nothing in WhatsApp. Chats you hid, status posts and channels are left out.
+- **Not an official interface.** WhatsApp offers none. When an update changes how it stores chats, Pippa tells you that she
+  can't read them.
+- **What stays in Pippa.** Her answer, with what it quotes from a chat, is saved in your conversation like any other answer.
 
 ### Selected text
 
