@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Test the real app's window behavior without touching Pippa's preferences, single-instance lock or local AI.
 # APFS cloning shares payload storage; the temporary bundle identifier isolates cfprefsd as well as HOME.
-# It presses a real Option-Space, which macOS counts as someone at the Mac: scripts/while-away.sh would end it there. Start
-# it while nobody is here; it takes about a minute.
+# It opens windows: start it while nobody is here; it takes about a minute. The cloned app has no Accessibility grant, so the
+# real Option-Space press is skipped: trying it anyway leaves a macOS permission dialog behind after every run.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP="${1:-$ROOT/dist/Pippa.app}"

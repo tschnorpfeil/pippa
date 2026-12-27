@@ -98,17 +98,22 @@ enum WindowLifecycleChecks {
         let previous = HotkeyCenter.shared.onPress
         HotkeyCenter.shared.onPress = { pressed = true }
         let registered = HotkeyCenter.shared.apply(Hotkey.current)
-        for down in [true, false] {
-            let event = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(Hotkey.optionSpace.keyCode ?? 0), keyDown: down)
-            event?.flags = .maskAlternate
-            event?.post(tap: .cghidEventTap)
+        // Posting a key needs the Accessibility grant. Without it macOS queues a permission dialog that outlives this
+        // process, one per run because every cloned app has a new identifier. So look first, and never post without it.
+        let mayPost = CGPreflightPostEventAccess()
+        if mayPost {
+            for down in [true, false] {
+                let event = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(Hotkey.optionSpace.keyCode ?? 0), keyDown: down)
+                event?.flags = .maskAlternate
+                event?.post(tap: .cghidEventTap)
+            }
+            for _ in 0..<10 where !pressed { await settle() }
         }
-        for _ in 0..<10 where !pressed { await settle() }
         HotkeyCenter.shared.onPress = previous
-        print("Shortcut: registered=\(registered), posting allowed=\(CGPreflightPostEventAccess()), pressed=\(pressed)")
+        print("Shortcut: registered=\(registered), posting allowed=\(mayPost), pressed=\(pressed)")
         check("⌥ Space registers with macOS", registered)
-        // Posting a key needs the Accessibility grant, which this cloned app does not have.
-        if CGPreflightPostEventAccess() { check("A real ⌥ Space press calls Pippa", pressed) }
+        if mayPost { check("A real ⌥ Space press calls Pippa", pressed) }
+        else { print("– A real ⌥ Space press calls Pippa: skipped (no Accessibility grant)") }
 
         ChatWindow.shared.show()
         await settle()
