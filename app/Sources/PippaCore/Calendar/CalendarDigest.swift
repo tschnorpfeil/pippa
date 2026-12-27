@@ -292,7 +292,7 @@ public struct CalendarDigest: Sendable, Equatable {
 /// Formatting in code, in the language and time zone of the `Calendar` (tests fix both).
 struct CalendarFormat {
     let calendar: Calendar
-    let longDay: DateFormatter, shortDay: DateFormatter, shortDayTime: DateFormatter, time: DateFormatter
+    let longDay: DateFormatter, longDayYear: DateFormatter, dayYear: DateFormatter, shortDay: DateFormatter, shortDayTime: DateFormatter, time: DateFormatter
 
     init(calendar: Calendar) {
         self.calendar = calendar
@@ -302,12 +302,14 @@ struct CalendarFormat {
             if let template { f.setLocalizedDateFormatFromTemplate(template) } else { f.timeStyle = .short; f.dateStyle = .none }
             return f
         }
+        longDayYear = make("EEEEdMMMMy"); dayYear = make("dMMMy")
         longDay = make("EEEEdMMMM"); shortDay = make("EEEdMMM"); shortDayTime = make("EEEdMMMjmm"); time = make(nil)
     }
 
     /// "Heute, Dienstag, 7. Oktober" (Today, Tuesday, 7 October)
     func dayLabel(_ day: Date, now: Date) -> String {
-        let text = longDay.string(from: day)
+        // A day of another year says which: a search finds last year's dentist too.
+        let text = (calendar.component(.year, from: day) == calendar.component(.year, from: now) ? longDay : longDayYear).string(from: day)
         if calendar.isDate(day, inSameDayAs: now) { return L("Today, %@", table: "Calendar", text) }
         if let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)), calendar.isDate(day, inSameDayAs: tomorrow) {
             return L("Tomorrow, %@", table: "Calendar", text)
@@ -317,6 +319,7 @@ struct CalendarFormat {
 
     /// The exact period: „Di., 7. Okt., 14:32 – So., 12. Okt.“
     func rangeLabel(_ range: CalendarRange) -> String {
+        if range.kind == .search { return L("%@ – %@", table: "Calendar", dayYear.string(from: range.start), dayYear.string(from: range.lastMoment)) }
         let startsAtMidnight = calendar.startOfDay(for: range.start) == range.start
         let start = startsAtMidnight ? shortDay.string(from: range.start) : shortDayTime.string(from: range.start)
         if calendar.isDate(range.start, inSameDayAs: range.lastMoment) {
@@ -327,6 +330,7 @@ struct CalendarFormat {
 
     func title(of range: CalendarRange, now: Date) -> String {
         switch range.kind {
+        case .search: L("Found in Calendar", table: "Calendar")
         case .restOfWeek: L("This week, from now", table: "Calendar")
         case .nextWeek: L("Next week", table: "Calendar")
         case .lastWeek: L("Last week", table: "Calendar")

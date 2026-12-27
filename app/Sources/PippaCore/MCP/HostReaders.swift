@@ -304,7 +304,11 @@ enum MailSelection {
 public struct MailSearchCandidate: Sendable, Equatable {
     public var id: Int
     public var date: Date?
-    public init(id: Int, date: Date?) { self.id = id; self.date = date }
+    /// Only a search of every folder reads it, to show a mail once that lies in several folders.
+    public var messageID: String?
+    /// The folder it was found in; `nil`: the one mailbox the search named.
+    var place: MailPlace?
+    public init(id: Int, date: Date?, messageID: String? = nil) { self.id = id; self.date = date; self.messageID = messageID }
 }
 
 /// A chosen message read from Mail, with the date it was selected by (to notice that the inbox changed in between).
@@ -378,11 +382,16 @@ public enum MailSearchFlow {
     /// `{ids, dates}` (Inbox) or `{ids, receivedDates, sentIDs, sentDates}` (Sent/Drafts, matched per Mail id so a non-missing
     /// `date sent` overrides `date received` even when a message arrived between the two bulk reads).
     public static func parseCandidates(_ reply: NSAppleEventDescriptor) throws -> [MailSearchCandidate] {
-        guard reply.descriptorType == typeAEList, reply.numberOfItems == 2 || reply.numberOfItems == 4,
+        guard reply.descriptorType == typeAEList, (2...4).contains(reply.numberOfItems),
               let ids = reply.atIndex(1), let dates = reply.atIndex(2) else {
             throw PippaError.notAvailable
         }
         let received = try parsePairs(ids: ids, dates: dates)
+        if reply.numberOfItems == 3 {
+            // A mail that arrived between two Apple Events must not shift the Message-IDs against the Mail ids.
+            guard let list = reply.atIndex(3), list.descriptorType == typeAEList, list.numberOfItems == received.count else { throw PippaError.notAvailable }
+            return zip(received, AppleEvents.items(list)).map { MailSearchCandidate(id: $0.id, date: $0.date, messageID: $1.stringValue) }
+        }
         guard reply.numberOfItems == 4 else {
             return received.map { MailSearchCandidate(id: $0.id, date: $0.date) }
         }

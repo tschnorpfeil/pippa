@@ -22,6 +22,7 @@
 "Read Reminders: due today" = "Read Reminders: due today";
 "Read Reminders: due in the next %lld days" = "Read Reminders: due in the next %lld days";
 "Read Mail: “%@”" = "Read Mail: “%@”";
+"Searched Calendar for “%@”: %lld found" = "Searched Calendar for “%@”: %lld found";
 "Searched Mail for “%@”: %lld found" = "Searched Mail for “%@”: %lld found";
 "Read Mail: %lld unread" = "Read Mail: %lld unread";
 "Read Mail: newest mails" = "Read Mail: newest mails";

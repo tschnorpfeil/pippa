@@ -261,6 +261,7 @@
 "Browsing %@" = "Öffnet %@ im Browser";
 "Adding “%@” to Calendar" = "Trägt „%@“ in den Kalender ein";
 "Adding the reminder “%@”" = "Legt die Erinnerung „%@“ an";
+"Searching Calendar for “%@”" = "Sucht im Kalender nach „%@“";
 "Searching Mail for “%@”" = "Sucht in Mail nach „%@“";
 "Reading the Mail folders of %@" = "Liest die Mail-Ordner von %@";
 "Planning mail moves" = "Plant, Mails zu verschieben";

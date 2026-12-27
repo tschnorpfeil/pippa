@@ -723,7 +723,7 @@ func runSharingChecks() async {
         let localEvent = schema(local, "calendar_add")?["properties"] as? [String: Any]
         return (draft?["properties"] as? [String: Any])?.keys.sorted() == ["body", "subject", "to"]
             && (draft?["required"] as? [String])?.sorted() == ["body", "subject"]
-            && (event?["properties"] as? [String: Any])?.keys.sorted() == ["date", "end", "end_date", "location", "minutes", "notes", "time", "title"]
+            && (event?["properties"] as? [String: Any])?.keys.sorted() == ["alert", "date", "end", "end_date", "location", "minutes", "notes", "time", "title"]
             && !online.contains { tool in
                 let description = tool["description"] as? String ?? ""
                 return description.contains("reply_to") || description.contains("if_free")

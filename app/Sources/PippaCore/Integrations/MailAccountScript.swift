@@ -26,6 +26,20 @@ enum MailAccountScript {
             }) { try MailSearchFlow.parseCandidates($0) }
         }
 
+        func everyFolder(account: String, query: String, readStatus: MailReadStatus) async throws -> MailFolderMatches {
+            try await run("searchFolders", {
+                [NSAppleEventDescriptor(string: account), NSAppleEventDescriptor(string: query), NSAppleEventDescriptor(string: readStatus.rawValue)]
+                    + [MailEveryFolder.largestFolder, MailEveryFolder.folderTimeout, MailEveryFolder.accountBound].map { NSAppleEventDescriptor(int32: Int32($0)) }
+            }) { try MailAccountParse.everyFolder($0) }
+        }
+
+        func largeCandidates(account: String, query: String, readStatus: MailReadStatus, folder: [String]) async throws -> [MailSearchCandidate] {
+            try await run("largeCandidates", {
+                [NSAppleEventDescriptor(string: account), NSAppleEventDescriptor(string: query), NSAppleEventDescriptor(string: readStatus.rawValue),
+                 MailMoveParse.list(folder), NSAppleEventDescriptor(int32: Int32(MailEveryFolder.largeTimeout)), NSAppleEventDescriptor(int32: Int32(MailEveryFolder.largeMatches))]
+            }) { try MailSearchFlow.parseCandidates($0) }
+        }
+
         func waiting(account: String, since cutoff: Date) async throws -> MailWaitingInput {
             let seconds = Int32(max(0, min(-cutoff.timeIntervalSinceNow, 365 * 86_400)))
             return try await run("accountWaiting", { [NSAppleEventDescriptor(string: account), NSAppleEventDescriptor(int32: seconds)] }) {
@@ -42,10 +56,18 @@ enum MailAccountScript {
         }
 
         func rows(account: String, ids: [Int], mailbox: MailBoxKind, headerOnly: Bool) async throws -> [MailSearchRow] {
+            try await rows(account: account, ids: ids, headerOnly: headerOnly) { NSAppleEventDescriptor(string: mailbox.rawValue) }
+        }
+
+        func rows(account: String, ids: [Int], folder: [String], headerOnly: Bool) async throws -> [MailSearchRow] {
+            try await rows(account: account, ids: ids, headerOnly: headerOnly) { MailMoveParse.list(folder) }
+        }
+
+        private func rows(account: String, ids: [Int], headerOnly: Bool, place: @escaping @Sendable () -> NSAppleEventDescriptor) async throws -> [MailSearchRow] {
             try await run("accountRows", {
                 let list = NSAppleEventDescriptor.list()
                 for (i, id) in ids.enumerated() { list.insert(NSAppleEventDescriptor(int32: Int32(id)), at: i + 1) }
-                return [NSAppleEventDescriptor(string: account), list, NSAppleEventDescriptor(string: mailbox.rawValue), NSAppleEventDescriptor(boolean: headerOnly)]
+                return [NSAppleEventDescriptor(string: account), list, place(), NSAppleEventDescriptor(boolean: headerOnly)]
             }) { try MailSearchFlow.parseRows($0, expecting: ids.count, identity: true) }
         }
 
@@ -54,12 +76,19 @@ enum MailAccountScript {
         }
 
         func message(account: String, mailID: Int, messageID: String, path: [String], mailbox: MailBoxKind) async throws -> MailInboxMessage? {
+            try await message(account: account, mailID: mailID, messageID: messageID, path: path) { NSAppleEventDescriptor(string: mailbox.rawValue) }
+        }
+
+        func message(account: String, mailID: Int, messageID: String, path: [String], folder: [String]) async throws -> MailInboxMessage? {
+            try await message(account: account, mailID: mailID, messageID: messageID, path: path) { MailMoveParse.list(folder) }
+        }
+
+        private func message(account: String, mailID: Int, messageID: String, path: [String],
+                             place: @escaping @Sendable () -> NSAppleEventDescriptor) async throws -> MailInboxMessage? {
             guard !messageID.isEmpty else { return nil }
             return try await run("accountMessage", {
-                let expectedPath = NSAppleEventDescriptor.list()
-                for (i, name) in path.enumerated() { expectedPath.insert(NSAppleEventDescriptor(string: name), at: i + 1) }
-                return [NSAppleEventDescriptor(string: account), NSAppleEventDescriptor(int32: Int32(mailID)),
-                        NSAppleEventDescriptor(string: messageID), expectedPath, NSAppleEventDescriptor(string: mailbox.rawValue)]
+                [NSAppleEventDescriptor(string: account), NSAppleEventDescriptor(int32: Int32(mailID)),
+                 NSAppleEventDescriptor(string: messageID), MailMoveParse.list(path), place()]
             }) { try MailAccountParse.message($0) }
         }
 
@@ -131,6 +160,33 @@ public enum MailAccountParse {
             return name
         }
         return MailInboxMessage(message: message, accountID: account.trimmingCharacters(in: .whitespacesAndNewlines), path: path)
+    }
+
+    /// `{{{path, role, ids, dates, Message-IDs}, …}, {{path, reason, count}, …}, unnamed}`.
+    static func everyFolder(_ payload: NSAppleEventDescriptor) throws -> MailFolderMatches {
+        guard payload.numberOfItems == 3, let hits = payload.atIndex(1), hits.descriptorType == typeAEList,
+              let skipped = payload.atIndex(2), skipped.descriptorType == typeAEList, let unnamed = payload.atIndex(3) else { throw MailAccountProblem.failed }
+        func path(_ list: NSAppleEventDescriptor?) throws -> [String] {
+            guard let list, list.descriptorType == typeAEList else { throw MailAccountProblem.failed }
+            let names = AppleEvents.strings(list)
+            guard !names.isEmpty, names.count == list.numberOfItems else { throw MailAccountProblem.failed }
+            return names
+        }
+        return MailFolderMatches(
+            folders: try AppleEvents.items(hits).map { entry in
+                guard entry.descriptorType == typeAEList, entry.numberOfItems == 5, let ids = entry.atIndex(3), let dates = entry.atIndex(4),
+                      let messageIDs = entry.atIndex(5) else { throw MailAccountProblem.failed }
+                let columns = NSAppleEventDescriptor.list()
+                for (i, column) in [ids, dates, messageIDs].enumerated() { columns.insert(column, at: i + 1) }
+                return MailFolderMatches.Folder(path: try path(entry.atIndex(1)), role: entry.atIndex(2)?.stringValue.flatMap(MailFolderRole.init(rawValue:)),
+                                                mails: try MailSearchFlow.parseCandidates(columns))
+            },
+            notSearched: try AppleEvents.items(skipped).map { entry in
+                guard entry.descriptorType == typeAEList, entry.numberOfItems == 3, let reason = entry.atIndex(2)?.stringValue.flatMap(MailFolderSkip.Reason.init(rawValue:)),
+                      let count = entry.atIndex(3)?.int32Value else { throw MailAccountProblem.failed }
+                return MailFolderSkip(path: try path(entry.atIndex(1)), reason: reason, count: count < 0 ? nil : Int(count))
+            },
+            unlisted: unnamed.int32Value > 0)
     }
 
     /// `{{ids, subjects, senders, dates, replied}, {subjects, dates}, sentRead}`, each list one value per mail.

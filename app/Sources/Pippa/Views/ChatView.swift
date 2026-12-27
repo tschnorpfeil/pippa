@@ -70,6 +70,10 @@ struct ChatView: View {
             }
             .frame(width: isCovered ? PanelRoom.minConversation : nil)
             .frame(minWidth: isCovered ? 0 : shownTab == nil ? 320 : PanelRoom.minConversation, maxWidth: .infinity, alignment: .leading)
+            // The window hears of no minimum: SwiftUI counts the floating list twice in it, and a sum wider than the window
+            // cuts the content off on macOS 27.0, or crashes with the panel open. The panel's limit keeps
+            // `PanelRoom.minConversation`.
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             .background(Color(nsColor: Theme.chatTint))
             .overlay { if dropFeedback.targeted { DropOverlay() } }
             .navigationTitle(title)

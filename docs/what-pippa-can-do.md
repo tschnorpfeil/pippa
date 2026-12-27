@@ -45,6 +45,18 @@ and belongs to that provider, model and account. See [privacy and permissions](p
 
 ## Everyday jobs
 
+**Mail and Calendar** mean Apple's apps. Add a Google, Outlook or Exchange account there and Pippa can use it. She does not
+work in other mail or messaging apps, also not with **Let Pippa use other apps**, because a message could go out there
+without her card.
+
+Ask **“Find the emails from the daycare”** and Pippa searches the sender and subject in every folder of every account:
+Inbox, Archive, Sent, your own folders, Trash and Junk. Each email names its folder. A very large folder, such as All
+Mail in a Gmail account, takes Apple Mail a minute or more; Pippa searches it when nothing else matches or when you ask,
+and otherwise says that she left it out.
+
+Ask **“When was I last at the dentist?”** and Pippa searches titles, places, notes and people in every calendar, a year back
+and two years ahead. For an earlier time, name it. New events can come with an alert: “Remind me an hour before.”
+
 Ask **“Go through my inboxes”** for priorities and proposed next steps. Pippa keeps accounts separate and names any
 account she could not read. She can keep to unread or read messages, check Sent and Drafts, and see whether Mail marks a
 message as replied to, forwarded or flagged, so she does not propose answering what you already answered. One answer

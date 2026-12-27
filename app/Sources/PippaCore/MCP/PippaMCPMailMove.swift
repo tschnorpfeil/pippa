@@ -66,7 +66,7 @@ extension PippaMCPWriteTools {
             return Self.moveRefused(.crossAccount, "These mails are in more than one account. Nothing was moved. Move each account's mails in its own call; mails never move to another account.")
         }
         guard refs.allSatisfy({ $0.mailbox == .inbox && $0.path == first.path }) else {
-            return Self.moveRefused(.notInbox, "Only mails from one inbox can be moved. Nothing was moved. Use mail_refs from a mail_search of the inbox.")
+            return Self.moveRefused(.notInbox, "Only mails from one inbox can be moved. Nothing was moved. Use mail_refs from a mail_search with mailbox inbox.")
         }
         if case .blocked(let status, let tell) = await moveAccess() { return Self.blocked(status, tell, receipt: nil) }
         let target: MailFolderInfo

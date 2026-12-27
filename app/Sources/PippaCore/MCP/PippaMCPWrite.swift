@@ -33,7 +33,7 @@ public struct PippaMCPWriteTools: Sendable {
         // Formats once in the description instead of per parameter.
         let date = text, time = text
         var event: [String: Any] = ["title": text, "date": date, "end_date": date, "time": time,
-                                    "minutes": ["type": "integer"], "end": time, "location": text, "notes": text]
+                                    "minutes": ["type": "integer"], "alert": ["type": "integer"], "end": time, "location": text, "notes": text]
         var draft = ["body": text, "subject": text, "to": text]
         // A named calendar, conflict check or threaded reply requires a reader (PippaMCPEgress.refusal).
         if !restricted {
@@ -41,7 +41,7 @@ public struct PippaMCPWriteTools: Sendable {
             event["if_free"] = ["type": "boolean"]
             draft["reply_to"] = text
         }
-        let dates = "date/end_date=YYYY-MM-DD/today/tomorrow/weekday; time/end=HH:MM; minutes=60"
+        let dates = "date/end_date=YYYY-MM-DD/today/tomorrow/weekday; time/end=HH:MM; minutes=60; alert=minutes before"
         return [
             tool("calendar_add", "Termin eintragen",
                  restricted ? "Add to the default calendar. \(dates)." : "Add event. \(dates); calendar; if_free.",
@@ -68,10 +68,12 @@ public struct PippaMCPWriteTools: Sendable {
         var dryRun: Bool?
         var completed: Bool?
         var clearDue: Bool?
+        /// `calendar_add`: minutes before the start.
+        var alert: Int?
         var unknown: [String] = []
 
         static let allowed: [String: Set<String>] = [
-            "calendar_add": ["title", "date", "end_date", "time", "minutes", "end", "calendar", "location", "notes", "if_free"],
+            "calendar_add": ["title", "date", "end_date", "time", "minutes", "end", "calendar", "location", "notes", "if_free", "alert"],
             "reminder_add": ["title", "date", "time", "list", "notes"],
             "mail_draft": ["body", "reply_to", "subject", "to"],
             "mail_move": ["refs", "to", "dry_run", "plan"],
@@ -84,8 +86,10 @@ public struct PippaMCPWriteTools: Sendable {
             for (key, value) in raw {
                 guard allowed.contains(key) else { unknown.append(key); continue }
                 switch key {
-                case "minutes":
-                    if let n = value as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(), n.doubleValue == n.doubleValue.rounded() { minutes = n.intValue }
+                case "minutes", "alert":
+                    if let n = value as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(), n.doubleValue == n.doubleValue.rounded() {
+                        if key == "alert" { alert = n.intValue } else { minutes = n.intValue }
+                    }
                     else { unknown.append(key) }
                 case "if_free", "dry_run", "completed", "clear_due":
                     if let n = value as? NSNumber, CFGetTypeID(n) == CFBooleanGetTypeID() {

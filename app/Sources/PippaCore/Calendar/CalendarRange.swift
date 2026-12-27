@@ -15,6 +15,8 @@ public struct CalendarRange: Sendable, Equatable, Codable {
         case days
         /// From now through the end of the N-th day (today counts as the first).
         case nextDays = "next_days"
+        /// Where a search by words looks when the person names no period (`searchWindow`).
+        case search
     }
     public var kind: Kind
     public var start: Date
@@ -53,6 +55,14 @@ public struct CalendarRange: Sendable, Equatable, Codable {
         let start = calendar.startOfDay(for: date)
         guard let end = calendar.date(byAdding: .day, value: 1, to: start) else { return nil }
         return CalendarRange(kind: .day, start: start, end: end)
+    }
+
+    /// A year back and two years ahead: "When was I at the dentist?" and "When is the wedding?". EventKit answers for at
+    /// most four years at once.
+    public static func searchWindow(now: Date, calendar: Calendar) -> CalendarRange? {
+        let today = calendar.startOfDay(for: now)
+        guard let start = calendar.date(byAdding: .year, value: -1, to: today), let end = calendar.date(byAdding: .year, value: 2, to: today) else { return nil }
+        return CalendarRange(kind: .search, start: start, end: end)
     }
 
     /// Whole days `first...last`, at most `maxDays`.

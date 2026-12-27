@@ -74,6 +74,72 @@ private final class FakeMailAccounts: MailAccountReading, @unchecked Sendable {
         }.map { MailSearchCandidate(id: $0.id, date: $0.date) }
     }
 
+    /// Folders beside Inbox, Sent and Drafts. `count`: what Mail says the folder holds (a large one).
+    struct Folder { var path: [String]; var role: MailFolderRole?; var mails: [Stored]; var count: Int? }
+    var extraFolders: [String: [Folder]] = [:]
+    var failFolders: Error?
+    var failFolder: [[String]: Error] = [:]
+    private(set) var folderSearches: [[String]] = []
+    private(set) var largeSearches: [[String]] = []
+
+    private func allFolders(_ account: String) -> [Folder] {
+        [Folder(path: ["INBOX"], role: .inbox, mails: stored(account, .inbox)), Folder(path: ["Sent"], role: .sent, mails: stored(account, .sent)),
+         Folder(path: ["Drafts"], role: .drafts, mails: stored(account, .drafts))] + (extraFolders[account] ?? [])
+    }
+    func folders(account: String, samples: Int) async throws -> MailFolderList {
+        if let failFolders { throw failFolders }
+        return lock.withLock { MailFolderList(folders: allFolders(account).map { MailFolderInfo(path: $0.path, count: $0.count ?? $0.mails.count, role: $0.role) }) }
+    }
+    func everyFolder(account: String, query: String, readStatus: MailReadStatus) async throws -> MailFolderMatches {
+        if let failFolders { throw failFolders }
+        var result = MailFolderMatches(folders: [])
+        var stopped = false
+        for folder in lock.withLock({ allFolders(account) }) {
+            let count = folder.count ?? folder.mails.count
+            if stopped { result.notSearched.append(MailFolderSkip(path: folder.path, reason: .slow)); continue }
+            if count > 20_000 { result.notSearched.append(MailFolderSkip(path: folder.path, reason: .tooLarge, count: count)); continue }
+            if failFolder[folder.path] != nil { stopped = true; result.notSearched.append(MailFolderSkip(path: folder.path, reason: .slow)); continue }
+            lock.withLock { folderSearches.append(folder.path) }
+            let mails: [MailSearchCandidate]
+            if folder.path == ["INBOX"] {
+                let found = try await candidates(account: account, query: query, readStatus: readStatus, mailbox: .inbox)
+                mails = lock.withLock { found.map { c in MailSearchCandidate(id: c.id, date: c.date, messageID: stored(account, .inbox).first { $0.id == c.id }?.header.messageID) } }
+            } else { mails = try matches(account, query, folder.path) }
+            if !mails.isEmpty { result.folders.append(.init(path: folder.path, role: folder.role, mails: mails)) }
+        }
+        return result
+    }
+    func largeCandidates(account: String, query: String, readStatus: MailReadStatus, folder: [String]) async throws -> [MailSearchCandidate] {
+        lock.withLock { largeSearches.append(folder) }
+        return try matches(account, query, folder)
+    }
+    private func matches(_ account: String, _ query: String, _ folder: [String]) throws -> [MailSearchCandidate] {
+        if let failure = failFolder[folder] { throw failure }
+        return lock.withLock {
+            (allFolders(account).first { $0.path == folder }?.mails ?? []).filter { $0.header.subject.contains(query) || $0.header.sender.contains(query) }
+                .map { MailSearchCandidate(id: $0.id, date: $0.date, messageID: $0.header.messageID) }
+        }
+    }
+    func rows(account: String, ids: [Int], folder: [String], headerOnly: Bool) async throws -> [MailSearchRow] {
+        if folder == ["INBOX"] { return try await rows(account: account, ids: ids, mailbox: .inbox) }
+        return lock.withLock {
+            let mails = allFolders(account).first { $0.path == folder }?.mails ?? []
+            return ids.compactMap { id in mails.first { $0.id == id }.map { s in
+                var header = s.header
+                header.mailbox = folder.last ?? ""
+                return MailSearchRow(id: id, date: s.date, header: header, accountID: account, path: folder)
+            } }
+        }
+    }
+    func message(account: String, mailID: Int, messageID: String, path: [String], folder: [String]) async throws -> MailInboxMessage? {
+        if folder == ["INBOX"] { return try await message(account: account, mailID: mailID, messageID: messageID, path: path, mailbox: .inbox) }
+        return lock.withLock {
+            guard path == folder, let s = allFolders(account).first(where: { $0.path == folder })?.mails.first(where: { $0.id == mailID && $0.header.messageID == messageID }) else { return nil }
+            return MailInboxMessage(message: MailMessage(subject: s.header.subject, sender: s.header.sender, date: s.date, body: s.body, attachmentNames: [], messageID: messageID),
+                                    accountID: account, path: folder)
+        }
+    }
+
     var sentUnreadable = false
     func waiting(account: String, since cutoff: Date) async throws -> MailWaitingInput {
         let (failure, inbox, sent): (Error?, [Stored], [Stored]) = lock.withLock {
@@ -308,6 +374,81 @@ extension MCPCheckContext {
             return rows == 100 && !stopped && pages.count == 6 && mails(last).isEmpty && last.json["status"] as? String == "budget_reached"
                 && (data(pages[4])["preview_rows_left"] as? Int) == 0 && over.isError
                 && (fourth.json["next"] as? String)?.contains("This is Mail search 4") == true
+        }
+
+        // MARK: Every folder
+
+        await checkAsync("Mail folders: a search word finds mail in Archive, Sent, own folders, Trash and Junk, each mail once, and opens it") {
+            let fake = twoAccounts(a: 3)
+            fake.edit(privat.id) { $0.append(stored("Kita", 40)) }
+            fake.edit(privat.id, in: .sent) { $0 = [stored("Kita", 41)] }
+            fake.extraFolders[privat.id] = [
+                .init(path: ["Archive"], role: nil, mails: [stored("Kita", 42), stored("Kita", 43, messageID: "kita40@x.example")]),
+                .init(path: ["Familie", "Kinder"], role: nil, mails: [stored("Kita", 44)]),
+                .init(path: ["Papierkorb"], role: .trash, mails: [stored("Kita", 45), stored("Kita", 42)]),
+                .init(path: ["Spam"], role: .junk, mails: [stored("Kita", 46)]),
+                .init(path: ["Leer"], role: nil, mails: []),
+            ]
+            let w = world(fake)
+            let r = await call(w.tools, "mail_search", ["query": "Kita", "limit": 20])
+            let boxes = Dictionary(uniqueKeysWithValues: mails(r).map { ($0["subject"] as? String ?? "", $0["mailbox"] as? String ?? "") })
+            let headers = await call(w.tools, "mail_search", ["query": "Kita", "limit": 50])
+            let ref = mails(r).first { $0["subject"] as? String == "Kita 44" }?["mail_ref"] as? String ?? ""
+            let opened = await call(w.tools, "mail_read", ["mail_ref": ref])
+            let searches = fake.folderSearches
+            let newest = await call(w.tools, "mail_search", ["limit": 20])
+            let inboxOnly = await call(w.tools, "mail_search", ["query": "Kita 44", "mailbox": "inbox"])
+            guard case .mail(let card)? = w.notes.all.first?.card else { return false }
+            let shown = Dictionary(uniqueKeysWithValues: card.items.map { ($0.subject, $0.folder) })
+            return shown["Kita 45"] == "Papierkorb" && shown["Kita 40"] == .some(nil) && boxes == ["Kita 40": "INBOX", "Kita 41": "Sent", "Kita 42": "Archive", "Kita 44": "Kinder", "Kita 45": "Papierkorb", "Kita 46": "Spam"]
+                && data(r)["total"] as? Int == 6 && data(r)["complete"] as? Bool == true && data(r)["mailbox"] as? String == "all"
+                && mails(headers).count == 6 && mails(headers).allSatisfy { ($0["mailbox"] as? String)?.isEmpty == false }
+                && data(opened)["body"] as? String == "Ganzer Text Kita 44" && (opened.json["source"] as? String)?.contains("Familie/Kinder") == true
+                && data(newest)["mailbox"] as? String == "inbox" && fake.folderSearches == searches
+                && mails(inboxOnly).isEmpty && (inboxOnly.json["next"] as? String)?.contains("omit mailbox") == true
+        }
+        await checkAsync("Mail folders: a very large folder is named when others match, searched when nothing else does, and searched on request") {
+            func big() -> FakeMailAccounts {
+                let fake = twoAccounts(a: 3)
+                fake.extraFolders[privat.id] = [.init(path: ["Alle Nachrichten"], role: nil, mails: [stored("Kita", 50), stored("Nur", 51)], count: 64_418),
+                                                .init(path: ["Papierkorb"], role: .trash, mails: [stored("Kita", 52)])]
+                return fake
+            }
+            let fake = big(), w = world(fake)
+            let named = await call(w.tools, "mail_search", ["query": "Kita"])
+            let untouched = fake.largeSearches.isEmpty
+            let asked = await call(w.tools, "mail_search", ["query": "Kita", "mailbox": "large"])
+            let alone = await call(world(big()).tools, "mail_search", ["query": "Nur"])
+            // Told to stop searching, Pippa still hears which folder was left out.
+            let last = world(big()), turn = PippaMCPTurn()
+            last.turns.begin(turn)
+            var stopped = ""
+            for _ in 0..<4 { stopped = await call(last.tools, "mail_search", ["query": "Kita"]).json["next"] as? String ?? "" }
+            last.turns.end(turn)
+            let slow = big()
+            slow.failFolder[["Alle Nachrichten"]] = MailAccountProblem.timeout
+            let late = await call(world(slow).tools, "mail_search", ["query": "Nur"])
+            let next = named.json["next"] as? String ?? "", lateNext = late.json["next"] as? String ?? ""
+            return keys(named) == ["Privat/Kita 52"] && untouched && data(named)["complete"] as? Bool == false
+                && next.contains("Alle Nachrichten") && next.contains("64418") && next.contains("mailbox large")
+                && keys(asked) == ["Privat/Kita 50"] && data(asked)["complete"] as? Bool == true
+                && stopped.contains("stop") && stopped.contains("Alle Nachrichten") && !stopped.contains("mailbox large")
+                && keys(alone) == ["Privat/Nur 51"] && data(alone)["complete"] as? Bool == true
+                && mails(late).isEmpty && coverage(late)["Arbeit"] == "ok" && data(late)["complete"] as? Bool == false && lateNext.contains("Alle Nachrichten") && lateNext.contains("never say it does not exist")
+        }
+        await checkAsync("Mail folders: a folder that times out stops the asking and is named; without a folder list the inbox is still searched") {
+            let fake = twoAccounts(a: 3)
+            fake.edit(privat.id) { $0.append(stored("Kita", 40)) }
+            fake.extraFolders[privat.id] = [.init(path: ["Zäh"], role: nil, mails: [stored("Kita", 41)]), .init(path: ["Danach"], role: nil, mails: [stored("Kita", 42)])]
+            fake.failFolder[["Zäh"]] = MailAccountProblem.timeout
+            let r = await call(world(fake).tools, "mail_search", ["query": "Kita"])
+            let next = r.json["next"] as? String ?? ""
+            let unlisted = twoAccounts(a: 3)
+            unlisted.failFolders = MailAccountProblem.failed
+            let inbox = await call(world(unlisted).tools, "mail_search", ["query": "A 1"])
+            return keys(r) == ["Privat/Kita 40"] && !fake.folderSearches.contains(["Danach"]) && next.contains("Zäh") && next.contains("Danach")
+                && coverage(r)["Arbeit"] == "timeout" && data(r)["complete"] as? Bool == false
+                && keys(inbox) == ["Privat/A 1"] && data(inbox)["complete"] as? Bool == false && (inbox.json["next"] as? String)?.contains("did not list every folder") == true
         }
 
         // MARK: A3 mail_ref
