@@ -20,7 +20,8 @@ What this means in practice:
 - **Acts, and can be taken back.** What can be undone runs at once and is journaled. What cannot be undone or leaves the
   Mac waits for a button. The gate is an action class checked in code, not a judgement by the model
   ([pippa-1.0.md](pippa-1.0.md)). The RunJournal undoes a whole run with one button.
-- **No model picker.** Pippa chooses the model for this Mac. The person is never asked to pick a quantisation.
+- **No choice of local models.** Pippa chooses the model for this Mac. The person is never asked to pick a quantisation. The
+  question field names the AI that answers next and switches between this Mac and the models of signed-in online services.
 - **For non-developers.** No terminal, no developer tools, no approval storms.
 
 ## 2. Build for 2027 local models

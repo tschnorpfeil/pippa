@@ -13,12 +13,48 @@ enum SettingsPageChecks {
             if !ok { failures += 1 }
         }
         Snapshots.reset()
+        picker(check)
+        await opensPicker(check)
         await ai(check)
         await access(check)
         await general(check)
         await vault(check)
         Snapshots.reset()
         return failures == 0 ? 0 : 1
+    }
+
+    /// The list behind the AI's name in the question field.
+    private static func picker(_ check: (Bool, String) -> Void) {
+        let accounts = Snapshots.sampleAccounts, used = PiModelSelection(providerID: "openai", modelID: "gpt-9", providerName: "OpenAI")
+        func names(_ query: String) -> [String] {
+            AIPickerModel.groups(accounts, active: used, query: SearchQuery(query)).flatMap { $0.models.map(\.name) }
+        }
+        check(names("").contains("o5") && !names("").contains("GPT-5"), "a long list of models is cut, but never the one in use")
+        check(names("gpt-5").contains("GPT-5"), "the search also finds a model that was cut")
+        check(names("chatgpt").count == 10 && names("claude").count == 3, "a service's everyday name finds its models")
+    }
+
+    /// In the real chat window: the name in the question field opens the list, and Return on the AI in use puts it away.
+    private static func opensPicker(_ check: (Bool, String) -> Void) async {
+        let picker = AIPickerModel.shared, settings = SettingsModel.shared
+        let used = PiModelSelection(providerID: "openai", modelID: "gpt-3", providerName: "OpenAI", modelName: "GPT-6.1 Terra")
+        settings.showForSnapshot(InferenceSettings(piModel: used), destination: ShareDestination(used, recipient: "account"))
+        picker.catalog.providers = Snapshots.sampleAccounts
+        let window = TodayPageChecks.window(ChatView(chat: .shared, setup: .shared), NSSize(width: 1000, height: 700))
+        _ = await TodayPageChecks.holds { TodayPageChecks.elements(in: window).contains { $0.label == T("AI for your next question", table: "Composer") } }
+        let names = TodayPageChecks.elements(in: window).filter { $0.label.contains("GPT-6.1 Terra") || $0.label.contains("ChatGPT") }.map(\.label)
+        check(names.isEmpty, "the window names the AI in the question field only: \(names)")
+        let before = Set(NSApp.windows.map(ObjectIdentifier.init))
+        picker.open(loads: false)
+        func list() -> NSWindow? { NSApp.windows.first { !before.contains(ObjectIdentifier($0)) && $0.isVisible } }
+        let opened = await TodayPageChecks.holds { list().map { TodayPageChecks.elements(in: $0).contains { $0.label.contains("Claude Opus 5.6") } } == true }
+        check(opened, "the list opens with the models of the signed-in services")
+        check(await TodayPageChecks.holds { list()?.firstResponder is NSTextView }, "and its search field has the keyboard")
+        picker.run()
+        check(await TodayPageChecks.holds { list() == nil } && !picker.isOpen, "Return on the AI in use closes it")
+        picker.close(focus: false)
+        window.orderOut(nil); window.contentView = nil
+        settings.showForSnapshot(InferenceSettings())
     }
 
     /// The page in a window off screen, once `label` is on it.

@@ -41,6 +41,15 @@ final class SettingsModel: ObservableObject {
         SetupModel.shared.objectWillChange.send()
     }
 
+    /// Conversations go to this model of a signed-in service from the next question on.
+    func use(_ provider: PiProvider, _ model: PiProvider.Model) throws {
+        try saveInferenceSettings(FirstRunSetup.activated(inferenceSettings, provider: provider, model: model))
+        if let (roots, agent) = try? PiSession.installation(ProcessInfo.processInfo.environment) {
+            PiInstaller(roots: roots).writeOnlineModelEffort(providerID: provider.id, modelID: model.id,
+                                                             supportedEfforts: model.supportedEfforts, agentDirectory: agent)
+        }
+    }
+
     /// Sharing rules and the single-question recipient save like the capabilities: the next online Pi starts with them.
     func saveSharing(_ sharing: SourceSharing, removeRecipient: Bool) throws {
         var settings = removeRecipient ? inferenceSettings.withoutHandoff() : inferenceSettings

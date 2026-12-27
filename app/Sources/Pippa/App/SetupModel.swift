@@ -44,6 +44,14 @@ final class SetupModel: ObservableObject {
     private var hadDownloadConsent = false
 
     var isReady: Bool { status.isReady }
+    /// The name of the AI on this Mac ("Qwen 4 35B"), as its conversations start it (`PiSession`): while a stronger one
+    /// waits to be loaded, the earlier one. Known once it is ready.
+    @Published private(set) var localModel: String?
+
+    private func readLocalModel() {
+        guard isReady, let id = try? PiSession.installTarget(ProcessInfo.processInfo.environment).model else { localModel = nil; return }
+        localModel = ModelCatalog.bundled().model(id)?.label ?? id
+    }
     /// An online AI is switched on in Settings: Pippa can answer without the download.
     /// Reads the settings in memory (`SettingsModel`), never from disk: SwiftUI asks this on every redraw.
     var usesOnlineAI: Bool {
@@ -72,6 +80,7 @@ final class SetupModel: ObservableObject {
         status = PiSetupStatus(state: state, upgrade: upgrade)
         isUpgradePostponed = false
         detailsOpenForSnapshot = detailsOpen
+        localModel = status.isReady ? "Qwen 4 35B" : nil
         isCheckingInitialState = false
         isWaitingForNetwork = false
         isExpensiveNetwork = false
@@ -273,6 +282,7 @@ final class SetupModel: ObservableObject {
         isWaitingForNetwork = false
         let wasReady = isReady
         status.finish(result, earlierAnswers: flow?.earlierModel != nil)
+        readLocalModel()
         if isReady, upgrade != nil, !wasReady { PiSession.shared.settingsChanged() }
         if case .askDownload = result, resumeConsent { resumeConsent = false; load() }
         if case .ready = result {

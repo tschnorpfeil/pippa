@@ -143,10 +143,19 @@
 "What you leave out no longer goes along from the next question on. Earlier answers here may have used it." = "What you leave out no longer goes along from the next question on. Earlier answers here may have used it.";
 "Room in this conversation" = "Room in this conversation";
 "%@ full" = "%@ full";
-"%@ answers your next question" = "%@ answers your next question";
-"The AI on this Mac answers your next question" = "The AI on this Mac answers your next question";
 "No online AI gets your words." = "No online AI gets your words.";
 "No online AI gets your words. Web searches and page visits go online." = "No online AI gets your words. Web searches and page visits go online.";
 "Your words and what Pippa reads for an answer go to %@." = "Your words and what Pippa reads for an answer go to %@.";
 "Only the words you type go to %@. Files, quotes and anything from this Mac go only after you check them." = "Only the words you type go to %@. Files, quotes and anything from this Mac go only after you check them.";
-"Change…" = "Change…";
+
+/* Which AI answers. */
+"AI for your next question" = "AI for your next question";
+"Choose AI…" = "Choose AI…";
+"choose change switch ai model provider chatgpt claude gemini" = "choose change switch ai model provider chatgpt claude gemini";
+"Search AIs" = "Search AIs";
+"No AI matches “%@”." = "No AI matches “%@”.";
+"In use" = "In use";
+"Connect an Online AI…" = "Connect an Online AI…";
+"AI Settings…" = "AI Settings…";
+"Each AI knows only what you asked it in this conversation." = "Each AI knows only what you asked it in this conversation.";
+"You can change the AI when Pippa has finished answering." = "You can change the AI when Pippa has finished answering.";

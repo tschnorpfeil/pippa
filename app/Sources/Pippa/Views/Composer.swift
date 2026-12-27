@@ -210,18 +210,9 @@ struct Composer: View {
                     .padding(.horizontal, Space.xs)
             }
             if voice.state != .idle { voiceRow.transition(.opacity) }
-            HStack(spacing: Space.m) {
-                addButton
-                if settingsModel.inferenceSettings.usesOnlineAI {
-                    macAccessButton
-                }
-                Spacer(minLength: Space.m)
-                if let recipient = chat.handoffDestination, hasContent {
-                    askOnlineButton(recipient).transition(.opacity)
-                }
-                micButton
-                if canSteer { steerButton.transition(.scale.combined(with: .opacity)) }
-                sendButton
+            ViewThatFits(in: .horizontal) {
+                footer(compact: false)
+                footer(compact: true)
             }
         }
         .padding(.horizontal, Space.ml).padding(.top, 13).padding(.bottom, Space.ml)
@@ -233,6 +224,24 @@ struct Composer: View {
         .animation(Theme.arrive, value: chat.along)
         .animation(Theme.quick, value: chat.queuedHere)
         .animation(Theme.quick, value: voice.state)
+    }
+
+    /// When it gets tight the Mac access keeps its lock only, so the AI's name stays readable.
+    private func footer(compact: Bool) -> some View {
+        HStack(spacing: Space.m) {
+            addButton
+            AIPickerButton(setup: setup)
+            if settingsModel.inferenceSettings.usesOnlineAI {
+                macAccessButton(compact: compact)
+            }
+            Spacer(minLength: Space.m)
+            if let recipient = chat.handoffDestination, hasContent {
+                askOnlineButton(recipient).transition(.opacity)
+            }
+            micButton
+            if canSteer { steerButton.transition(.scale.combined(with: .opacity)) }
+            sendButton
+        }
     }
 
     // MARK: The list for "@" and "/"
@@ -487,13 +496,15 @@ struct Composer: View {
     }
 
     /// One quiet shortcut to the active model’s permission, also when the sidebar is hidden.
-    private var macAccessButton: some View {
+    private func macAccessButton(compact: Bool) -> some View {
         let granted = settingsModel.hasMacAccess
         let status = granted ? T("Mac access on", table: "App") : T("Mac access off", table: "App")
-        let name = OnlineServiceNames.activeLabel(for: settingsModel.inferenceSettings)
+        let shown = settingsModel.activeDestination == nil ? T("Checking…", table: "Settings") : status
         return Button { SettingsWindow.shared.show(.ai) } label: {
-            Label(settingsModel.activeDestination == nil ? T("Checking…", table: "Settings") : status,
-                  systemImage: granted ? "lock.open" : "lock")
+            HStack(spacing: Space.s) {
+                Image(systemName: granted ? "lock.open" : "lock").accessibilityHidden(true)
+                if !compact { Text(shown) }
+            }
                 .font(Typo.caption.weight(.medium))
                 .foregroundStyle(Theme.ink2)
                 .lineLimit(1)
@@ -501,8 +512,8 @@ struct Composer: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(name + " · " + T("Change in Settings", table: "App"))
-        .accessibilityValue(name)
+        .help(shown + " · " + T("Change in Settings", table: "App"))
+        .accessibilityLabel(shown)
     }
 
     /// One 32 pt circle in one place: Send (the accent as soon as there is something to send, quiet grey before), or

@@ -1,6 +1,7 @@
 # Pippa's local AI
 
-Pippa has no model picker. She picks the local model that fits your Mac's memory and serves it through
+Pippa has no picker for local models; the one in the question field switches between this Mac and signed-in online
+services. She picks the local model that fits your Mac's memory and serves it through
 [oMLX](https://github.com/jundot/omlx): **Qwen 4 35B** in oQ3h
 ([`Jundot/Qwen4-35B-A3B-oQ3h-mtp`](https://huggingface.co/Jundot/Qwen4-35B-A3B-oQ3h-mtp)) on 32 GB Macs
 and up, and **Ornith 1.5 9B** in MLX 4-bit

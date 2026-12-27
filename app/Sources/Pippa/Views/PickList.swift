@@ -9,6 +9,8 @@ struct PickRow: Identifiable {
         case symbol(String)
         /// A file's own icon, by its kind: nothing is read from the disk.
         case file(String)
+        /// Under a title that says it all: the room stays, so the words line up.
+        case none
     }
     let id: String
     var icon: Icon
@@ -21,6 +23,8 @@ struct PickRow: Identifiable {
     var keys: String?
     /// Something the person has to allow or open first.
     var locked = false
+    /// The one in use, in a list that chooses one of several.
+    var checked = false
     /// Says something about the list instead of offering a thing.
     var quiet = false
     /// ⌘Return does this instead, and what it is called.
@@ -32,7 +36,9 @@ struct PickSection: Identifiable {
     /// Without one the rows stand under a line.
     var title: String
     var rows: [PickRow]
-    var id: String { title }
+    /// Tells two sections without a title apart.
+    var key = ""
+    var id: String { title + key }
 }
 
 extension [PickSection] {
@@ -119,6 +125,10 @@ private struct PickRowView: View {
                 }
             }
             Spacer(minLength: Space.s)
+            if row.checked {
+                Image(systemName: "checkmark").font(Typo.footnote.weight(.semibold)).foregroundStyle(Theme.accent)
+                    .accessibilityLabel(T("In use", table: "Composer"))
+            }
             if let keys = row.keys {
                 Text(verbatim: keys).font(Typo.footnote).foregroundStyle(Theme.ink3)
                     .accessibilityLabel(T("Shortcut %@", table: "Composer", keys))
@@ -133,6 +143,7 @@ private struct PickRowView: View {
     @ViewBuilder private var icon: some View {
         switch row.icon {
         case .symbol(let name): Image(systemName: name).font(Typo.callout).foregroundStyle(chosen ? Theme.accent : Theme.ink2).accessibilityHidden(true)
+        case .none: Color.clear.frame(height: 1).accessibilityHidden(true)
         case .file(let name):
             Image(nsImage: NSWorkspace.shared.icon(for: UTType(filenameExtension: (name as NSString).pathExtension.lowercased()) ?? .data))
                 .resizable().frame(width: 18, height: 18).accessibilityHidden(true)

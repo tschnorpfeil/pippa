@@ -237,7 +237,7 @@ struct SidePanel: View {
     var body: some View {
         Group {
             switch tab {
-            case .details: ContextPanel(chat: chat, setup: setup)
+            case .details: ContextPanel(chat: chat)
             case .artifact:
                 let artifact = model.artifact(in: chat.currentID)
                 // Each artifact has a view of its own: what one scrolled or selected never shows up in the next.

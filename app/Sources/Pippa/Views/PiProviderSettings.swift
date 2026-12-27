@@ -366,14 +366,7 @@ struct PiProviderSettings: View {
     /// Signing in only connects; this button, naming the service, is what sends conversations there.
     private func useSelected(_ selected: PiProvider) {
         guard let model = selected.models.first(where: { $0.id == provider.modelID }) else { return }
-        do {
-            try settings.saveInferenceSettings(FirstRunSetup.activated(settings.inferenceSettings, provider: selected, model: model))
-            if let (roots, agent) = try? PiSession.installation(ProcessInfo.processInfo.environment) {
-                PiInstaller(roots: roots).writeOnlineModelEffort(providerID: selected.id, modelID: model.id,
-                                                                 supportedEfforts: model.supportedEfforts,
-                                                                 agentDirectory: agent)
-            }
-        } catch { provider.report(error) }
+        do { try settings.use(selected, model) } catch { provider.report(error) }
     }
 }
 
