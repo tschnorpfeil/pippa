@@ -300,12 +300,7 @@ struct OnlineSetupSheet: View {
 
     private func activate(_ item: PiProvider, _ model: PiProvider.Model) {
         do {
-            try settings.saveInferenceSettings(FirstRunSetup.activated(settings.inferenceSettings, provider: item, model: model))
-            if let (roots, agent) = try? PiSession.installation(ProcessInfo.processInfo.environment) {
-                PiInstaller(roots: roots).writeOnlineModelEffort(providerID: item.id, modelID: model.id,
-                                                                 supportedEfforts: model.supportedEfforts,
-                                                                 agentDirectory: agent)
-            }
+            try settings.use(item, model)
             close()
         } catch { provider.report(error) }
     }

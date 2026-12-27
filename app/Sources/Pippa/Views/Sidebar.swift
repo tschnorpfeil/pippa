@@ -109,7 +109,7 @@ struct Sidebar: View {
                 } else if let deletion = chat.deletions.last, deletion.id == undoState.wrappedValue {
                     UndoBar(deletion: deletion) { withAnimation(Theme.arrive) { chat.undoDeletion(deletion.id) } }
                 }
-                SidebarFooter(setup: setup)
+                SidebarFooter()
             }
         }
         .onChange(of: chat.deletions.last?.id, initial: true) { _, id in showUndo(id) }
@@ -571,7 +571,7 @@ private struct ConversationRow<MenuItems: View>: View {
     }
 }
 
-/// Sidebar and Island describe the same selection, including a Mac that still needs setup.
+/// The question field and Pippa Island describe the same selection, including a Mac that still needs setup.
 @MainActor
 enum AIBadge {
     /// A laptop for this Mac, a cloud for an online AI; the island's badge uses the same.
@@ -581,40 +581,48 @@ enum AIBadge {
     static func label(_ setup: SetupModel) -> String {
         let settings = SettingsModel.shared.inferenceSettings
         if settings.usesOnlineAI { return OnlineServiceNames.activeLabel(for: settings) }
+        return localProblem(setup) ?? T("On this Mac", table: "App")
+    }
+
+    /// The AI on this Mac by its name, or why it can't answer yet.
+    static func localName(_ setup: SetupModel) -> String { localProblem(setup) ?? setup.localModel ?? T("On this Mac", table: "App") }
+
+    /// Why the AI on this Mac can't answer yet; `nil` when it can.
+    static func localProblem(_ setup: SetupModel) -> String? {
         switch setup.state {
-        case .ready: return T("On this Mac", table: "App")
-        case .preparing: return T("Getting ready…", table: "App")
-        case .downloading: return T("Loading AI…", table: "App")
-        default: return T("Not set up", table: "App")
+        case .ready: nil
+        case .preparing: T("Getting ready…", table: "App")
+        case .downloading: T("Loading AI…", table: "App")
+        default: T("Not set up", table: "App")
         }
+    }
+
+    /// Where the words go with the AI in use.
+    static func dataFlow(_ model: SettingsModel) -> String {
+        let settings = model.inferenceSettings, name = OnlineServiceNames.activeLabel(for: settings)
+        guard settings.usesOnlineAI else {
+            return settings.capabilities.local.web ? T("No online AI gets your words. Web searches and page visits go online.", table: "Composer")
+                : T("No online AI gets your words.", table: "Composer")
+        }
+        return model.hasMacAccess ? T("Your words and what Pippa reads for an answer go to %@.", table: "Composer", name)
+            : T("Only the words you type go to %@. Files, quotes and anything from this Mac go only after you check them.", table: "Composer", name)
     }
 }
 
-/// Quiet sidebar footer: direct Settings access on the left and a subtle privacy/AI pill on the right.
+/// Quiet sidebar footer: Settings. Which AI answers stands in the question field (`AIPickerButton`).
 private struct SidebarFooter: View {
-    @ObservedObject var setup: SetupModel
     private let settingsHoverState = State(initialValue: false)
-    private let aiHoverState = State(initialValue: false)
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            row(compactAI: false)
-            row(compactAI: true)
+        HStack(spacing: 0) {
+            settingsButton
+            Spacer(minLength: 0)
         }
         .padding(.horizontal, Space.l)
         .padding(.vertical, Space.ml)
         .frame(maxWidth: .infinity)
         .barGround()
         .overlay(alignment: .top) { Rectangle().fill(Theme.hairline).frame(height: 1) }
-    }
-
-    /// When it gets tight the AI keeps its symbol only: "Settings…" stays a word.
-    private func row(compactAI: Bool) -> some View {
-        HStack(spacing: Space.s) {
-            settingsButton
-            Spacer(minLength: Space.xs)
-            aiPill(compact: compactAI)
-        }
     }
 
     private var settingsButton: some View {
@@ -638,34 +646,5 @@ private struct SidebarFooter: View {
         .onHover { hovering in withAnimation(Theme.quick) { settingsHoverState.wrappedValue = hovering } }
         .help(T("Settings…", table: "App") + " (⌘,)")
         .accessibilityLabel(T("Settings…", table: "App"))
-    }
-
-    private func aiPill(compact: Bool) -> some View {
-        Button { SettingsWindow.shared.show(.ai) } label: {
-            HStack(spacing: Space.xs) {
-                if case .preparing = setup.state, !setup.usesOnlineAI {
-                    ProgressView().controlSize(.mini)
-                } else {
-                    Image(systemName: AIBadge.symbol(setup))
-                        .font(Typo.caption.weight(.medium))
-                }
-                if !compact {
-                    Text(AIBadge.label(setup))
-                        .font(Typo.caption.weight(.medium))
-                        .lineLimit(1)
-                }
-            }
-            .foregroundStyle(aiHoverState.wrappedValue ? Theme.ink : Theme.ink2)
-            .padding(.horizontal, Space.m)
-            .frame(height: 24)
-            .background(aiHoverState.wrappedValue ? Theme.fill2 : Theme.fill, in: Capsule())
-            .overlay { Capsule().strokeBorder(Theme.hairline, lineWidth: 1) }
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering in withAnimation(Theme.quick) { aiHoverState.wrappedValue = hovering } }
-        .help(AIBadge.label(setup) + "\n" + T("Change in Settings", table: "App"))
-        .accessibilityLabel(AIBadge.label(setup))
-        .accessibilityHint(T("Change in Settings", table: "App"))
     }
 }

@@ -4,10 +4,9 @@ import SwiftUI
 
 /// "Details": what goes along with the next question, what the latest answer read, did and checked, and, folded, what the
 /// conversation rests on: earlier files and sources, saved facts. Facts from tool calls and Pi, never from
-/// the model's text. Which AI answers next and where the words go sits pinned at the bottom.
+/// the model's text. Which AI answers next and where the words go is said in the question field (`AIPickerList`).
 struct ContextPanel: View {
     @ObservedObject var chat: ChatModel
-    @ObservedObject var setup: SetupModel
     @ObservedObject private var settings = SettingsModel.shared
     @ObservedObject private var saved = SavedFacts.shared
     private let showsAllState = State(initialValue: false)
@@ -39,7 +38,6 @@ struct ContextPanel: View {
             .animation(Theme.move, value: chat.along)
             .animation(Theme.move, value: chat.attachments)
         }
-        .bottomBar { footer }
         .onAppear { saved.reload() }
         .task(id: answer?.run) {
             let run = answer?.run
@@ -347,32 +345,6 @@ struct ContextPanel: View {
                 chat.newConversation()
             }
         }
-    }
-
-    /// Who answers next and where the words go, with the way to change it.
-    private var footer: some View {
-        let online = setup.usesOnlineAI
-        let name = OnlineServiceNames.activeLabel(for: settings.inferenceSettings)
-        let web = settings.inferenceSettings.capabilities[online: online].web
-        let title = online ? T("%@ answers your next question", table: "Composer", name) : T("The AI on this Mac answers your next question", table: "Composer")
-        let detail = !online ? (web ? T("No online AI gets your words. Web searches and page visits go online.", table: "Composer") : T("No online AI gets your words.", table: "Composer"))
-            : settings.hasMacAccess ? T("Your words and what Pippa reads for an answer go to %@.", table: "Composer", name)
-            : T("Only the words you type go to %@. Files, quotes and anything from this Mac go only after you check them.", table: "Composer", name)
-        return HStack(alignment: .top, spacing: Space.m) {
-            Image(systemName: online ? "cloud" : "laptopcomputer").font(Typo.footnote).foregroundStyle(Theme.ink2).frame(width: 16).padding(.top, 1).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: Space.xxs) {
-                Text(title).font(Typo.footnote.weight(.medium)).foregroundStyle(Theme.ink)
-                Text(detail).font(Typo.caption).foregroundStyle(Theme.ink2)
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: Space.s)
-            Button(T("Change…", table: "Composer")) { SettingsWindow.shared.show(.ai) }
-                .pippa(.quiet).font(Typo.footnote.weight(.medium))
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, Space.xl).padding(.vertical, Space.l)
-        .barGround()
-        .overlay(alignment: .top) { Rectangle().fill(Theme.hairline).frame(height: 1) }
     }
 
     private func section<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {

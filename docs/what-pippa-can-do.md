@@ -13,7 +13,8 @@ version.
 </p>
 
 One job needs no AI at all: drop photos, scans or PDFs and press **Make one PDF**. Everything else uses her AI: the local AI
-she downloads once for your Mac, or an online AI you switch on in Settings under **AI**. Each conversation is kept in
+she downloads once for your Mac, or an online AI you switch on in Settings under **AI**. The
+question field names the AI that answers next; click it to choose another. Each conversation is kept in
 the window's sidebar, so you can search for it and pick it up later.
 
 While using the local AI, choose **Ask [provider]…** to get one online answer. Pippa shows who will receive the question

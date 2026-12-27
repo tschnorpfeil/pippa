@@ -75,6 +75,9 @@ enum AppCommands {
             AppCommand(id: "ask", title: T("Go to the Question Field", table: "Composer"), symbol: "text.cursor",
                        words: T("question field write type composer", table: "Composer", everyLanguage: true),
                        key: "l", place: .view) { shown(); chat.composerFocus += 1 },
+            AppCommand(id: "ai", title: T("Choose AI…", table: "Composer"), symbol: "cpu",
+                       words: T("choose change switch ai model provider chatgpt claude gemini", table: "Composer", everyLanguage: true),
+                       key: "m", modifiers: [.command, .shift], place: .view, enabled: { AIPickerModel.shared.canOpen }) { shown(); AIPickerModel.shared.open() },
             AppCommand(id: "today", title: T("For You", table: "App"), symbol: "tray",
                        words: T("for you prepared routines desk", table: "Composer", everyLanguage: true), place: .view) {
                 ChatWindow.shared.show(); ProactivityCoordinator.shared.openDesk()

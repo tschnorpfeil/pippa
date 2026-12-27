@@ -63,7 +63,8 @@ folder. What it receives:
   each part's text with where it came from. You can edit the text or leave a part out; only what the review shows goes
   out when you press **Send to [provider]**. A picture is never sent, only the text Pippa recognized in it.
   **Cancel** keeps your edits in that conversation while Pippa is open. Choose **Continue Checking…** to resume.
-- **Follow-up questions.** Ordinary typed messages share history within the same conversation and provider account.
+- **Follow-up questions.** Ordinary typed messages share history within the same conversation, online AI model
+  and provider account. Another model starts without it.
   Each message you approve in the review starts a separate provider session. To ask about the same excerpt again,
   include it in a new review. Switching back to the Mac resumes the local history.
 - **Public web pages**, when web search is on for the online AI. The first search in a conversation asks you. Each answer

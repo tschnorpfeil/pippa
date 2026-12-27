@@ -48,6 +48,11 @@ enum OnlineServiceNames {
         return T("Online AI", table: "App")
     }
 
+    /// The model that answers, by the name its service lists it under ("GPT-6.1 Terra").
+    static func modelLabel(for settings: InferenceSettings) -> String {
+        settings.activePiModel?.modelDisplayName ?? settings.connection?.modelID ?? activeLabel(for: settings)
+    }
+
     /// Whether a provider belongs in the primary consumer list (ChatGPT, Claude, Google Gemini) vs "More online AIs…".
     static func isPrimaryConsumer(_ id: String) -> Bool {
         consumerIDs.contains(id.lowercased())
