@@ -2,13 +2,19 @@
 <h1 align="center">Pippa</h1>
 <p align="center"><b>A free, open-source AI agent that gets things done on your Mac.</b></p>
 
-<p align="center"><a href="https://github.com/tschnorpfeil/pippa/releases/latest/download/Pippa.dmg"><b>Download for Mac</b></a> &nbsp;|&nbsp; <a href="https://heypippa.app/en/">Try the demo</a> &nbsp;|&nbsp; <a href="https://github.com/tschnorpfeil/pippa/releases/latest">What's new</a></p>
+<p align="center"><a href="https://github.com/tschnorpfeil/pippa/releases/latest/download/Pippa.dmg"><b>Download for Mac</b></a> &nbsp;|&nbsp; <a href="https://heypippa.app/en/">Try the demo</a> &nbsp;|&nbsp; <a href="https://github.com/tschnorpfeil/pippa/releases/latest">What's new</a> &nbsp;|&nbsp; <a href="https://github.com/tschnorpfeil/pippa/discussions">Discussions</a></p>
 
 <p align="center"><img src="docs/images/demo-undo.gif" width="900" alt="“Does your Mac look like this?” appears on a cluttered blue desktop. Click Tidy up and Pippa sorts 28 files into three folders and the Trash. Undo puts them back."></p>
 
 Press ⌥ Space and type “Tidy up my Downloads.” Click **Undo** to put the files back where they were.
 
 Pippa needs an M1 Mac or later with macOS 26.2 or newer. With at least 16 GB of memory, her AI works offline without an account.
+
+Or install with Homebrew:
+
+```sh
+brew install --cask tschnorpfeil/tap/pippa
+```
 
 ## What she does for you
 
@@ -82,7 +88,7 @@ The app is under 100 MB. Pippa checks your free space and asks before downloadin
 - For **hundreds of emails**, use an online AI with **Mac access**. In our test with 240 emails, the smaller built-in AI moved none.
 - **Check important amounts and deadlines** against the original. Pippa flags dates with a year that she couldn’t find in the document, but she can still miss details.
 
-If she gets something wrong, [open an issue](https://github.com/tschnorpfeil/pippa/issues) with your version, what you asked and what happened. Please use made-up examples.
+If she gets something wrong, [open an issue](https://github.com/tschnorpfeil/pippa/issues) with your version, what you asked and what happened. Please use made-up examples. For questions, workflows or model benchmarks, join [Discussions](https://github.com/tschnorpfeil/pippa/discussions).
 
 ## Good to know
 
