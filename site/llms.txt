@@ -28,6 +28,7 @@ Pippa is a native Swift 6 / SwiftUI Mac app built on [Pi](https://github.com/ear
 - Requires Apple silicon (M1+) and macOS 26.2+.
 - For long documents, difficult reasoning, or sorting hundreds of emails at once, switching to a connected online AI with Mac access works better than the smaller 9B local model.
 - Important amounts and deadlines should always be checked against the original document.
+- Email and appointments work only through Apple's Mail and Calendar (Google, Outlook and Exchange accounts work once added there). Other mail and messaging apps are never operated, not even with **Let Pippa use other apps**.
 - Pippa runs outside Apple's App Sandbox to interact with your chosen folders and Mac apps, while still enforcing per-app macOS permissions and never requesting Full Disk Access.
 
 ## Documentation

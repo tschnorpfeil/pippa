@@ -29,6 +29,8 @@ public struct CalendarToolReply: Sendable, Equatable {
         case invalidRange = "invalid_range"
     }
     public var status: Status
+    /// Read, and nothing was found.
+    var isEmpty: Bool { status == .ok && card?.days.isEmpty != false }
     /// On `ok`: JSON object from `CalendarDigest.toolPayload` (source, period, days, events), otherwise empty.
     public var payload: Data?
     /// On `ok`: the same facts as a card for the conversation (the model does not see it).

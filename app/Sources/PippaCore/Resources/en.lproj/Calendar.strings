@@ -19,6 +19,7 @@
 "Nothing in your calendar for this period." = "Nothing in your calendar for this period.";
 "Showing the first %lld of %lld appointments. Ask about a shorter period for the rest." = "Showing the first %lld of %lld appointments. Ask about a shorter period for the rest.";
 "Source: Calendar on this Mac · %@ · read at %@" = "Source: Calendar on this Mac · %@ · read at %@";
+"Found in Calendar" = "Found in Calendar";
 "This week, from now" = "This week, from now";
 "To answer this, I need to read your calendar on this Mac – only the period you ask about, and only when you ask." = "To answer this, I need to read your calendar on this Mac – only the period you ask about, and only when you ask.";
 "Today, %@" = "Today, %@";

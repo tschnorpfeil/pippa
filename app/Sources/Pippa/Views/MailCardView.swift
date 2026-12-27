@@ -60,7 +60,7 @@ private struct MailCardRow: View {
     }
 
     private var label: String {
-        [item.sender, item.subject, item.account, item.dateLabel, item.note, item.preview].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
+        [item.sender, item.subject, item.account, item.folder, item.dateLabel, item.note, item.preview].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
     private var content: some View {
@@ -73,8 +73,9 @@ private struct MailCardRow: View {
                 }
             }
             Text(item.subject).font(Typo.callout).foregroundStyle(Theme.ink).lineLimit(1)
-            if let account = item.note.map({ note in item.account.map { note + " · " + $0 } ?? note }) ?? item.account {
-                Text(account).font(.scaled(size: 11.5)).foregroundStyle(Theme.ink3).lineLimit(1).truncationMode(.head)
+            let place = [item.note, item.account, item.folder].compactMap { $0 }.joined(separator: " · ")
+            if !place.isEmpty {
+                Text(place).font(.scaled(size: 11.5)).foregroundStyle(Theme.ink3).lineLimit(1).truncationMode(.head)
             }
             if !item.preview.isEmpty {
                 Text(item.preview).font(Typo.footnote).foregroundStyle(Theme.ink3).lineLimit(2)

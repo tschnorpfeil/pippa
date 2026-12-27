@@ -176,6 +176,7 @@
 "Pippa checks for updates automatically and installs them quietly when you quit." = "Pippa sucht automatisch nach Updates und installiert sie in Ruhe beim Beenden.";
 "Pippa couldn’t find an available option for this account yet. Try again or reconnect." = "Pippa hat für dieses Konto noch keine verfügbare Option gefunden. Versuche es erneut oder verbinde dich neu.";
 "Pippa hasn’t saved any facts about you yet. You can tell her things in chat, like “Remember I prefer short answers”." = "Pippa hat sich noch nichts über dich gemerkt. Du kannst ihr im Chat Dinge sagen wie „Merk dir, dass ich kurze Antworten mag“.";
+"For email and appointments, Pippa works with Apple’s Mail and Calendar. Add your Google, Outlook or Exchange account there and she can use it too." = "Für Mails und Termine arbeitet Pippa mit Mail und Kalender von Apple. Richte dein Google-, Outlook- oder Exchange-Konto dort ein, dann kann sie auch damit arbeiten.";
 "Pippa never asks for Full Disk Access. You decide per app." = "Pippa fragt nie nach Festplattenvollzugriff. Du entscheidest pro App.";
 "Pippa only uses your apps when you ask or have switched it on. Changes can be undone, and sending always asks first." = "Pippa nutzt deine Apps nur, wenn du fragst oder es eingeschaltet hast. Änderungen lassen sich rückgängig machen, und vor dem Senden fragt sie immer.";
 "Pippa prepares helpful updates quietly in the background." = "Pippa bereitet hilfreiche Hinweise ruhig im Hintergrund vor.";

@@ -16,17 +16,17 @@ extension PippaMCPTools {
         // Closed enums already restrict their value types; repeating type adds no validation.
         let readers: [[String: Any]] = [
             tool("calendar_read", "Kalender lesen",
-                 "next_days=days; dates=start/end YYYY-MM-DD ≤31d.",
+                 "next_days=days; dates=start/end YYYY-MM-DD ≤31d; query=words, no period=1y back to 2y ahead.",
                  ["period": ["enum": ["today", "tomorrow", "rest_of_week", "next_week", "weekend", "next_days", "dates"]],
-                  "days": integer, "start": string, "end": string, "id": string], required: ["period"]),
+                  "days": integer, "start": string, "end": string, "id": string, "query": string]),
             tool("reminders_read", "Erinnerungen lesen",
                  "Open; days=due in N (1=today).", ["days": integer, "id": string]),
             tool("mail_search", "Mail suchen",
-                 "Newest first. query=subject/sender; unanswered=waits for my reply; limit≤100.",
+                 "Newest first. query=subject/sender in all folders; none=inbox; unanswered=waits for my reply; limit≤100.",
                  ["query": string, "unread": ["type": "boolean"], "read_status": ["enum": MailReadStatus.allCases.map(\.rawValue)],
-                  "mailbox": ["enum": MailBoxKind.allCases.map(\.rawValue)], "limit": integer, "account": string, "cursor": string]),
+                  "mailbox": ["enum": [everyMailbox] + MailBoxKind.allCases.map(\.rawValue) + [largeMailbox]], "limit": integer, "account": string, "cursor": string]),
             tool("mail_read", "Mail öffnen",
-                 "Inbox mail via mail_ref (or message_id / subject+from). Saves attachments for read_document.",
+                 "Mail via mail_ref (or message_id / subject+from). Saves attachments for read_document.",
                  ["mail_ref": string, "message_id": string, "subject": string, "from": string]),
             tool("mail_folders", "Mail-Ordner",
                  "Folders per account: path, count.", ["account": string]),
@@ -57,7 +57,7 @@ extension PippaMCPTools {
         var unread: Bool?, tabs: Bool?
         var unknown: [String]
         static let allowed: [String: Set<String>] = [
-            "calendar_read": ["period", "days", "start", "end", "id"],
+            "calendar_read": ["period", "days", "start", "end", "id", "query"],
             "reminders_read": ["days", "id"],
             "mail_search": ["query", "unread", "read_status", "mailbox", "limit", "account", "cursor"],
             "mail_read": ["subject", "from", "message_id", "mail_ref"],

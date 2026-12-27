@@ -15,9 +15,11 @@ public struct NewCalendarEvent: Sendable, Equatable {
     public var notes: String?
     /// Name of the target calendar (case-insensitive); `nil` = the default calendar for new events.
     public var calendar: String?
-    public init(title: String, start: Date, end: Date, allDay: Bool = false, location: String? = nil, notes: String? = nil, calendar: String? = nil) {
+    /// Minutes before the start; `nil`: no alert.
+    public var alert: Int?
+    public init(title: String, start: Date, end: Date, allDay: Bool = false, location: String? = nil, notes: String? = nil, calendar: String? = nil, alert: Int? = nil) {
         self.title = title; self.start = start; self.end = end; self.allDay = allDay; self.location = location; self.notes = notes
-        self.calendar = calendar
+        self.calendar = calendar; self.alert = alert
     }
 }
 
@@ -376,6 +378,7 @@ extension EventKitBridge {
         ev.isAllDay = e.allDay
         ev.startDate = e.start
         ev.endDate = e.end
+        if let minutes = e.alert { ev.addAlarm(EKAlarm(relativeOffset: TimeInterval(-minutes * 60))) }
         try PippaMCPWriteLease.current?.beginDispatch()
         try s.save(ev, span: .thisEvent, commit: true)
         let item = CreatedItem(integration: .calendar, identifier: ev.calendarItemIdentifier, modified: ev.lastModifiedDate, fingerprint: fingerprint(ev))

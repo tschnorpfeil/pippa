@@ -37,8 +37,13 @@ extension MailAccountScript {
         return my boxOf(acctID, "inbox")
     end inboxOf
 
-    -- The account's child of Mail's top-level In, Sent or Drafts mailbox.
+    -- The account's child of Mail's top-level In, Sent or Drafts mailbox; a list names any mailbox by its whole path.
     on boxOf(acctID, boxKind)
+        if class of boxKind is list then
+            set box to my boxAt(acctID, boxKind)
+            if box is missing value then error "gone" number -1728
+            return box
+        end if
         tell application id "com.apple.mail"
             if boxKind is "sent" then
                 set boxes to mailboxes of sent mailbox
@@ -60,11 +65,15 @@ extension MailAccountScript {
         error "gone" number -1728
     end boxOf
 
-    -- When a message is dated: received for the inbox; sent (else received) for Sent and Drafts.
+    on datedBySent(boxKind)
+        return (boxKind is "sent" or boxKind is "drafts")
+    end datedBySent
+
+    -- When a message is dated: sent (else received) for Sent and Drafts, received everywhere else.
     on dateOf(m, boxKind)
         tell application id "com.apple.mail"
             set d to missing value
-            if boxKind is not "inbox" then
+            if my datedBySent(boxKind) then
                 try
                     set d to date sent of m
                 on error number errNum
@@ -132,7 +141,7 @@ extension MailAccountScript {
                         set theIDs to my matchIDs(box, q, readMode) as list
                         set theDates to my matchDates(box, q, readMode, false) as list
                     end if
-                    if boxKind is not "inbox" then
+                    if my datedBySent(boxKind) then
                         set sentIDs to {}
                         set sentDates to {}
                         set bulkOK to false
@@ -189,6 +198,211 @@ extension MailAccountScript {
             return id of (messages of box whose subject contains q or sender contains q)
         end tell
     end matchIDs
+
+    -- Where the account's mailboxes lie, asked in bulk: four Apple Events in all, where one question per mailbox takes
+    -- seconds. `mailboxes of` an account lists nested ones too. {paths, whether every nested one is listed}; a mailbox
+    -- more than two levels deep has an empty path and is asked on its own. {} when Mail's lists do not fit together.
+    on boxLayout(acct)
+        tell application id "com.apple.mail"
+            try
+                set theNames to (name of mailboxes of acct) as list
+                set theParents to (name of container of mailboxes of acct) as list
+                set theGrandparents to (name of container of container of mailboxes of acct) as list
+                set theKids to (mailboxes of mailboxes of acct) as list
+            on error number errNum
+                my rethrowAccess(errNum)
+                return {}
+            end try
+        end tell
+        set n to count of theNames
+        if (count of theParents) is not n or (count of theGrandparents) is not n or (count of theKids) is not n then return {}
+        set thePaths to {}
+        set nestedCount to 0
+        set kidCount to 0
+        repeat with i from 1 to n
+            set kidCount to kidCount + (count of (item i of theKids))
+            if (item i of theParents) is missing value then
+                set end of thePaths to {(item i of theNames) as text}
+            else
+                set nestedCount to nestedCount + 1
+                if (item i of theGrandparents) is missing value then
+                    set end of thePaths to {(item i of theParents) as text, (item i of theNames) as text}
+                else
+                    set end of thePaths to {}
+                end if
+            end if
+        end repeat
+        return {thePaths, kidCount ≤ nestedCount}
+    end boxLayout
+
+    -- Every folder of the account in one pass: count, then one search; dates and Message-IDs only where something matched,
+    -- so a folder without a match costs two Apple Events. Each bounded by perEvent seconds. A folder of more than
+    -- `largest` mails is not searched, and after a timeout or `bound` seconds no further folder is: Mail still works on
+    -- the one that timed out. Returns {{{path, role, ids, dates, Message-IDs}, …}, {{path, reason, count}, …}, unnamed}.
+    on searchFolders(acctID, q, readMode, largest, perEvent, bound)
+        set started to coarseClock's mark()
+        set hits to {}
+        set skipped to {}
+        set seen to {}
+        set unnamed to 0
+        set stopped to false
+        tell application id "com.apple.mail"
+            try
+                with timeout of 30 seconds
+                    set acct to my accountOf(acctID)
+                    set queue to (mailboxes of acct) as list
+                    set layout to my boxLayout(acct)
+                    set roles to my rolePaths(acctID)
+                end timeout
+                set known to 0
+                set withKids to true
+                if (count of layout) is 2 and (count of (item 1 of layout)) is (count of queue) then
+                    set known to count of queue
+                    set withKids to not (item 2 of layout)
+                end if
+                set i to 1
+                repeat while i ≤ (count of queue)
+                    if i > 500 then
+                        set unnamed to unnamed + ((count of queue) - 500)
+                        exit repeat
+                    end if
+                    set box to item i of queue
+                    set i to i + 1
+                    if not stopped and coarseClock's secondsSince(started) ≥ bound then set stopped to true
+                    set boxPath to {}
+                    if i - 1 ≤ known then set boxPath to item (i - 1) of (item 1 of layout)
+                    if (count of boxPath) is 0 and stopped then
+                        set unnamed to unnamed + 1
+                    else if (count of boxPath) is 0 then
+                        try
+                            set boxPath to my boxPathWithin(box, acctID, 5)
+                        on error number errNum
+                            if errNum is not -1712 then my rethrowAccess(errNum)
+                            set unnamed to unnamed + 1
+                        end try
+                    end if
+                    if (count of boxPath) > 0 and not my pathListed(seen, boxPath) then
+                        set end of seen to boxPath
+                        set n to -1
+                        set reason to ""
+                        if stopped then
+                            set reason to "slow"
+                        else
+                            try
+                                with timeout of perEvent seconds
+                                    set n to count of messages of box
+                                    if n > largest then
+                                        set reason to "too_large"
+                                    else if n > 0 then
+                                        set theIDs to my matchIDs(box, q, readMode) as list
+                                        if (count of theIDs) > 0 then
+                                            set theDates to my matchDates(box, q, readMode, false) as list
+                                            set theMessageIDs to my matchMessageIDs(box, q, readMode) as list
+                                            if (count of theIDs) is (count of theDates) and (count of theIDs) is (count of theMessageIDs) then
+                                                set end of hits to {boxPath, my roleOfPath(roles, boxPath), theIDs, theDates, theMessageIDs}
+                                            else
+                                                set reason to "failed"
+                                            end if
+                                        end if
+                                    end if
+                                end timeout
+                            on error number errNum
+                                if errNum is -1712 then
+                                    set reason to "slow"
+                                    set stopped to true
+                                else
+                                    my rethrowAccess(errNum)
+                                    set reason to "failed"
+                                end if
+                            end try
+                        end if
+                        if reason is not "" then set end of skipped to {boxPath, reason, n}
+                        if withKids and stopped then
+                            set unnamed to unnamed + 1
+                        else if withKids then
+                            try
+                                with timeout of 5 seconds
+                                    set kids to (mailboxes of box) as list
+                                end timeout
+                                repeat with kid in kids
+                                    set end of queue to contents of kid
+                                end repeat
+                            on error number errNum
+                                if errNum is not -1712 then my rethrowAccess(errNum)
+                                set unnamed to unnamed + 1
+                            end try
+                        end if
+                    end if
+                end repeat
+            on error number errNum
+                return my problem(errNum)
+            end try
+        end tell
+        return {"ok", {hits, skipped, unnamed}}
+    end searchFolders
+
+    -- A folder too large for one Apple Event per property (64,000 mails take Mail about a minute for each): one search,
+    -- then every match by its own reference. At most `most` matches, as Mail lists them.
+    on largeCandidates(acctID, q, readMode, boxPath, secs, most)
+        set theIDs to {}
+        set theDates to {}
+        set theMessageIDs to {}
+        tell application id "com.apple.mail"
+            try
+                with timeout of secs seconds
+                    set box to my boxOf(acctID, boxPath)
+                    if readMode is "unread" then
+                        set found to (messages of box whose (subject contains q or sender contains q) and read status is false)
+                    else if readMode is "read" then
+                        set found to (messages of box whose (subject contains q or sender contains q) and read status is true)
+                    else
+                        set found to (messages of box whose subject contains q or sender contains q)
+                    end if
+                    set n to count of found
+                    if n > most then set n to most
+                    repeat with i from 1 to n
+                        set m to item i of found
+                        try
+                            set theID to id of m
+                            set theDate to date received of m
+                            set theMessageID to message id of m
+                            set end of theIDs to theID
+                            set end of theDates to theDate
+                            set end of theMessageIDs to theMessageID
+                        on error number errNum
+                            my rethrowAccess(errNum)
+                        end try
+                    end repeat
+                end timeout
+            on error number errNum
+                return my problem(errNum)
+            end try
+        end tell
+        return {"ok", {theIDs, theDates, theMessageIDs}}
+    end largeCandidates
+
+    -- The message with this Mail id. In a folder named by its path directly by id: `whose` takes seconds per mail in a
+    -- large folder. Mail then ignores the folder, so callers compare where the message says it is (identityOf).
+    on withID(box, boxKind, wanted)
+        tell application id "com.apple.mail"
+            if class of boxKind is not list then return (messages of box whose id is wanted)
+            try
+                set m to «class mssg» id wanted of box
+                if (id of m) is wanted then return {m}
+            on error number errNum
+                my rethrowAccess(errNum)
+            end try
+            return {}
+        end tell
+    end withID
+
+    on matchMessageIDs(box, q, readMode)
+        tell application id "com.apple.mail"
+            if readMode is "unread" then return message id of (messages of box whose (subject contains q or sender contains q) and read status is false)
+            if readMode is "read" then return message id of (messages of box whose (subject contains q or sender contains q) and read status is true)
+            return message id of (messages of box whose subject contains q or sender contains q)
+        end tell
+    end matchMessageIDs
 
     on matchDates(box, q, readMode, bySent)
         tell application id "com.apple.mail"
@@ -267,7 +481,7 @@ extension MailAccountScript {
                     set box to my boxOf(acctID, boxKind)
                     repeat with i from 1 to count of wantedIDs
                         set wanted to item i of wantedIDs
-                        set found to (messages of box whose id is wanted)
+                        set found to my withID(box, boxKind, wanted)
                         if (count of found) is not 1 then
                             set end of out to {}
                         else
@@ -350,7 +564,7 @@ extension MailAccountScript {
             try
                 with timeout of 20 seconds
                     set box to my boxOf(acctID, boxKind)
-                    set found to (messages of box whose id is mailID)
+                    set found to my withID(box, boxKind, mailID)
                     if (count of found) is not 1 then return {"ok", {}}
                     set m to item 1 of found
                     if theID is "" then return {"ok", {}}
@@ -370,8 +584,8 @@ extension MailAccountScript {
                         if item 1 of ident is not acctID or item 2 of ident is not expectedPath then return {"ok", {}}
                     end considering
                     set info to my messageInfo(m)
-                    -- The same date the search showed, so the reference still matches (Sent and Drafts: date sent).
-                    if boxKind is not "inbox" then set item 3 of info to my dateOf(m, boxKind)
+                    -- The same date the search showed, so the reference still matches.
+                    set item 3 of info to my dateOf(m, boxKind)
                     return {"ok", {info, ident}}
                 end timeout
             on error number errNum

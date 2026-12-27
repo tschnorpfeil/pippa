@@ -7,7 +7,7 @@ decided on 2026-11-19 and shipped in 1.0.0. Older plans and measurements are in 
 
 ## Where Pippa stands
 
-The last release is 1.6.0. Pippa is a plain native chat front end for Pi: Pippa Island and one chat window with a
+The last release is 1.7.0. Pippa is a plain native chat front end for Pi: Pippa Island and one chat window with a
 conversation sidebar, a first-run card offering local or online AI, optional **For You** (Morning Brief and one
 watched folder, off by default), and settings for the AI (on this Mac, or an online
 AI with per-source sharing review and optional Mac access), optional abilities, the shortcut, login item, permissions
@@ -92,6 +92,8 @@ Contract: [Vision, section 5](VISION.md#5-calm-proactivity-12). Opt-in, one or t
   real menu bar); motion and drag and drop at the real notch still need a look.
 - **Real-portal browser sign-in matrix.** Multi-tab local browsing and OAuth child popups are implemented; manual
   AutoFill/Passkey testing across 5 real portals on macOS 26.2 remains open.
+
+Released in 1.7.0: `mail_search` looks through every folder of every account, `calendar_read` finds appointments by words a year back and two ahead, `calendar_add` sets an alert, and Settings and the website say that email and appointments work through Apple's Mail and Calendar. Fixed: the window's column widths no longer crash Pippa on macOS 27.0 with Details open.
 
 Released in 1.6.0: the AI that answers next is named in the question field and chosen there (⇧⌘M): this Mac's or any one of a signed-in service, with search. The sidebar and Details no longer repeat it.
 

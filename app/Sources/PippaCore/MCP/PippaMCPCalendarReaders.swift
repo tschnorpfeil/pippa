@@ -4,21 +4,43 @@ extension PippaMCPTools {
     // MARK: Calendar
 
     func calendarRead(_ input: ToolInput) async -> PippaMCPToolResult {
-        guard let period = input.period else { return invalid("period is required.") }
+        let query = input.query?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let query, !(2...100).contains(query.count) { return invalid("query must be 2 to 100 characters.") }
+        guard query == nil || input.id == nil else { return invalid("Pass query or id, not both.") }
+        guard input.period != nil || query != nil else { return invalid("period or query is required.") }
+        guard input.period != nil || (input.start == nil && input.end == nil && input.days == nil) else {
+            return invalid("start, end and days need a period: dates or next_days.")
+        }
+        let period = input.period ?? ""
         let list = "calendar_read without id"
         if let id = input.id, id.allSatisfy(\.isWhitespace) { return invalid(GivenIDs.unknown(id, list: list)) }
         if case .blocked(let reply) = await ensure(.calendar) { return reply }
         let request = CalendarToolRequest(period: period, start: input.start, end: input.end, days: input.days)
-        let reply = await CalendarReader.toolReply(request, from: host.integrations, now: host.now(), calendar: host.calendar, id: input.id)
+        var reply = await CalendarReader.toolReply(request, from: host.integrations, now: host.now(), calendar: host.calendar, id: input.id, query: query)
+        // One more look with the singular, as mail_search does ("Zahnarzttermine").
+        if let query, reply.isEmpty, let singular = Self.mailSingular(query) {
+            let retry = await CalendarReader.toolReply(request, from: host.integrations, now: host.now(), calendar: host.calendar, query: singular)
+            if retry.status == .ok, !retry.isEmpty { reply = retry }
+        }
         switch reply.status {
         case .ok:
             guard let payload = reply.payload, var digest = try? JSONSerialization.jsonObject(with: payload) as? [String: Any] else {
                 return blocked("failed", CalendarReadResult.failureText)
             }
+            var next = "The person sees these appointments as a card under your answer. Do not list them again; answer the question in one or two sentences. Copy any day, time or state you mention exactly; do not compute them. If days is empty, nothing is in the calendar for this period."
+            if let query {
+                digest["query"] = query
+                if reply.isEmpty {
+                    next = "No appointment in range has these words in its title, place, notes or people. Say so with the range. If the person may have called it something else, try one other word; for another time pass period dates with it."
+                } else {
+                    next = "These are the appointments in range with these words in title, place, notes or people. The person sees them as a card under your answer: do not list them again; answer in one or two sentences. Copy any day, time or state exactly; do not compute them."
+                    if input.period == nil { next += " Of a repeating appointment (recurring) only the last date and the next two are here: never count them." }
+                }
+            }
             let source = digest.removeValue(forKey: "source") as? String ?? "Calendar on this Mac"
             for day in digest["days"] as? [[String: Any]] ?? [] { for event in day["events"] as? [[String: Any]] ?? [] { GivenIDs.give(event["id"] as? String) } }
             var result = Self.bounded(source: source, data: digest,
-                                      next: "The person sees these appointments as a card under your answer. Do not list them again; answer the question in one or two sentences. Copy any day, time or state you mention exactly; do not compute them. If days is empty, nothing is in the calendar for this period.", structured: true)
+                                      next: next, structured: true)
             result.card = reply.card.map(ResultCard.calendar)
             return result
         case .invalidRange:

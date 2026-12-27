@@ -176,6 +176,7 @@
 "Pippa checks for updates automatically and installs them quietly when you quit." = "Pippa checks for updates automatically and installs them quietly when you quit.";
 "Pippa couldn’t find an available option for this account yet. Try again or reconnect." = "Pippa couldn’t find an available option for this account yet. Try again or reconnect.";
 "Pippa hasn’t saved any facts about you yet. You can tell her things in chat, like “Remember I prefer short answers”." = "Pippa hasn’t saved any facts about you yet. You can tell her things in chat, like “Remember I prefer short answers”.";
+"For email and appointments, Pippa works with Apple’s Mail and Calendar. Add your Google, Outlook or Exchange account there and she can use it too." = "For email and appointments, Pippa works with Apple’s Mail and Calendar. Add your Google, Outlook or Exchange account there and she can use it too.";
 "Pippa never asks for Full Disk Access. You decide per app." = "Pippa never asks for Full Disk Access. You decide per app.";
 "Pippa only uses your apps when you ask or have switched it on. Changes can be undone, and sending always asks first." = "Pippa only uses your apps when you ask or have switched it on. Changes can be undone, and sending always asks first.";
 "Pippa prepares helpful updates quietly in the background." = "Pippa prepares helpful updates quietly in the background.";

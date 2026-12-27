@@ -19,6 +19,7 @@
 "Nothing in your calendar for this period." = "In diesem Zeitraum steht nichts in deinem Kalender.";
 "Showing the first %lld of %lld appointments. Ask about a shorter period for the rest." = "Ich zeige die ersten %1$lld von %2$lld Terminen. Frag nach einem kürzeren Zeitraum für den Rest.";
 "Source: Calendar on this Mac · %@ · read at %@" = "Quelle: Kalender auf diesem Mac · %1$@ · gelesen um %2$@";
+"Found in Calendar" = "Im Kalender gefunden";
 "This week, from now" = "Diese Woche, ab jetzt";
 "To answer this, I need to read your calendar on this Mac – only the period you ask about, and only when you ask." = "Dafür muss ich deinen Kalender auf diesem Mac lesen – nur den Zeitraum, nach dem du fragst, und nur, wenn du fragst.";
 "Today, %@" = "Heute, %@";

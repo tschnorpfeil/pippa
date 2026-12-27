@@ -379,11 +379,20 @@ are dispatched in `PippaMCPTools.swift`, one file per app (`PippaMCPCalendarRead
 `PippaMCPPhotoReaders`, `PippaMCPFrontReaders`), with `read_document` in `PippaMCPTurn.swift` (text recognition for
 scans). `mail_search` with `read_status: unanswered` returns inbox mails of the last 14 days that were not answered (Mail's replied
 flag, later replies in Sent; `MailWaiting`), and the card under an answer keeps only the mails the answer names
-(`MailCard.focused`). `mail_search` selects the newest matches before applying its limit and returns each message's `message_id`;
+(`MailCard.focused`). With a `query` and no `mailbox` it searches every folder (`MailEveryFolder`): one pass per account
+(`searchFolders`), each mail once by Mail id and Message-ID. A folder of more than 20,000 mails is
+searched only when nothing else matched or with `mailbox: large`; every folder left out is named in the result, which is
+then not `complete`. Without a `query` it reads the inbox. `mail_search` selects the newest matches before applying its limit and returns each message's `message_id`;
 `mail_read` opens the exact message by `message_id`, preserves inline document attachments, reports unsaved attachment
 occurrences, and feeds an openable `message://` source chip. Writers are dispatched in `PippaMCPWrite.swift`, one file
 per tool (`PippaMCPCalendarAdd`, `PippaMCPReminderAdd`, `PippaMCPMailDraft`; only during an answer). `prepare_files`
 (`PippaMCPFilePreparation.swift`) puts ordered photos and PDFs into one verified PDF, optionally aimed at a size limit.
+
+`calendar_read` takes a `period`, a `query` or both (`CalendarSearch`): every word must be in the title, place, notes,
+organizer or attendees, whatever its case and accents. Without a period it looks a year back and two years ahead (EventKit
+answers for at most four years at once) and keeps of a repeating event only the last date and the next two; the result
+says so. More than 60 hits: the nearest to today, `truncated` is true. `calendar_add` takes `alert`, minutes before the
+start. It cannot make repeating events: their Undo would have to delete a whole series.
 
 **Vault (`app/Sources/PippaCore/Vault`).** Private details in the Keychain (service `de.pippa.vault`; name and kind are attributes,
 so listing reads no value). Two rules, each in one place:

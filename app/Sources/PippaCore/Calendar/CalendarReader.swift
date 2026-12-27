@@ -26,7 +26,7 @@ public enum CalendarReader {
 
     /// `id`: only this event. Of a series only the day that begins in `range`: one that began earlier is another day of it.
     public static func read(_ range: CalendarRange, from integrations: any AppIntegrations, now: Date = Date(),
-                            calendar: Calendar = .autoupdatingCurrent, id: String? = nil) async -> CalendarReadResult {
+                            calendar: Calendar = .autoupdatingCurrent, id: String? = nil, query: String? = nil) async -> CalendarReadResult {
         guard range.end > range.start else { return .failed(failureText) }
         switch await integrations.access(.calendar) {
         case .granted: break
@@ -35,11 +35,12 @@ public enum CalendarReader {
         case .unavailable(let why): return .failed(why)
         }
         do {
-            var fetch = try await integrations.events(in: range.interval, limit: id == nil ? limit : .max)
+            var fetch = try await integrations.events(in: range.interval, limit: id == nil && query == nil ? limit : .max)
             if let id {
                 fetch.events.removeAll { $0.id != id || $0.recurring && $0.start < range.start }
                 fetch.total = fetch.events.count
             }
+            if let query { fetch = CalendarSearch.matches(fetch, query: query, now: now, wholeWindow: range.kind == .search) }
             DiagnosticsLog.shared.event("kalender-gelesen", ["termine": String(fetch.total), "kalender": String(fetch.calendars.count)])
             return .read(CalendarDigest.make(fetch, range: range, now: now, calendar: calendar))
         } catch PippaError.accessDenied {
@@ -54,9 +55,11 @@ public enum CalendarReader {
 
     /// Answer to `read_calendar`: compute the period in code, read, return as checked data.
     public static func toolReply(_ request: CalendarToolRequest, from integrations: any AppIntegrations, now: Date = Date(),
-                                 calendar: Calendar = .autoupdatingCurrent, id: String? = nil) async -> CalendarToolReply {
-        guard let range = CalendarRange.resolve(request, now: now, calendar: calendar) else { return CalendarToolReply(status: .invalidRange) }
-        switch await read(range, from: integrations, now: now, calendar: calendar, id: id) {
+                                 calendar: Calendar = .autoupdatingCurrent, id: String? = nil, query: String? = nil) async -> CalendarToolReply {
+        let window = request.period.isEmpty && query != nil ? CalendarRange.searchWindow(now: now, calendar: calendar)
+            : CalendarRange.resolve(request, now: now, calendar: calendar)
+        guard let range = window else { return CalendarToolReply(status: .invalidRange) }
+        switch await read(range, from: integrations, now: now, calendar: calendar, id: id, query: query) {
         case .read(let digest):
             // Only the calendar itself can say that the event no longer exists.
             if let id, digest.total == 0 {

@@ -294,6 +294,9 @@ struct PermissionSettings: View {
                         .font(Typo.footnote).foregroundStyle(Theme.ink2)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                Text(T("For email and appointments, Pippa works with Apple’s Mail and Calendar. Add your Google, Outlook or Exchange account there and she can use it too.", table: "Settings"))
+                    .font(Typo.footnote).foregroundStyle(Theme.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .layoutPriority(1)
 

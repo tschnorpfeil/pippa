@@ -74,7 +74,7 @@ extension MCPCheckContext {
         await checkAsync("MCP readers: fields from another tool are rejected before permissions, launching apps or reading") {
             let s = setup(granted: false, ask: true)
             let calls: [(String, [String: Any])] = [
-                ("calendar_read", ["period": "today", "query": "Berger"]),
+                ("calendar_read", ["period": "today", "limit": 1]),
                 ("reminders_read", ["limit": 1]),
                 ("mail_selected", ["query": "Berger"]),
                 ("mail_search", ["query": "Berger", "days": 1]),

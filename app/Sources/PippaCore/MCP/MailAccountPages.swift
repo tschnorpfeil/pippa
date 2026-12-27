@@ -42,6 +42,14 @@ public protocol MailAccountReading: Sendable {
     func rows(account: String, ids: [Int], mailbox: MailBoxKind, headerOnly: Bool) async throws -> [MailSearchRow]
     /// As `message(account:mailID:messageID:path:)`, in the account's Inbox, Sent or Drafts.
     func message(account: String, mailID: Int, messageID: String, path: [String], mailbox: MailBoxKind) async throws -> MailInboxMessage?
+    /// Every match in every folder of the account, with its Message-ID, and the folders left out.
+    func everyFolder(account: String, query: String, readStatus: MailReadStatus) async throws -> MailFolderMatches
+    /// The matches of a folder of more than `MailEveryFolder.largestFolder` mails, which takes Mail a minute or more; at
+    /// most `MailEveryFolder.largeMatches`.
+    func largeCandidates(account: String, query: String, readStatus: MailReadStatus, folder: [String]) async throws -> [MailSearchCandidate]
+    func rows(account: String, ids: [Int], folder: [String], headerOnly: Bool) async throws -> [MailSearchRow]
+    /// `path`: where Mail says the message is; `folder`: the mailbox it was found in (Gmail can name another one).
+    func message(account: String, mailID: Int, messageID: String, path: [String], folder: [String]) async throws -> MailInboxMessage?
     /// Subject, sender, date and replied flag of this account's inbox since `cutoff`, and subject and date of its Sent.
     func waiting(account: String, since cutoff: Date) async throws -> MailWaitingInput
     /// Whether this account's Sent or Drafts already hold a reply to this message (`nil`: this reader cannot tell).
@@ -90,6 +98,12 @@ extension MailAccountReading {
         guard mailbox == .inbox else { throw MailAccountProblem.failed }
         return try await message(account: account, mailID: mailID, messageID: messageID, path: path)
     }
+
+    /// Readers that know no folders.
+    public func everyFolder(account: String, query: String, readStatus: MailReadStatus) async throws -> MailFolderMatches { throw MailAccountProblem.failed }
+    public func largeCandidates(account: String, query: String, readStatus: MailReadStatus, folder: [String]) async throws -> [MailSearchCandidate] { throw MailAccountProblem.failed }
+    public func rows(account: String, ids: [Int], folder: [String], headerOnly: Bool) async throws -> [MailSearchRow] { throw MailAccountProblem.failed }
+    public func message(account: String, mailID: Int, messageID: String, path: [String], folder: [String]) async throws -> MailInboxMessage? { throw MailAccountProblem.failed }
 
     public func threadActivity(account: String, messageID: String, subject: String, since: Date?) async throws -> MailThreadActivity? { nil }
 
@@ -238,6 +252,11 @@ public struct MailAccountCoverage: Sendable, Equatable {
     public var status: Status
     /// Matches in this account's inbox; `nil` when it was not read.
     public var total: Int?
+    /// A search of every folder: the ones it left out, with the reason.
+    var notSearched: [MailFolderSkip] = []
+    /// Mail did not name every folder of the account.
+    var foldersUnlisted = false
+    var allFolders: Bool { notSearched.isEmpty && !foldersUnlisted }
 }
 
 /// One mail of a page, before it is shown: its place in the snapshot and what Mail returned (`nil`: changed or gone).
@@ -246,6 +265,7 @@ struct MailPageEntry: Sendable, Equatable {
     var label: String
     var id: Int
     var date: Date?
+    var place: MailPlace?
 }
 
 /// A search fixed at its first page: the order of every match, so later pages have no gaps and no repeats.
@@ -253,7 +273,9 @@ struct MailSnapshot: Sendable {
     var id: String
     var query: String
     var readStatus: MailReadStatus = .all
-    var mailbox: MailBoxKind = .inbox
+    /// `nil`: every folder of the accounts, or with `large` only the ones too large for the ordinary search.
+    var mailbox: MailBoxKind? = .inbox
+    var large = false
     var account: String?
     var entries: [MailPageEntry]
     var coverage: [MailAccountCoverage]
@@ -274,8 +296,10 @@ struct MailRef: Sendable, Equatable {
     var messageID: String
     var date: Date?
     var path: [String]
-    /// The top-level container the search read (Inbox, Sent or Drafts).
-    var mailbox: MailBoxKind = .inbox
+    /// Inbox, Sent or Drafts; `nil`: another folder.
+    var mailbox: MailBoxKind? = .inbox
+    /// The folder a search of every folder found it in; `nil`: the search read `mailbox` itself.
+    var folder: [String]?
     /// From an `unanswered` search that read Sent: opening it does not search Sent again (some 20 seconds on a large one).
     var unanswered = false
 }
@@ -428,7 +452,7 @@ enum MailAccountFlow {
     /// a busy one. `balanced`: this changed the newest-first order, so the result must not claim the newest overall.
     static func order(_ lists: [(account: MailAccountInfo, label: String, candidates: [MailSearchCandidate])], page: Int, window: Int)
         -> (entries: [MailPageEntry], balanced: Bool) {
-        let entries = lists.flatMap { list in list.candidates.map { MailPageEntry(account: list.account, label: list.label, id: $0.id, date: $0.date) } }
+        let entries = lists.flatMap { list in list.candidates.map { MailPageEntry(account: list.account, label: list.label, id: $0.id, date: $0.date, place: $0.place) } }
         let all = entries.sorted(by: before)
         let filled = lists.filter { !$0.candidates.isEmpty }
         let w = min(window, all.count)

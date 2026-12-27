@@ -166,10 +166,16 @@ extension PippaMCPTools {
         case (true?, .unread?), (false?, nil), (false?, .all?), (false?, .read?), (nil, _): break
         case (true?, _?), (false?, .unread?), (false?, .unanswered?): return invalid("unread and read_status contradict each other: pass only read_status.")
         }
-        var mailbox = MailBoxKind.inbox
+        // A search word looks into every folder; without one, "the newest mails" are those of the inbox.
+        var mailbox: MailBoxKind? = query.isEmpty || readStatus == .unanswered ? .inbox : nil
         if let raw = input.mailbox {
-            guard let kind = MailBoxKind(rawValue: raw) else { return invalid("mailbox must be inbox, sent or drafts.") }
-            mailbox = kind
+            if raw == Self.everyMailbox || raw == Self.largeMailbox {
+                guard !query.isEmpty || input.cursor != nil else { return invalid("mailbox \(raw) needs a query.") }
+                mailbox = nil
+            } else {
+                guard let kind = MailBoxKind(rawValue: raw) else { return invalid("mailbox must be all, inbox, sent, drafts or large.") }
+                mailbox = kind
+            }
         }
         if readStatus == .unanswered, mailbox != .inbox { return invalid("read_status unanswered searches the inbox only: omit mailbox.") }
         // Whether a mail asks for an answer shows only in its text, so these pages always bring its start.
@@ -181,7 +187,7 @@ extension PippaMCPTools {
         let searchCap = Self.mailSearchesBeforeStop(turn)
         // Without the per-account reader there are no accounts, cursors or references to continue: never a wider search.
         guard let reader = host.mailAccounts else {
-            if mailbox != .inbox { return Self.notRead("unsupported_mailbox", "Pippa can search only the inboxes here, not Sent or Drafts. Nothing was read. Omit mailbox.") }
+            if input.mailbox != nil, mailbox != .inbox { return Self.notRead("unsupported_mailbox", "Pippa can search only the inboxes here, not Sent or Drafts. Nothing was read. Omit mailbox.") }
             if readStatus == .unanswered { return Self.notRead("unsupported_filter", "Pippa cannot check here what was answered. Nothing was read. Omit read_status and say so.") }
             if input.cursor != nil { return Self.notRead("stale_cursor", "This cursor is not from a mail_search in this answer. Nothing was read. Call mail_search again without cursor.") }
             if input.account != nil { return Self.notRead("unknown_account", "Pippa cannot tell Mail accounts apart here. Nothing was read. Omit account to search every inbox.") }
@@ -201,7 +207,7 @@ extension PippaMCPTools {
             return reply
         }
         let searchCount = reservedFreshSearch ? await turn?.commitMailSearch() : nil
-        var result = await mailSearchAccounts(reader, input, query: query, readStatus: readStatus, mailbox: mailbox, limit: limit, turn: turn)
+        var result = await mailSearchAccounts(reader, input, query: query, readStatus: readStatus, mailbox: mailbox, large: input.mailbox == Self.largeMailbox, limit: limit, turn: turn)
         if searchCount == searchCap {
             Self.withStop(&result, count: searchCap)
         }
@@ -304,7 +310,8 @@ extension PippaMCPTools {
         } else {
             guidance = stopSentence(count)
         }
-        object["next"] = guidance + (partial ? " " + partialSentence : "")
+        let left = (object["next"] as? String).flatMap(MailEveryFolder.leftOut)
+        object["next"] = guidance + (partial ? " " + partialSentence : "") + (left.map { " " + $0 } ?? "")
         return json(object)
     }
 

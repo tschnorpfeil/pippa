@@ -122,6 +122,8 @@ public struct MailCard: Codable, Sendable, Equatable {
         public var messageID: String?
         /// The account whose inbox holds it; `nil` in cards from the combined inbox search and in older histories.
         public var account: String?
+        /// The folder a search through every folder found it in; `nil` for the inbox, other searches and older histories.
+        public var folder: String?
         /// "Seit 4 Tagen ohne Antwort", from the mail's date; only in an `unanswered` card.
         public var note: String?
         /// A click may open it by Message-ID. `mail_search` leaves the id out when another account holds a copy.
@@ -144,7 +146,7 @@ public struct MailCard: Codable, Sendable, Equatable {
     /// `first`, `last`: positions among all `total` matches this page covers (a later page starts after 1; mails that left
     /// the inbox in between still count toward the range). `notRead`: accounts that did not answer, with their reason.
     public init(query: String, unread: Bool = false, unanswered: Bool = false, mails: [MailHeader], total: Int, calendar: Calendar, now: Date = Date(), first: Int = 1, last: Int? = nil,
-                notRead: [String] = []) {
+                notRead: [String] = [], showsFolder: Bool = false) {
         self.query = query
         self.unread = unread
         self.unanswered = unanswered ? true : nil
@@ -160,6 +162,7 @@ public struct MailCard: Codable, Sendable, Equatable {
                         preview: one.count > 160 ? String(one.prefix(159)) + "…" : one,
                         messageID: m.messageID.map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "<> ")) }.flatMap { $0.isEmpty ? nil : $0 },
                         account: m.account.map { Self.line($0, 60) },
+                        folder: showsFolder && m.mailbox.uppercased() != "INBOX" ? Self.line(m.mailbox, 60) : nil,
                         note: unanswered ? m.date.flatMap { Self.waiting(since: $0, now: now, calendar: calendar) } : nil)
         }
         if mails.count > Self.maxItems {

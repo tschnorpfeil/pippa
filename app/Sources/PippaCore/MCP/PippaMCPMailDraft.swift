@@ -101,7 +101,7 @@ extension PippaMCPWriteTools {
         return await insert(draft)
     }
 
-    private enum RefSource { case found(MailReplySource, MailLocator?, MailBoxKind, String?), notDone(PippaMCPToolResult) }
+    private enum RefSource { case found(MailReplySource, MailLocator?, MailBoxKind?, String?), notDone(PippaMCPToolResult) }
 
     /// The original a `mail_ref` names, only in the answer that searched and only when the whole locator still matches
     /// (account id, mailbox path, Mail id, Message-ID, date). An unknown, old or changed reference writes nothing.
@@ -131,7 +131,7 @@ extension PippaMCPWriteTools {
             guard let strictLocator = MailLocator(account: ref.account.name, path: ref.path, mailID: ref.mailID, accountID: ref.account.id, strict: true) else {
                 return notDone("not_found")
             }
-            return .found(source, strictLocator, ref.mailbox, found.message.explicitReplyTo)
+            return .found(source, strictLocator, ref.mailbox ?? found.message.mailboxKind, found.message.explicitReplyTo)
         } catch {
             return .notDone(failure(error, .mail, receipt: PippaMCPWriteReceipt(action: "mailDraft", outcome: "failed", name: label, reason: "failed")))
         }

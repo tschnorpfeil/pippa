@@ -50,6 +50,7 @@ extension PippaMCPWriteTools {
             guard daySpan + 1 <= 31 else { return Self.invalid("An event can span at most 31 days.") }
             start = day; end = Self.dayAfter(endDay, calendar: cal); allDay = true
         }
+        if let alert = input.alert, !(0...40_320).contains(alert) { return Self.invalid("alert must be 0 to 40320 minutes before the start.") }
         let target: String?
         if let rawCalendar = input.strings["calendar"] {
             let trimmed = rawCalendar.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -107,7 +108,7 @@ extension PippaMCPWriteTools {
             try lease?.check()
             added = try await writer.addEvent(NewCalendarEvent(title: title, start: start, end: end, allDay: allDay,
                                                                location: input.text("location").map { Self.singleLine($0, max: 200) },
-                                                               notes: input.text("notes").map { String($0.prefix(2000)) }, calendar: target))
+                                                               notes: input.text("notes").map { String($0.prefix(2000)) }, calendar: target, alert: input.alert))
         } catch let error as CalendarTargetError {
             await row?.abandon(dispatched: lease?.hasDispatched == true)
             return targetFailure(error, receipt: notDone(error.receiptReason))
@@ -123,6 +124,7 @@ extension PippaMCPWriteTools {
             await row.complete(verified: matched, object: .created(added.item), after: ["calendar": added.container])
         }
         var data: [String: Any] = ["title": title, "when": when(start, end, allDay: allDay, short: false), "calendar": added.container]
+        if let alert = input.alert { data["alert_minutes_before"] = alert }
         if let conflicts {
             data["conflicts"] = Array(conflicts.prefix(20))
             if !complete || conflicts.count > 20 { data["conflicts_incomplete"] = true }

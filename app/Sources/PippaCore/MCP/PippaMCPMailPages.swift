@@ -26,7 +26,7 @@ extension PippaMCPTools {
 
     static let mailCancelled = notRead("cancelled", "This answer was stopped or replaced while Mail was read. Nothing was read.")
 
-    func mailSearchAccounts(_ reader: any MailAccountReading, _ input: ToolInput, query: String, readStatus: MailReadStatus, mailbox: MailBoxKind,
+    func mailSearchAccounts(_ reader: any MailAccountReading, _ input: ToolInput, query: String, readStatus: MailReadStatus, mailbox: MailBoxKind?, large: Bool = false,
                             limit: Int, turn: PippaMCPTurn?) async -> PippaMCPToolResult {
         let store = host.mailPages, owner = MailReadScope.current?.owner
         guard store.claim(owner, extended: turn?.extendedBudget == true, live: { mailTurnIsLive(turn) }) else { return Self.mailCancelled }
@@ -35,7 +35,7 @@ extension PippaMCPTools {
             switch store.takeCursor(token, turn: owner, accept: { snapshot in
                 (input.query.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) == snapshot.query } ?? true)
                     && ((input.unread == nil && input.readStatus == nil) || readStatus == snapshot.readStatus)
-                    && (input.mailbox == nil || mailbox == snapshot.mailbox)
+                    && (input.mailbox == nil || (mailbox == snapshot.mailbox && large == snapshot.large))
                     && (input.account.map { $0 == snapshot.account } ?? true)
             }) {
             case .missing:
@@ -75,14 +75,27 @@ extension PippaMCPTools {
             scope = match
         }
         guard !scope.isEmpty else {
-            return Self.notRead("no_accounts", "Mail lists no account with an inbox. Nothing was read; do not say the inbox is empty.")
+            return Self.notRead("no_accounts", "Apple's Mail has no account with an inbox. Nothing was read; do not say the inbox is empty. Pippa reads mail only through Apple's Mail: tell the person to add the account there, in Mail under Settings, Accounts; Gmail, Outlook and Exchange accounts work too.")
         }
         var searched = query
-        var lists = await collect(reader, scope, query: query, readStatus: readStatus, mailbox: mailbox, turn: turn)
+        var folders = MailFolderPlans(large: large)
+        var lists = await collect(reader, scope, query: query, readStatus: readStatus, mailbox: mailbox, folders: &folders, turn: turn)
         // Mail finds parts of words, not other forms (see `mailSingular`); one retry when every account answered with nothing.
-        if stillOwns(turn), lists.coverage.allSatisfy({ $0.status == .ok && $0.total == 0 }), let singular = Self.mailSingular(query) {
-            let retry = await collect(reader, scope, query: singular, readStatus: readStatus, mailbox: mailbox, turn: turn)
+        if stillOwns(turn), !folders.busy, lists.coverage.allSatisfy({ $0.status == .ok && $0.total == 0 }), let singular = Self.mailSingular(query) {
+            let retry = await collect(reader, scope, query: singular, readStatus: readStatus, mailbox: mailbox, folders: &folders, turn: turn)
             if retry.coverage.contains(where: { ($0.total ?? 0) > 0 }) { lists = retry; searched = singular }
+        }
+        // Nothing anywhere else: now the folders too large for the ordinary search, such as Gmail's All Mail.
+        if stillOwns(turn), mailbox == nil, !large, !folders.busy, lists.coverage.allSatisfy({ $0.status == .ok && $0.total == 0 }),
+           lists.coverage.contains(where: { $0.notSearched.contains { $0.reason == .tooLarge } }) {
+            folders.large = true
+            let deep = await collect(reader, scope, query: query, readStatus: readStatus, mailbox: nil, folders: &folders, turn: turn)
+            for i in lists.coverage.indices {
+                guard deep.coverage[i].status == .ok else { lists.coverage[i].status = deep.coverage[i].status; continue }
+                lists.coverage[i].total = deep.coverage[i].total
+                lists.coverage[i].notSearched = lists.coverage[i].notSearched.filter { $0.reason != .tooLarge } + deep.coverage[i].notSearched
+            }
+            lists.lists = deep.lists
         }
         guard stillOwns(turn), let window = store.available(turn: owner) else { return Self.mailCancelled }
         // No account answered: nothing was read, never a successful empty search.
@@ -96,7 +109,7 @@ extension PippaMCPTools {
             ]), isError: true)
         }
         let order = MailAccountFlow.order(lists.lists, page: min(limit, window), window: window)
-        let snapshot = MailSnapshot(id: MailPageStore.token("s"), query: searched, readStatus: readStatus, mailbox: mailbox, account: input.account,
+        let snapshot = MailSnapshot(id: MailPageStore.token("s"), query: searched, readStatus: readStatus, mailbox: mailbox, large: large, account: input.account,
                                     entries: order.entries, coverage: lists.coverage, balanced: order.balanced, sentChecked: lists.sentChecked)
         guard stillOwns(turn), store.save(snapshot, turn: owner) else { return Self.mailCancelled }
         return await page(reader, snapshot, offset: 0, limit: limit, turn: turn, from: nil)
@@ -105,7 +118,7 @@ extension PippaMCPTools {
     /// Each account's matches, one account after the other. A failing account is reported with its reason, never as empty;
     /// once the answer is stopped or replaced, Mail is not asked again and the remaining accounts are `cancelled`.
     private func collect(_ reader: any MailAccountReading, _ scope: [(MailAccountInfo, String)], query: String, readStatus: MailReadStatus,
-                         mailbox: MailBoxKind, turn: PippaMCPTurn?) async
+                         mailbox: MailBoxKind?, folders: inout MailFolderPlans, turn: PippaMCPTurn?) async
         -> (lists: [(account: MailAccountInfo, label: String, candidates: [MailSearchCandidate])], coverage: [MailAccountCoverage], sentChecked: Bool) {
         var sentChecked = true
         var lists: [(account: MailAccountInfo, label: String, candidates: [MailSearchCandidate])] = []
@@ -117,25 +130,126 @@ extension PippaMCPTools {
             }
             do {
                 let found: [MailSearchCandidate]
+                var every = MailAccountCoverage(account: account, label: label, status: .ok)
                 if readStatus == .unanswered {
                     let input = try await reader.waiting(account: account.id, since: host.now().addingTimeInterval(-Double(MailWaiting.days) * 86_400))
                     if input.sent == nil { sentChecked = false }
                     found = MailWaiting.select(input, query: query)
-                } else {
+                } else if let mailbox {
                     found = try await reader.candidates(account: account.id, query: query, readStatus: readStatus, mailbox: mailbox)
+                } else {
+                    found = try await everyFolder(reader, account, query: query, readStatus: readStatus, folders: &folders, coverage: &every, turn: turn)
                 }
                 guard Set(found.map(\.id)).count == found.count else {
                     coverage.append(MailAccountCoverage(account: account, label: label, status: .duplicate_candidates))
                     continue
                 }
                 lists.append((account, label, found))
-                coverage.append(MailAccountCoverage(account: account, label: label, status: .ok, total: found.count))
+                every.total = found.count
+                coverage.append(every)
             } catch {
                 coverage.append(MailAccountCoverage(account: account, label: label, status: MailAccountFlow.status(error)))
             }
         }
         return (lists, coverage, sentChecked)
     }
+
+    /// Which folders a search reads, and what it learned about them.
+    private struct MailFolderPlans {
+        /// Only the folders too large for the ordinary search.
+        var large: Bool
+        /// Large folders by account id, from the ordinary pass.
+        var tooLarge: [String: [MailFolderSkip]] = [:]
+        /// A folder timed out: Mail still works on it, so no further account is asked.
+        var busy = false
+        var largeStarted: ContinuousClock.Instant?
+    }
+
+    /// Every match in every folder of one account, each mail once; folders left out are named in `coverage`. When Mail
+    /// cannot go through the folders, the inbox alone is searched and the result says so.
+    private func everyFolder(_ reader: any MailAccountReading, _ account: MailAccountInfo, query: String, readStatus: MailReadStatus,
+                             folders: inout MailFolderPlans, coverage: inout MailAccountCoverage, turn: PippaMCPTurn?) async throws -> [MailSearchCandidate] {
+        if folders.large { return try await largeFolders(reader, account, query: query, readStatus: readStatus, folders: &folders, coverage: &coverage, turn: turn) }
+        guard !folders.busy else { throw MailAccountProblem.timeout }
+        let found: MailFolderMatches
+        do { found = try await reader.everyFolder(account: account.id, query: query, readStatus: readStatus) } catch let error where MailAccountFlow.status(error) == .failed {
+            guard stillOwns(turn) else { throw CancellationError() }
+            coverage.foldersUnlisted = true
+            return try await reader.candidates(account: account.id, query: query, readStatus: readStatus, mailbox: .inbox)
+        }
+        coverage.notSearched = found.notSearched
+        coverage.foldersUnlisted = found.unlisted
+        folders.tooLarge[account.id] = found.notSearched.filter { $0.reason == .tooLarge }
+        folders.busy = found.notSearched.contains { $0.reason == .slow }
+        return MailEveryFolder.unique(found.folders)
+    }
+
+    private func largeFolders(_ reader: any MailAccountReading, _ account: MailAccountInfo, query: String, readStatus: MailReadStatus,
+                              folders: inout MailFolderPlans, coverage: inout MailAccountCoverage, turn: PippaMCPTurn?) async throws -> [MailSearchCandidate] {
+        var large = folders.tooLarge[account.id] ?? []
+        if folders.tooLarge[account.id] == nil {
+            guard !folders.busy else { throw MailAccountProblem.timeout }
+            let list = try await reader.folders(account: account.id, samples: 0)
+            coverage.foldersUnlisted = !list.allListed
+            coverage.notSearched += list.folders.filter { $0.count == nil }.map { MailFolderSkip(path: $0.path, reason: .slow) }
+            large = list.folders.filter { ($0.count ?? 0) > MailEveryFolder.largestFolder }.map { MailFolderSkip(path: $0.path, reason: .tooLarge, count: $0.count) }
+        }
+        var found: [MailFolderMatches.Folder] = []
+        for folder in large {
+            guard stillOwns(turn) else { throw CancellationError() }
+            let started = folders.largeStarted ?? .now
+            folders.largeStarted = started
+            guard !folders.busy, started.duration(to: .now) < MailEveryFolder.largeBound else {
+                coverage.notSearched.append(MailFolderSkip(path: folder.path, reason: .slow)); continue
+            }
+            do {
+                let mails = try await reader.largeCandidates(account: account.id, query: query, readStatus: readStatus, folder: folder.path)
+                if mails.count >= MailEveryFolder.largeMatches { coverage.notSearched.append(MailFolderSkip(path: folder.path, reason: .firstOnly)) }
+                found.append(MailFolderMatches.Folder(path: folder.path, role: nil, mails: mails))
+            } catch {
+                switch MailAccountFlow.status(error) {
+                case .denied, .cancelled: throw error
+                case .timeout: folders.busy = true; coverage.notSearched.append(MailFolderSkip(path: folder.path, reason: .slow))
+                default: coverage.notSearched.append(MailFolderSkip(path: folder.path, reason: .failed))
+                }
+            }
+        }
+        return MailEveryFolder.unique(found)
+    }
+
+    /// The rows of one account's entries, folder by folder. A folder that fails now leaves out only its own mails, which
+    /// count as gone; when none could be read, the account failed.
+    private func folderRows(_ reader: any MailAccountReading, _ entries: [MailPageEntry], headerOnly: Bool, turn: PippaMCPTurn?) async throws -> [MailSearchRow] {
+        var folders: [[String]] = []
+        for case let path? in entries.map(\.place?.path) where !folders.contains(path) { folders.append(path) }
+        var rows: [MailSearchRow] = []
+        var problem: Error?
+        // Entries without a folder come from the inbox alone (Mail did not list the folders).
+        let inbox = entries.filter { $0.place == nil }.map(\.id)
+        for start in stride(from: 0, to: inbox.count, by: Self.mailDenseLimit) {
+            guard stillOwns(turn) else { throw CancellationError() }
+            rows += try await reader.rows(account: entries[0].account.id, ids: Array(inbox[start..<min(start + Self.mailDenseLimit, inbox.count)]), mailbox: .inbox, headerOnly: headerOnly)
+        }
+        for folder in folders {
+            let ids = entries.filter { $0.place?.path == folder }.map(\.id)
+            for start in stride(from: 0, to: ids.count, by: Self.mailDenseLimit) {
+                guard stillOwns(turn) else { throw CancellationError() }
+                do {
+                    rows += try await reader.rows(account: entries[0].account.id, ids: Array(ids[start..<min(start + Self.mailDenseLimit, ids.count)]), folder: folder, headerOnly: headerOnly)
+                } catch {
+                    problem = error
+                    if MailAccountFlow.status(error) != .failed { throw error }
+                }
+            }
+        }
+        if rows.isEmpty, let problem { throw problem }
+        return rows
+    }
+
+    /// `mailbox` for every folder: the default for a search word.
+    static let everyMailbox = "all"
+    /// `mailbox` for the folders `all` names as too large.
+    static let largeMailbox = "large"
 
     /// Only delivered previews consume the reservation. Failed accounts stay failed for the search,
     /// and the cursor advances over their entries so other accounts can still be read.
@@ -175,15 +289,21 @@ extension PippaMCPTools {
             do {
                 let ids = eligible.filter { $0.account == account }.map(\.id)
                 var result: [MailSearchRow] = []
+                guard let mailbox = snapshot.mailbox else {
+                    result = try await folderRows(reader, eligible.filter { $0.account == account }, headerOnly: limit > Self.mailDenseLimit, turn: turn)
+                    guard stillOwns(turn) else { giveBack(hold.granted); return Self.mailCancelled }
+                    rows[account] = Dictionary(result.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                    continue
+                }
                 if limit > Self.mailDenseLimit {
                     // Header-only pages read headers only, a dense page's rows per Apple Event: 100 rows never share one timeout.
                     for start in stride(from: 0, to: ids.count, by: Self.mailDenseLimit) {
                         guard stillOwns(turn) else { giveBack(hold.granted); return Self.mailCancelled }
                         result += try await reader.rows(account: account.id, ids: Array(ids[start..<min(start + Self.mailDenseLimit, ids.count)]),
-                                                        mailbox: snapshot.mailbox, headerOnly: true)
+                                                        mailbox: mailbox, headerOnly: true)
                     }
                 } else {
-                    result = try await reader.rows(account: account.id, ids: ids, mailbox: snapshot.mailbox)
+                    result = try await reader.rows(account: account.id, ids: ids, mailbox: mailbox)
                 }
                 guard Set(result.map(\.id)).count == result.count else {
                     pageProblems[account] = .duplicate_candidates
@@ -213,7 +333,7 @@ extension PippaMCPTools {
             guard let row = item.row, row.accountID == item.entry.account.id, let path = row.path, !path.isEmpty, !path.contains(where: \.isEmpty),
                   let messageID = row.header.messageID.flatMap(MailReplySource.canonicalMessageID) else { return nil }
             return (token, MailRef(account: item.entry.account, label: item.entry.label, mailID: item.entry.id, messageID: messageID,
-                                   date: item.entry.date, path: path, mailbox: snapshot.mailbox,
+                                   date: item.entry.date, path: path, mailbox: snapshot.mailbox ?? item.entry.place.flatMap { $0.path == path ? $0.kind : nil }, folder: item.entry.place?.path,
                                    unanswered: snapshot.readStatus == .unanswered && snapshot.sentChecked))
         })
         let nextToken = MailPageStore.token("c")
@@ -225,7 +345,7 @@ extension PippaMCPTools {
             }
             // Header-only rows keep fixed caps; the loop below drops rows from the end until the page fits.
             if limit > Self.mailDenseLimit {
-                return build(MailRowCaps(subject: (120, 200), from: (80, 120), mailbox: (0, 0), account: (40, 80), start: (0, 0), accountsBytes: 900, headerOnly: true))
+                return build(MailRowCaps(subject: (120, 200), from: (80, 120), mailbox: snapshot.mailbox == nil ? (40, 60) : (0, 0), account: (40, 80), start: (0, 0), accountsBytes: 900, headerOnly: true))
             }
             let rows = resolved.prefix(count).filter { $0.row != nil }.count
             let initialStart = rows > Self.mailDenseRows ? Self.mailDenseStart : Self.mailFieldLimits.start
@@ -281,7 +401,7 @@ extension PippaMCPTools {
         let structuredToken = MailPageStore.token("c")
         func large(_ rows: Int) -> (text: String, headers: [MailHeader], notRead: [String], gone: Int, isError: Bool) {
             let caps = limit > Self.mailDenseLimit
-                ? MailRowCaps(subject: Self.mailFieldLimits.subject, from: Self.mailFieldLimits.from, mailbox: (0, 0), account: (60, 160), start: (0, 0),
+                ? MailRowCaps(subject: Self.mailFieldLimits.subject, from: Self.mailFieldLimits.from, mailbox: snapshot.mailbox == nil ? Self.mailFieldLimits.mailbox : (0, 0), account: (60, 160), start: (0, 0),
                               accountsBytes: 16_000, headerOnly: true)
                 : MailRowCaps(subject: Self.mailFieldLimits.subject, from: Self.mailFieldLimits.from, mailbox: Self.mailFieldLimits.mailbox,
                               account: (60, 160), start: Self.mailFieldLimits.start, accountsBytes: 16_000)
@@ -313,7 +433,7 @@ extension PippaMCPTools {
         result.structured = structured.text
         if !built.headers.isEmpty {
             result.card = .mail(MailCard(query: snapshot.query, unread: snapshot.readStatus == .unread, unanswered: snapshot.readStatus == .unanswered, mails: built.headers, total: snapshot.entries.count, calendar: host.calendar,
-                                         now: host.now(), first: offset + 1, last: end, notRead: built.notRead))
+                                         now: host.now(), first: offset + 1, last: end, notRead: built.notRead, showsFolder: snapshot.mailbox == nil))
         }
         return result
     }
@@ -355,6 +475,7 @@ extension PippaMCPTools {
             if caps.headerOnly {
                 value = ["subject": field(m.subject, caps.subject), "from": field(m.sender, caps.from)]
                 if snapshot.coverage.count > 1 { value["account"] = field(item.entry.label, caps.account) }
+                if snapshot.mailbox == nil { value["mailbox"] = field(m.mailbox, caps.mailbox) }
             }
             if refs[tokens[index]] != nil { value["mail_ref"] = tokens[index] } else { unopenable += 1 }
             // A copy of the same mail in another account: Mail's link could open that one, so the card offers no click.
@@ -375,13 +496,14 @@ extension PippaMCPTools {
         let accounts: [[String: Any]] = coverage.map { c in
             var a: [String: Any] = ["account": c.label, "account_id": Self.clip(c.account.id, 200, bytes: Self.mailAccountIDBytes), "status": c.status.rawValue]
             if let total = c.total { a["total"] = total }
+            if !c.notSearched.isEmpty { a["folders_not_searched"] = c.notSearched.count }
             return a
         }
         let more = end < snapshot.entries.count
         var data: [String: Any] = ["query": snapshot.query, "unread": snapshot.readStatus == .unread, "read_status": snapshot.readStatus.rawValue,
-                                   "mailbox": snapshot.mailbox.rawValue, "mails": mails, "shown": shownRows,
+                                   "mailbox": snapshot.mailbox?.rawValue ?? (snapshot.large ? Self.largeMailbox : Self.everyMailbox), "mails": mails, "shown": shownRows,
                                    "total": snapshot.entries.count, "first": offset + 1, "truncated": more,
-                                   "complete": notRead.isEmpty && !more && goneTotal == 0, "status": notRead.isEmpty ? "ok" : "partial",
+                                   "complete": notRead.isEmpty && !more && goneTotal == 0 && coverage.allSatisfy(\.allFolders), "status": notRead.isEmpty ? "ok" : "partial",
                                    "accounts": accounts, "preview_rows_left": max(0, left),
                                    "order": snapshot.balanced ? "newest_per_account" : "newest", "read_depth": caps.headerOnly ? "header_only" : "header_and_start"]
         Self.trimMailList("accounts", in: &data, bytes: caps.accountsBytes)
@@ -408,8 +530,11 @@ extension PippaMCPTools {
             next += " " + Self.partialSentence
             next += " This cursor skips accounts whose previews failed. Start a fresh search without cursor to retry them."
         } else if mails.isEmpty && goneTotal == 0 && offset == 0 {
-            next += " No email in the \(Self.boxWord(snapshot.mailbox)) of the searched accounts matches."
+            next += " No email in the \(snapshot.mailbox == nil ? "searched folders" : "\(Self.boxWord(snapshot.mailbox)) of the searched accounts") matches."
+            if snapshot.mailbox != nil, snapshot.readStatus != .unanswered, !snapshot.query.isEmpty { next += " Other folders were not searched: omit mailbox to search them all." }
         }
+        if snapshot.mailbox == nil, !mails.isEmpty { next += " mailbox is the folder each mail lies in: say so when it is Trash or Junk." }
+        if let left = MailEveryFolder.sentence(coverage) { next += " " + left }
         if goneTotal > 0 { next += " \(goneTotal) mails changed or left the \(Self.boxWord(snapshot.mailbox)) since this search began; they are not shown, so this search is not complete." }
         if snapshot.readStatus == .unanswered {
             data["window_days"] = MailWaiting.days
@@ -432,8 +557,9 @@ extension PippaMCPTools {
     }
 
     /// The searched container in the model's words.
-    static func boxWord(_ kind: MailBoxKind) -> String {
+    static func boxWord(_ kind: MailBoxKind?, folder: [String]? = nil) -> String {
         switch kind {
+        case nil: folder.map { "folder \(clip($0.joined(separator: "/"), 80, bytes: 120))" } ?? "folders"
         case .inbox: "inbox"
         case .sent: "sent mailbox"
         case .drafts: "drafts mailbox"
@@ -467,7 +593,7 @@ extension PippaMCPTools {
         do {
             guard let found = try await Self.resolve(ref, reader: reader) else {
                 guard mailTurnIsLive(turn) else { return Self.mailCancelled }
-                return Self.notRead("stale", "This email changed or left the \(Self.boxWord(ref.mailbox)) of \(ref.label) since the search. Nothing was read; do not use another email instead.")
+                return Self.notRead("stale", "This email changed or left the \(Self.boxWord(ref.mailbox, folder: ref.folder)) of \(ref.label) since the search. Nothing was read; do not use another email instead.")
             }
             guard mailTurnIsLive(turn) else { return Self.mailCancelled }
             var extra: [String: Any] = [:]
@@ -496,11 +622,11 @@ extension PippaMCPTools {
                 }
             }
             let origin = MailFiling.FiledOrigin(
-                mailbox: ref.mailbox,
+                mailbox: ref.mailbox ?? found.message.mailboxKind,
                 locator: MailLocator(account: ref.account.name, path: ref.path, mailID: ref.mailID, accountID: ref.account.id, strict: true),
                 requiresStrictLocator: true
             )
-            return mailResult(found.message, source: "Mail on this Mac (email from the \(Self.boxWord(ref.mailbox)) of one account)", account: ref.label,
+            return mailResult(found.message, source: "Mail on this Mac (email from the \(Self.boxWord(ref.mailbox, folder: ref.folder)) of one account)", account: ref.label,
                               filingScope: [ref.account.id, String(ref.mailID)] + ref.path, origin: origin, extra: extra)
         } catch {
             return mailTurnIsLive(turn) ? failure(error, .mail) : Self.mailCancelled
@@ -510,7 +636,12 @@ extension PippaMCPTools {
     /// The message a reference names, only when the whole locator still matches: account id, every mailbox in the path,
     /// Mail id, Message-ID and date. `nil`: it changed or is gone.
     static func resolve(_ ref: MailRef, reader: any MailAccountReading) async throws -> MailInboxMessage? {
-        let message = try await reader.message(account: ref.account.id, mailID: ref.mailID, messageID: ref.messageID, path: ref.path, mailbox: ref.mailbox)
+        let message: MailInboxMessage?
+        if let folder = ref.folder {
+            message = try await reader.message(account: ref.account.id, mailID: ref.mailID, messageID: ref.messageID, path: ref.path, folder: folder)
+        } else {
+            message = try await reader.message(account: ref.account.id, mailID: ref.mailID, messageID: ref.messageID, path: ref.path, mailbox: ref.mailbox ?? .inbox)
+        }
         guard let found = message, found.accountID == ref.account.id, found.path == ref.path,
               found.message.messageID.flatMap(MailReplySource.canonicalMessageID) == ref.messageID,
               MailAccountFlow.sameDate(found.message.date, ref.date) else { return nil }

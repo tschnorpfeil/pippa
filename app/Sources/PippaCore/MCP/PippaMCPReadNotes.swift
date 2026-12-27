@@ -32,6 +32,8 @@ extension PippaMCPTools {
             line = L("Read %@: “%@”", table: "MCP", app, short(events?.first?["title"] as? String ?? ""))
         case "reminders_read" where input.id != nil:
             line = L("Read %@: “%@”", table: "MCP", app, short((data["reminders"] as? [[String: Any]])?.first?["title"] as? String ?? ""))
+        case "calendar_read" where input.query != nil:
+            line = L("Searched Calendar for “%@”: %lld found", table: "MCP", short(data["query"] as? String ?? input.query ?? ""), data["total"] as? Int ?? 0)
         case "calendar_read": line = L("Read Calendar: %@", table: "MCP", periodLabel(input, calendar: calendar))
         case "reminders_read":
             line = switch input.days {

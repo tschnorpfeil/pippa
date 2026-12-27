@@ -43,7 +43,9 @@ enum StepLabel {
         case "app_use": return AppUseWords.step(args, app: AppUseSession.shared.appName)
         case "remember": return T("Remembering", table: "App")
         case "ask": return T("Asking you", table: "App")
-        case "calendar_read": return T("Reading Calendar", table: "App")
+        case "calendar_read":
+            let query = detail("query")
+            return query.isEmpty ? T("Reading Calendar", table: "App") : T("Searching Calendar for “%@”", table: "App", query)
         case "calendar_add":
             let title = detail("title")
             return title.isEmpty ? T("Adding to Calendar", table: "App") : T("Adding “%@” to Calendar", table: "App", title)
