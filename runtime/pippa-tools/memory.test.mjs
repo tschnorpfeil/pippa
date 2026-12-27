@@ -107,6 +107,20 @@ test("extension: section read once per session and unchanged after remember; too
 	delete process.env.PIPPA_MEMORY_FILE;
 });
 
+test("an answer that read WhatsApp keeps no new fact; forgetting works, and so does the next question", async () => {
+	delete process.env.PIPPA_MEMORY_FILE;
+	const pi = standIn();
+	memory.default(pi);
+	await pi.tools.remember.execute("t1", { add: "Lives in Köln" });
+	await pi.emit("tool_execution_start", { toolName: "mcp__pippa__whatsapp_search" }, {});
+	await assert.rejects(pi.tools.remember.execute("t2", { add: "Mum is in hospital" }), /WhatsApp/);
+	assert.match((await pi.tools.remember.execute("t3", { forget: "Köln" })).content[0].text, /Forgotten/);
+	await pi.emit("before_agent_start", { messageType: "custom" }, {});
+	await assert.rejects(pi.tools.remember.execute("t5", { add: "Mum is in hospital" }), /WhatsApp/, "the same answer goes on");
+	await pi.emit("before_agent_start", {}, {});
+	assert.match((await pi.tools.remember.execute("t4", { add: "Mum likes tulips" })).content[0].text, /Remembered/);
+});
+
 test("extension without PIPPA_MEMORY_FILE (trial runs): facts stay in the process, no file is touched", async () => {
 	delete process.env.PIPPA_MEMORY_FILE;
 	const pi = standIn();

@@ -8,6 +8,11 @@ import UniformTypeIdentifiers
 /// A kind of personal data Pippa can read on this Mac.
 public enum SharingSource: String, Codable, Sendable, CaseIterable, Hashable, Comparable {
     case mail, documents, calendar, reminders, photos, contacts
+    /// WhatsApp chats: never for an online AI, whatever the rules say. There is nothing to choose, so it is not in `allCases`.
+    case chats
+
+    /// The sources with a rule in Settings.
+    public static let allCases: [SharingSource] = [.mail, .documents, .calendar, .reminders, .photos, .contacts]
 
     public static func < (a: Self, b: Self) -> Bool { a.order < b.order }
 
@@ -20,6 +25,7 @@ public enum SharingSource: String, Codable, Sendable, CaseIterable, Hashable, Co
         case .reminders: 3
         case .photos: 4
         case .contacts: 5
+        case .chats: 6
         }
     }
 
@@ -31,6 +37,7 @@ public enum SharingSource: String, Codable, Sendable, CaseIterable, Hashable, Co
         case .reminders: L("Reminders", table: "Core")
         case .photos: L("Photos", table: "Core")
         case .contacts: L("Contacts", table: "Core")
+        case .chats: "WhatsApp"
         }
     }
 
@@ -45,6 +52,7 @@ public enum SharingSource: String, Codable, Sendable, CaseIterable, Hashable, Co
         case "photos_search": return [.photos]
         case "contacts_search": return [.contacts]
         case "notes_read": return [.documents]
+        case PippaMCPWhatsAppTool.name: return [.chats]
         case "compute", "save_document": return []
         case "prepare_files": return [.photos, .documents]
         case "front_read", "bash", "read", "read_document", "browse", "app_use": return Set(allCases)
@@ -113,6 +121,7 @@ public struct SourceSharing: Codable, Sendable, Equatable {
             case .reminders: reminders
             case .photos: photos
             case .contacts: contacts
+            case .chats: .localOnly
             }
         }
         set {
@@ -123,6 +132,7 @@ public struct SourceSharing: Codable, Sendable, Equatable {
             case .reminders: reminders = newValue
             case .photos: photos = newValue
             case .contacts: contacts = newValue
+            case .chats: break
             }
         }
     }

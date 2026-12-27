@@ -119,6 +119,16 @@ title), supports real child-window OAuth popups under the same URL and private-D
 open directly in Pippa's browser panel. A page opened before the first question goes with the conversation once that has a
 name (`renameConversation`), as it stands.
 
+**WhatsApp (`whatsapp_search`).** WhatsApp has no interface for other apps, so `WhatsAppChats` reads the database WhatsApp for
+Mac keeps in its group container. The person chooses that folder in Settings → Permissions, which is what makes macOS open it
+to Pippa; `InferenceSettings.whatsAppFolder` keeps the bookmark, and no folder means no tool. The connection is read-only and
+creates nothing there (`readonly_shm`, or `immutable` when WhatsApp left no log). Tables and columns are checked first: a
+changed schema is the status `changed`, no access is `needs_access`, and neither may be told as "no such message". Results rank
+by how many of the words are in a message, because a message seldom names what it is (a recipe is ingredients). Only the route to the AI on this Mac
+sets `Capabilities.whatsApp`; `PIPPA_WHATSAPP` and `requiredTools` follow it. An online AI, with or without Mac access, and a
+routine never get the tool, and `SharingSource.chats` is always `.localOnly`, so an excerpt is not offered for sharing either.
+The folder is in `ProtectedPaths`, so the shell and the file tools stay out. `PIPPA_WHATSAPP_CHECKS=1` runs its checks on an invented database.
+
 **Other apps (`app_use`).** Off by default (`InferenceSettings.appUse`). The app sets `PippaMCPHost.appUse` only for a Pi
 whose route may use Mac tools; without it the tool is neither listed nor known. `PippaPiLaunch.Capabilities.apps`,
 `PIPPA_APP_USE` and `requiredTools` in `pippa-mcp.ts` follow the same switch, so readiness fails if they disagree. The

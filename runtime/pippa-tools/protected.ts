@@ -38,7 +38,7 @@ export function protection(env: Record<string, string | undefined> = process.env
 	const support = join(home, "Library", "Application Support", "Pippa");
 	let given: unknown = [];
 	try { given = JSON.parse(env[PROTECTED_VARIABLE] || "[]"); } catch { given = []; }
-	const roots = [join(home, ".pi"), support, ...(Array.isArray(given) ? given : []), env.PI_CODING_AGENT_DIR, env.PIPPA_MEMORY_FILE]
+	const roots = [join(home, ".pi"), support, join(home, "Library", "Group Containers", "group.net.whatsapp.WhatsApp.shared"), ...(Array.isArray(given) ? given : []), env.PI_CODING_AGENT_DIR, env.PIPPA_MEMORY_FILE]
 		.filter((path): path is string => typeof path === "string" && isAbsolute(path));
 	const configured = env[WORK_VARIABLE] ?? join(support, "pi-work");
 	const path = isAbsolute(configured) ? resolve(configured) : undefined;

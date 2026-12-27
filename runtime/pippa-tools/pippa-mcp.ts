@@ -41,6 +41,10 @@ export const BROWSER_TOOLS = ["browse"];
  * the person's switch is on (`PIPPA_APP_USE=1`); otherwise the app's server does not list it, and it must not be there. */
 export const APP_TOOLS = ["app_use"];
 
+/** Reads the person's WhatsApp chats (app/Sources/PippaCore/MCP/PippaMCPWhatsApp.swift). Only for the AI on this Mac and only
+ * after the person chose the folder (`PIPPA_WHATSAPP=1`); otherwise it must not be there. */
+export const CHAT_TOOLS = ["whatsapp_search"];
+
 /** Entry as in `mcp.json`, or `undefined` if the environment does not fit (then no server, no error). */
 export function serverConfig(env: Record<string, string | undefined>) {
 	const url = env.PIPPA_MCP_URL ?? "";
@@ -85,7 +89,8 @@ export function withCodemode(env: Record<string, string | undefined> = process.e
 export const READINESS_COMMAND = "pippa-native-ready";
 export const READ_ONLY_TOOLS = TOOLS.map((name) => `mcp__${SERVER_NAME}__${name}`);
 const APP_USE = APP_TOOLS.map((name) => `mcp__${SERVER_NAME}__${name}`);
-export const READ_ONLY_FORBIDDEN_TOOLS = [...WRITE_TOOLS, ...BROWSER_TOOLS, ...SEND_TOOLS, ...APP_TOOLS].map((name) => `mcp__${SERVER_NAME}__${name}`);
+const CHATS = CHAT_TOOLS.map((name) => `mcp__${SERVER_NAME}__${name}`);
+export const READ_ONLY_FORBIDDEN_TOOLS = [...WRITE_TOOLS, ...BROWSER_TOOLS, ...SEND_TOOLS, ...APP_TOOLS, ...CHAT_TOOLS].map((name) => `mcp__${SERVER_NAME}__${name}`);
 export const REQUIRED_TOOLS = [...TOOLS, ...WRITE_TOOLS, ...BROWSER_TOOLS, ...SEND_TOOLS].map((name) => `mcp__${SERVER_NAME}__${name}`);
 
 /** The tools this process must have: all of them for the AI on this Mac; for a read-only routine only the readers
@@ -97,13 +102,14 @@ export function requiredTools(env: Record<string, string | undefined> = process.
 	const online = egress(env);
 	const readOnlyMode = isReadOnly(env);
 	// Read-only background routines never run against an online route; fail closed if both variables appear.
-	if (readOnlyMode && online) return { required: [], forbidden: [...REQUIRED_TOOLS, ...APP_USE], codemode: false };
+	if (readOnlyMode && online) return { required: [], forbidden: [...REQUIRED_TOOLS, ...APP_USE, ...CHATS], codemode: false };
 	if (readOnlyMode) return { required: READ_ONLY_TOOLS, forbidden: READ_ONLY_FORBIDDEN_TOOLS, codemode: false };
 	const codemode = !online && withCodemode(env);
 	const apps = env.PIPPA_APP_USE === "1";
-	if (!online) return { required: apps ? [...REQUIRED_TOOLS, ...APP_USE] : REQUIRED_TOOLS, forbidden: apps ? [] : APP_USE, codemode };
+	const chats = env.PIPPA_WHATSAPP === "1";
+	if (!online) return { required: [...REQUIRED_TOOLS, ...(apps ? APP_USE : []), ...(chats ? CHATS : [])], forbidden: [...(apps ? [] : APP_USE), ...(chats ? [] : CHATS)], codemode };
 	const required = REQUIRED_TOOLS.filter((name) => online.tools.has(name));
-	return { required, forbidden: [...REQUIRED_TOOLS.filter((name) => !online.tools.has(name)), ...APP_USE], codemode };
+	return { required, forbidden: [...REQUIRED_TOOLS.filter((name) => !online.tools.has(name)), ...APP_USE, ...CHATS], codemode };
 }
 
 /** Background discovery may still be connecting when RPC starts accepting commands. No model call or mutation. */

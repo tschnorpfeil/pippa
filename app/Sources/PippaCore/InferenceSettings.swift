@@ -151,16 +151,19 @@ public struct InferenceSettings: Codable, Sendable, Equatable {
     public var macAccess: ShareDestination?
     /// Settings → Permissions → "Let Pippa use other apps" (`app_use`). Missing: off.
     public var appUse: Bool
+    /// Settings → Permissions → "WhatsApp": the folder the person chose, as a bookmark. Missing: off.
+    public var whatsAppFolder: Data?
     public init(policy: InferencePolicy = .localOnly, connection: ModelConnection? = nil, subscriptionModel: String? = nil,
                 piModel: PiModelSelection? = nil, capabilities: OptionalCapabilities = OptionalCapabilities(),
                 sharing: SourceSharing = SourceSharing(), handoffModel: PiModelSelection? = nil, handoffConnection: UUID? = nil,
-                macAccess: ShareDestination? = nil, appUse: Bool = false) {
+                macAccess: ShareDestination? = nil, appUse: Bool = false, whatsAppFolder: Data? = nil) {
         self.policy = policy; self.connection = connection; self.subscriptionModel = subscriptionModel
         self.piModel = piModel; self.capabilities = capabilities; self.sharing = sharing; self.handoffModel = handoffModel
         self.handoffConnection = handoffConnection; self.macAccess = macAccess; self.appUse = appUse
+        self.whatsAppFolder = whatsAppFolder
     }
     enum CodingKeys: String, CodingKey {
-        case policy, connection, subscriptionModel, piModel, capabilities, sharing, handoffModel, handoffConnection, macAccess, appUse
+        case policy, connection, subscriptionModel, piModel, capabilities, sharing, handoffModel, handoffConnection, macAccess, appUse, whatsAppFolder
     }
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -174,6 +177,7 @@ public struct InferenceSettings: Codable, Sendable, Equatable {
         handoffConnection = try values.decodeIfPresent(UUID.self, forKey: .handoffConnection)
         macAccess = try values.decodeIfPresent(ShareDestination.self, forKey: .macAccess)
         appUse = try values.decodeIfPresent(Bool.self, forKey: .appUse) ?? false
+        whatsAppFolder = try values.decodeIfPresent(Data.self, forKey: .whatsAppFolder)
     }
 
     /// Whether `destination` has the person's Mac access: only a verified recipient, and only while its configuration,

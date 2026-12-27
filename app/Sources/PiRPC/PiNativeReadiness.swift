@@ -15,6 +15,8 @@ public enum PiNativeReadiness {
 
     /// Only while the person's switch is on (`PippaPiLaunch.Capabilities.apps`); then as required as the others.
     public static let appTool = "mcp__pippa__app_use"
+    /// Only after the person chose WhatsApp's folder, and only for the AI on this Mac (`Capabilities.whatsApp`).
+    public static let whatsAppTool = "mcp__pippa__whatsapp_search"
 
     public enum Failure: String, Error, Sendable, Equatable {
         case commandMissing, toolsUnavailable, registrationMismatch

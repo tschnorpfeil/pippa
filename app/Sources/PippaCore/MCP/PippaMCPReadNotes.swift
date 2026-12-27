@@ -13,6 +13,7 @@ extension PippaMCPTools {
         case "photos_search": PhotosLibrary.appName
         case "notes_read": NotesScript.appName
         case "contacts_search": ContactsStore.appName
+        case PippaMCPWhatsAppTool.name: "WhatsApp"
         case "front_read": Self.frontAppName(outcome)
         default: ExcelScript.appName
         }
@@ -68,6 +69,14 @@ extension PippaMCPTools {
         case "contacts_search":
             let query = (data["query"] as? String) ?? ""
             line = L("Searched Contacts for “%@”: %lld found", table: "MCP", short(query), data["shown"] as? Int ?? 0)
+        case PippaMCPWhatsAppTool.name:
+            line = if let chat = data["chat"] as? String {
+                L("Read WhatsApp: %@", table: "MCP", short(chat))
+            } else if let query = data["query"] as? String {
+                L("Searched WhatsApp for “%@”: %lld found", table: "MCP", short(query), data["total"] as? Int ?? 0)
+            } else {
+                L("Read WhatsApp: %@", table: "MCP", short(data["person"] as? String ?? L("newest messages", table: "MCP")))
+            }
         case "front_read": line = L("Read %@: “%@”", table: "MCP", app, short(data["title"] as? String ?? ""))
         default: line = L("Read Excel: active sheet", table: "MCP")
         }

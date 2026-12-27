@@ -62,6 +62,10 @@ enum StepLabel {
         case "notes_read":
             let query = detail("query")
             return query.isEmpty ? T("Reading Notes", table: "App") : T("Searching Notes for “%@”", table: "App", query)
+        case "whatsapp_search":
+            let query = detail("query"), person = detail("person")
+            return if !query.isEmpty { T("Searching WhatsApp for “%@”", table: "App", query) }
+                else if !person.isEmpty { T("Searching WhatsApp for “%@”", table: "App", person) } else { T("Reading WhatsApp", table: "App") }
         case "contacts_search":
             let query = detail("query")
             return query.isEmpty ? T("Searching Contacts", table: "App") : T("Searching Contacts for “%@”", table: "App", query)

@@ -125,6 +125,9 @@ struct Conversation: Codable, Identifiable, Equatable {
         messages.removeSubrange(index...)
     }
 
+    /// The answer at `index` is this Mac's and may rest on WhatsApp chats.
+    @MainActor func restsOnChats(at index: Int) -> Bool { messages[index].destination == nil && localSources(through: index).contains(.chats) }
+
     @MainActor func localSources(through index: Int) -> Set<SharingSource> {
         ChatModel.localHistorySources(in: messages[...index]).union(retriedSources ?? [])
     }
@@ -498,6 +501,10 @@ final class ChatModel: ObservableObject {
             }
             return
         }
+        if destination != nil, input.context.quotes.contains(where: restsOnChats) {
+            problem = T("This passage may come from WhatsApp, which stays on this Mac. To ask about it, switch to the AI on this Mac.", table: "App")
+            return
+        }
         onSend?(text, !files.isEmpty || !input.context.isEmpty, current?.messages.isEmpty != false, id)
         if clearComposer { composer = ShareComposer(); frontApp = nil; problem = nil }
         if isAnswering {
@@ -512,7 +519,7 @@ final class ChatModel: ObservableObject {
 
     private func sendNow(_ text: String, files: [String], along: QuestionContext, front: String?, in id: String,
                          destination: ShareDestination?, limited: Bool, replacing: UUID?) {
-        let news = news(in: id, before: replacing)
+        let news = news(in: id, before: replacing, online: destination != nil)
         guard let outgoing = Self.outgoing(text, files: files, along: along, frontApp: front, undone: news.undone, changed: news.notes, online: limited) else { return }
         ask(text, files: files, along: along, outgoing: outgoing, in: id, destination: destination?.label, tells: limited ? nil : news, replacing: replacing)
     }

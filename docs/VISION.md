@@ -67,9 +67,11 @@ assistant, and a non-developer cannot judge it. The order of means:
    path). It reads, never clicks or types, and the shell does not inherit it. Only the switch **Let Pippa use other apps**,
    off by default, lets her act there, one visible step at a time.
 
-**Boundary.** Pippa does not read `chat.db` (Messages), Mail's or Notes' databases, or any app's files on disk. A feature
-that would need Full Disk Access is not built; it is listed as "not possible" until Apple offers an API. Messages stays
-out for this reason.
+**Boundary.** Pippa reads another app's data on disk only from a folder the person chose for it in the open panel, and only
+reads: she never writes there. It is off until they choose, only the AI on this Mac gets it, and when the app changes its
+files she says so instead of finding nothing. WhatsApp is the one app this covers. Pippa does not read `chat.db`
+(Messages) or Mail's or Notes' databases. A feature that would need Full Disk Access is not built; it is listed as "not
+possible" until Apple offers an API. Messages stays out for this reason.
 
 | App | Through | In 1.1 |
 |---|---|---|
@@ -81,6 +83,7 @@ out for this reason.
 | Safari | Apple Events, Accessibility | multi-tab `front_read` |
 | Photos | PhotoKit | existing tools |
 | Files | search, security-scoped access | compact document reading |
+| WhatsApp | its folder, chosen by the person | `whatsapp_search` since 1.8, read only |
 
 ## 5. Calm proactivity (1.2)
 

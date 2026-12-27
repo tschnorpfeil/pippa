@@ -20,7 +20,7 @@ the window's sidebar, so you can search for it and pick it up later.
 While using the local AI, choose **Ask [provider]…** to get one online answer. Pippa shows who will receive the question
 and which text you can include. You can shorten an excerpt before sending it. Your next question uses the Mac again.
 Settings → **AI → Choose per app** has a separate rule for Mail, Documents, Calendar, Reminders and Photos.
-An explicitly enabled **Allow Mac access** grant lets the selected online AI use Pippa’s Mac tools directly; tool
+An explicitly enabled **Allow Mac access** grant lets the selected online AI use Pippa’s Mac tools directly, except the WhatsApp search; tool
 results and direct file attachments then go to that provider without an excerpt review. The grant is off by default
 and belongs to that provider, model and account. See [privacy and permissions](privacy-and-permissions.md).
 
@@ -46,7 +46,7 @@ and belongs to that provider, model and account. See [privacy and permissions](p
 ## Everyday jobs
 
 **Mail and Calendar** mean Apple's apps. Add a Google, Outlook or Exchange account there and Pippa can use it. She does not
-work in other mail or messaging apps, also not with **Let Pippa use other apps**, because a message could go out there
+operate other mail or messaging apps, also not with **Let Pippa use other apps**, because a message could go out there
 without her card.
 
 Ask **“Find the emails from the daycare”** and Pippa searches the sender and subject in every folder of every account:
@@ -56,6 +56,11 @@ and otherwise says that she left it out.
 
 Ask **“When was I last at the dentist?”** and Pippa searches titles, places, notes and people in every calendar, a year back
 and two years ahead. For an earlier time, name it. New events can come with an alert: “Remind me an hour before.”
+
+Turn on **WhatsApp** in Settings → Permissions, and **“Find my mum's waffle recipe”** also looks through your WhatsApp chats.
+Pippa searches by words, person and date, says who wrote it and when, and can read what was said around a message. She reads
+only and never sends anything there. It needs WhatsApp for Mac and the AI on your Mac: an online AI cannot search your chats.
+What WhatsApp has not loaded onto this Mac, she cannot find.
 
 Ask **“Go through my inboxes”** for priorities and proposed next steps. Pippa keeps accounts separate and names any
 account she could not read. She can keep to unread or read messages, check Sent and Drafts, and see whether Mail marks a
