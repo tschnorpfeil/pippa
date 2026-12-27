@@ -1,0 +1,49 @@
+name: Bug report
+description: Report something Pippa got wrong or a crash (please use made-up examples, never personal data).
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping improve Pippa! **Please never include real personal data** (emails, IBANs, real letters, or personal screenshots) — use made-up examples instead.
+  - type: input
+    id: version
+    attributes:
+      label: Pippa version
+      placeholder: e.g. 1.6.0 (1152)
+    validations:
+      required: true
+  - type: input
+    id: mac
+    attributes:
+      label: Mac model, chip, memory, and macOS version
+      placeholder: e.g. MacBook Pro M4 Pro, 24 GB, macOS 26.2
+    validations:
+      required: true
+  - type: dropdown
+    id: ai_mode
+    attributes:
+      label: Which AI answered?
+      options:
+        - Local AI — Qwen 4 35B (32 GB+)
+        - Local AI — Ornith 1.5 9B (16–24 GB)
+        - Online AI (without Mac access)
+        - Online AI (with Mac access)
+        - No AI (e.g. Make one PDF / UI / Setup)
+    validations:
+      required: true
+  - type: textarea
+    id: asked
+    attributes:
+      label: What you asked or did
+      placeholder: Describe the prompt or steps with made-up data.
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened vs. what you expected
+      placeholder: Include any error message shown in Pippa.
+    validations:
+      required: true

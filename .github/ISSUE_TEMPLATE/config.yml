@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Questions, Show & Tell, and Workflow Ideas
+    url: https://github.com/tschnorpfeil/pippa/discussions
+    about: Ask questions, share your For You routines or Pi skills, and discuss ideas with the community.
+  - name: Try the interactive demo
+    url: https://heypippa.app/en/
+    about: See Pippa tidy a desktop and draft a reply directly in your browser.

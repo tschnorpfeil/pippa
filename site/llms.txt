@@ -1,0 +1,42 @@
+# Pippa
+
+> Pippa is a free, MIT-licensed, open-source AI agent for macOS that organizes files, checks Apple Mail, drafts replies, manages Calendar and Reminders, reads letters/PDFs/spreadsheets, browses websites with step-by-step approval, and fills private details via a Touch ID Vault — running locally on Apple silicon by default with no account and no tracking.
+
+## Quick facts
+
+- **Website (German):** https://heypippa.app/
+- **Website (English & interactive demo):** https://heypippa.app/en/
+- **Source code (MIT):** https://github.com/tschnorpfeil/pippa
+- **Direct macOS download (Developer ID signed & notarized DMG, <100 MB):** https://github.com/tschnorpfeil/pippa/releases/latest/download/Pippa.dmg
+- **Latest releases & changelog:** https://github.com/tschnorpfeil/pippa/releases/latest
+- **System requirements:** Apple silicon Mac (M1 or later), macOS 26.2 or later.
+- **Local AI requirements:** 16 GB+ memory for built-in offline AI (Ornith 1.5 9B via oMLX, ~5.4 GB download); 32 GB+ memory for Qwen 4 35B with vision (`Jundot/Qwen4-35B-A3B-oQ3h-mtp`, ~31.3 GB download). Reuses existing identical weights in `~/.omlx/models`, `~/.lmstudio/models`, or `~/.cache/huggingface/hub` via APFS clones. Macs with less than 16 GB can connect an online AI (ChatGPT, Claude, or other Pi providers).
+- **Price & privacy:** Free, open source (MIT), no Pippa account, no Pippa server, no in-app analytics or tracking.
+
+## How Pippa works
+
+Pippa is a native Swift 6 / SwiftUI Mac app built on [Pi](https://github.com/earendil-works/pi) (`pi --mode rpc`) and [oMLX](https://github.com/jundot/omlx) (Apple MLX).
+
+- **Code-enforced safety and Undo:** Every tool has an action class enforced in code, not in prompts. Undoable actions (moving/renaming files, creating events/reminders, saving unsent Mail drafts, sorting emails into existing folders) run immediately and are recorded in a SQLite `RunJournal` with one-click Undo for the entire answer. Irreversible or external actions (sending email, web search, clicking/typing on websites, commands that modify files or access the network) require an explicit confirmation card. Removed files go to the Trash.
+- **No Full Disk Access:** Uses native Apple frameworks (EventKit, Contacts, PhotoKit, security-scoped file access), bounded in-process Apple Events (Mail, Notes, Safari), and optional read-only Accessibility via an in-process MCP server so macOS attributes every permission directly to Pippa.
+- **Touch ID Vault & locked PDFs:** Store IBANs, addresses, or customer numbers in the Vault; Pippa fills website forms only after confirmation and Touch ID / password, keeping long Vault numbers hidden from the AI. Locked PDF passwords are entered in a secure card the AI never sees.
+- **Hybrid AI in one shortcut (⇧⌘M):** Default is local offline AI on your Mac. Switch per question to ChatGPT, Claude, or another signed-in Pi provider, with per-source excerpt review by default or optional explicit Mac access.
+- **Pippa Island & everyday features:** Press ⌥ Space at the notch or menu bar, drop photos/PDFs to make one PDF without AI, dictate on-device, rewrite selected text in place, review morning briefs and zero-token watched folders in For You, sort generated tables, tick checklists, and watch or take over Pippa's built-in `WKWebView` browser.
+
+## Honest limitations
+
+- Requires Apple silicon (M1+) and macOS 26.2+.
+- For long documents, difficult reasoning, or sorting hundreds of emails at once, switching to a connected online AI with Mac access works better than the smaller 9B local model.
+- Important amounts and deadlines should always be checked against the original document.
+- Pippa runs outside Apple's App Sandbox to interact with your chosen folders and Mac apps, while still enforcing per-app macOS permissions and never requesting Full Disk Access.
+
+## Documentation
+
+- [README](https://github.com/tschnorpfeil/pippa/blob/main/README.md): Overview, features, requirements, and building from source without Xcode.
+- [What Pippa can do](https://github.com/tschnorpfeil/pippa/blob/main/docs/what-pippa-can-do.md): Complete user guide to everyday tasks, browser panel, Vault, and For You routines.
+- [Pippa's local AI](https://github.com/tschnorpfeil/pippa/blob/main/docs/models.md): Memory tiers, Qwen 4 35B / Ornith 1.5 9B benchmarks, oMLX setup, and APFS weight reuse.
+- [Privacy and permissions](https://github.com/tschnorpfeil/pippa/blob/main/docs/privacy-and-permissions.md): Exact data flow, online sharing review, Mac access grants, Vault boundaries, and uninstall instructions.
+- [Vision](https://github.com/tschnorpfeil/pippa/blob/main/docs/VISION.md): Product principles, Tier-0 Apple Foundation Models, and calm proactivity contract.
+- [Roadmap](https://github.com/tschnorpfeil/pippa/blob/main/docs/ROADMAP.md): Shipped releases and upcoming work.
+- [Developing Pippa](https://github.com/tschnorpfeil/pippa/blob/main/docs/development.md): Architecture, Swift/TypeScript tool architecture, checks, and release pipeline.
+- [Contributing](https://github.com/tschnorpfeil/pippa/blob/main/CONTRIBUTING.md): Guidelines for Pi packages, skills, macOS UI, localization (EN/DE), and checks.

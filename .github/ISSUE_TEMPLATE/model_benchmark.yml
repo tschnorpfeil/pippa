@@ -1,0 +1,30 @@
+name: Local AI model benchmark / hardware report
+description: Share real-world oMLX / MLX speed, memory, and task-quality measurements on your Apple silicon Mac.
+title: "[Benchmark]: "
+labels: ["local-ai"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Help us evaluate local models across 16 GB, 24 GB, 32 GB, 64 GB, and 128 GB Macs! See [docs/models.md](https://github.com/tschnorpfeil/pippa/blob/main/docs/models.md) for current catalog entries and quality gates.
+  - type: input
+    id: hardware
+    attributes:
+      label: Mac hardware & macOS version
+      placeholder: e.g. Mac Studio M4 Max, 64 GB, macOS 26.2
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Model & quantization (Hugging Face repo or Pippa catalog key)
+      placeholder: e.g. Jundot/Qwen4-35B-A3B-oQ3h-mtp or ornith-1.5-9b-mlx-4bit
+    validations:
+      required: true
+  - type: textarea
+    id: results
+    attributes:
+      label: Observed speed, memory usage, and task quality
+      placeholder: Tokens/sec, peak RAM, warm/cold load time, and results on everyday file/mail/PDF/calendar tasks.
+    validations:
+      required: true

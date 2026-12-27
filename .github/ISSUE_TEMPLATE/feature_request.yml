@@ -1,0 +1,30 @@
+name: Feature or Pi skill idea
+description: Suggest a capability, Mac integration, or Pi extension/skill for Pippa.
+title: "[Idea]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Pippa is built for people who never open Terminal, and we prefer maintained Pi packages, skills, and extensions over custom app code (see [CONTRIBUTING.md](https://github.com/tschnorpfeil/pippa/blob/main/CONTRIBUTING.md)).
+  - type: textarea
+    id: problem
+    attributes:
+      label: Everyday task this helps with
+      placeholder: What real-world chore or workflow should become easier or safer?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed approach
+      placeholder: Could this live as a Pi skill/extension, a For You starter routine, or a native macOS tool without Full Disk Access?
+    validations:
+      required: true
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: Safety check
+      options:
+        - label: Works without Full Disk Access
+        - label: Undoable by default or gated behind a clear confirmation card
