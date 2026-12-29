@@ -433,6 +433,11 @@ enum TodayPageChecks {
             let second = try await prepare("Letter")
             await coordinator.evaluateIslandDelivery(matterStore: store, now: now)
             check(second != nil && coordinator.activeNudge?.id == second?.id, "and the next notice can come")
+            coordinator.update { $0.enabled = false }
+            coordinator.update { $0.enabled = true }
+            await coordinator.evaluateIslandDelivery(matterStore: store, now: now)
+            check(second != nil && coordinator.activeNudge?.id == second?.id, "a notice nobody has seen is back after a pause, not the seen one")
+            coordinator.update { $0.enabled = false }
         } catch { check(false, "notices with a store: \(error)") }
     }
 
