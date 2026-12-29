@@ -63,6 +63,8 @@ func runMailTriageChecks() async {
             ("Fällig am: 30.05.\nBitte zahlen Sie bis spätestens 30.05.2026.", "30.05.2026"),
             ("Rechnung für 01.04. bis 30.04.2026, zahlbar in 14 Tagen", nil),
             ("Your invoice is due by May 30.", "May 30"),
+            ("Bitte geben Sie das Formular bis Freitag, 30. Mai ab.", "30. Mai"),
+            ("Ferien vom 3. April bis Freitag, 17. April", nil),
         ]
         for (body, deadline) in cases {
             let verdict = await MailTriage(model: model("todo")).judge(source: eml("From: a@example.test\r\nSubject: Post", body), replied: false)

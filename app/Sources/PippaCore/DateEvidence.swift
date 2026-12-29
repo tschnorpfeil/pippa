@@ -94,6 +94,9 @@ public struct DateEvidence: Sendable {
     private static let periodBefore = try! NSRegularExpression(
         pattern: #"(\d\.?|\d\.? ?("# + (GermanText.months.keys.sorted(by: >) + [monthWords.lowercased()]).joined(separator: "|") + #")\.?) bis( zum)?\s?:?$"#)
 
+    /// "bis Freitag, 30. Mai": the weekday between the word and the date.
+    private static let weekdayBefore = #"(?<!\p{L})((mon|diens|donners|frei|sams)tag|mittwoch|sonnabend|sonntag|(mon|tues|wednes|thurs|fri|satur|sun)day|(mo|di|mi|do|fr|sa|so)\.?),?$"#
+
     /// A day as written, with or without its year.
     struct WrittenDay: Equatable, Sendable { var day: Int, month: Int, year: Int? }
 
@@ -131,6 +134,7 @@ public struct DateEvidence: Sendable {
         for text in texts {
             for match in writtenDays(in: text) {
                 let before = text[..<match.range.lowerBound].suffix(60).lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                    .replacingOccurrences(of: weekdayBefore, with: "", options: .regularExpression).trimmingCharacters(in: .whitespaces)
                 let whole = NSRange(before.startIndex..., in: before)
                 if dueBefore.firstMatch(in: before, range: whole) != nil, periodBefore.firstMatch(in: before, range: whole) == nil { found.append(match) }
             }
