@@ -233,7 +233,7 @@ final class SettingsWindow {
     func show(_ tab: SettingsTab? = nil) {
         SettingsModel.shared.refreshDestination()
         let isNew = window == nil
-        if let tab { navigation.tab = tab }
+        if let tab, window?.attachedSheet == nil { navigation.tab = tab }
         if isNew { window = makeWindow() }
         NSApp.unhide(nil)
         NSApp.activate()

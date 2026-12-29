@@ -521,8 +521,8 @@ struct AISettings: View {
             SettingsRow(symbol: "server.rack", title: server.displayName,
                         detail: T("Tools are only tested with the built-in AI.", table: "Settings")) {
                 HStack(spacing: Space.l) {
-                    // Without a built-in AI to go back to, this is the way out.
-                    if setup.lead == .online {
+                    // Without a built-in AI to go back to, this is the way out while the local server is active.
+                    if setup.lead == .online && !usesOnlineAI {
                         button(T("Disconnect", table: "Settings"), for: title, .quiet) { useBuiltInLocal() }
                     }
                     if usesOnlineAI {

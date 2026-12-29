@@ -370,14 +370,17 @@ struct LocalServerSheet: View {
             return
         }
         endpointText = defaultURL.absoluteString
-        models = []
-        serverRespondedEmpty = false
+        forgetModels()
         refreshModels(quiet: true)
     }
 
     private func forgetModels() {
         modelsTask?.cancel()
         loadingModels = false
+        if !models.isEmpty {
+            selectedModelID = ""
+            manualModelID = ""
+        }
         models = []
         serverRespondedEmpty = false
     }
