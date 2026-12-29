@@ -90,9 +90,9 @@ public struct DateEvidence: Sendable {
     /// The words right before a deadline, for a pattern that adds its own ends (also used by `AnswerNextSteps`).
     static let until = #"bis( spätestens)?( zum)?|spätestens (bis zum|am)|by|no later than"#
     private static let dueBefore = try! NSRegularExpression(pattern: #"(?<!\p{L})("# + until + #"|fällig am|due on)\s?:?$"#)
-    /// "3. bis", "01.04. bis", "3. April bis": the end of a period, not of a deadline.
+    /// "3. bis", "01.04.2026 bis", "3. April bis": the end of a period, not of a deadline.
     private static let periodBefore = try! NSRegularExpression(
-        pattern: #"(\d\.?|\d\.? ?("# + (GermanText.months.keys.sorted(by: >) + [monthWords.lowercased()]).joined(separator: "|") + #")\.?) bis( zum)?\s?:?$"#)
+        pattern: #"((?<![\d.,/-])\d{1,2}\.?|(?<!\d)\d{1,2}\. ?\d{1,2}\. ?(\d{2}|\d{4})?|\d\.? ?("# + (GermanText.months.keys.sorted(by: >) + [monthWords.lowercased()]).joined(separator: "|") + #")\.?( \d{4})?) bis( zum)?\s?:?$"#)
 
     /// "bis Freitag, 30. Mai": the weekday between the word and the date.
     private static let weekdayBefore = #"(?<!\p{L})((mon|diens|donners|frei|sams)tag|mittwoch|sonnabend|sonntag|(mon|tues|wednes|thurs|fri|satur|sun)day|(mo|di|mi|do|fr|sa|so)\.?),?$"#
@@ -108,7 +108,7 @@ public struct DateEvidence: Sendable {
     private static let wordDay = try! NSRegularExpression(
         pattern: #"(?<!\p{L})("# + monthWords + #")\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?!\w|[.:]\d)"#, options: [.caseInsensitive])
     /// 30.05.
-    private static let dayNumber = try! NSRegularExpression(pattern: #"(?<![\d.,])(\d{1,2})\.\s?(\d{1,2})\.(?!\s?\d)"#)
+    private static let dayNumber = try! NSRegularExpression(pattern: #"(?<![\d.,])(\d{1,2})\.\s?(\d{1,2})\.(?!\d)"#)
 
     /// Every date in the text, those without a year too. No year is made up.
     static func writtenDays(in text: String) -> [TextMatch<WrittenDay>] {

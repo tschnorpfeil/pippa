@@ -72,7 +72,7 @@ public struct MailTriage: Sendable {
             // Only the kind of file is taken from the name somebody else gave it.
             let kind = (file.name as NSString).pathExtension.filter { $0.isASCII && ($0.isLetter || $0.isNumber) }
             let url = folder.appendingPathComponent("\(index).\(kind)")
-            guard documents.count < mostAttachments, !file.data.isEmpty, (try? file.data.write(to: url)) != nil else { unchecked.append(file.name); continue }
+            guard index < mostAttachments, !file.data.isEmpty, (try? file.data.write(to: url)) != nil else { unchecked.append(file.name); continue }
             let read = TextReader.read(url, options: .init(maxPages: pagesPerAttachment))
             if read.hasText { documents.append((file.name, read.fullText)) }
             if !read.hasText || read.problem != .none || read.isTruncated { unchecked.append(file.name) }

@@ -1,6 +1,7 @@
 import Foundation
 import PippaCore
 
+#if DEBUG || PIPPA_PROBES
 /// An invented Mail for `--mail-triage-probe`: never the real one. One account, its mails by id.
 private struct FakeTriageMail: MailTriageProbeMail {
     var mails: [Int: (sender: String, subject: String, date: Date, source: Data?)]
@@ -15,6 +16,7 @@ private struct FakeTriageMail: MailTriageProbeMail {
         MailWaitingInput(inbox: mails.filter { $0.value.date > cutoff }.map { .init(id: $0.key, subject: $0.value.subject, sender: $0.value.sender, date: $0.value.date, replied: false) }, sent: nil)
     }
 }
+#endif
 
 func runMailTriageChecks() async {
     func eml(_ headers: String, _ body: String) -> Data {
@@ -65,6 +67,9 @@ func runMailTriageChecks() async {
             ("Your invoice is due by May 30.", "May 30"),
             ("Bitte geben Sie das Formular bis Freitag, 30. Mai ab.", "30. Mai"),
             ("Ferien vom 3. April bis Freitag, 17. April", nil),
+            ("Ferien vom 3. April 2026 bis 17. April 2026", nil),
+            ("Bitte zahlen Sie bis 30.05. 12:00 Uhr", "30.05."),
+            ("Rechnung 123 bis zum 15.06.2026 bezahlen", "15.06.2026"),
         ]
         for (body, deadline) in cases {
             let verdict = await MailTriage(model: model("todo")).judge(source: eml("From: a@example.test\r\nSubject: Post", body), replied: false)
