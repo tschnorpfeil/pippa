@@ -90,10 +90,13 @@ private func runLocalServerClientChecks() async {
         }
         let list = try await models(#"""
             {"data":[{"id":"qwen-10b","max_context_length":8192},{"id":"qwen-2b","context_length":4096,"max_context_length":32768},{"id":"qwen-10b"},
-            {"id":"z","name":"Alpha","context_length":99999999},{"id":""},{"id":"bad\u0007"},{"name":"no id"},{"id":"odd","context_length":"big"}]}
+            {"id":"z","name":"Alpha","context_length":99999999},{"id":""},{"id":"bad\u0007"},{"name":"no id"},{"id":"odd","context_length":"big"},
+            {"id":"bool-ctx","context_length":true},{"id":"zero-fallback","context_length":0,"max_context_length":32768},{"id":"tiny-ctx","context_length":2048}]}
             """#).0
-        guard list == [.init(id: "z", name: "Alpha", contextWindow: 1_048_576), .init(id: "odd", name: "odd"),
-                       .init(id: "qwen-2b", name: "qwen-2b", contextWindow: 4096), .init(id: "qwen-10b", name: "qwen-10b", contextWindow: 8192)] else {
+        guard list == [.init(id: "z", name: "Alpha", contextWindow: 1_048_576), .init(id: "bool-ctx", name: "bool-ctx"),
+                       .init(id: "odd", name: "odd"), .init(id: "qwen-2b", name: "qwen-2b", contextWindow: 4096),
+                       .init(id: "qwen-10b", name: "qwen-10b", contextWindow: 8192), .init(id: "tiny-ctx", name: "tiny-ctx", contextWindow: 4096),
+                       .init(id: "zero-fallback", name: "zero-fallback", contextWindow: 32768)] else {
             print("  \(String(describing: list))"); return false
         }
         guard try await models(#"{"data":[]}"#).0 == [], try await models(#"{"object":"list","data":null}"#).0 == [] else { return false }

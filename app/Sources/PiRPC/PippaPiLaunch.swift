@@ -114,7 +114,8 @@ public enum PippaPiLaunch {
     /// extensions, Pippa's options, session per conversation. `environment` is added last (test
     /// switches); the offline switches cannot be overridden.
     /// `mcp`: the app's Pippa MCP server, attached via `addMCP` (extension after Pippa's tools).
-    /// `loopbackOrigin`: the validated origin of the person's model server; `nil` on every other route.
+    /// `loopbackOrigin`: the validated origin of the person's model server; `nil` on every other route (ignored on
+    /// online routes; an empty non-nil value stays `""` so `transport.ts` fails closed instead of disabling the guard).
     public static func configuration(launcher: Launcher, workingDirectory: URL, paths: Paths, sessionID: String?, language: String,
                                      environment: [String: String] = [:],
                                      mcp: (endpoint: MCPEndpoint, extension: URL)? = nil,
@@ -122,8 +123,9 @@ public enum PippaPiLaunch {
         var env = launcher.environment.merging(environment) { $1 }
         env[egressVariable] = nil; env[egressToolsVariable] = nil; env[readOnlyVariable] = nil; env[appUseVariable] = capabilities.apps ? "1" : nil
         env[whatsAppVariable] = capabilities.whatsApp ? "1" : nil
-        env[loopbackOriginVariable] = loopbackOrigin
-        if loopbackOrigin != nil {
+        let origin = capabilities.online == nil ? loopbackOrigin : nil
+        env[loopbackOriginVariable] = origin
+        if origin != nil {
             for name in proxyVariables { env[name] = nil }
             env["NO_PROXY"] = loopbackNoProxy; env["no_proxy"] = loopbackNoProxy
         }

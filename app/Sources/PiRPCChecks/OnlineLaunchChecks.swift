@@ -87,4 +87,10 @@ import PiRPC
           ownServer(nil).allSatisfy { env in
               env["PIPPA_LOOPBACK_ORIGIN"] == nil && env["NO_PROXY"] == "example.invalid" && proxies.allSatisfy { env[$0] != nil }
           })
+    let onlineWithOrigin = PippaPiLaunch.configuration(launcher: .init(executable: URL(fileURLWithPath: "/usr/bin/true"), environment: injected),
+                                                       workingDirectory: t, paths: paths, sessionID: "C0FFEE-1", language: "en",
+                                                       capabilities: online, loopbackOrigin: "http://127.0.0.1:11434").environment
+    check("An online route ignores loopbackOrigin and keeps proxy settings intact",
+          onlineWithOrigin["PIPPA_LOOPBACK_ORIGIN"] == nil && onlineWithOrigin["NO_PROXY"] == "example.invalid"
+          && proxies.allSatisfy { onlineWithOrigin[$0] != nil })
 }

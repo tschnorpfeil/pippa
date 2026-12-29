@@ -56,13 +56,23 @@ public enum LocalServerClient {
         return entries.compactMap { entry -> DiscoveredModel? in
             guard let id = entry["id"] as? String, LocalServerConnection.isValidModelID(id), seen.insert(id).inserted else { return nil }
             let name = (entry["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let context = (entry["context_length"] as? Int ?? entry["max_context_length"] as? Int).flatMap { $0 > 0 ? $0 : nil }
-            return DiscoveredModel(id: id, name: name.isEmpty ? id : name,
-                                   contextWindow: context.map { min($0, LocalServerConnection.contextRange.upperBound) })
+            return DiscoveredModel(id: id, name: name.isEmpty ? id : name, contextWindow: Self.contextWindow(from: entry))
         }.sorted {
             let order = $0.name.localizedStandardCompare($1.name)
             return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
         }
+    }
+
+    /// Reads `context_length` or `max_context_length` as a positive JSON integer (ignoring booleans and zero)
+    /// and clamps it into `LocalServerConnection.contextRange` so discovered models never fail validation.
+    private static func contextWindow(from entry: [String: Any]) -> Int? {
+        func positiveInt(_ value: Any?) -> Int? {
+            guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
+            let count = number.intValue
+            return count > 0 && Double(count) == number.doubleValue ? count : nil
+        }
+        guard let raw = positiveInt(entry["context_length"]) ?? positiveInt(entry["max_context_length"]) else { return nil }
+        return min(max(raw, LocalServerConnection.contextRange.lowerBound), LocalServerConnection.contextRange.upperBound)
     }
 
     /// "Test connection": one fixed sentence to the chosen model, in the shape Pi uses. Returns when the model answered.
