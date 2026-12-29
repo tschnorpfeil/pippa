@@ -56,12 +56,12 @@
 /* Settings */
 "Start page" = "Start page";
 "Show my day" = "Show my day";
-"Shows your next events, due reminders and new documents on the start page." = "Shows your next events, due reminders and new documents on the start page.";
 "Suggest routines" = "Suggest routines";
-"When you ask the same thing on three days, Pippa offers to bring it back." = "When you ask the same thing on three days, Pippa offers to bring it back.";
 "More" = "More";
 "What Pippa brings back" = "What Pippa brings back";
 "Your question" = "Your question";
 "They stand there with their titles, and anyone who sees your screen can read them. Pippa shows only what macOS already lets her read." = "They stand there with their titles, and anyone who sees your screen can read them. Pippa shows only what macOS already lets her read.";
 "To notice, Pippa keeps a scrambled code of each question with day and time on this Mac for four weeks, never your words. Turning this off deletes that record; only which offers you have seen stays, so none comes twice." = "To notice, Pippa keeps a scrambled code of each question with day and time on this Mac for four weeks, never your words. Turning this off deletes that record; only which offers you have seen stays, so none comes twice.";
 "Next: %@" = "Next: %@";
+"Your next events, due reminders and new documents." = "Your next events, due reminders and new documents.";
+"Offers a question again that you ask on three days." = "Offers a question again that you ask on three days.";

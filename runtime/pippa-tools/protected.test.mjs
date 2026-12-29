@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { assertMovableEntry, isProtected, movableGuard, namedPaths, protection, PROTECTED_REASON, sandboxRules, toolCallReason } from "./protected.ts";
-import { guardFetch, refuseRedirects } from "./transport.ts";
+import { guardFetch, isLoopbackHttpOrigin, refuseRedirects } from "./transport.ts";
 import { places, sandboxProfile } from "./shell.ts";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
@@ -232,4 +232,169 @@ test("the designated work exception requires the original directory entry", asyn
 		const pinned = protection({ ...env, PIPPA_WORK_ID: where.open[0].id }, home);
 		assert.equal(isProtected(join(work, "note.txt"), pinned), true, "the app's launch identity cannot be recaptured after a swap");
 	} finally { await rm(home, { recursive: true, force: true }); }
+});
+
+test("isLoopbackHttpOrigin accepts only strict http loopback hosts and returns canonical origin", () => {
+	assert.equal(isLoopbackHttpOrigin("http://127.0.0.1:11434"), "http://127.0.0.1:11434");
+	assert.equal(isLoopbackHttpOrigin("http://127.0.0.1:11434/v1/chat/completions"), "http://127.0.0.1:11434");
+	assert.equal(isLoopbackHttpOrigin("http://127.0.0.1:80/v1"), "http://127.0.0.1");
+	assert.equal(isLoopbackHttpOrigin("http://localhost:11434"), "http://localhost:11434");
+	assert.equal(isLoopbackHttpOrigin("http://LOCALHOST:8080/models"), "http://localhost:8080");
+	assert.equal(isLoopbackHttpOrigin("http://[::1]:11434/v1/chat/completions"), "http://[::1]:11434");
+	assert.equal(isLoopbackHttpOrigin("http://[::1]"), "http://[::1]");
+
+	for (const bad of [
+		"",
+		null,
+		undefined,
+		"https://127.0.0.1:11434",
+		"https://localhost:11434",
+		"https://[::1]:11434",
+		"http://localhost.:11434",
+		"http://127.0.0.1.:11434",
+		"http://user:pass@127.0.0.1:11434",
+		"http://user@localhost:11434",
+		"http://127.0.0.1@evil.com/v1",
+		"http://192.168.1.20:11434",
+		"http://10.0.0.5:11434",
+		"https://api.openai.com/v1/chat/completions",
+		"http://localhost.evil.com/v1/chat/completions",
+		"http://0.0.0.0:11434",
+		"http://127.0.0.2:11434",
+		"http://127.1:11434",
+		"http://0177.0.0.1:11434",
+		"http://2130706433:11434",
+		"http://[::ffff:127.0.0.1]:11434",
+		"http://[0:0:0:0:0:0:0:1]:11434",
+		"http://local%68ost:11434",
+		"http://127.0.0.1%2e:11434",
+		"http://127.0.0.1:0",
+		"http://127.0.0.1:0/v1",
+		"http://127.0.0.1:99999",
+		"http://127.0.0.1:/v1",
+		"http://127.0.0.1\\evil",
+		" http://127.0.0.1:11434",
+	]) {
+		assert.equal(isLoopbackHttpOrigin(bad), null, `must reject: ${String(bad)}`);
+	}
+});
+
+test("loopback-only enforcement: fail-closed on invalid origin, allows pinned loopback + MCP, blocks others before fetch, keeps web GET working", async () => {
+	let otherHits = 0;
+	const other = createServer((_req, res) => { otherHits++; res.end("other"); });
+	other.on("connection", () => { otherHits++; });
+	const llm = createServer((req, res) => {
+		if (req.url === "/v1/chat/completions") { res.writeHead(200, { "Content-Type": "application/json" }).end('{"ok":"llm"}'); return; }
+		if (req.url === "/v1/models") { res.writeHead(200, { "Content-Type": "application/json" }).end('{"data":[]}'); return; }
+		if (req.url?.startsWith("/redirect/")) {
+			const status = Number(req.url.split("/")[2]);
+			res.writeHead(status, { Location: `${baseOther}/steal` }).end();
+			return;
+		}
+		res.writeHead(404).end();
+	});
+	const mcp = createServer((req, res) => {
+		if (req.url === "/mcp") { res.writeHead(200, { "Content-Type": "application/json" }).end('{"ok":"mcp"}'); return; }
+		res.writeHead(404).end();
+	});
+	const listen = (server) => new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(`http://127.0.0.1:${server.address().port}`)));
+	const baseLlm = await listen(llm), baseMcp = await listen(mcp), baseOther = await listen(other);
+
+	try {
+		// 1. Invalid PIPPA_LOOPBACK_ORIGIN fails closed on every protected request (real fetch never called).
+		let called = 0;
+		const spyFetch = async (...args) => { called++; return globalThis.fetch(...args); };
+		for (const invalid of ["", "https://127.0.0.1:11434", "http://192.168.1.20:11434", "http://127.1:11434", "http://127.0.0.1:0"]) {
+			const failClosed = guardFetch(spyFetch, { PIPPA_LOOPBACK_ORIGIN: invalid, PIPPA_MCP_URL: `${baseMcp}/mcp` });
+			const r1 = await failClosed(`${baseLlm}/v1/chat/completions`, { method: "POST", body: "{}", headers: { "Content-Type": "application/json" } });
+			assert.equal(r1.status, 400, `invalid=${invalid}`);
+			assert.equal((await r1.json()).error.type, "loopback_refused");
+			const r2 = await failClosed(`${baseMcp}/mcp`, { method: "POST", body: "{}", headers: { "Content-Type": "application/json" } });
+			assert.equal(r2.status, 400, `mcp also closed when primary invalid=${invalid}`);
+			assert.equal((await r2.json()).error.type, "loopback_refused");
+			const r3 = await failClosed(`${baseLlm}/v1/models`, { headers: { Authorization: "Bearer pippa-loopback" } });
+			assert.equal(r3.status, 400);
+			assert.equal((await r3.json()).error.type, "loopback_refused");
+		}
+		assert.equal(called, 0, "fail-closed never invokes real fetch");
+
+		// 2. Pinning via refuseRedirects(target, env) survives later env deletion/mutation and fetch replacement.
+		const env = { PIPPA_LOOPBACK_ORIGIN: baseLlm, PIPPA_MCP_URL: `${baseMcp}/mcp` };
+		const target = { fetch: spyFetch };
+		refuseRedirects(target, env);
+		delete env.PIPPA_MCP_URL;
+		env.PIPPA_LOOPBACK_ORIGIN = "http://192.168.1.20:11434";
+		// Replace global fetch (simulates Pi installing bundled undici fetch): pinned policy must remain active.
+		let replacedCalls = 0;
+		target.fetch = async (...args) => { replacedCalls++; return globalThis.fetch(...args); };
+
+		// Allowed requests to pinned PIPPA_LOOPBACK_ORIGIN and pinned PIPPA_MCP_URL succeed.
+		const okLlm = await target.fetch(`${baseLlm}/v1/chat/completions`, {
+			method: "POST", body: '{"messages":[]}', headers: { Authorization: "Bearer pippa-loopback", "Content-Type": "application/json" },
+		});
+		assert.equal(okLlm.status, 200);
+		assert.deepEqual(await okLlm.json(), { ok: "llm" });
+
+		const okMcp = await target.fetch(`${baseMcp}/mcp`, {
+			method: "POST", body: '{"jsonrpc":"2.0"}', headers: { "Content-Type": "application/json" },
+		});
+		assert.equal(okMcp.status, 200);
+		assert.deepEqual(await okMcp.json(), { ok: "mcp" });
+
+		const okModels = await target.fetch(`${baseLlm}/v1/models`, { headers: { Authorization: "Bearer pippa-loopback" } });
+		assert.equal(okModels.status, 200);
+
+		// 3. Every body request and every Bearer pippa-loopback GET to a non-allowed or non-loopback target is blocked BEFORE real fetch.
+		const callsBeforeBlocked = replacedCalls;
+		const blockedCases = [
+			["LAN IP chat/completions", "http://192.168.1.20:11434/v1/chat/completions", { method: "POST", body: "{}" }],
+			["public HTTPS chat/completions", "https://api.openai.com/v1/chat/completions", { method: "POST", body: "{}", headers: { "Content-Type": "application/json" } }],
+			["public HTTPS responses", "https://api.openai.com/v1/responses", { method: "POST", body: "{}" }],
+			["public HTTPS messages", "https://api.anthropic.com/v1/messages", { method: "POST", body: "{}" }],
+			["public POST without content-type", "https://example.com/v1/completions", { method: "POST", body: "plain" }],
+			["other local port", `${baseOther}/v1/chat/completions`, { method: "POST", body: "{}", headers: { "Content-Type": "application/json" } }],
+			["localhost.evil.com", "http://localhost.evil.com/v1/chat/completions", { method: "POST", body: "{}" }],
+			["JSON body to public host", "https://example.com/api", { method: "POST", body: "{}", headers: { "Content-Type": "application/json; charset=utf-8" } }],
+			["Bearer pippa-loopback POST", "https://example.com/custom", { method: "POST", body: "x", headers: { Authorization: "Bearer pippa-loopback" } }],
+			["GET with Bearer pippa-loopback", "https://example.com/page", { headers: { Authorization: "Bearer pippa-loopback" } }],
+			["GET /v1/models with Bearer pippa-loopback on other local port", `${baseOther}/v1/models`, { headers: { Authorization: "Bearer pippa-loopback" } }],
+			["Request object to other port", new Request(`${baseOther}/v1/chat/completions`, { method: "POST", body: "{}", headers: { Authorization: "Bearer pippa-loopback" } }), undefined],
+		];
+		for (const [label, input, init] of blockedCases) {
+			const res = await target.fetch(input, init);
+			assert.equal(res.status, 400, label);
+			assert.equal((await res.json()).error.type, "loopback_refused", label);
+		}
+		assert.equal(replacedCalls, callsBeforeBlocked, "blocked requests never reach underlying fetch");
+		assert.equal(otherHits, 0, "other local server received nothing");
+
+		// 4. Redirects (301/302/307/308) on body requests AND on Bearer pippa-loopback GET requests are refused.
+		for (const status of [301, 302, 307, 308]) {
+			const rPost = await target.fetch(`${baseLlm}/redirect/${status}`, { method: "POST", body: "{}", headers: { "Content-Type": "application/json" } });
+			assert.equal(rPost.status, 400, `POST redirect ${status}`);
+			assert.equal((await rPost.json()).error.type, "redirect_refused");
+
+			const rAuthGet = await target.fetch(`${baseLlm}/redirect/${status}`, { headers: { Authorization: "Bearer pippa-loopback" } });
+			assert.equal(rAuthGet.status, 400, `Bearer GET redirect ${status}`);
+			assert.equal((await rAuthGet.json()).error.type, "redirect_refused");
+		}
+		assert.equal(otherHits, 0, "redirect target received nothing");
+
+		// 5. Ordinary web GET requests (including pages whose path ends in /models) pass through unchanged,
+		//    and without PIPPA_LOOPBACK_ORIGIN GET redirects are untouched as before.
+		const seenWeb = [];
+		const webGuard = guardFetch(async (u) => { seenWeb.push(String(u)); return new Response("ok"); }, { PIPPA_LOOPBACK_ORIGIN: baseLlm });
+		assert.equal((await webGuard("https://html.duckduckgo.com/html/?q=pippa")).status, 200);
+		assert.equal((await webGuard("https://huggingface.co/models")).status, 200);
+		assert.deepEqual(seenWeb, ["https://html.duckduckgo.com/html/?q=pippa", "https://huggingface.co/models"]);
+
+		const defaultGuard = guardFetch(async (_u, init) => {
+			assert.equal(init?.redirect, undefined, "default mode leaves GET redirect policy untouched");
+			return new Response(null, { status: 301, headers: { Location: "https://huggingface.co/models/" } });
+		});
+		const webRedirect = await defaultGuard("https://huggingface.co/models");
+		assert.equal(webRedirect.status, 301);
+	} finally {
+		for (const server of [llm, mcp, other]) { server.closeAllConnections(); await new Promise((resolve) => server.close(resolve)); }
+	}
 });

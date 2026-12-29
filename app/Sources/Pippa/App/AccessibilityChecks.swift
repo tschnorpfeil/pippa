@@ -19,7 +19,8 @@ enum AccessibilityChecks {
         // Command-K, "@", "/" and the list.
         "palette-recent", "palette-results", "mention-typed", "slash", "sidebar-several", "sidebar-undo", "sidebar-search",
         // Settings and sheets.
-        "settings-general", "settings-ai", "settings-permissions", "settings-vault", "settings-updates", "settings-ai-mac", "providers", "provider-login",
+        "settings-window", "settings-general", "settings-ai", "settings-permissions", "settings-forYou", "settings-forYou-on", "settings-vault",
+        "settings-updates", "settings-ai-mac", "settings-ai-local-server", "local-server-sheet", "providers", "provider-login",
         "share-review", "vault-offer",
         // Start page and For You.
         "welcome", "setup", "today-full", "today-offer", "today-settings", "for-you-paused-routines", "routine-editor",

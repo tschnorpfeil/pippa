@@ -121,6 +121,9 @@ struct ChatView: View {
         .sheet(isPresented: $setup.showsOnlineSetup) {
             OnlineSetupSheet(settings: .shared, setup: setup) { setup.showsOnlineSetup = false }
         }
+        .sheet(isPresented: $setup.showsLocalServerSetup) {
+            LocalServerSheet(settings: .shared, setup: setup) { setup.showsLocalServerSetup = false }
+        }
         .sheet(item: $editorPresenter.seed) { seed in
             RoutineEditorSheet(seed: seed) { editorPresenter.dismiss() }
         }

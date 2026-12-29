@@ -1,24 +1,51 @@
 import SwiftUI
 
 // The settings window's look: the chat's background, groups like the chat's cards, one small set of type sizes.
-// Roles: row title 13 (`Typo.callout`), explanation and status 12 in `Theme.ink2` (`Typo.footnote`), section title 13
-// semibold. Switches, pop-up buttons and text fields stay macOS controls.
+// Roles: page title 20 rounded, section title 13 semibold, row title 13 (`Typo.callout`), explanation and status 12 in
+// `Theme.ink2` (`Typo.footnote`). A row says one line; what it leaves out stands behind its info button. Switches, pop-up
+// buttons and text fields stay macOS controls.
 
-/// One page: a scroll view of sections on the chat's background. It scrolls only when the page is taller than the screen.
+/// One page: its title with one sentence below it, then the sections, on the chat's background. The text column keeps a
+/// readable width while the window grows.
 struct SettingsScroll<Content: View>: View {
+    var tab: SettingsTab
     @ViewBuilder var content: Content
+    private let isNarrowState = State(initialValue: false)
 
     var body: some View {
+        let narrowThreshold = SettingsWindow.width - 1
         ScrollView {
-            VStack(alignment: .leading, spacing: Space.xl) { content }
-                .padding(Space.xxl)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: Space.xxl) {
+                VStack(alignment: .leading, spacing: Space.xs) {
+                    Text(tab.title)
+                        .font(.system(size: 20, weight: .semibold, design: .rounded))
+                        .foregroundStyle(Theme.ink)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(tab.subtitle)
+                        .font(Typo.callout)
+                        .foregroundStyle(Theme.ink2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                content
+            }
+            .frame(maxWidth: SettingsWindow.measure, alignment: .leading)
+            .padding(.horizontal, SettingsWindow.margin)
+            .padding(.top, Space.xl)
+            .padding(.bottom, SettingsWindow.margin)
+            .frame(maxWidth: .infinity)
         }
         .scrollBounceBehavior(.basedOnSize)
+        .onGeometryChange(for: Bool.self) { $0.size.width < narrowThreshold } action: { isNarrowState.wrappedValue = $0 }
+        .environment(\.settingsAreNarrow, isNarrowState.wrappedValue)
         .font(Typo.callout)
         .foregroundStyle(Theme.ink)
         .background(Color(nsColor: Theme.chatTint))
     }
+}
+
+extension EnvironmentValues {
+    /// The window is smaller than a new one: rows with columns stack them.
+    @Entry var settingsAreNarrow = false
 }
 
 /// A group of rows with its title above it and, if given, a sentence below it. The group is the only surface: rows are
@@ -40,7 +67,7 @@ struct SettingsSection<Content: View>: View {
                 }
             }
             VStack(alignment: .leading, spacing: 0) { content }
-                .padding(.horizontal, Space.xl).padding(.vertical, Space.xs)
+                .padding(.horizontal, Space.xl).padding(.vertical, Space.xxs)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Theme.chatCard, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
                 .overlay { RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 1) }
@@ -91,7 +118,7 @@ struct RecommendedBadge: View {
     }
 }
 
-/// Calm green pill marking the active local AI choice.
+/// Calm green pill marking the AI that answers now.
 struct ActiveBadge: View {
     var body: some View {
         HStack(spacing: Space.xs) {
@@ -109,12 +136,40 @@ struct ActiveBadge: View {
     }
 }
 
+/// The one summary at the top of a page: a sign, a line in semibold and one sentence.
+struct SettingsBanner<Content: View>: View {
+    var symbol: String
+    var color: Color
+    var ground: Color
+    var edge: Color
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        HStack(spacing: Space.l) {
+            Image(systemName: symbol)
+                .font(Typo.body.weight(.semibold))
+                .foregroundStyle(color)
+                .frame(width: 30, height: 30)
+                .background(color.opacity(0.14), in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: Space.xxs) { content }
+                .layoutPriority(1)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, Space.xl)
+        .padding(.vertical, Space.l)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(ground, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(edge, lineWidth: 1) }
+    }
+}
+
 /// Calm top banner in Settings → AI showing at a glance whether everything stays on this Mac
 /// or which online AI is active. The switch is in the row for this Mac.
 struct PrivacyModeBanner: View {
     enum Mode: Equatable {
-        /// `web`: web search is on for the AI on this Mac.
-        case localOnly(web: Bool)
+        /// `web`: web search is on for the AI on this Mac. `serverName`: the person's own model server on this Mac.
+        case localOnly(web: Bool, serverName: String? = nil)
         case online(serviceName: String)
         case onlineWithMacAccess(serviceName: String)
     }
@@ -122,35 +177,12 @@ struct PrivacyModeBanner: View {
     var mode: Mode
 
     var body: some View {
-        HStack(spacing: Space.l) {
-            Image(systemName: symbol)
-                .font(Typo.body.weight(.semibold))
-                .foregroundStyle(foreground)
-                .frame(width: 30, height: 30)
-                .background(foreground.opacity(0.14), in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
-                .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: Space.xxs) {
-                Text(title)
-                    .font(Typo.callout.weight(.semibold))
-                    .foregroundStyle(Theme.ink)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(subtitle)
-                    .font(Typo.footnote)
-                    .foregroundStyle(Theme.ink2)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .layoutPriority(1)
-
-            Spacer(minLength: Space.m)
-        }
-        .padding(.horizontal, Space.xl)
-        .padding(.vertical, Space.l)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(bannerTint, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
-                .strokeBorder(borderColor, lineWidth: 1)
+        SettingsBanner(symbol: symbol, color: foreground, ground: bannerTint, edge: borderColor) {
+            Text(title)
+                .font(Typo.callout.weight(.semibold))
+                .foregroundStyle(Theme.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            SettingsNote(subtitle)
         }
     }
 
@@ -199,8 +231,9 @@ struct PrivacyModeBanner: View {
 
     private var subtitle: String {
         switch mode {
-        case .localOnly(let web):
-            T("The AI runs on this Mac. Your questions, files, and notes go to no online AI unless you send them there yourself.", table: "Settings")
+        case .localOnly(let web, let serverName):
+            (serverName.map { T("Connected to %@ on this Mac. Pippa only connects to addresses on this Mac.", table: "Settings", $0) }
+             ?? T("The AI runs on this Mac. Your questions, files, and notes go to no online AI unless you send them there yourself.", table: "Settings"))
                 + (web ? " " + T("Web searches and page visits go online.", table: "Settings") : "")
         case .online(let serviceName):
             T("Your questions go to %@. To share something from your Mac, review it first with +.", table: "Settings", serviceName)
@@ -282,17 +315,29 @@ struct OnlineDataFlowStrip: View {
     }
 }
 
-/// One row in a group: title, explanation, control.
-struct SettingsRow<Trailing: View>: View {
+/// The symbol of a thing in a list (an app, a source of answers, an entry): a quiet tile, never read out.
+struct SettingsIcon: View {
+    var symbol: String
+    var body: some View {
+        Image(systemName: symbol)
+            .font(Typo.callout.weight(.medium))
+            .foregroundStyle(Theme.ink2)
+            .frame(width: 28, height: 28)
+            .background(Theme.fill, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+            .accessibilityHidden(true)
+    }
+}
+
+/// What a row is about: a symbol for things in a list, the title with its info button, one line of explanation.
+struct SettingsLabel: View {
+    var symbol: String?
     var title: String
     var detail: String?
-    var selectable = false
-    /// More about it behind an info button: the row itself says one sentence.
     var info: String?
-    @ViewBuilder var trailing: Trailing
 
     var body: some View {
         HStack(spacing: Space.l) {
+            if let symbol { SettingsIcon(symbol: symbol) }
             VStack(alignment: .leading, spacing: Space.xxs) {
                 HStack(spacing: Space.xxs) {
                     Text(title).font(Typo.callout).foregroundStyle(Theme.ink)
@@ -304,13 +349,73 @@ struct SettingsRow<Trailing: View>: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .modifier(Selectable(on: selectable))
-            .layoutPriority(1)
+        }
+    }
+}
+
+/// One row in a group: title, explanation, control.
+struct SettingsRow<Trailing: View>: View {
+    var symbol: String?
+    var title: String
+    var detail: String?
+    var selectable = false
+    /// More about it behind an info button: the row itself says one sentence.
+    var info: String?
+    @ViewBuilder var trailing: Trailing
+
+    var body: some View {
+        HStack(spacing: Space.l) {
+            SettingsLabel(symbol: symbol, title: title, detail: detail, info: info)
+                .modifier(Selectable(on: selectable))
+                .layoutPriority(1)
             Spacer(minLength: Space.m)
             // The control keeps its whole label and the text on the left wraps instead: German labels run longer.
             trailing.fixedSize()
         }
         .settingsBlock()
+    }
+}
+
+/// A row that opens to show more. The whole row can be clicked, not only its chevron.
+struct SettingsDisclosure<Content: View>: View {
+    var symbol: String?
+    var title: String
+    var detail: String?
+    @Binding var isExpanded: Bool
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(isExpanded ? Theme.leave : Theme.arrive) { isExpanded.toggle() }
+            } label: {
+                HStack(spacing: Space.l) {
+                    SettingsLabel(symbol: symbol, title: title, detail: detail)
+                        .layoutPriority(1)
+                    Spacer(minLength: Space.m)
+                    Image(systemName: "chevron.right")
+                        .font(Typo.caption.weight(.semibold))
+                        .foregroundStyle(Theme.ink3)
+                        .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                        .accessibilityHidden(true)
+                }
+                .settingsBlock()
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(title)
+            .accessibilityValue(isExpanded ? T("Expanded", table: "Settings") : T("Collapsed", table: "Settings"))
+            if isExpanded { content }
+        }
+    }
+}
+
+/// What didn't work, in the group it is about.
+struct SettingsProblem: View {
+    var text: String
+    init(_ text: String) { self.text = text }
+    var body: some View {
+        Text(text).font(Typo.footnote).foregroundStyle(Theme.need).fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -346,7 +451,7 @@ private struct Selectable: ViewModifier {
 extension View {
     /// The vertical rhythm of a group's rows (the group adds the rest of its 16 pt inner padding).
     func settingsBlock() -> some View {
-        padding(.vertical, Space.l).frame(maxWidth: .infinity, alignment: .leading)
+        padding(.vertical, Space.ml).frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

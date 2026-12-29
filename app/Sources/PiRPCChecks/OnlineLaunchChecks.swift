@@ -66,4 +66,31 @@ import PiRPC
           local.environment[PippaPiLaunch.egressVariable] == nil && local.environment[PippaPiLaunch.memoryVariable] == memory.path
           && value(local.arguments, after: "--tools") == PippaPiLaunch.tools.joined(separator: ",")
           && online.key != PippaPiLaunch.Capabilities.all.key && online.key != noWeb.key)
+
+    let proxies = ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"]
+    var injected = Dictionary(uniqueKeysWithValues: proxies.map { ($0, "http://proxy.example.invalid:1") })
+    injected[PippaPiLaunch.loopbackOriginVariable] = "http://evil.example.invalid"
+    injected["NO_PROXY"] = "example.invalid"
+    // Both ways into the environment: the launcher's and the caller's.
+    func ownServer(_ origin: String?) -> [[String: String]] {
+        [(injected, [:]), ([:], injected)].map { launcher, extra in
+            PippaPiLaunch.configuration(launcher: .init(executable: URL(fileURLWithPath: "/usr/bin/true"), environment: launcher), workingDirectory: t,
+                                        paths: paths, sessionID: "C0FFEE-1", language: "en", environment: extra, loopbackOrigin: origin).environment
+        }
+    }
+    check("Own server on this Mac: Pi gets its origin and reaches it past every proxy",
+          ownServer("http://127.0.0.1:11434").allSatisfy { env in
+              env["PIPPA_LOOPBACK_ORIGIN"] == "http://127.0.0.1:11434" && env["NO_PROXY"] == "127.0.0.1,localhost,::1"
+                  && env["no_proxy"] == "127.0.0.1,localhost,::1" && proxies.allSatisfy { env[$0] == nil }
+          })
+    check("Without an own server, no origin survives from anywhere and the proxies stay as they were",
+          ownServer(nil).allSatisfy { env in
+              env["PIPPA_LOOPBACK_ORIGIN"] == nil && env["NO_PROXY"] == "example.invalid" && proxies.allSatisfy { env[$0] != nil }
+          })
+    let onlineWithOrigin = PippaPiLaunch.configuration(launcher: .init(executable: URL(fileURLWithPath: "/usr/bin/true"), environment: injected),
+                                                       workingDirectory: t, paths: paths, sessionID: "C0FFEE-1", language: "en",
+                                                       capabilities: online, loopbackOrigin: "http://127.0.0.1:11434").environment
+    check("An online route ignores loopbackOrigin and keeps proxy settings intact",
+          onlineWithOrigin["PIPPA_LOOPBACK_ORIGIN"] == nil && onlineWithOrigin["NO_PROXY"] == "example.invalid"
+          && proxies.allSatisfy { onlineWithOrigin[$0] != nil })
 }

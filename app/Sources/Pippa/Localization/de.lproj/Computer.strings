@@ -7,10 +7,8 @@
 "Continue" = "Weiter";
 "Stop" = "Stoppen";
 "Esc in %@ stops Pippa too" = "Auch Esc in %@ stoppt Pippa";
-"Other apps" = "Andere Apps";
 "Never in password fields, password managers, mail and message apps, browsers, Terminal, the Finder or System Settings. She can’t undo what she does in other apps." = "Nie in Passwortfeldern, Passwortmanagern, Mail- und Nachrichten-Apps, Browsern, im Terminal, im Finder oder in den Systemeinstellungen. Was sie in anderen Apps tut, kann sie nicht rückgängig machen.";
 "Let Pippa use other apps" = "Pippa andere Apps benutzen lassen";
-"Reads the window, fills in fields and clicks buttons in apps you ask her to use." = "Liest das Fenster, füllt Felder aus und klickt auf Knöpfe, wenn du sie darum bittest.";
 "She asks before she starts, and you see every step. Stop, or Esc in that app, ends it." = "Sie fragt, bevor sie anfängt, und du siehst jeden Schritt. „Stoppen“ oder Esc in dieser App beendet es.";
 "Accessibility is missing" = "Die Bedienungshilfen fehlen";
 "Your Mac has to allow it once in System Settings." = "Dein Mac muss das einmal in den Systemeinstellungen erlauben.";
@@ -42,3 +40,5 @@
 "Reads text in the open app when you ask, and works in apps you allow. Never reads or types passwords." = "Liest Text in der offenen App, wenn du fragst, und arbeitet in Apps, die du erlaubst. Liest und tippt nie Passwörter.";
 "Pippa only uses your apps when you ask or have switched it on." = "Pippa nutzt deine Apps nur, wenn du fragst oder es eingeschaltet hast.";
 "Pippa stopped after %lld steps in other apps, so that nothing runs on by itself." = "Pippa hat nach %lld Schritten in anderen Apps angehalten, damit nichts von allein weiterläuft.";
+"Reads, fills in and clicks in apps you ask her to use." = "Liest, füllt aus und klickt in Apps, wenn du sie darum bittest.";
+"Reads and works in apps you allow." = "Liest und arbeitet in erlaubten Apps.";

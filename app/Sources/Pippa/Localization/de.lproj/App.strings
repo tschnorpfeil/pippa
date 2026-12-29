@@ -387,6 +387,7 @@
 "To include an app or file type, set it to “Ask before sharing” in Sharing Settings and add it again." = "Um eine App oder Dateien zu teilen, wähle in den Einstellungen zum Teilen „Vor dem Teilen fragen“ und füge sie erneut hinzu.";
 "Use ChatGPT or Claude instead…" = "Stattdessen ChatGPT oder Claude nutzen …";
 "Use ChatGPT or Claude while waiting…" = "Währenddessen ChatGPT oder Claude nutzen …";
+"Use LM Studio or Ollama…" = "LM Studio oder Ollama verwenden …";
 "Use Pippa with an Online AI" = "Pippa mit einer Online-KI nutzen";
 "Waiting for internet…" = "Wartet auf das Internet …";
 "Waiting for internet… Pippa will pick up where she left off." = "Wartet auf das Internet … Pippa macht dann genau hier weiter.";

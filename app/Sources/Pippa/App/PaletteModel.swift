@@ -183,9 +183,10 @@ private extension SettingsTab {
     /// What is on the page, in the words people use for it.
     var searchWords: String {
         switch self {
-        case .general: T("settings island shortcut hotkey dock login start notices remember facts memory", table: "Composer", everyLanguage: true)
-        case .ai: T("settings model online provider key sign in chatgpt claude gemini download web search sharing", table: "Composer", everyLanguage: true)
+        case .general: T("settings island shortcut hotkey dock login start page my day", table: "Composer", everyLanguage: true)
+        case .ai: T("settings model online provider key sign in chatgpt claude gemini local server lm studio ollama download web search sharing remember facts memory", table: "Composer", everyLanguage: true)
         case .permissions: T("settings allow access privacy mail calendar reminders photos contacts microphone files", table: "Composer", everyLanguage: true)
+        case .forYou: T("settings for you routines notices quiet hours morning overview night focus folder", table: "Composer", everyLanguage: true)
         case .vault: T("settings vault private details iban card number pdf password", table: "Composer", everyLanguage: true)
         case .updates: T("settings version new release", table: "Composer", everyLanguage: true)
         }

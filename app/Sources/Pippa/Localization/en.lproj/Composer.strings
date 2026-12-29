@@ -59,8 +59,6 @@
 "stop cancel end answer" = "stop cancel end answer";
 "settings preferences options" = "settings preferences options";
 "check updates new version" = "check updates new version";
-"settings island shortcut hotkey dock login start notices remember facts memory" = "settings island shortcut hotkey dock login start notices remember facts memory";
-"settings model online provider key sign in chatgpt claude gemini download web search sharing" = "settings model online provider key sign in chatgpt claude gemini download web search sharing";
 "settings allow access privacy mail calendar reminders photos contacts microphone files" = "settings allow access privacy mail calendar reminders photos contacts microphone files";
 "settings vault private details iban card number pdf password" = "settings vault private details iban card number pdf password";
 "settings version new release" = "settings version new release";
@@ -150,6 +148,7 @@
 
 /* Which AI answers. */
 "AI for your next question" = "AI for your next question";
+"Built-in AI" = "Built-in AI";
 "Choose AI…" = "Choose AI…";
 "choose change switch ai model provider chatgpt claude gemini" = "choose change switch ai model provider chatgpt claude gemini";
 "Search AIs" = "Search AIs";
@@ -159,3 +158,6 @@
 "AI Settings…" = "AI Settings…";
 "Each AI knows only what you asked it in this conversation." = "Each AI knows only what you asked it in this conversation.";
 "You can change the AI when Pippa has finished answering." = "You can change the AI when Pippa has finished answering.";
+"settings island shortcut hotkey dock login start page my day" = "settings island shortcut hotkey dock login start page my day";
+"settings model online provider key sign in chatgpt claude gemini local server lm studio ollama download web search sharing remember facts memory" = "settings model online provider key sign in chatgpt claude gemini local server lm studio ollama download web search sharing remember facts memory";
+"settings for you routines notices quiet hours morning overview night focus folder" = "settings for you routines notices quiet hours morning overview night focus folder";

@@ -52,7 +52,7 @@ public struct PiRecipient: Sendable {
     /// Pippa's Pi runs with a fixed environment, so the credential comes only from auth.json or the models.json entry.
     public func identity(_ model: PiModelSelection) -> Identity? {
         guard let agent = agentDirectory, model.isValid,
-              ![PiOnlineProvider.providerKey, PiInstaller.providerKey].contains(model.providerID) else { return nil }
+              ![PiOnlineProvider.providerKey, PiInstaller.providerKey, PiLoopbackProvider.providerKey].contains(model.providerID) else { return nil }
         var parts: [String: Any] = ["kind": "pi", "provider": model.providerID, "model": model.modelID]
         var routing: String?
         let fm = FileManager.default

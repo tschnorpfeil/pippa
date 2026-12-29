@@ -134,3 +134,11 @@
 "A piece of code." = "Ein Stück Code.";
 "A chart." = "Ein Diagramm.";
 "A picture." = "Ein Bild.";
+
+/* The person's own model server on this Mac */
+"Please enter an address on this Mac, such as http://127.0.0.1:1234/v1." = "Bitte eine Adresse auf diesem Mac angeben, zum Beispiel http://127.0.0.1:1234/v1.";
+"The server on this Mac isn’t answering. Check that it’s running, then try again." = "Der Server auf diesem Mac antwortet nicht. Prüf, ob er läuft, und versuch es noch einmal.";
+"The server on this Mac asks for an access key. Turn that off there, then try again." = "Der Server auf diesem Mac verlangt einen Zugangsschlüssel. Schalte das dort aus und versuch es noch einmal.";
+"The server on this Mac is busy right now. Please try again in a moment." = "Der Server auf diesem Mac ist gerade ausgelastet. Versuch es gleich noch einmal.";
+"The server on this Mac turned the request down. Check the address and the model there." = "Der Server auf diesem Mac hat die Anfrage abgelehnt. Prüf die Adresse und das Modell dort.";
+"The server on this Mac sent an answer Pippa can’t use." = "Der Server auf diesem Mac hat eine Antwort geschickt, mit der Pippa nichts anfangen kann.";

@@ -7,8 +7,7 @@ import SwiftUI
 extension SnapshotArea {
     static let settings = SnapshotArea("settings") {
         let chat = ChatModel.shared, setup = SetupModel.shared
-        // One picture per page, without the toolbar (offscreen drawing leaves out its glass). Fixed permission states, so
-        // the picture doesn't depend on this Mac.
+        // One picture per page, as tall as the page. Fixed permission states, so the picture doesn't depend on this Mac.
         let permissions = PermissionStatus(sample: [.calendar: .granted, .reminders: .notDetermined, .photos: .denied,
                                                     .contacts: .granted, .notes: .notDetermined,
                                                     .accessibility: .granted, .mail: .unavailable(""),
@@ -30,13 +29,37 @@ extension SnapshotArea {
                 .chat("welcome-\(name)", width: 1080, height: 740) { Snapshots.useSampleOnlineAI(macAccess: name == "mac") },
             ]
         }
+        // The whole window: the list of pages beside a page, as new and as small as it gets.
+        @MainActor func window(_ name: String, _ tab: SettingsTab, _ size: NSSize = SettingsWindow.size, prepare: @escaping @MainActor () -> Void = {}) -> SnapshotScene {
+            SnapshotScene(name, size: size, prepare: prepare) {
+                SettingsShellView(navigation: SettingsNavigation(showing: tab), settings: .shared, setup: setup, permissions: permissions)
+            }
+        }
         return pages + access + [
+            window("settings-window", .ai),
+            window("settings-window-permissions", .permissions),
+            window("settings-window-small", .permissions, SettingsWindow.minSize),
+            SnapshotScene("settings-forYou-on", size: NSSize(width: SettingsWindow.width, height: 400), chrome: false, fits: true, prepare: {
+                ProactivityCoordinator.shared.configureForSnapshot(enabled: true)
+            }) { ForYouSettings(showsDetails: true).tint(Theme.accent).frame(width: SettingsWindow.width) },
             SnapshotScene("providers", size: NSSize(width: SettingsWindow.width, height: 820)) {
                 SettingsView(tab: .ai, settings: .shared, setup: setup)
             },
             SnapshotScene("providers-first-run", size: NSSize(width: SettingsWindow.width, height: 820), modes: [.light], prepare: {
                 setup.showForSnapshot(.askDownload(bytes: 5_400_000_000))
             }) { SettingsView(tab: .ai, settings: .shared, setup: setup) },
+            SnapshotScene("settings-ai-local-server", size: NSSize(width: SettingsWindow.width, height: 400), chrome: false, fits: true, prepare: {
+                setup.showForSnapshot(.askDownload(bytes: 31_300_000_000))
+                let ollama = LocalServerConnection(endpoint: URL(string: "http://127.0.0.1:11434/v1")!, modelID: "gemma4:26b", serverName: "Ollama")
+                if let saved = try? InferenceSettings().usingLocalServer(ollama) {
+                    SettingsModel.shared.showForSnapshot(saved)
+                }
+            }) { SettingsView(tab: .ai, settings: .shared, setup: setup) },
+            SnapshotScene("local-server-sheet", size: NSSize(width: 520, height: 400), chrome: false, fits: true, prepare: {
+                setup.showForSnapshot(.askDownload(bytes: 31_300_000_000))
+            }) {
+                LocalServerSheet(settings: .shared, setup: setup, detected: Snapshots.sampleLocalServers(), loadsOnAppear: false) {}
+            },
             SnapshotScene("provider-login", size: NSSize(width: 520, height: 400), modes: [.light]) {
                 ProviderLoginSheet(provider: Snapshots.sampleLogin())
             },
@@ -55,6 +78,26 @@ private extension Snapshots {
         let current = ShareDestination(model, recipient: "snapshot-account")
         let previous = ShareDestination(key: "pi|fixture|other", label: "Previous", provider: "Fixture", recipient: "snapshot-previous")
         SettingsModel.shared.showForSnapshot(InferenceSettings(piModel: model, macAccess: macAccess ? current : previous), destination: current)
+    }
+
+    static func sampleLocalServers() -> [LocalServerClient.DetectedServer] {
+        [
+            LocalServerClient.DetectedServer(
+                preset: .lmStudio,
+                endpoint: URL(string: "http://127.0.0.1:1234/v1")!,
+                models: [
+                    .init(id: "qwen/qwen3-32b", name: "Qwen 3 32B", contextWindow: 32768),
+                    .init(id: "gemma-4-26b-it", name: "Gemma 4 26B", contextWindow: 65536),
+                ]
+            ),
+            LocalServerClient.DetectedServer(
+                preset: .ollama,
+                endpoint: URL(string: "http://127.0.0.1:11434/v1")!,
+                models: [
+                    .init(id: "gemma4:26b", name: "gemma4:26b", contextWindow: 32768),
+                ]
+            ),
+        ]
     }
 
     static func sampleLogin() -> PiProviderSettingsModel {

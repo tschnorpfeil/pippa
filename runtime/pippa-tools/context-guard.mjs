@@ -1,7 +1,7 @@
-// Keeps the context of Pippa's local model (provider `pippa-local`) small enough to answer. Shared, byte for byte, by
+// Keeps the context of Pippa's local models (providers `pippa-local` and `pippa-loopback`) small enough to answer. Shared, byte for byte, by
 // Terminal Pi (runtime/pippa-local-server) and the Pippa app (runtime/pippa-tools); no imports, so each copy stands alone.
 //
-// Three hooks, all Pi 1.6.0 session boundaries or results, all only for `pippa-local`:
+// Three hooks, all Pi 1.6.0 session boundaries or results, all only for `pippa-local` and `pippa-loopback`:
 //
 // - `turn_end`: a finished `write` or `edit` call carries the whole file text in its arguments, and every later request
 //   sends it again (a 20 KB HTML page is ~6k tokens of a 32k window). Once the call succeeded, a `context_edit` swaps
@@ -14,7 +14,7 @@
 //   compaction), leaves every next request just as full: max_tokens stays tiny and the next answer is cut again.
 //   Once per run, a factual compaction (no model call) replaces that tail and the run continues.
 
-const PROVIDER = "pippa-local";
+const PROVIDERS = new Set(["pippa-local", "pippa-loopback"]);
 const DEFAULT_WINDOW = 32_768;
 /** Texts this short are never stubbed, whatever the limit. */
 const STUB_MIN_CHARS = 256;
@@ -229,7 +229,7 @@ export function buildLengthDeadlockRescue(branch) {
 	return { type: "compaction", summary: lines.join("\n"), firstKeptEntryId };
 }
 
-const isLocal = (ctx) => ctx?.model?.provider === PROVIDER;
+const isLocal = (ctx) => PROVIDERS.has(ctx?.model?.provider);
 
 /**
  * Register the guard. `capToolResults`: also cap tool results (Terminal Pi; the app does it in budget.ts).

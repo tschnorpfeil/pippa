@@ -75,7 +75,25 @@ public struct PiRecipientSnapshot: Sendable {
         return snapshot
     }
 
-    private static func write(provider: String, agent: URL, parent: URL, models: [String: Any]?, store: Any?) throws -> PiRecipientSnapshot {
+    /// Snapshot for the person's own model server on this Mac: only `pippa-loopback`, checked again before anything is
+    /// written. Its settings name no proxy and compact for this model's context size.
+    public static func create(localServer: LocalServerConnection, from agent: URL, in parent: URL) throws -> PiRecipientSnapshot {
+        let server = try localServer.validated()
+        let entry = try PiLoopbackProvider.entry(server), fingerprint = try PiLoopbackProvider.fingerprint(server)
+        // Settings Pippa cannot read are left out, not copied: they could still name a proxy.
+        var settings = JSONFile.readPiObject(agent.appendingPathComponent("settings.json")) ?? [:]
+        for key in ["httpProxy", "httpsProxy", "proxy"] { settings.removeValue(forKey: key) }
+        let model = PiProviderModel(id: server.modelID, name: server.displayName, contextWindow: server.contextWindow, maxTokens: server.maxTokens)
+        settings = PiModelTuning.merge(into: settings, models: [model], provider: PiLoopbackProvider.providerKey)
+        var snapshot = try write(provider: PiLoopbackProvider.providerKey, agent: agent, parent: parent,
+                                 models: [PiLoopbackProvider.providerKey: entry], store: nil, settings: JSONFile.encode(settings))
+        snapshot.identity = PiRecipient.Identity(recipient: fingerprint, account: fingerprint)
+        return snapshot
+    }
+
+    /// `settings`: the private settings.json; `nil`: the shared one with Pippa's `retry`.
+    private static func write(provider: String, agent: URL, parent: URL, models: [String: Any]?, store: Any?,
+                              settings prepared: Data? = nil) throws -> PiRecipientSnapshot {
         let fm = FileManager.default
         try fm.createDirectory(at: parent, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let directory = parent.appendingPathComponent(UUID().uuidString.lowercased(), isDirectory: true)
@@ -84,7 +102,7 @@ public struct PiRecipientSnapshot: Sendable {
         do {
             if let models { try secureWrite(JSONFile.encode(["providers": models]), to: directory.appendingPathComponent("models.json")) }
             if let store { try secureWrite(JSONFile.encode([provider: store]), to: directory.appendingPathComponent("models-store.json")) }
-            try secureWrite(settings(from: agent.appendingPathComponent("settings.json")), to: directory.appendingPathComponent("settings.json"))
+            try secureWrite(prepared ?? settings(from: agent.appendingPathComponent("settings.json")), to: directory.appendingPathComponent("settings.json"))
         } catch {
             snapshot.remove()
             throw error

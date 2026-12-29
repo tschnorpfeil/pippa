@@ -5,9 +5,9 @@ import PippaCore
 /// Isolated, opt-in, local-Mac-only, read-only background runner for `.localAIReadOnly` routines.
 ///
 /// Safety invariants:
-/// - Local `pippa-local` model ONLY; never touches `PiSession.shared`'s chat client, session ID,
-///   `PippaMCPService`'s singleton/turns, or any online AI provider or credentials.
-/// - Refuses to run when `SetupModel.shared.isReady == false` or the local oMLX server cannot start.
+/// - Local AI on this Mac ONLY (built-in `pippa-local` or validated `pippa-loopback`); never touches `PiSession.shared`'s
+///   chat client, session ID, `PippaMCPService`'s singleton/turns, or any online AI provider or credentials.
+/// - Refuses to run when `SetupModel.shared.hasLocalAI == false` or the local server cannot start.
 /// - Ephemeral read-only `PippaMCPServer` (`readOnly = true`, `askForAccess = false`, no browser/confirmations/egress)
 ///   and ephemeral `--no-session` `PiRPCClient` (`Capabilities(web: false, memory: false, online: nil, readOnly: true)`),
 ///   verified via `verifyNativeTools(expected:)` before prompting.
@@ -49,7 +49,7 @@ final class RoutineAIRunner {
     /// Runs one `.localAIReadOnly` routine in complete isolation and returns a parsed outcome.
     func run(routine: ProactiveRoutine, now: Date = Date(), language: String? = nil) async -> Outcome {
         guard !isShuttingDown else { return .cancelled }
-        guard SetupModel.shared.isReady else { return .unavailable("local model not ready") }
+        guard SetupModel.shared.hasLocalAI else { return .unavailable("local model not ready") }
         guard !isRunning, !ChatModel.shared.isAnswering else { return .busy }
 
         isRunning = true
@@ -96,13 +96,19 @@ final class RoutineAIRunner {
         guard !Task.isCancelled, !isShuttingDown else { return .cancelled }
 
         let resolvedLanguage = Self.resolvedLanguage(language)
-        let includeMemory = SettingsModel.shared.inferenceSettings.capabilities.local.memory
+        let settings = SettingsModel.shared.inferenceSettings
+        let includeMemory = settings.capabilities.local.memory
+        let activeLocalServer = settings.configuredLocalServer
         let deadline = ContinuousClock.now.advanced(by: Self.hardTimeout)
 
-        // Ensure the local oMLX server is running within the same hard timeout; never route to an online provider.
+        // Ensure the local model server is ready within the same hard timeout; never route to an online provider.
         do {
-            try await withHardDeadline(deadline) {
-                try await PiSession.shared.ensureLocalModelForRoutine()
+            if let activeLocalServer {
+                try activeLocalServer.validated()
+            } else {
+                try await withHardDeadline(deadline) {
+                    try await PiSession.shared.ensureLocalModelForRoutine()
+                }
             }
         } catch RunnerError.timedOut {
             DiagnosticsLog.shared.event("proaktiv-ai-timeout", ["phase": "local-server"])
@@ -152,19 +158,39 @@ final class RoutineAIRunner {
         }
         let mcpExtensionURL = URL(fileURLWithPath: mcpPath)
 
+        var snapshot: PiRecipientSnapshot?
+        defer { snapshot?.remove() }
+
         let client: PiRPCClient
         let capabilities = PippaPiLaunch.Capabilities(web: false, memory: false, online: nil, readOnly: true)
         do {
             let (_, agent) = try PiSession.installation(env)
-            let launcher = try await PiSession.launcher(env)
+            var launcher: PippaPiLaunch.Launcher
+            var extra: [String: String] = [:]
+            var protectedExtra = [agent]
+            let loopbackOrigin: String?
+            if let activeLocalServer {
+                let root = PiSession.snapshotRoot, parent = PiSession.snapshotDirectory
+                let created = try await Task.detached {
+                    PiSession.sweepSnapshots(root)
+                    return try PiRecipientSnapshot.create(localServer: activeLocalServer, from: agent, in: parent)
+                }.value
+                snapshot = created
+                launcher = try await PiSession.launcher(env, modelID: activeLocalServer.modelID)
+                launcher.piArguments = try PiLoopbackProvider.launchArguments(activeLocalServer)
+                extra["PI_CODING_AGENT_DIR"] = created.directory.path
+                protectedExtra.append(created.directory)
+                loopbackOrigin = activeLocalServer.origin
+            } else {
+                launcher = try await PiSession.launcher(env)
+                if let agentOverride = env["PI_CODING_AGENT_DIR"] {
+                    extra["PI_CODING_AGENT_DIR"] = agentOverride
+                }
+                loopbackOrigin = nil
+            }
             let work = PiConversationDefault.workingDirectory(support: Pippa.supportDirectory)
             try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
-
-            var extra: [String: String] = [:]
-            if let agentOverride = env["PI_CODING_AGENT_DIR"] {
-                extra["PI_CODING_AGENT_DIR"] = agentOverride
-            }
-            extra.merge(ProtectedPaths.app(extra: [agent]).environment) { $1 }
+            extra.merge(ProtectedPaths.app(extra: protectedExtra).environment) { $1 }
 
             let paths = PippaPiLaunch.Paths(
                 extensionsDirectory: extensions,
@@ -186,7 +212,8 @@ final class RoutineAIRunner {
                 language: resolvedLanguage,
                 environment: extra,
                 mcp: mcp,
-                capabilities: capabilities
+                capabilities: capabilities,
+                loopbackOrigin: loopbackOrigin
             )
             client = PiRPCClient(configuration: configuration)
         } catch {

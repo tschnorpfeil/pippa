@@ -481,7 +481,7 @@ struct RoutineEditorSheet: View {
                     SettingsDivider()
                     SettingsRow(
                         title: T("Check quietly on this Mac", table: "Views"),
-                        detail: setup.isReady
+                        detail: setup.hasLocalAI
                             ? T("The AI on this Mac answers in the background from your mail, calendar, reminders, and files, without sending or changing anything. Pippa can’t look things up on the web then.", table: "Today")
                             : T("Set up Pippa’s AI on this Mac in Settings to use this.", table: "Views")
                     ) {
@@ -490,7 +490,7 @@ struct RoutineEditorSheet: View {
                             set: { on in binding.wrappedValue.executionMode = on ? .localAIReadOnly : .prepareForChat }
                         ))
                         .labelsHidden().toggleStyle(.switch)
-                        .disabled(!setup.isReady && form.executionMode != .localAIReadOnly)
+                        .disabled(!setup.hasLocalAI && form.executionMode != .localAIReadOnly)
                     }
                 }
             }

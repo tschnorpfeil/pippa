@@ -67,7 +67,7 @@ struct AppUseLineView: View {
 
 // MARK: - Settings
 
-/// Settings → Permissions: the switch, what it means, and Accessibility while it is missing.
+/// Settings → Permissions, rows of a group: the switch, what it means, and Accessibility while it is missing.
 struct AppUseSettings: View {
     var access: IntegrationAccess?
     var isRequesting: Bool
@@ -76,32 +76,32 @@ struct AppUseSettings: View {
     @ObservedObject private var settings = SettingsModel.shared
     private let failureState = State<String?>(initialValue: nil)
 
-    var body: some View {
+    @ViewBuilder var body: some View {
         let on = settings.inferenceSettings.appUse
-        SettingsSection(title: T("Other apps", table: "Computer"),
-                        footer: failureState.wrappedValue
-                            ?? T("Never in password fields, password managers, mail and message apps, browsers, Terminal, the Finder or System Settings. She can’t undo what she does in other apps.", table: "Computer")) {
-            SettingsRow(title: T("Let Pippa use other apps", table: "Computer"),
-                        detail: T("Reads the window, fills in fields and clicks buttons in apps you ask her to use.", table: "Computer"),
-                        info: T("She asks before she starts, and you see every step. Stop, or Esc in that app, ends it.", table: "Computer")) {
-                Toggle(T("Let Pippa use other apps", table: "Computer"), isOn: binding).labelsHidden().toggleStyle(.switch)
-            }
-            if on, access != .granted {
-                SettingsDivider()
-                SettingsRow(title: T("Accessibility is missing", table: "Computer"), detail: T("Your Mac has to allow it once in System Settings.", table: "Computer")) {
-                    if isRequesting { ProgressView().controlSize(.small) }
-                    else { Button(T("Allow…", table: "Settings"), action: onAllow).pippa(.secondary) }
+        SettingsRow(symbol: "cursorarrow.rays", title: T("Let Pippa use other apps", table: "Computer"),
+                    detail: T("Reads, fills in and clicks in apps you ask her to use.", table: "Computer"),
+                    info: [
+                        T("She asks before she starts, and you see every step. Stop, or Esc in that app, ends it.", table: "Computer"),
+                        T("Never in password fields, password managers, mail and message apps, browsers, Terminal, the Finder or System Settings. She can’t undo what she does in other apps.", table: "Computer"),
+                    ].joined(separator: "\n\n")) {
+            Toggle(T("Let Pippa use other apps", table: "Computer"), isOn: binding).labelsHidden().toggleStyle(.switch)
+        }
+        if let failure = failureState.wrappedValue { SettingsProblem(failure).padding(.bottom, Space.ml) }
+        if on, access != .granted {
+            SettingsDivider()
+            SettingsRow(symbol: "exclamationmark.triangle", title: T("Accessibility is missing", table: "Computer"), detail: T("Your Mac has to allow it once in System Settings.", table: "Computer")) {
+                if isRequesting { ProgressView().controlSize(.small) }
+                else {
+                    Button(T("Allow…", table: "Settings"), action: onAllow).pippa(.secondary)
+                        .accessibilityLabel("\(T("Accessibility is missing", table: "Computer")), \(T("Allow…", table: "Settings"))")
                 }
             }
-            if on, settings.inferenceSettings.usesOnlineAI {
-                SettingsDivider()
-                Text(settings.isRestrictedOnline
-                     ? T("Works only with the AI on this Mac or an online AI with Mac access.", table: "Computer")
-                     : T("%@ answers you, so it receives what Pippa reads in other apps.", table: "Computer", OnlineServiceNames.activeLabel(for: settings.inferenceSettings)))
-                    .font(Typo.footnote).foregroundStyle(Theme.ink2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .settingsBlock()
-            }
+        }
+        if on, settings.inferenceSettings.usesOnlineAI {
+            SettingsNote(settings.isRestrictedOnline
+                         ? T("Works only with the AI on this Mac or an online AI with Mac access.", table: "Computer")
+                         : T("%@ answers you, so it receives what Pippa reads in other apps.", table: "Computer", OnlineServiceNames.activeLabel(for: settings.inferenceSettings)))
+                .padding(.bottom, Space.ml)
         }
     }
 
@@ -170,7 +170,7 @@ enum AppUseWords {
     /// The permission page: why Pippa has Accessibility. The sentence for people who leave the switch off stays as it was.
     static func accessibilityWhy(on: Bool) -> String {
         on ? T("Reads text in the open app when you ask, and works in apps you allow. Never reads or types passwords.", table: "Computer")
-            : MacPermission.accessibility.why
+            : MacPermission.accessibility.caveat ?? ""
     }
 
     static func permissionsFooter(on: Bool) -> String {

@@ -216,6 +216,37 @@ enum SharingRouteChecks {
         }
         check(launchedExposure(trusted) == "direct+codemode" && [local, online, handoff, unverifiedRoute].allSatisfy { launchedExposure($0) == "direct" },
               "only an online AI with Mac access gets Pi's codemode tool; this Mac, the limited online AI and single questions keep direct tools only")
+
+        // Loopback model server on this Mac (issue #261): full local capabilities, direct MCP, distinct key and recipient check.
+        let ollama = try! LocalServerConnection(endpoint: LocalServerConnection.parseEndpoint("http://127.0.0.1:11434/v1"),
+                                                modelID: "gemma4:26b", serverName: "Ollama", contextWindow: 32768).validated()
+        let ollamaOtherModel = try! LocalServerConnection(endpoint: ollama.endpoint, modelID: "qwen3:32b",
+                                                          serverName: "Ollama", contextWindow: 32768).validated()
+        let ollamaWiderContext = try! LocalServerConnection(endpoint: ollama.endpoint, modelID: ollama.modelID,
+                                                            serverName: "Ollama", contextWindow: 65536).validated()
+        let lmStudio = try! LocalServerConnection(endpoint: LocalServerConnection.parseEndpoint("http://127.0.0.1:1234/v1"),
+                                                  modelID: ollama.modelID, serverName: "LM Studio", contextWindow: 32768).validated()
+        func loopbackRoute(_ server: LocalServerConnection, whatsApp: Bool = true) -> PiSession.LaunchRoute {
+            PiSession.loopbackRoute(server, capabilities: .init(web: true, memory: true), apps: true, whatsApp: whatsApp)
+        }
+        let loopback = loopbackRoute(ollama)
+        let loopbackNoWhatsApp = loopbackRoute(ollama, whatsApp: false)
+        check(loopback.destination == nil && loopback.egress == nil && loopback.sessionScope == nil
+              && loopback.mcpExposure == "direct" && launchedExposure(loopback) == "direct"
+              && launchedMaxCalls(loopback) == nil
+              && loopback.capabilities.online == nil && loopback.capabilities.whatsApp
+              && PippaPiLaunch.nativeTools(loopback.capabilities).contains(PiNativeReadiness.whatsAppTool)
+              && !PippaPiLaunch.nativeTools(loopbackNoWhatsApp.capabilities).contains(PiNativeReadiness.whatsAppTool)
+              && (try? PiSession.message(.local(prompt), route: loopback)) == prompt
+              && changed(refused(.approved(approval), loopback)),
+              "a loopback server route gets local capabilities including WhatsApp when enabled, direct MCP, and no online egress")
+        check(PiSession.sameRecipient(loopback, loopback)
+              && !PiSession.sameRecipient(loopback, local)
+              && !PiSession.sameRecipient(loopback, loopbackRoute(ollamaOtherModel))
+              && !PiSession.sameRecipient(loopback, loopbackRoute(ollamaWiderContext))
+              && !PiSession.sameRecipient(loopback, loopbackRoute(lmStudio))
+              && Set([loopback.key, loopbackRoute(ollamaOtherModel).key, loopbackRoute(ollamaWiderContext).key, loopbackRoute(lmStudio).key]).count == 4,
+              "sameRecipient and launch key distinguish loopback server address, model, context window and built-in local AI")
         return failures == 0 ? 0 : 1
     }
 
@@ -314,6 +345,24 @@ enum SharingRouteChecks {
         let next = read()
         check(revision == session.settingsRevision && !next.hasMacAccess && (try? PiSession.message(.local(prompt), route: next)) == nil,
               "the next question reads the revoked settings: the limits, and files and the app in front need review")
+
+        // Loopback server route admission: changing settings on disk before dispatch rejects the unsent turn.
+        let ollama = try! LocalServerConnection(endpoint: LocalServerConnection.parseEndpoint("http://127.0.0.1:11434/v1"),
+                                                modelID: "gemma4:26b", serverName: "Ollama", contextWindow: 32768).validated()
+        let loopbackSettings = try! InferenceSettings().usingLocalServer(ollama)
+        save(loopbackSettings)
+        var loopbackWarm = PiSession.loopbackRoute(ollama, capabilities: .init())
+        loopbackWarm.admission = .init(settings: loopbackSettings, revision: session.settingsRevision)
+        do {
+            _ = try await session.admitted(loopbackWarm, text: prompt, outgoing: .local(prompt),
+                                           reread: {
+                                               save(loopbackSettings.usingBuiltInLocalAI())
+                                               return loopbackWarm
+                                           }, latest: latest, send: { _ in 0 })
+            check(false, "changing loopback settings on disk before dispatch refuses the unsent turn")
+        } catch {
+            check(error as? PiSession.Failure == .settingsChanged, "changing loopback settings on disk reports an AI settings change")
+        }
         return failures == 0 ? 0 : 1
     }
 }

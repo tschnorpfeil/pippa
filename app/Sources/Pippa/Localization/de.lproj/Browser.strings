@@ -98,6 +98,5 @@
 "Everything websites stored in Pippa’s browser is deleted, and you’ll be signed out of all of them. Open pages load again, and what you typed in them is lost. You can’t undo this." = "Alles, was Websites in Pippas Browser gespeichert haben, wird gelöscht, und du bist auf allen abgemeldet. Offene Seiten laden neu, und was du darin getippt hast, ist weg. Das lässt sich nicht rückgängig machen.";
 "Not everything was deleted" = "Es wurde nicht alles gelöscht";
 "Quit Pippa, open her again and try once more." = "Beende Pippa, öffne sie wieder und versuche es noch einmal.";
-"Cookies and sign-ins of all websites" = "Cookies und Anmeldungen aller Websites";
-"They stay on this Mac, so you’re still signed in next time." = "Sie bleiben auf diesem Mac, damit du beim nächsten Mal noch angemeldet bist.";
 "Deleted. Websites you open from now on can store new ones." = "Gelöscht. Websites, die du ab jetzt öffnest, können neue speichern.";
+"Cookies and sign-ins stay on this Mac." = "Cookies und Anmeldungen bleiben auf diesem Mac.";

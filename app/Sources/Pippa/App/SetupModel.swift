@@ -9,6 +9,7 @@ import PippaCore
 @MainActor
 final class SetupModel: ObservableObject {
     @Published var showsOnlineSetup = false
+    @Published var showsLocalServerSetup = false
     static let shared = SetupModel()
 
     @Published private var status = PiSetupStatus()
@@ -58,13 +59,17 @@ final class SetupModel: ObservableObject {
         let settings = SettingsModel.shared.inferenceSettings
         return settings.usesOnlineAI
     }
-    var canAnswer: Bool { isReady || usesOnlineAI }
-    /// The setup card shows: a question, a download or a problem, and no online AI in use already.
-    var needsAttention: Bool { FirstRunSetup.needsAttention(state, usesOnlineAI: usesOnlineAI) }
+    /// The person's own model server on this Mac (LM Studio, Ollama, …) is switched on in Settings.
+    var usesLocalServer: Bool { SettingsModel.shared.inferenceSettings.usesLocalServer }
+    /// Either Pippa's built-in AI or the person's own configured model server on this Mac can answer locally.
+    var hasLocalAI: Bool { isReady || SettingsModel.shared.inferenceSettings.configuredLocalServer != nil }
+    var canAnswer: Bool { hasLocalAI || usesOnlineAI }
+    /// The setup card shows: a question, a download or a problem, and no online AI or local server in use already.
+    var needsAttention: Bool { FirstRunSetup.needsAttention(state, usesOnlineAI: usesOnlineAI, usesLocalServer: usesLocalServer) }
     /// What the setup card draws: the stronger AI while there is one to load, otherwise the setup itself.
     var shown: PiSetupState { status.shown }
     /// The start page offers the stronger AI below the composer.
-    var offersUpgrade: Bool { upgrade != nil && !isUpgradePostponed && !usesOnlineAI }
+    var offersUpgrade: Bool { upgrade != nil && !isUpgradePostponed && !usesOnlineAI && !usesLocalServer }
     /// Online leads on the card only when this Mac can't run the AI itself.
     var lead: FirstRunSetup.Lead { FirstRunSetup.lead(state) }
 
@@ -115,8 +120,8 @@ final class SetupModel: ObservableObject {
             && localFlow.runtime?.isInstalled == true
         let isInstalled = localFlow.installer.modelDirectory(choice.model).map { ModelDownloader(directory: $0).isInstalled(choice.model) } == true
         // After an update that brought a stronger AI the earlier one answers: no "Getting Pippa ready…" page either.
-        isCheckingInitialState = !usesOnlineAI && !(wasReady && (isInstalled || localFlow.installedEarlierModel != nil))
-        startObservers(monitorNetwork: !(wasReady && isInstalled) && !usesOnlineAI)
+        isCheckingInitialState = !usesOnlineAI && !usesLocalServer && !(wasReady && (isInstalled || localFlow.installedEarlierModel != nil))
+        startObservers(monitorNetwork: !(wasReady && isInstalled) && !usesOnlineAI && !usesLocalServer)
     }
 
     deinit {
@@ -159,7 +164,7 @@ final class SetupModel: ObservableObject {
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, !self.isSnapshot, !self.usesOnlineAI, self.task == nil else { return }
+                guard let self, !self.isSnapshot, !self.usesOnlineAI, !self.usesLocalServer, self.task == nil else { return }
                 if case .failed(let problem) = self.state, problem.isOutOfSpace {
                     self.begin()
                 }
@@ -238,15 +243,16 @@ final class SetupModel: ObservableObject {
         }
     }
 
-    /// "Pause": pauses the download (what came stays) and returns to the setup card.
+    /// "Pause": pauses the download (what came stays) and returns to the setup card. Also clears saved download consent
+    /// so an in-flight `prepare()` won't auto-start a download after switching to an external local server.
     func stopDownload() {
+        resumeConsent = false
+        hadDownloadConsent = false
+        if let roots { try? PippaSettings.saveDownloadConsent(nil, to: roots.support) }
         guard case .downloading = shown else { return }
         let stopped = task
         stopped?.cancel()
         isWaitingForNetwork = false
-        resumeConsent = false
-        hadDownloadConsent = false
-        if let roots { try? PippaSettings.saveDownloadConsent(nil, to: roots.support) }
         // The cancelled download may still be writing its `.part` file: ask again only once it has ended, so a new
         // attempt never inspects or writes the same file alongside it. A fresh attempt ID drops its late progress.
         let attempt = UUID()
@@ -284,7 +290,7 @@ final class SetupModel: ObservableObject {
         status.finish(result, earlierAnswers: flow?.earlierModel != nil)
         readLocalModel()
         if isReady, upgrade != nil, !wasReady { PiSession.shared.settingsChanged() }
-        if case .askDownload = result, resumeConsent { resumeConsent = false; load() }
+        if case .askDownload = result, resumeConsent, SettingsModel.shared.inferenceSettings.configuredLocalServer == nil { resumeConsent = false; load() }
         if case .ready = result {
             hadDownloadConsent = false
             resumeConsent = false

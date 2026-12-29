@@ -134,3 +134,11 @@
 "A piece of code." = "A piece of code.";
 "A chart." = "A chart.";
 "A picture." = "A picture.";
+
+/* The person's own model server on this Mac */
+"Please enter an address on this Mac, such as http://127.0.0.1:1234/v1." = "Please enter an address on this Mac, such as http://127.0.0.1:1234/v1.";
+"The server on this Mac isn’t answering. Check that it’s running, then try again." = "The server on this Mac isn’t answering. Check that it’s running, then try again.";
+"The server on this Mac asks for an access key. Turn that off there, then try again." = "The server on this Mac asks for an access key. Turn that off there, then try again.";
+"The server on this Mac is busy right now. Please try again in a moment." = "The server on this Mac is busy right now. Please try again in a moment.";
+"The server on this Mac turned the request down. Check the address and the model there." = "The server on this Mac turned the request down. Check the address and the model there.";
+"The server on this Mac sent an answer Pippa can’t use." = "The server on this Mac sent an answer Pippa can’t use.";

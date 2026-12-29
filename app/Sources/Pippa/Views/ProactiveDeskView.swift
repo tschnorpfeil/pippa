@@ -119,7 +119,7 @@ struct ProactiveDeskView: View {
     private var headerActions: some View {
         HStack(spacing: Space.s) {
             GhostButton(title: T("Settings…", table: "App"), symbol: "gearshape") {
-                SettingsWindow.shared.show(.general)
+                SettingsWindow.shared.show(.forYou)
             }
             if settings.enabled {
                 GhostButton(title: T("Pause", table: "Views"), symbol: "pause") { coordinator.setEnabled(false) }

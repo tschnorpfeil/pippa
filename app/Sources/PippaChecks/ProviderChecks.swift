@@ -170,6 +170,73 @@ func runProviderChecks() async {
             && after.connection == before.connection
             && after.activePiModel?.launchArguments == ["--provider", "openai", "--model", "best"]
     }
+    check("Own server: its Pi folder is private, names only this server, no proxy, and leaves the shared Pi folder alone") {
+        let base = root.appendingPathComponent("own-server-snapshot"), agent = base.appendingPathComponent("agent")
+        let parent = base.appendingPathComponent("private")
+        try fm.createDirectory(at: agent, withIntermediateDirectories: true)
+        let sharedModels = Data(#"{"providers":{"acme":{"baseUrl":"https://acme.example.invalid"}}}"#.utf8)
+        let sharedSettings = Data(#"{"httpProxy":"http://proxy.example.invalid:1","httpsProxy":"x","proxy":"y","theme":"dark","compaction":{"enabled":true,"modelOverrides":{"acme/m":{"reserveTokens":1}}}}"#.utf8)
+        try sharedModels.write(to: agent.appendingPathComponent("models.json"))
+        try sharedSettings.write(to: agent.appendingPathComponent("settings.json"))
+        func json(_ url: URL) -> NSDictionary? { (try? JSONSerialization.jsonObject(with: Data(contentsOf: url))) as? NSDictionary }
+        func mode(_ url: URL) -> Int? { (try? fm.attributesOfItem(atPath: url.path)[.posixPermissions] as? NSNumber)?.intValue }
+        let server = LocalServerConnection(endpoint: URL(string: "http://LOCALHOST:1234/v1/")!, modelID: "acme/fixture", contextWindow: 16384)
+
+        for bad in [LocalServerConnection(endpoint: URL(string: "http://192.168.1.20:1234/v1")!, modelID: "m"),
+                    LocalServerConnection(endpoint: server.endpoint, modelID: "")] {
+            guard (try? PiLoopbackProvider.entry(bad)) == nil, (try? PiLoopbackProvider.launchArguments(bad)) == nil,
+                  (try? PiLoopbackProvider.fingerprint(bad)) == nil,
+                  (try? PiRecipientSnapshot.create(localServer: bad, from: agent, in: parent)) == nil,
+                  !fm.fileExists(atPath: parent.path) else { return false }
+        }
+
+        let snapshot = try PiRecipientSnapshot.create(localServer: server, from: agent, in: parent)
+        let expected: NSDictionary = ["providers": ["pippa-loopback": [
+            "baseUrl": "http://localhost:1234/v1", "api": "openai-completions", "apiKey": "pippa-loopback",
+            "models": [["id": "acme/fixture", "name": "LM Studio · acme/fixture", "contextWindow": 16384, "maxTokens": 4096]]]]]
+        let settings = json(snapshot.directory.appendingPathComponent("settings.json"))
+        let wanted: NSDictionary = ["theme": "dark", "compaction": ["enabled": true, "modelOverrides": [
+            "acme/m": ["reserveTokens": 1], "pippa-loopback/acme/fixture": ["reserveTokens": 7168, "keepRecentTokens": 2048]]]]
+        let files = try fm.contentsOfDirectory(atPath: snapshot.directory.path).sorted()
+        guard json(snapshot.directory.appendingPathComponent("models.json")) == expected, settings == wanted,
+              files == ["models.json", "settings.json"], mode(snapshot.directory) == 0o700, mode(parent) == 0o700,
+              files.allSatisfy({ mode(snapshot.directory.appendingPathComponent($0)) == 0o600 }),
+              try Data(contentsOf: agent.appendingPathComponent("models.json")) == sharedModels,
+              try Data(contentsOf: agent.appendingPathComponent("settings.json")) == sharedSettings,
+              try PiLoopbackProvider.launchArguments(server) == ["--provider", "pippa-loopback", "--model", "acme/fixture"] else { return false }
+
+        // The same server, model and context is the same recipient, whatever its label; anything else is another one.
+        var renamed = server
+        renamed.serverName = "Mine"; renamed.endpoint = URL(string: "http://localhost:1234/v1")!
+        let same = try PiRecipientSnapshot.create(localServer: renamed, from: agent, in: parent)
+        try snapshot.adopt(same)
+        let others = [\LocalServerConnection.modelID].map { path in var other = server; other[keyPath: path] = "other"; return other }
+            + [LocalServerConnection(endpoint: URL(string: "http://localhost:1235/v1")!, modelID: server.modelID, contextWindow: 16384),
+               LocalServerConnection(endpoint: server.endpoint, modelID: server.modelID, contextWindow: 8192)]
+        // Settings Pippa cannot read may still name a proxy, so nothing of them is copied.
+        try Data(#"{"httpProxy":"http://proxy.example.invalid:1",,}"#.utf8).write(to: agent.appendingPathComponent("settings.json"))
+        let unread = try PiRecipientSnapshot.create(localServer: server, from: agent, in: parent)
+        return snapshot.identity != nil && !fm.fileExists(atPath: same.directory.path)
+            && others.allSatisfy { other in
+                (try? snapshot.adopt(PiRecipientSnapshot.create(localServer: other, from: agent, in: parent))) == nil
+            }
+            && json(unread.directory.appendingPathComponent("settings.json"))?.allKeys as? [String] == ["compaction"]
+    }
+    check("Own server: Pi's provider list and recipients never offer it, and the first run does not ask people who use one") {
+        let providers = ["pippa-loopback", "pippa-local", "pippa-online", "xai"].map {
+            PiProvider(id: $0, name: $0, configured: true, methods: [], models: [])
+        }
+        let agent = root.appendingPathComponent("own-server-recipient")
+        try fm.createDirectory(at: agent, withIntermediateDirectories: true)
+        try Data(#"{"pippa-loopback":{"type":"api_key","key":"k"},"xai":{"type":"api_key","key":"k"}}"#.utf8).write(to: agent.appendingPathComponent("auth.json"))
+        func identity(_ id: String) -> PiRecipient.Identity? {
+            PiRecipient(agentDirectory: agent).identity(PiModelSelection(providerID: id, modelID: "m", providerName: "X"))
+        }
+        let states: [PiSetupState] = [.askDownload(bytes: 1), .downloading(progress: 0, remaining: nil), .failed(PiSetupProblem(.notEnoughSpace(bytes: 1)))]
+        return PiProvider.ordered(providers).map(\.id) == ["xai"] && identity("pippa-loopback") == nil && identity("xai") != nil
+            && states.allSatisfy { !FirstRunSetup.needsAttention($0, usesOnlineAI: false, usesLocalServer: true)
+                && FirstRunSetup.needsAttention($0, usesOnlineAI: false) }
+    }
     let environment = ProcessInfo.processInfo.environment
     guard let nodePath = environment["PIPPA_NODE_BINARY"] ?? PiPayload.locate(environment: environment)?.node.path
             ?? (environment["PATH"] ?? "").split(separator: ":").map({ String($0) + "/node" }).first(where: FileManager.default.isExecutableFile),

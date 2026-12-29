@@ -2,28 +2,26 @@ import AppKit
 import PippaCore
 import SwiftUI
 
-/// "WhatsApp" in Settings → Permissions: off until the person chooses WhatsApp's folder themselves. That click is what lets
+/// "WhatsApp" in Settings → Permissions, a row of a group: off until the person chooses WhatsApp's folder themselves. That click is what lets
 /// macOS open it to Pippa; there is no wider permission behind it.
 struct WhatsAppSettings: View {
     @ObservedObject private var settings = SettingsModel.shared
     private let failureState = State<String?>(initialValue: nil)
 
-    var body: some View {
+    @ViewBuilder var body: some View {
         let on = settings.inferenceSettings.whatsAppFolder != nil
-        SettingsSection(title: T("Messages", table: "Settings"),
-                        footer: failureState.wrappedValue ?? T("Only the AI on this Mac can search your chats, never an online AI.", table: "Settings")) {
-            SettingsRow(title: "WhatsApp",
-                        detail: T("Finds messages in your chats when you ask. Never sends anything.", table: "Settings"),
-                        info: T("Reads what WhatsApp for Mac keeps on this Mac. After an update of WhatsApp, the search may stop working until Pippa is updated too.", table: "Settings")) {
-                Toggle("WhatsApp", isOn: Binding(get: { on }, set: { $0 ? turnOn() : save(nil) })).labelsHidden().toggleStyle(.switch)
-            }
-            if on, settings.inferenceSettings.usesOnlineAI {
-                SettingsDivider()
-                Text(T("%@ answers you now. To search WhatsApp, switch to the AI on this Mac.", table: "Settings", OnlineServiceNames.activeLabel(for: settings.inferenceSettings)))
-                    .font(Typo.footnote).foregroundStyle(Theme.ink2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .settingsBlock()
-            }
+        SettingsRow(symbol: "message", title: "WhatsApp",
+                    detail: T("Finds messages in your chats when you ask. Never sends anything.", table: "Settings"),
+                    info: [
+                        T("Only the AI on this Mac can search your chats, never an online AI.", table: "Settings"),
+                        T("Reads what WhatsApp for Mac keeps on this Mac. After an update of WhatsApp, the search may stop working until Pippa is updated too.", table: "Settings"),
+                    ].joined(separator: "\n\n")) {
+            Toggle("WhatsApp", isOn: Binding(get: { on }, set: { $0 ? turnOn() : save(nil) })).labelsHidden().toggleStyle(.switch)
+        }
+        if let failure = failureState.wrappedValue { SettingsProblem(failure).padding(.bottom, Space.ml) }
+        if on, settings.inferenceSettings.usesOnlineAI {
+            SettingsNote(T("%@ answers you now. To search WhatsApp, switch to the AI on this Mac.", table: "Settings", OnlineServiceNames.activeLabel(for: settings.inferenceSettings)))
+                .padding(.bottom, Space.ml)
         }
     }
 

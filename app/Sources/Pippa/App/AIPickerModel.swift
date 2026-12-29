@@ -99,15 +99,36 @@ final class AIPickerModel: ObservableObject {
         let query = SearchQuery(query), saved = settings.inferenceSettings, active = saved.activePiModel
         var sections: [PickSection] = []
 
-        let mac = T("On this Mac", table: "App"), local = AIBadge.localName(setup)
-        // A Mac that can't run the AI has nothing to choose here.
-        if setup.isReady || setup.lead != .online, query.isEmpty || SearchEntry(id: "", title: local, more: mac).score(query) != nil {
-            sections.append(PickSection(title: mac, rows: [
-                PickRow(id: "mac", icon: .none, title: local, checked: !saved.usesOnlineAI) { [self] in
+        let mac = T("On this Mac", table: "App")
+        if let valid = saved.configuredLocalServer {
+            var rows: [PickRow] = []
+            let serverTitle = valid.displayName
+            if query.isEmpty || SearchEntry(id: "", title: serverTitle, more: [mac, valid.serverDisplayName, valid.modelID].joined(separator: " ")).score(query) != nil {
+                rows.append(PickRow(id: "mac", icon: .none, title: serverTitle, checked: !saved.usesOnlineAI) { [self] in
                     guard saved.usesOnlineAI else { close(); return }
                     change { try settings.saveInferenceSettings(settings.inferenceSettings.onThisMac()) }
-                },
-            ]))
+                })
+            }
+            if setup.isReady {
+                let builtIn = setup.localModel ?? T("Built-in AI", table: "Composer")
+                if query.isEmpty || SearchEntry(id: "", title: builtIn, more: mac).score(query) != nil {
+                    rows.append(PickRow(id: "mac-builtin", icon: .none, title: builtIn, checked: false) { [self] in
+                        change { try settings.useBuiltInLocalAI() }
+                    })
+                }
+            }
+            if !rows.isEmpty { sections.append(PickSection(title: mac, rows: rows)) }
+        } else {
+            let local = AIBadge.localName(setup)
+            // A Mac that can't run the AI has nothing to choose here.
+            if setup.isReady || setup.lead != .online, query.isEmpty || SearchEntry(id: "", title: local, more: mac).score(query) != nil {
+                sections.append(PickSection(title: mac, rows: [
+                    PickRow(id: "mac", icon: .none, title: local, checked: !saved.usesOnlineAI) { [self] in
+                        guard saved.usesOnlineAI else { close(); return }
+                        change { try settings.saveInferenceSettings(settings.inferenceSettings.onThisMac()) }
+                    },
+                ]))
+            }
         }
 
         let groups = Self.groups(catalog.providers, active: active, query: query, expanded: expanded)

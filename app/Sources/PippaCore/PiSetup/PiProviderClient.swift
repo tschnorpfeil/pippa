@@ -48,7 +48,7 @@ public struct PiProvider: Codable, Sendable, Identifiable, Equatable {
     /// Presentation order only. Provider capabilities and model lists always come from Pi.
     public static func ordered(_ providers: [Self]) -> [Self] {
         let favorites = ["anthropic", "openai", "google-antigravity", "google", "openrouter", "opencode", "opencode-go", "xai", "openai-codex"]
-        return providers.filter { $0.id != "pippa-online" && $0.id != "pippa-local" }.sorted {
+        return providers.filter { ![PiOnlineProvider.providerKey, PiInstaller.providerKey, PiLoopbackProvider.providerKey].contains($0.id) }.sorted {
             let a = favorites.firstIndex(of: $0.id) ?? favorites.count
             let b = favorites.firstIndex(of: $1.id) ?? favorites.count
             return a == b ? $0.name.localizedStandardCompare($1.name) == .orderedAscending : a < b
