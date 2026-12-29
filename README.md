@@ -79,7 +79,7 @@ Pippa needs Apple silicon (M1 or later) and macOS 26.2 or later. Which AI runs o
 
 With less than 16 GB, connect an online AI. To let it sort files or check your inbox, turn on **Mac access** in Settings → AI.
 
-The app is under 100 MB. Pippa checks your free space and asks before downloading her AI. If you already have the same model in oMLX, LM Studio or Hugging Face, she uses that. More in [Pippa’s local AI](docs/models.md).
+The app is under 100 MB. Pippa checks your free space and asks before downloading her AI. If you already have the same model in oMLX, LM Studio or Hugging Face, she uses that — or you can connect an already-running **LM Studio** or **Ollama** server on this Mac in **Settings → AI** without downloading Pippa’s built-in AI. More in [Pippa’s local AI](docs/models.md).
 
 ## When something else fits better
 

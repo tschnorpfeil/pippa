@@ -53,6 +53,7 @@ final class SettingsModel: ObservableObject {
     /// Conversations go to the person's own model server on this Mac from the next question on.
     func useLocalServer(_ server: LocalServerConnection) throws {
         try saveInferenceSettings(try inferenceSettings.usingLocalServer(server))
+        SetupModel.shared.stopDownload()
         Task { await PiSession.shared.stopOwnedLocalServer() }
     }
 

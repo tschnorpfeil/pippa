@@ -249,6 +249,10 @@ struct LocalServerSheet: View {
                         userEdited = true
                         endpointText = value
                         problem = nil
+                        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if let parsed = try? LocalServerConnection.parseEndpoint(trimmed) {
+                            preset = LocalServerPreset.infer(from: parsed)
+                        }
                     }
                 ), prompt: Text(verbatim: "http://127.0.0.1:1234/v1"))
                     .textFieldStyle(.roundedBorder)
@@ -415,7 +419,8 @@ struct LocalServerSheet: View {
             let url = try LocalServerConnection.parseEndpoint(trimmedEndpoint)
             let discovered = models.first { $0.id == trimmedModel }
             let modelName = discovered.flatMap { $0.name == $0.id ? nil : $0.name }
-            let serverName = preset == .custom ? nil : preset.displayName
+            let inferred = LocalServerPreset.infer(from: url)
+            let serverName = inferred == .custom ? nil : inferred.displayName
             let contextWindow = discovered?.contextWindow ?? 32768
             candidate = try LocalServerConnection(
                 endpoint: url,

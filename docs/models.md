@@ -100,6 +100,25 @@ For developers:
    [`mlx-runtime.json`](../app/Sources/PippaCore/Resources/mlx-runtime.json). `scripts/build-mlx-runtime.sh` alone
    builds without kernels on a Mac without Xcode, for local checks only, and leaves `mlx-runtime.json` as it is.
 
+## Using an existing local server (LM Studio, Ollama)
+
+If you already run a local OpenAI-compatible model server on this Mac — such as **LM Studio**
+(`http://127.0.0.1:1234/v1`), **Ollama** (`http://127.0.0.1:11434/v1`), or another loopback server — you can connect
+Pippa to it instead of downloading her built-in oMLX runtime and model. Open **Settings → AI → Local model server** (or
+click **Use LM Studio or Ollama…** during first-run setup): Pippa checks the standard loopback ports, lists available
+models from `/v1/models`, and tests the chosen model before switching.
+
+- **No oMLX download or background server.** While an external local server is active, Pippa does not download her
+  bundled weights or start oMLX. You can switch back to Pippa's built-in AI at any time from **Settings → AI**.
+- **Loopback only, enforced in code.** Pippa accepts only `http://` addresses on `127.0.0.1`, `localhost`, or `[::1]`
+  and rejects LAN IPs, remote hosts, non-HTTP schemes, proxies, and HTTP redirects at every step (URL parsing, model
+  discovery, connection testing, Pi configuration, and runtime requests). Pi reads this server (`pippa-loopback`) from a
+  private process-scoped folder and leaves `~/.pi/agent/models.json` and `pippa-local` untouched.
+- **Same safety controls, untested models.** Pippa's tool list, `--no-context-files`, action-class confirmations,
+  RunJournal **Undo**, Touch ID **Vault**, and per-app permissions work the same way. Because Pippa's tools and prompts
+  are only tested against her built-in local AI, tool-calling reliability depends on the model you choose. Make sure the
+  selected model runs locally on your Mac rather than forwarding requests to a remote service.
+
 ## Online AI instead
 
 If you prefer, Pippa can work with an online AI: sign in with your ChatGPT subscription, or add your own OpenAI or
