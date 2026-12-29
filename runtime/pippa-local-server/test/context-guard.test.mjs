@@ -19,6 +19,7 @@ import {
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const local = { provider: "pippa-local", id: "m", contextWindow: 32768 };
+const loopback = { provider: "pippa-loopback", id: "m", contextWindow: 32768 };
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Unit tests
@@ -159,7 +160,7 @@ function loadGuard(options) {
 	return handlers;
 }
 
-test("registerLocalContextGuard: hooks, at most one rescue per run, only pippa-local", () => {
+test("registerLocalContextGuard: hooks, at most one rescue per run, only pippa-local and pippa-loopback", () => {
 	assert.deepEqual(Object.keys(loadGuard({ capToolResults: false })).sort(), ["agent_before_settle", "agent_settled", "turn_end"]);
 	const handlers = loadGuard({ capToolResults: true });
 	assert.deepEqual(Object.keys(handlers).sort(), ["agent_before_settle", "agent_settled", "tool_result", "turn_end"]);
@@ -184,8 +185,10 @@ test("registerLocalContextGuard: hooks, at most one rescue per run, only pippa-l
 	assert.equal(settle(local).continue, true, "agent_settled allows the next run");
 	handlers.agent_settled({ type: "agent_settled", aborted: false }, ctx(local));
 	assert.equal(settle(local, [{ type: "compaction", summary: "s", firstKeptEntryId: null }]), undefined, "a second copy adds no second compaction");
+	assert.equal(settle(loopback).continue, true, "pippa-loopback is rescued too");
+	handlers.agent_settled({ type: "agent_settled", aborted: false }, ctx(loopback));
 
-	// turn_end: a stub for pippa-local, nothing for others or failed calls.
+	// turn_end: a stub for pippa-local and pippa-loopback, nothing for others or failed calls.
 	const call = { type: "toolCall", id: "w1", name: "write", arguments: { path: "p.html", content: "h".repeat(20000) } };
 	const turn = (model, isError = false, entries = []) => handlers.turn_end({
 		type: "turn_end", turnIndex: 0, message: { role: "assistant", content: [call], stopReason: "toolUse" }, messageEntryId: "abc",
@@ -197,14 +200,21 @@ test("registerLocalContextGuard: hooks, at most one rescue per run, only pippa-l
 	assert.equal(edited.entries[0].targetId, "abc");
 	assert.match(edited.entries[0].replacement.content[0].arguments.content, /^\[Content of 20000 characters/);
 	assert.equal(edited.continue, undefined, "turn_end never forces a continuation");
+	const editedLoopback = turn(loopback);
+	assert.equal(editedLoopback.entries.length, 1);
+	assert.equal(editedLoopback.entries[0].type, "context_edit");
+	assert.match(editedLoopback.entries[0].replacement.content[0].arguments.content, /^\[Content of 20000 characters/);
 	assert.equal(turn({ ...local, provider: "anthropic" }), undefined);
+	assert.equal(turn({ ...local, provider: "openai" }), undefined);
 	assert.equal(turn(local, true), undefined);
 	assert.equal(turn(local, false, edited.entries), undefined, "a second copy does not edit twice");
 
-	// tool_result: capped for pippa-local, never for a script's own calls or other providers.
+	// tool_result: capped for pippa-local and pippa-loopback, never for a script's own calls or other providers.
 	const result = (model, extra = {}) => handlers.tool_result({ type: "tool_result", toolName: "bash", toolCallId: "t", input: {}, content: [{ type: "text", text: "q".repeat(40000) }], isError: false, ...extra }, { model });
 	assert.match(result(local).content[0].text, /^\[Only the last 16000/);
+	assert.match(result(loopback).content[0].text, /^\[Only the last 16000/);
 	assert.equal(result(local, { parentToolCallId: "p" }), undefined);
+	assert.equal(result(loopback, { parentToolCallId: "p" }), undefined);
 	assert.equal(result({ ...local, provider: "openai" }), undefined);
 });
 
