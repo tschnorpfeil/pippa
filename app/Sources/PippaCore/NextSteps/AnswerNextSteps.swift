@@ -88,7 +88,7 @@ public enum AnswerNextSteps {
     /// Only these say that it is the person who has to do it.
     private static let duty = #"(?<!\p{L})(du musst|musst du|you must|you have to|you need to)(?!\p{L})"#
     /// The day stands right behind one of these.
-    private static let until = #"(?<!\p{L})(bis( spätestens)?( zum)?|spätestens (bis zum|am)|by|no later than)$"#
+    private static let until = #"(?<!\p{L})("# + DateEvidence.until + #")$"#
     /// Here another part of the sentence begins, perhaps about somebody else. The comma of "184,37 €" is none.
     private static let parts = #"[,;:.–—(] | (und|oder|aber|denn|weil|dass|and|or|but|because|that|which|who) "#
     /// With one of these there is nothing to do, nothing any more, or only perhaps.

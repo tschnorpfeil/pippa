@@ -96,6 +96,7 @@ await focused("PIPPA_MCP_CHECKS", "MCP") {
     await runMCPMailSendChecks()
     await runMailSendProbeChecks()
     await runMailSortProbeChecks()
+    await runMailTriageChecks()
     runMailScriptVariableChecks()
     await runMCPChecks()
     await runMCPBrowserChecks()
@@ -105,6 +106,8 @@ await focused("PIPPA_MCP_CHECKS", "MCP") {
     await runRunJournalChecks()
 }
 
+// The judgement of new mail and its probe, on invented mails; the scripts are compiled, never run.
+await focused("PIPPA_MAIL_TRIAGE_CHECKS", "Mail triage") { await runMailTriageChecks(); runMailScriptVariableChecks(); await runLocalReflexChecks(); await runNextStepChecks() }
 // The memory probe's window, access states and privacy; synthetic stand-ins only.
 await focused("PIPPA_BROWSER_CHECKS", "Browser") { await runMCPBrowserChecks(); await runMCPBrowserStepChecks(); await runComputeAndBudgetChecks() }
 await focused("PIPPA_FILES_CHECKS", "Files") { await runFilesChecks(); await runRunJournalChecks(); await runComputeAndBudgetChecks() }
@@ -519,6 +522,7 @@ await runMCPActionClassChecks()
 await runMCPMailSendChecks()
 await runMailSendProbeChecks()
 await runMailSortProbeChecks()
+await runMailTriageChecks()
 runMailScriptVariableChecks()
 await runMCPChecks()
 await runComputeAndBudgetChecks()

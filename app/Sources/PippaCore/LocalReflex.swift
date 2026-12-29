@@ -85,10 +85,14 @@ public protocol LocalReflexModel: Sendable {
     /// Proposes what the person could ask after `answer`, one question per line, unchecked (`FollowUpQuestions`), or
     /// `nil` on fallback: then nothing is offered.
     func followUps(question: String, answer: String, language: String) async -> [String]?
+    /// The model's free-text answer about `text` under `instructions`, unchecked, or `nil` on fallback.
+    func answer(about text: String, instructions: String, timeout: Duration) async -> String?
 }
 
 public extension LocalReflexModel {
     func followUps(question: String, answer: String, language: String) async -> [String]? { nil }
+
+    func answer(about text: String, instructions: String, timeout: Duration) async -> String? { nil }
 
     var availability: LocalReflexAvailability {
         isAvailable ? .available : .unavailable
@@ -544,6 +548,21 @@ public struct AppleFoundationReflex: LocalReflexModel {
         #endif
     }
 
+    public func answer(about text: String, instructions: String, timeout: Duration) async -> String? {
+        guard availability == .available else { return nil }
+        #if canImport(FoundationModels)
+        let bounded = LocalReflexInputBudget.truncate(text, contextSize: Self.contextSize(of: Self.makeModel()))
+        guard !bounded.isEmpty else { return nil }
+        return await LocalReflexTimeout.run(timeout) {
+            let model = Self.makeModel()
+            guard Self.canAnswer(model, language: "") else { return nil }
+            return try await LanguageModelSession(model: model, instructions: instructions).respond(to: bounded).content
+        }
+        #else
+        return nil
+        #endif
+    }
+
     #if canImport(FoundationModels)
     private static func makeModel() -> SystemLanguageModel {
         SystemLanguageModel(guardrails: .permissiveContentTransformations)
@@ -656,11 +675,16 @@ public final class StubReflexModel: LocalReflexModel, @unchecked Sendable {
     private let lock = NSLock()
     /// What `followUps` returns; `nil` as if the model had not answered.
     public var followUpLines: [String]?
+    /// What `answer` returns for a text and its instructions; `nil` as if the model had not answered.
+    public var answerHandler: (@Sendable (String, String) -> String?)?
     private var _receivedPrompts: [String] = []
+    private var _receivedTexts: [String] = []
     private var _receivedLanguages: [String] = []
     private var _receivedTriageInputs: [LocalReflexTriageInput] = []
 
     public var receivedPrompts: [String] { lock.withLock { _receivedPrompts } }
+    /// The texts `answer` was asked about.
+    public var receivedTexts: [String] { lock.withLock { _receivedTexts } }
     public var receivedLanguages: [String] { lock.withLock { _receivedLanguages } }
     public var callCount: Int { lock.withLock { _receivedPrompts.count } }
     public var receivedTriageInputs: [LocalReflexTriageInput] { lock.withLock { _receivedTriageInputs } }
@@ -712,6 +736,12 @@ public final class StubReflexModel: LocalReflexModel, @unchecked Sendable {
 
     public func followUps(question: String, answer: String, language: String) async -> [String]? {
         isAvailable ? followUpLines : nil
+    }
+
+    public func answer(about text: String, instructions: String, timeout: Duration) async -> String? {
+        guard isAvailable else { return nil }
+        lock.withLock { _receivedTexts.append(text) }
+        return answerHandler?(text, instructions)
     }
 
     public func conversationTitle(for prompt: String, language: String) async -> String? {

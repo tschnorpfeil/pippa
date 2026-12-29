@@ -472,6 +472,58 @@ extension MailAccountScript {
         end tell
     end accountWaiting
 
+    -- For checking new mail in the background: at most 5 seconds of waiting per call, summed over its Apple Events, and
+    -- a Mail that was quit is never started again. `place` is the inbox's position in accountInboxes; the account is
+    -- compared, because looking for it takes one Apple Event per account.
+    on arrivedIDs(acctID, place, secondsBack)
+        if application id "com.apple.mail" is not running then return {"closed"}
+        set cutoff to (current date) - secondsBack
+        tell application id "com.apple.mail"
+            try
+                with timeout of 1 second
+                    set boxAccount to (id of account of mailbox place of inbox) as text
+                end timeout
+                if boxAccount is not acctID then return {"failed"}
+                with timeout of 4 seconds
+                    set theIDs to (id of (messages of mailbox place of inbox whose date received > cutoff)) as list
+                end timeout
+            on error number errNum
+                return my problem(errNum)
+            end try
+        end tell
+        return {"ok", theIDs}
+    end arrivedIDs
+
+    -- One of those mails: {Message-ID, size, replied, whether the source was read, source}, {} when it is no longer in
+    -- that inbox. By id Mail finds a mail in any folder (withID), so where it lies is compared. No source above `largest` bytes.
+    on arrivedMail(acctID, place, mailID, largest)
+        if application id "com.apple.mail" is not running then return {"closed"}
+        set theSource to ""
+        tell application id "com.apple.mail"
+            try
+                with timeout of 0.5 seconds
+                    set boxName to (name of mailbox place of inbox) as text
+                    set mailBoxName to (name of mailbox of «class mssg» id mailID of mailbox place of inbox) as text
+                    set mailAccount to (id of account of mailbox of «class mssg» id mailID of mailbox place of inbox) as text
+                    if mailAccount is not acctID or mailBoxName is not boxName then return {"ok", {}}
+                    set theMessageID to (message id of «class mssg» id mailID of mailbox place of inbox) as text
+                    set theSize to message size of «class mssg» id mailID of mailbox place of inbox
+                    set wasReplied to (was replied to of «class mssg» id mailID of mailbox place of inbox) as boolean
+                end timeout
+                set isRead to theSize ≤ largest
+                if isRead then
+                    with timeout of 2 seconds
+                        set theSource to (source of «class mssg» id mailID of mailbox place of inbox) as text
+                    end timeout
+                end if
+            on error number errNum
+                if errNum is -1728 then return {"ok", {}}
+                return my problem(errNum)
+            end try
+        end tell
+        return {"ok", {theMessageID, theSize, wasReplied, isRead, theSource}}
+    end arrivedMail
+
     -- headerOnly: subject, sender, date, mailbox, Message-ID, read status and where it is; no content and no other flags.
     on accountRows(acctID, wantedIDs, boxKind, headerOnly)
         set out to {}
