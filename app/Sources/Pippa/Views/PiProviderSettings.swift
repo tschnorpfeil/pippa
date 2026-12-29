@@ -121,17 +121,10 @@ struct PiProviderSettings: View {
             }
             .settingsBlock()
             SettingsDivider()
-            DisclosureGroup(isExpanded: allServicesExpandedState.projectedValue) {
-                VStack(alignment: .leading, spacing: 0) {
-                    serviceFields
-                }
-                .padding(.top, Space.xs)
-            } label: {
-                Text(T("All services & options…", table: "Settings"))
-                    .font(Typo.callout)
-                    .foregroundStyle(Theme.ink)
+            SettingsDisclosure(title: T("All services & options…", table: "Settings"), isExpanded: allServicesExpandedState.projectedValue) {
+                SettingsDivider()
+                serviceFields
             }
-            .settingsBlock()
         }
         problemRow
     }

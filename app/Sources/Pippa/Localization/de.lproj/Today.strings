@@ -56,12 +56,12 @@
 /* Settings */
 "Start page" = "Startseite";
 "Show my day" = "Meinen Tag zeigen";
-"Shows your next events, due reminders and new documents on the start page." = "Zeigt deine nächsten Termine, fällige Erinnerungen und neue Dokumente auf der Startseite.";
 "Suggest routines" = "Routinen vorschlagen";
-"When you ask the same thing on three days, Pippa offers to bring it back." = "Wenn du an drei Tagen dasselbe fragst, bietet Pippa an, dir die Frage wieder vorzulegen.";
 "More" = "Mehr";
 "What Pippa brings back" = "Was Pippa dir vorlegt";
 "Your question" = "Deine Frage";
 "They stand there with their titles, and anyone who sees your screen can read them. Pippa shows only what macOS already lets her read." = "Sie stehen dort mit ihren Titeln, und wer deinen Bildschirm sieht, kann sie lesen. Pippa zeigt nur, was macOS sie schon lesen lässt.";
 "To notice, Pippa keeps a scrambled code of each question with day and time on this Mac for four weeks, never your words. Turning this off deletes that record; only which offers you have seen stays, so none comes twice." = "Um das zu merken, behält Pippa vier Wochen lang auf diesem Mac einen unlesbaren Code jeder Frage mit Tag und Uhrzeit, nie deine Worte. Ausschalten löscht diese Aufzeichnung; nur welche Vorschläge du schon gesehen hast, bleibt, damit keiner zweimal kommt.";
 "Next: %@" = "Als Nächstes: %@";
+"Your next events, due reminders and new documents." = "Deine nächsten Termine, fällige Erinnerungen und neue Dokumente.";
+"Offers a question again that you ask on three days." = "Bietet dir eine Frage wieder an, die du an drei Tagen stellst.";

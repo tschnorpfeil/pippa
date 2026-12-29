@@ -7,7 +7,7 @@ struct VaultSettings: View {
     @ObservedObject private var passwords = SavedPasswords.shared
 
     var body: some View {
-        SettingsScroll {
+        SettingsScroll(tab: .vault) {
             if let problem = page.problem { SettingsStatus(symbol: "exclamationmark.circle.fill", color: Theme.bad, text: problem) }
             if let entries = page.entries { if entries.isEmpty { empty } else { list(entries) } }
             if !passwords.entries.isEmpty { pdfPasswords }
@@ -31,21 +31,41 @@ struct VaultSettings: View {
     }
 
     private var empty: some View {
-        VStack(spacing: Space.l) {
-            Image(systemName: "lock.rectangle").font(.system(size: 30, weight: .light)).foregroundStyle(Theme.accent).accessibilityHidden(true)
-            VStack(spacing: Space.s) {
-                Text(T("Fill in forms without typing", table: "Vault")).font(Typo.headline).foregroundStyle(Theme.ink)
-                    .accessibilityAddTraits(.isHeader)
-                Text(T("Keep your address, your IBAN or a customer number here. Then say “Fill in my IBAN on this page”. The AI needs only its label, and the website gets it as if you had typed it. Once a website shows your address, the AI may read that. It also reads numbers in letters, mails and files you give Pippa.", table: "Vault"))
-                    .font(Typo.callout).foregroundStyle(Theme.ink2).multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true).frame(maxWidth: 400)
+        let title = T("Fill in forms without typing", table: "Vault")
+        return VStack(alignment: .leading, spacing: Space.xl) {
+            VStack(alignment: .leading, spacing: Space.xs) {
+                HStack(spacing: Space.xs) {
+                    Text(title).font(Typo.headline).foregroundStyle(Theme.ink)
+                        .accessibilityAddTraits(.isHeader)
+                    InfoButton(title: title, text: Self.limits)
+                }
+                Text(T("Save your IBAN or address once, then say “Fill in my IBAN on this page”.", table: "Vault"))
+                    .font(Typo.callout).foregroundStyle(Theme.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            VStack(alignment: .leading, spacing: Space.m) {
+                point("key", T("Kept in your Mac’s Keychain", table: "Vault"))
+                point("hand.raised", T("Pippa asks before filling anything in", table: "Vault"))
+                point("touchid", T("Your Mac asks for Touch ID or your password", table: "Vault"))
             }
             add
         }
-        .padding(.horizontal, Space.xl).padding(.vertical, Space.x4)
-        .frame(maxWidth: .infinity)
+        .padding(Space.xxl)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.chatCard, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
         .overlay { RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 1) }
+    }
+
+    private func point(_ symbol: String, _ text: String) -> some View {
+        HStack(spacing: Space.m) {
+            Image(systemName: symbol).font(Typo.footnote.weight(.medium)).foregroundStyle(Theme.ink3).frame(width: 18).accessibilityHidden(true)
+            Text(text).font(Typo.footnote).foregroundStyle(Theme.ink2).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// What the AI and a website still get to see.
+    private static var limits: String {
+        T("Your Mac also asks for Touch ID or your password. The website then gets the entry as if you had typed it. In her browser, Pippa hides only the complete long numbers saved here. The AI can read birthdays, short numbers and last digits there, as well as names, home and email addresses. It also reads numbers in letters, mails and files you give Pippa.", table: "Vault")
     }
 
     private var add: some View { Button(T("Add an Entry…", table: "Vault")) { page.sheet = .add(.iban) }.pippa(.primary) }
@@ -53,7 +73,7 @@ struct VaultSettings: View {
     @ViewBuilder private func list(_ entries: [VaultEntry]) -> some View {
         SettingsSection(title: T("Your private details", table: "Vault"),
                         footer: T("Kept in your Mac’s Keychain. Pippa asks before filling anything in. In her browser she hides long numbers from the AI, but not names and addresses.", table: "Vault"),
-                        info: T("Your Mac also asks for Touch ID or your password. The website then gets the entry as if you had typed it. In her browser, Pippa hides only the complete long numbers saved here. The AI can read birthdays, short numbers and last digits there, as well as names, home and email addresses. It also reads numbers in letters, mails and files you give Pippa.", table: "Vault")) {
+                        info: Self.limits) {
             ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
                 if index > 0 { SettingsDivider() }
                 VaultRow(entry: entry, value: page.shown[entry.id], page: page)
@@ -68,7 +88,7 @@ struct VaultSettings: View {
             ForEach(Array(passwords.entries.enumerated()), id: \.element.id) { index, entry in
                 if index > 0 { SettingsDivider() }
                 HStack(spacing: Space.l) {
-                    VaultIcon(symbol: "lock.doc")
+                    SettingsIcon(symbol: "lock.doc")
                     Text(entry.fileName).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: Space.m)
                     Button(T("Remove…", table: "Vault")) { passwords.removing = entry }.pippa(.quiet).fixedSize()
@@ -87,16 +107,6 @@ struct VaultSettings: View {
     }
 }
 
-private struct VaultIcon: View {
-    var symbol: String
-    var body: some View {
-        Image(systemName: symbol).font(Typo.callout.weight(.medium)).foregroundStyle(Theme.ink2)
-            .frame(width: 28, height: 28)
-            .background(Theme.fill, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
-            .accessibilityHidden(true)
-    }
-}
-
 private struct VaultRow: View {
     var entry: VaultEntry
     /// Set while it is shown.
@@ -105,7 +115,7 @@ private struct VaultRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: Space.l) {
-            VaultIcon(symbol: entry.kind.symbol)
+            SettingsIcon(symbol: entry.kind.symbol)
             VStack(alignment: .leading, spacing: Space.xxs) {
                 Text(entry.label).font(Typo.callout).foregroundStyle(Theme.ink)
                 // The kind, unless the label says it already.
@@ -245,7 +255,7 @@ struct VaultOfferCard: View {
 
     var body: some View {
         HStack(spacing: Space.ml) {
-            VaultIcon(symbol: kind.symbol)
+            SettingsIcon(symbol: kind.symbol)
             VStack(alignment: .leading, spacing: 1) {
                 Text(T("Numbers like this belong in the Vault", table: "Vault")).font(Typo.callout.weight(.semibold)).fontDesign(.rounded).foregroundStyle(Theme.ink)
                 Text(T("From there Pippa can fill it in without showing it to the AI.", table: "Vault")).font(Typo.footnote).foregroundStyle(Theme.ink2)

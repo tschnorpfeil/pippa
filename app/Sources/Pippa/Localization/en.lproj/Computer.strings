@@ -7,10 +7,8 @@
 "Continue" = "Continue";
 "Stop" = "Stop";
 "Esc in %@ stops Pippa too" = "Esc in %@ stops Pippa too";
-"Other apps" = "Other apps";
 "Never in password fields, password managers, mail and message apps, browsers, Terminal, the Finder or System Settings. She can’t undo what she does in other apps." = "Never in password fields, password managers, mail and message apps, browsers, Terminal, the Finder or System Settings. She can’t undo what she does in other apps.";
 "Let Pippa use other apps" = "Let Pippa use other apps";
-"Reads the window, fills in fields and clicks buttons in apps you ask her to use." = "Reads the window, fills in fields and clicks buttons in apps you ask her to use.";
 "She asks before she starts, and you see every step. Stop, or Esc in that app, ends it." = "She asks before she starts, and you see every step. Stop, or Esc in that app, ends it.";
 "Accessibility is missing" = "Accessibility is missing";
 "Your Mac has to allow it once in System Settings." = "Your Mac has to allow it once in System Settings.";
@@ -42,3 +40,5 @@
 "Reads text in the open app when you ask, and works in apps you allow. Never reads or types passwords." = "Reads text in the open app when you ask, and works in apps you allow. Never reads or types passwords.";
 "Pippa only uses your apps when you ask or have switched it on." = "Pippa only uses your apps when you ask or have switched it on.";
 "Pippa stopped after %lld steps in other apps, so that nothing runs on by itself." = "Pippa stopped after %lld steps in other apps, so that nothing runs on by itself.";
+"Reads, fills in and clicks in apps you ask her to use." = "Reads, fills in and clicks in apps you ask her to use.";
+"Reads and works in apps you allow." = "Reads and works in apps you allow.";

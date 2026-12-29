@@ -89,8 +89,12 @@ struct LocalServerSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.xl) {
-            Text(T("Use a Local Model Server", table: "Settings"))
-                .font(Typo.headline)
+            VStack(alignment: .leading, spacing: Space.xs) {
+                Text(T("Use a Local Model Server", table: "Settings"))
+                    .font(Typo.headline)
+                    .accessibilityAddTraits(.isHeader)
+                SettingsNote(T("Pippa only connects to addresses on this Mac (127.0.0.1, localhost, [::1]).", table: "Settings"))
+            }
 
             detectedSection
 
@@ -108,16 +112,11 @@ struct LocalServerSheet: View {
             }
 
             VStack(alignment: .leading, spacing: Space.s) {
-                SettingsNote(T("Pippa’s tools and prompts are only tested with her built-in local AI. How well tool calls work depends on the model you choose.", table: "Settings"))
-                SettingsNote(T("Pippa only connects to addresses on this Mac (127.0.0.1, localhost, [::1]). Make sure the model itself runs locally on your Mac.", table: "Settings"))
+                note("wrench.and.screwdriver", T("Pippa’s tools and prompts are only tested with her built-in local AI. How well tool calls work depends on the model you choose.", table: "Settings"))
+                note("laptopcomputer", T("Make sure the model itself runs on this Mac, not in the server’s cloud.", table: "Settings"))
             }
 
-            if let problem {
-                Text(problem)
-                    .font(Typo.footnote)
-                    .foregroundStyle(Theme.need)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            if let problem { SettingsProblem(problem) }
 
             HStack(spacing: Space.l) {
                 if hasEnabledLocalServer {
@@ -152,6 +151,13 @@ struct LocalServerSheet: View {
         .onDisappear { cancelTasks() }
     }
 
+    private func note(_ symbol: String, _ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Space.m) {
+            Image(systemName: symbol).font(Typo.caption).foregroundStyle(Theme.ink3).frame(width: 16).accessibilityHidden(true)
+            SettingsNote(text)
+        }
+    }
+
     @ViewBuilder private var detectedSection: some View {
         if detecting {
             HStack(spacing: Space.m) {
@@ -161,11 +167,12 @@ struct LocalServerSheet: View {
                     .foregroundStyle(Theme.ink2)
             }
         } else if !detected.isEmpty {
-            VStack(alignment: .leading, spacing: Space.s) {
+            VStack(alignment: .leading, spacing: Space.m) {
                 Text(T("Detected on this Mac", table: "Settings"))
-                    .font(Typo.footnote.weight(.medium))
-                    .foregroundStyle(Theme.ink2)
-                VStack(spacing: Space.xs) {
+                    .font(Typo.callout.weight(.semibold))
+                    .foregroundStyle(Theme.ink)
+                    .accessibilityAddTraits(.isHeader)
+                VStack(spacing: Space.s) {
                     ForEach(detected) { server in
                         detectedRow(server)
                     }
@@ -176,43 +183,43 @@ struct LocalServerSheet: View {
 
     private func detectedRow(_ server: LocalServerClient.DetectedServer) -> some View {
         let isSelected = normalizedTypedEndpoint == server.endpoint.absoluteString
-        let statusText: String
-        if server.models.isEmpty {
-            statusText = T("Running", table: "Settings") + " · " + T("No models loaded", table: "Settings")
-        } else if server.models.count == 1 {
-            statusText = T("Running", table: "Settings") + " · " + T("1 model", table: "Settings")
-        } else {
-            statusText = T("Running", table: "Settings") + " · " + T("%lld models", table: "Settings", server.models.count)
+        let shape = RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+        let models = switch server.models.count {
+        case 0: T("No models loaded", table: "Settings")
+        case 1: T("1 model", table: "Settings")
+        default: T("%lld models", table: "Settings", server.models.count)
         }
         return Button {
             userEdited = true
             selectDetected(server)
         } label: {
-            HStack(spacing: Space.m) {
+            HStack(spacing: Space.l) {
+                SettingsIcon(symbol: "server.rack")
                 VStack(alignment: .leading, spacing: Space.xxs) {
                     Text(server.preset.displayName)
                         .font(Typo.callout.weight(.medium))
                         .foregroundStyle(Theme.ink)
                     Text(verbatim: server.endpoint.absoluteString)
                         .font(Typo.caption.monospaced())
-                        .foregroundStyle(Theme.ink3)
+                        .foregroundStyle(Theme.ink2)
                         .lineLimit(1)
                 }
                 Spacer(minLength: Space.m)
-                SettingsStatus(symbol: "checkmark.circle.fill", color: Theme.ok, text: statusText)
+                Text(models).font(Typo.footnote).foregroundStyle(Theme.ink2)
+                HStack(spacing: Space.xs) {
+                    Circle().fill(Theme.ok).frame(width: 6, height: 6).accessibilityHidden(true)
+                    Text(T("Running", table: "Settings")).font(Typo.caption.weight(.medium)).foregroundStyle(Theme.ok)
+                }
+                .padding(.horizontal, Space.m)
+                .padding(.vertical, Space.xxs)
+                .background(Theme.okTint, in: Capsule())
             }
             .padding(.horizontal, Space.l)
             .padding(.vertical, Space.ml)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(isSelected ? Theme.accentTint : Theme.fill,
-                        in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
-            .overlay {
-                if isSelected {
-                    RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
-                        .strokeBorder(Theme.accent.opacity(0.45), lineWidth: 1)
-                }
-            }
-            .contentShape(Rectangle())
+            .background(isSelected ? Theme.accentTint : Theme.chatCard, in: shape)
+            .overlay { shape.strokeBorder(isSelected ? Theme.accent.opacity(0.45) : Theme.hairline, lineWidth: 1) }
+            .contentShape(shape)
         }
         .buttonStyle(.plain)
         .disabled(testing)
@@ -239,16 +246,20 @@ struct LocalServerSheet: View {
 
     private var endpointRow: some View {
         VStack(alignment: .leading, spacing: Space.xs) {
-            Text(T("Server address", table: "Settings"))
+            Text(T("Local server address", table: "Settings"))
                 .font(Typo.footnote)
                 .foregroundStyle(Theme.ink2)
             HStack(spacing: Space.m) {
                 TextField("", text: Binding(
                     get: { endpointText },
                     set: { value in
+                        let before = normalizedTypedEndpoint
                         userEdited = true
                         endpointText = value
                         problem = nil
+                        // Another address is another server: the models of the one before don't belong to it.
+                        // What stands in the field for the model stays.
+                        if normalizedTypedEndpoint != before { forgetModels() }
                         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
                         if let parsed = try? LocalServerConnection.parseEndpoint(trimmed) {
                             preset = LocalServerPreset.infer(from: parsed)
@@ -259,7 +270,7 @@ struct LocalServerSheet: View {
                     .font(Typo.callout.monospaced())
                     .disabled(testing)
                     .onSubmit { refreshModels() }
-                    .accessibilityLabel(T("Server address", table: "Settings"))
+                    .accessibilityLabel(T("Local server address", table: "Settings"))
 
                 Button(T("Refresh Models", table: "Settings")) {
                     refreshModels()
@@ -362,6 +373,13 @@ struct LocalServerSheet: View {
         models = []
         serverRespondedEmpty = false
         refreshModels(quiet: true)
+    }
+
+    private func forgetModels() {
+        modelsTask?.cancel()
+        loadingModels = false
+        models = []
+        serverRespondedEmpty = false
     }
 
     private func applyModels(_ fetched: [LocalServerClient.DiscoveredModel]) {

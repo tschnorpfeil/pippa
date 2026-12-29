@@ -347,23 +347,28 @@ struct SelectedQuoteView: View {
     }
 }
 
-/// In Settings: the apps the person was asked about, each with a switch.
+/// Settings → Permissions, a row of a group: the apps the person was asked about, each with a switch. Folded while nobody
+/// looks for them, gone while there are none.
 struct SelectionAppsSettings: View {
     @ObservedObject private var model = IslandSelection.shared
+    private let expandedState = State(initialValue: false)
 
-    var body: some View {
+    @ViewBuilder var body: some View {
         if !model.apps.isEmpty {
-            SettingsSection(title: T("Selected text", table: "Settings"),
-                            footer: T("Apps Pippa asked you about. In common apps such as Mail, Notes and Word she reads selected text without asking; in password managers, terminals and remote desktops never.", table: "Settings")) {
-                ForEach(Array(model.apps.enumerated()), id: \.element.id) { index, app in
-                    if index > 0 { SettingsDivider() }
+            SettingsDisclosure(symbol: "text.cursor", title: T("Selected text", table: "Settings"),
+                               detail: T("Apps Pippa asked you about.", table: "Settings"), isExpanded: expandedState.projectedValue) {
+                ForEach(model.apps) { app in
+                    SettingsDivider()
                     SettingsRow(title: app.name.isEmpty ? app.bundleID : app.name) {
                         Toggle(T("Read selected text in %@", table: "Settings", app.name), isOn: Binding { app.reads } set: { model.setReads($0, in: app.signed, name: app.name) })
                             .labelsHidden()
                             .toggleStyle(.switch)
                     }
                 }
+                SettingsNote(T("In common apps such as Mail, Notes and Word she reads selected text without asking; in password managers, terminals and remote desktops never.", table: "Settings"))
+                    .padding(.bottom, Space.ml)
             }
+            SettingsDivider()
         }
     }
 }

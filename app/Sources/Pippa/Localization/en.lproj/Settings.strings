@@ -90,7 +90,7 @@
 "1 per day" = "1 per day";
 "2 per day" = "2 per day";
 "Daily Island limit" = "Daily Island limit";
-"How many notices may appear in Pippa Island each day. Everything else waits quietly in For You." = "How many notices may appear in Pippa Island each day. Everything else waits quietly in For You.";
+"Everything else waits quietly in For You." = "Everything else waits quietly in For You.";
 "No notices from %@ to %@." = "No notices from %@ to %@.";
 "Open For You…" = "Open For You…";
 
@@ -117,8 +117,6 @@
 "Automatic updates are on" = "Automatic updates are on";
 "Changes apply from your next question." = "Changes apply from your next question.";
 "Check Now" = "Check Now";
-"Checks your lists and adds or updates reminders when you ask." = "Checks your lists and adds or updates reminders when you ask.";
-"Checks your schedule and adds or updates events when you ask." = "Checks your schedule and adds or updates events when you ask.";
 "Choose a service" = "Choose a service";
 "Choose a version" = "Choose a version";
 "Choose an option" = "Choose an option";
@@ -130,7 +128,6 @@
 "Facts Pippa saved across your chats. They stay on this Mac." = "Facts Pippa saved across your chats. They stay on this Mac.";
 "Disconnect %@?" = "Disconnect %@?";
 "Enter access key…" = "Enter access key…";
-"Finds photos you ask for and lets you attach them in chat." = "Finds photos you ask for and lets you attach them in chat.";
 "Fix in System Settings…" = "Fix in System Settings…";
 "Focus status" = "Focus status";
 "Focus status isn’t available on this Mac." = "Focus status isn’t available on this Mac.";
@@ -143,18 +140,12 @@
 "Goes straight from your Mac to %@" = "Goes straight from your Mac to %@";
 "Goes straight from your Mac to the online AI you choose" = "Goes straight from your Mac to the online AI you choose";
 "Keyboard shortcut" = "Keyboard shortcut";
-"Lets you dictate questions directly on this Mac." = "Lets you dictate questions directly on this Mac.";
 "Loading online AIs…" = "Loading online AIs…";
-"Looks things up online and asks you before the first search in each conversation." = "Looks things up online and asks you before the first search in each conversation.";
-"Looks up names, email addresses, and phone numbers when you ask." = "Looks up names, email addresses, and phone numbers when you ask.";
 "Mail, files, Calendar, Reminders, Notes, Contacts & Photos only after you review" = "Mail, files, Calendar, Reminders, Notes, Contacts & Photos only after you review";
-"Managed per folder by macOS" = "Managed per folder by macOS";
 "Manage…" = "Manage…";
 "More online AIs…" = "More online AIs…";
 "Morning overview" = "Morning overview";
 "Muted updates" = "Muted updates";
-"Needs 16 GB memory · Online AI is active" = "Needs 16 GB memory · Online AI is active";
-"Needs 16 GB memory · Use an online AI below" = "Needs 16 GB memory · Use an online AI below";
 "No matching versions" = "No matching versions";
 "No options are available for this account yet. Refresh or reconnect to try again." = "No options are available for this account yet. Refresh or reconnect to try again.";
 "None. Pippa summarizes new files placed in a folder you choose." = "None. Pippa summarizes new files placed in a folder you choose.";
@@ -167,10 +158,8 @@
 "Online AIs aren’t available right now. Please try again." = "Online AIs aren’t available right now. Please try again.";
 "Online service" = "Online service";
 "Only what you type goes online." = "Only what you type goes online.";
-"Open %@ to connect" = "Open %@ to connect";
 "Open & Allow" = "Open & Allow";
 "Open Login Items…" = "Open Login Items…";
-"Pippa’s notices wait while a macOS Focus is active." = "Pippa’s notices wait while a macOS Focus is active.";
 "Pippa %@ is ready to install" = "Pippa %@ is ready to install";
 "Pippa can’t confirm which account %@ uses, so Mac access isn’t available." = "Pippa can’t confirm which account %@ uses, so Mac access isn’t available.";
 "Pippa checks for updates automatically and installs them quietly when you quit." = "Pippa checks for updates automatically and installs them quietly when you quit.";
@@ -195,7 +184,6 @@
 "Schedule, folder & notice limits" = "Schedule, folder & notice limits";
 "Search services" = "Search services";
 "Search versions" = "Search versions";
-"Searches and reads unlocked notes you ask about. Never reads locked notes." = "Searches and reads unlocked notes you ask about. Never reads locked notes.";
 "See what Pippa prepared and choose what she checks regularly." = "See what Pippa prepared and choose what she checks regularly.";
 "Show all again" = "Show all again";
 "Sign in with %@" = "Sign in with %@";
@@ -253,12 +241,9 @@
 "Remove the password for %@" = "Remove the password for %@";
 "The password couldn’t be removed. Please try again." = "The password couldn’t be removed. Please try again.";
 "Next event in Pippa Island" = "Next event in Pippa Island";
-"Shows it from ten minutes before it starts, if your day is on the start page." = "Shows it from ten minutes before it starts, if your day is on the start page.";
 "Names in the closed island" = "Names in the closed island";
 "Selected text" = "Selected text";
-"Apps Pippa asked you about. In common apps such as Mail, Notes and Word she reads selected text without asking; in password managers, terminals and remote desktops never." = "Apps Pippa asked you about. In common apps such as Mail, Notes and Word she reads selected text without asking; in password managers, terminals and remote desktops never.";
 "Read selected text in %@" = "Read selected text in %@";
-"Shows names of events, files and searches while the island is closed." = "Shows names of events, files and searches while the island is closed.";
 "Web searches and page visits go online." = "Web searches and page visits go online.";
 "Pippa keeps your access key on this Mac and uses it only for %@." = "Pippa keeps your access key on this Mac and uses it only for %@.";
 "More about this" = "More about this";
@@ -266,7 +251,6 @@
 "Turn on For You" = "Turn on For You";
 "With the AI on this Mac" = "With the AI on this Mac";
 "Nothing saved yet" = "Nothing saved yet";
-"Messages" = "Messages";
 "Only the AI on this Mac can search your chats, never an online AI." = "Only the AI on this Mac can search your chats, never an online AI.";
 "Finds messages in your chats when you ask. Never sends anything." = "Finds messages in your chats when you ask. Never sends anything.";
 "Reads what WhatsApp for Mac keeps on this Mac. After an update of WhatsApp, the search may stop working until Pippa is updated too." = "Reads what WhatsApp for Mac keeps on this Mac. After an update of WhatsApp, the search may stop working until Pippa is updated too.";
@@ -280,7 +264,6 @@
 
 /* Local model server (issue #261) */
 "Connected to %@ on this Mac. Pippa only connects to addresses on this Mac." = "Connected to %@ on this Mac. Pippa only connects to addresses on this Mac.";
-"Local server on this Mac · Tools are only tested with Pippa’s built-in AI" = "Local server on this Mac · Tools are only tested with Pippa’s built-in AI";
 "Use Built-in AI" = "Use Built-in AI";
 "Local model server" = "Local model server";
 "LM Studio, Ollama, or custom" = "LM Studio, Ollama, or custom";
@@ -298,6 +281,39 @@
 "Loading models…" = "Loading models…";
 "Server is running, but no model is loaded yet. Load a model there, then refresh." = "Server is running, but no model is loaded yet. Load a model there, then refresh.";
 "Pippa’s tools and prompts are only tested with her built-in local AI. How well tool calls work depends on the model you choose." = "Pippa’s tools and prompts are only tested with her built-in local AI. How well tool calls work depends on the model you choose.";
-"Pippa only connects to addresses on this Mac (127.0.0.1, localhost, [::1]). Make sure the model itself runs locally on your Mac." = "Pippa only connects to addresses on this Mac (127.0.0.1, localhost, [::1]). Make sure the model itself runs locally on your Mac.";
 "Test & Use" = "Test & Use";
 "Testing…" = "Testing…";
+"Expanded" = "Expanded";
+"Collapsed" = "Collapsed";
+"App" = "App";
+"Notices" = "Notices";
+"Shortcut, Pippa Island and start page." = "Shortcut, Pippa Island and start page.";
+"Choose where Pippa thinks and what she can use." = "Choose where Pippa thinks and what she can use.";
+"What Pippa may use on this Mac. Change it anytime." = "What Pippa may use on this Mac. Change it anytime.";
+"Optional: routines, morning overview and quiet hours." = "Optional: routines, morning overview and quiet hours.";
+"Your version and automatic updates." = "Your version and automatic updates.";
+"Reads mails and saves drafts." = "Reads mails and saves drafts.";
+"Checks, adds and changes events." = "Checks, adds and changes events.";
+"Checks, adds and changes reminders." = "Checks, adds and changes reminders.";
+"Reads unlocked notes, never locked ones." = "Reads unlocked notes, never locked ones.";
+"Looks up names, emails and numbers." = "Looks up names, emails and numbers.";
+"Finds photos to attach in chat." = "Finds photos to attach in chat.";
+"Reads and sorts folders you choose." = "Reads and sorts folders you choose.";
+"Dictate questions on this Mac." = "Dictate questions on this Mac.";
+"Reads text in the open app." = "Reads text in the open app.";
+"Notices wait during a Focus." = "Notices wait during a Focus.";
+"Messages & other apps" = "Messages & other apps";
+"Open %@" = "Open %@";
+"Per folder" = "Per folder";
+"Fix…" = "Fix…";
+"Apps Pippa asked you about." = "Apps Pippa asked you about.";
+"In common apps such as Mail, Notes and Word she reads selected text without asking; in password managers, terminals and remote desktops never." = "In common apps such as Mail, Notes and Word she reads selected text without asking; in password managers, terminals and remote desktops never.";
+"From ten minutes before it starts." = "From ten minutes before it starts.";
+"Turn on “Show my day” below to use this." = "Turn on “Show my day” below to use this.";
+"Shows events, files and searches by name." = "Shows events, files and searches by name.";
+"Needs 16 GB memory" = "Needs 16 GB memory";
+"Tools are only tested with the built-in AI." = "Tools are only tested with the built-in AI.";
+"Asks you before the first search in each conversation." = "Asks you before the first search in each conversation.";
+"Pippa only connects to addresses on this Mac (127.0.0.1, localhost, [::1])." = "Pippa only connects to addresses on this Mac (127.0.0.1, localhost, [::1]).";
+"Make sure the model itself runs on this Mac, not in the server’s cloud." = "Make sure the model itself runs on this Mac, not in the server’s cloud.";
+"Local server address" = "Local server address";

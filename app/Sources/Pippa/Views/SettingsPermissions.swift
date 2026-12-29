@@ -28,26 +28,31 @@ enum MacPermission: CaseIterable {
         }
     }
 
-    var why: String {
+    /// What Pippa does with it, in one short line.
+    var brief: String {
+        switch self {
+        case .mail: T("Reads mails and saves drafts.", table: "Settings")
+        case .calendar: T("Checks, adds and changes events.", table: "Settings")
+        case .reminders: T("Checks, adds and changes reminders.", table: "Settings")
+        case .notes: T("Reads unlocked notes, never locked ones.", table: "Settings")
+        case .contacts: T("Looks up names, emails and numbers.", table: "Settings")
+        case .photos: T("Finds photos to attach in chat.", table: "Settings")
+        case .files: T("Reads and sorts folders you choose.", table: "Settings")
+        case .microphone: T("Dictate questions on this Mac.", table: "Settings")
+        case .accessibility: T("Reads text in the open app.", table: "Settings")
+        }
+    }
+
+    /// What the line leaves out, where there is a limit worth knowing.
+    var caveat: String? {
         switch self {
         case .mail:
             T("Reads mails you ask about and saves drafts. Never sends without asking.", table: "Settings")
-        case .calendar:
-            T("Checks your schedule and adds or updates events when you ask.", table: "Settings")
-        case .reminders:
-            T("Checks your lists and adds or updates reminders when you ask.", table: "Settings")
-        case .notes:
-            T("Searches and reads unlocked notes you ask about. Never reads locked notes.", table: "Settings")
-        case .contacts:
-            T("Looks up names, email addresses, and phone numbers when you ask.", table: "Settings")
-        case .photos:
-            T("Finds photos you ask for and lets you attach them in chat.", table: "Settings")
         case .files:
             T("Reads or organizes folders you choose. macOS asks the first time for each folder.", table: "Settings")
-        case .microphone:
-            T("Lets you dictate questions directly on this Mac.", table: "Settings")
         case .accessibility:
             T("Reads text in the open app when you ask. Changes selected text only when you press Replace. Never reads passwords.", table: "Settings")
+        case .calendar, .reminders, .notes, .contacts, .photos, .microphone: nil
         }
     }
 
@@ -168,7 +173,7 @@ final class PermissionStatus: ObservableObject {
     }
 }
 
-/// Permissions: top health banner, two grouped cards with plain explanations and 1-click Allow / Fix buttons.
+/// Permissions: a summary, then one line per app with its state and one button, so the states read as a column.
 struct PermissionSettings: View {
     @ObservedObject var status: PermissionStatus
     @ObservedObject private var settings = SettingsModel.shared
@@ -192,45 +197,31 @@ struct PermissionSettings: View {
     }
 
     var body: some View {
-        SettingsScroll {
+        SettingsScroll(tab: .permissions) {
             healthBanner
 
             SettingsSection(title: T("Your Mac apps & files", table: "Settings")) {
-                ForEach(Array(MacPermission.macAppsAndFiles.enumerated()), id: \.element) { index, permission in
-                    if index > 0 { SettingsDivider() }
-                    PermissionRow(permission: permission,
-                                  access: effectiveAccess(for: permission),
-                                  isRequesting: status.requesting.contains(permission),
-                                  onAllow: { status.request(permission) })
-                }
+                rows(MacPermission.macAppsAndFiles)
             }
 
-            SettingsSection(title: T("Voice & screen", table: "Settings"),
-                            footer: AppUseWords.permissionsFooter(on: settings.inferenceSettings.appUse)) {
-                ForEach(Array(MacPermission.voiceAndScreen.enumerated()), id: \.element) { index, permission in
-                    if index > 0 { SettingsDivider() }
-                    PermissionRow(permission: permission,
-                                  access: effectiveAccess(for: permission),
-                                  isRequesting: status.requesting.contains(permission),
-                                  appUse: settings.inferenceSettings.appUse,
-                                  onAllow: { status.request(permission) })
-                }
+            SettingsSection(title: T("Voice & screen", table: "Settings")) {
+                rows(MacPermission.voiceAndScreen)
                 if showsFocusRow {
                     SettingsDivider()
-                    FocusPermissionRow(authorization: proactivity.focusAuthorization) {
-                        Task {
-                            _ = await SystemFocusStatusReader.requestAuthorizationIfNeeded()
-                            proactivity.refreshFocusAuthorization()
-                        }
-                    }
+                    focusRow
                 }
             }
 
-            WhatsAppSettings()
-            SelectionAppsSettings()
-            AppUseSettings(access: effectiveAccess(for: .accessibility), isRequesting: status.requesting.contains(.accessibility)) { status.request(.accessibility) }
+            SettingsSection(title: T("Messages & other apps", table: "Settings")) {
+                WhatsAppSettings()
+                SettingsDivider()
+                AppUseSettings(access: effectiveAccess(for: .accessibility), isRequesting: status.requesting.contains(.accessibility)) { status.request(.accessibility) }
+            }
 
-            BrowserDataSettings()
+            SettingsSection(title: T("More", table: "Today")) {
+                SelectionAppsSettings()
+                BrowserDataSettings()
+            }
         }
         .onAppear {
             status.refresh()
@@ -252,239 +243,214 @@ struct PermissionSettings: View {
         return nil
     }
 
+    private func rows(_ permissions: [MacPermission]) -> some View {
+        ForEach(Array(permissions.enumerated()), id: \.element) { index, permission in
+            if index > 0 { SettingsDivider() }
+            row(permission)
+        }
+    }
+
+    private func row(_ permission: MacPermission) -> some View {
+        let appUse = settings.inferenceSettings.appUse, isAccessibility = permission == .accessibility
+        return PermissionRow(symbol: permission.symbol, name: permission.name,
+                             detail: isAccessibility && appUse ? T("Reads and works in apps you allow.", table: "Computer") : permission.brief,
+                             info: isAccessibility ? AppUseWords.accessibilityWhy(on: appUse) : permission.caveat,
+                             state: permission == .files ? .perFolder : .init(effectiveAccess(for: permission)),
+                             isRequesting: status.requesting.contains(permission),
+                             asksInSystemSettings: isAccessibility,
+                             onAllow: { status.request(permission) },
+                             onManage: { NSWorkspace.shared.open(permission.settingsURL) })
+    }
+
+    private var focusRow: some View {
+        PermissionRow(symbol: "moon.fill", name: T("Focus status", table: "Settings"),
+                      detail: T("Notices wait during a Focus.", table: "Settings"),
+                      state: .init(proactivity.focusAuthorization), isRequesting: false,
+                      onAllow: {
+                          Task {
+                              _ = await SystemFocusStatusReader.requestAuthorizationIfNeeded()
+                              proactivity.refreshFocusAuthorization()
+                          }
+                      },
+                      onManage: { NSWorkspace.shared.open(focusSettingsURL) })
+    }
+
     private var healthBanner: some View {
         // A no is the person's choice, not a problem.
         let allConnected = connectedAppCount == MacPermission.checkableMacApps.count
-        let tint: Color = allConnected ? Theme.okTint : Theme.chatCard
-        let border: Color = allConnected ? Theme.ok.opacity(0.22) : Theme.hairline
-
-        return HStack(spacing: Space.l) {
-            Image(systemName: allConnected ? "checkmark.shield.fill" : "lock.shield.fill")
-                .font(Typo.body.weight(.semibold))
-                .foregroundStyle(Theme.ok)
-                .frame(width: 30, height: 30)
-                .background(Theme.ok.opacity(0.14), in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
-                .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: Space.xxs) {
-                HStack(spacing: Space.m) {
-                    Text(T("%lld of %lld Mac apps connected", table: "Settings",
-                           connectedAppCount, MacPermission.checkableMacApps.count))
-                        .font(Typo.callout.weight(.semibold))
-                        .foregroundStyle(Theme.ink)
-                        .monospacedDigit()
-                    if deniedCount > 0 {
-                        Text(T("%lld not allowed", table: "Settings", deniedCount))
-                            .font(Typo.caption.weight(.medium))
-                            .foregroundStyle(Theme.ink2)
-                            .padding(.horizontal, Space.m)
-                            .padding(.vertical, Space.xxs)
-                            .background(Theme.fill2, in: Capsule())
-                            .fixedSize()
-                    }
+        let title = T("%lld of %lld Mac apps connected", table: "Settings", connectedAppCount, MacPermission.checkableMacApps.count)
+        return SettingsBanner(symbol: allConnected ? "checkmark.shield.fill" : "lock.shield.fill", color: Theme.ok,
+                              ground: allConnected ? Theme.okTint : Theme.chatCard,
+                              edge: allConnected ? Theme.ok.opacity(0.22) : Theme.hairline) {
+            HStack(spacing: Space.s) {
+                Text(title)
+                    .font(Typo.callout.weight(.semibold))
+                    .foregroundStyle(Theme.ink)
+                    .monospacedDigit()
+                InfoButton(title: title, text: [
+                    T("For email and appointments, Pippa works with Apple’s Mail and Calendar. Add your Google, Outlook or Exchange account there and she can use it too.", table: "Settings"),
+                    AppUseWords.permissionsFooter(on: settings.inferenceSettings.appUse),
+                ].joined(separator: "\n\n"))
+                if deniedCount > 0 {
+                    Text(T("%lld not allowed", table: "Settings", deniedCount))
+                        .font(Typo.caption.weight(.medium))
+                        .foregroundStyle(Theme.ink2)
+                        .padding(.horizontal, Space.m)
+                        .padding(.vertical, Space.xxs)
+                        .background(Theme.fill2, in: Capsule())
+                        .fixedSize()
                 }
-                if settings.isRestrictedOnline {
-                    Text(T("These permissions apply to Pippa. %@ can’t read your apps directly.", table: "Settings",
-                           OnlineServiceNames.activeLabel(for: settings.inferenceSettings)))
-                        .font(Typo.footnote).foregroundStyle(Theme.ink2)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Button(T("Check Mac access in AI settings…", table: "Settings")) { SettingsWindow.shared.show(.ai) }
-                        .buttonStyle(.link).font(Typo.footnote)
-                } else {
-                    Text(T("Pippa never asks for Full Disk Access. You decide per app.", table: "Settings"))
-                        .font(Typo.footnote).foregroundStyle(Theme.ink2)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Text(T("For email and appointments, Pippa works with Apple’s Mail and Calendar. Add your Google, Outlook or Exchange account there and she can use it too.", table: "Settings"))
-                    .font(Typo.footnote).foregroundStyle(Theme.ink2)
-                    .fixedSize(horizontal: false, vertical: true)
             }
-            .layoutPriority(1)
-
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, Space.xl)
-        .padding(.vertical, Space.l)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(tint, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
-                .strokeBorder(border, lineWidth: 1)
+            if settings.isRestrictedOnline {
+                SettingsNote(T("These permissions apply to Pippa. %@ can’t read your apps directly.", table: "Settings",
+                               OnlineServiceNames.activeLabel(for: settings.inferenceSettings)))
+                Button(T("Check Mac access in AI settings…", table: "Settings")) { SettingsWindow.shared.show(.ai) }
+                    .pippa(.quiet).font(Typo.footnote)
+            } else {
+                SettingsNote(T("Pippa never asks for Full Disk Access. You decide per app.", table: "Settings"))
+            }
         }
     }
 }
 
+/// One permission: what it is for, its state, one button. The states and the buttons keep a column of their own, as wide
+/// as the longest of them in this language, so all rows line up.
 private struct PermissionRow: View {
-    var permission: MacPermission
-    var access: IntegrationAccess?
+    enum Standing: Hashable {
+        case checking, allowed, notYet, denied, closed, perFolder, unavailable
+
+        init(_ access: IntegrationAccess?) {
+            self = switch access {
+            case nil: .checking
+            case .granted?: .allowed
+            case .notDetermined?: .notYet
+            case .denied?: .denied
+            case .unavailable?: .closed
+            }
+        }
+
+        init(_ focus: FocusAuthorizationState) {
+            self = switch focus {
+            case .authorized: .allowed
+            case .notDetermined: .notYet
+            case .denied, .restricted: .denied
+            case .unavailable: .unavailable
+            }
+        }
+
+        /// A sign and the words for it: the colour is never the only signal.
+        func words(_ app: String) -> String {
+            switch self {
+            case .checking: T("Checking…", table: "Settings")
+            case .allowed: T("Allowed", table: "Settings")
+            case .notYet: T("Not allowed yet", table: "Settings")
+            case .denied: T("Not allowed", table: "Settings")
+            case .closed: T("Open %@", table: "Settings", app)
+            case .perFolder: T("Per folder", table: "Settings")
+            case .unavailable: T("Unavailable", table: "Settings")
+            }
+        }
+
+        var sign: (symbol: String, color: Color)? {
+            switch self {
+            case .checking: nil
+            case .allowed: ("checkmark.circle.fill", Theme.ok)
+            case .notYet: ("circle.dashed", Theme.ink3)
+            case .denied: ("xmark.circle.fill", Theme.bad)
+            case .closed: ("minus.circle", Theme.ink3)
+            case .perFolder: ("ellipsis.circle", Theme.ink3)
+            case .unavailable: ("minus.circle", Theme.ink3)
+            }
+        }
+    }
+
+    var symbol: String
+    var name: String
+    var detail: String
+    var info: String?
+    var state: Standing
     var isRequesting: Bool
-    /// "Let Pippa use other apps": then Accessibility is for more than reading.
-    var appUse = false
+    /// The click only opens System Settings, where the person switches it on.
+    var asksInSystemSettings = false
     var onAllow: () -> Void
+    var onManage: () -> Void
+    @Environment(\.settingsAreNarrow) private var isNarrow
 
     var body: some View {
         HStack(spacing: Space.l) {
-            HStack(alignment: .top, spacing: Space.l) {
-                Image(systemName: permission.symbol)
-                    .font(Typo.callout.weight(.medium))
-                    .foregroundStyle(Theme.ink2)
-                    .frame(width: 28, height: 28)
-                    .background(Theme.fill, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: Space.xxs) {
-                    Text(permission.name)
-                        .font(Typo.callout)
-                        .foregroundStyle(Theme.ink)
-                    Text(permission == .accessibility ? AppUseWords.accessibilityWhy(on: appUse) : permission.why)
-                        .font(Typo.footnote)
-                        .foregroundStyle(Theme.ink2)
-                        .fixedSize(horizontal: false, vertical: true)
-                    state.font(Typo.footnote)
-                        .padding(.top, 1)
+            if isNarrow {
+                // No room for a column of its own: the state stands below what it is about.
+                VStack(alignment: .leading, spacing: Space.xs) {
+                    SettingsLabel(symbol: symbol, title: name, detail: detail, info: info)
+                    spokenState.padding(.leading, 28 + Space.l)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                action.fixedSize()
+            } else {
+                columns
             }
-            .accessibilityElement(children: .combine)
-            .layoutPriority(1)
-
-            Spacer(minLength: Space.m)
-
-            actionControl.fixedSize()
         }
         .settingsBlock()
     }
 
-    @ViewBuilder private var actionControl: some View {
+    @ViewBuilder private var columns: some View {
+        SettingsLabel(symbol: symbol, title: name, detail: detail, info: info)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        ZStack(alignment: .leading) {
+            reserve { ForEach([Standing.allowed, .notYet, .denied], id: \.self) { stateLabel($0) } }
+            spokenState
+        }
+        .fixedSize()
+        ZStack(alignment: .trailing) {
+            reserve {
+                Button(T("Allow", table: "App")) {}.pippa(.secondary)
+                Button(T("Open & Allow", table: "Settings")) {}.pippa(.secondary)
+            }
+            action
+        }
+        .fixedSize()
+    }
+
+    private var spokenState: some View {
+        stateLabel(state)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(name): \(state.words(name))")
+    }
+
+    /// Takes its room and is neither seen nor read.
+    private func reserve<V: View>(@ViewBuilder _ view: () -> V) -> some View {
+        ZStack { view() }.frame(height: 0).hidden().accessibilityHidden(true).allowsHitTesting(false)
+    }
+
+    private func stateLabel(_ state: Standing) -> some View {
+        HStack(spacing: Space.xs) {
+            if let sign = state.sign { Image(systemName: sign.symbol).foregroundStyle(sign.color) }
+            else { ProgressView().controlSize(.mini) }
+            Text(state.words(name)).foregroundStyle(Theme.ink2)
+        }
+        .font(Typo.footnote)
+        .fixedSize()
+    }
+
+    @ViewBuilder private var action: some View {
         if isRequesting {
             ProgressView().controlSize(.small)
-        } else if permission == .files {
-            Button(T("Open System Settings…", table: "App")) {
-                NSWorkspace.shared.open(permission.settingsURL)
-            }
-            .pippa(.secondary)
         } else {
-            switch access {
-            case nil:
-                EmptyView()
-            case .notDetermined?:
-                Button(permission == .accessibility ? T("Allow…", table: "Settings") : T("Allow", table: "App")) {
-                    onAllow()
-                }
-                .pippa(.secondary)
-            case .unavailable?:
-                Button(T("Open & Allow", table: "Settings")) {
-                    onAllow()
-                }
-                .pippa(.secondary)
-            case .denied?:
-                Button(T("Fix in System Settings…", table: "Settings")) {
-                    NSWorkspace.shared.open(permission.settingsURL)
-                }
-                .pippa(.secondary)
-            case .granted?:
-                Button(T("Manage…", table: "Settings")) {
-                    NSWorkspace.shared.open(permission.settingsURL)
-                }
-                .pippa(.quiet)
+            switch state {
+            case .checking, .unavailable: EmptyView()
+            case .notYet: button(asksInSystemSettings ? T("Allow…", table: "Settings") : T("Allow", table: "App"), .secondary, onAllow)
+            case .closed: button(T("Open & Allow", table: "Settings"), .secondary, onAllow)
+            // The whole sentence would push the column apart; the tooltip and VoiceOver say where the click leads.
+            case .denied: button(T("Fix…", table: "Settings"), .secondary, says: T("Fix in System Settings…", table: "Settings"), onManage)
+            case .allowed, .perFolder: button(T("Manage…", table: "Settings"), .quiet, says: T("Open System Settings…", table: "App"), onManage)
             }
         }
     }
 
-    @ViewBuilder private var state: some View {
-        if permission == .files {
-            sign("info.circle", Theme.ink3, T("Managed per folder by macOS", table: "Settings"))
-        } else {
-            switch access {
-            case nil:
-                HStack(spacing: Space.xs) {
-                    ProgressView().controlSize(.mini)
-                    Text(T("Checking…", table: "Settings")).foregroundStyle(Theme.ink2)
-                }
-            case .granted?:
-                sign("checkmark.circle.fill", Theme.ok, T("Allowed", table: "Settings"))
-            case .notDetermined?:
-                sign("circle.dashed", Theme.ink3, T("Not allowed yet", table: "Settings"))
-            case .denied?:
-                sign("xmark.circle.fill", Theme.bad, T("Not allowed", table: "Settings"))
-            case .unavailable?:
-                sign("minus.circle", Theme.ink3, T("Open %@ to connect", table: "Settings", permission.name))
-            }
-        }
-    }
-
-    /// A sign and the words for it: the color is never the only signal.
-    private func sign(_ symbol: String, _ color: Color, _ text: String) -> some View {
-        HStack(spacing: Space.xs) {
-            Image(systemName: symbol).foregroundStyle(color).accessibilityHidden(true)
-            Text(text).foregroundStyle(Theme.ink2).fixedSize(horizontal: false, vertical: true)
-        }
-    }
-}
-
-private struct FocusPermissionRow: View {
-    var authorization: FocusAuthorizationState
-    var onAllow: () -> Void
-
-    var body: some View {
-        HStack(spacing: Space.l) {
-            HStack(alignment: .top, spacing: Space.l) {
-                Image(systemName: "moon.fill")
-                    .font(Typo.callout.weight(.medium))
-                    .foregroundStyle(Theme.ink2)
-                    .frame(width: 28, height: 28)
-                    .background(Theme.fill, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: Space.xxs) {
-                    Text(T("Focus status", table: "Settings"))
-                        .font(Typo.callout)
-                        .foregroundStyle(Theme.ink)
-                    Text(T("Pippa’s notices wait while a macOS Focus is active.", table: "Settings"))
-                        .font(Typo.footnote)
-                        .foregroundStyle(Theme.ink2)
-                        .fixedSize(horizontal: false, vertical: true)
-                    statusLine.font(Typo.footnote)
-                        .padding(.top, 1)
-                }
-            }
-            .accessibilityElement(children: .combine)
-            .layoutPriority(1)
-
-            Spacer(minLength: Space.m)
-
-            actionControl.fixedSize()
-        }
-        .settingsBlock()
-    }
-
-    @ViewBuilder private var statusLine: some View {
-        switch authorization {
-        case .authorized:
-            sign("checkmark.circle.fill", Theme.ok, T("Allowed", table: "Settings"))
-        case .notDetermined:
-            sign("circle.dashed", Theme.ink3, T("Not allowed yet", table: "Settings"))
-        case .denied, .restricted:
-            sign("xmark.circle.fill", Theme.bad, T("Not allowed", table: "Settings"))
-        case .unavailable:
-            sign("minus.circle", Theme.ink3, T("Unavailable", table: "Settings"))
-        }
-    }
-
-    @ViewBuilder private var actionControl: some View {
-        switch authorization {
-        case .authorized:
-            Button(T("Manage…", table: "Settings")) { NSWorkspace.shared.open(focusSettingsURL) }.pippa(.quiet)
-        case .notDetermined:
-            Button(T("Allow", table: "App"), action: onAllow).pippa(.secondary)
-        case .denied, .restricted:
-            Button(T("Fix in System Settings…", table: "Settings")) { NSWorkspace.shared.open(focusSettingsURL) }.pippa(.secondary)
-        case .unavailable:
-            EmptyView()
-        }
-    }
-
-    private func sign(_ symbol: String, _ color: Color, _ text: String) -> some View {
-        HStack(spacing: Space.xs) {
-            Image(systemName: symbol).foregroundStyle(color).accessibilityHidden(true)
-            Text(text).foregroundStyle(Theme.ink2).fixedSize(horizontal: false, vertical: true)
-        }
+    private func button(_ title: String, _ kind: ButtonKind, says: String? = nil, _ action: @escaping () -> Void) -> some View {
+        Button(title, action: action)
+            .pippa(kind)
+            .help(says ?? title)
+            .accessibilityLabel("\(name), \(says ?? title)")
     }
 }

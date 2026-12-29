@@ -7,8 +7,7 @@ import SwiftUI
 extension SnapshotArea {
     static let settings = SnapshotArea("settings") {
         let chat = ChatModel.shared, setup = SetupModel.shared
-        // One picture per page, without the toolbar (offscreen drawing leaves out its glass). Fixed permission states, so
-        // the picture doesn't depend on this Mac.
+        // One picture per page, as tall as the page. Fixed permission states, so the picture doesn't depend on this Mac.
         let permissions = PermissionStatus(sample: [.calendar: .granted, .reminders: .notDetermined, .photos: .denied,
                                                     .contacts: .granted, .notes: .notDetermined,
                                                     .accessibility: .granted, .mail: .unavailable(""),
@@ -30,7 +29,19 @@ extension SnapshotArea {
                 .chat("welcome-\(name)", width: 1080, height: 740) { Snapshots.useSampleOnlineAI(macAccess: name == "mac") },
             ]
         }
+        // The whole window: the list of pages beside a page, as new and as small as it gets.
+        @MainActor func window(_ name: String, _ tab: SettingsTab, _ size: NSSize = SettingsWindow.size, prepare: @escaping @MainActor () -> Void = {}) -> SnapshotScene {
+            SnapshotScene(name, size: size, prepare: prepare) {
+                SettingsShellView(navigation: SettingsNavigation(showing: tab), settings: .shared, setup: setup, permissions: permissions)
+            }
+        }
         return pages + access + [
+            window("settings-window", .ai),
+            window("settings-window-permissions", .permissions),
+            window("settings-window-small", .permissions, SettingsWindow.minSize),
+            SnapshotScene("settings-forYou-on", size: NSSize(width: SettingsWindow.width, height: 400), chrome: false, fits: true, prepare: {
+                ProactivityCoordinator.shared.configureForSnapshot(enabled: true)
+            }) { ForYouSettings(showsDetails: true).tint(Theme.accent).frame(width: SettingsWindow.width) },
             SnapshotScene("providers", size: NSSize(width: SettingsWindow.width, height: 820)) {
                 SettingsView(tab: .ai, settings: .shared, setup: setup)
             },
@@ -44,7 +55,7 @@ extension SnapshotArea {
                     SettingsModel.shared.showForSnapshot(saved)
                 }
             }) { SettingsView(tab: .ai, settings: .shared, setup: setup) },
-            SnapshotScene("local-server-sheet", size: NSSize(width: 520, height: 560), modes: [.light], prepare: {
+            SnapshotScene("local-server-sheet", size: NSSize(width: 520, height: 400), chrome: false, fits: true, prepare: {
                 setup.showForSnapshot(.askDownload(bytes: 31_300_000_000))
             }) {
                 LocalServerSheet(settings: .shared, setup: setup, detected: Snapshots.sampleLocalServers(), loadsOnAppear: false) {}

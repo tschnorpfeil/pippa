@@ -21,21 +21,19 @@ extension View {
     }
 }
 
-/// Settings → Permissions: what all websites stored in Pippa's browser.
+/// Settings → Permissions, a row of a group: what all websites stored in Pippa's browser.
 struct BrowserDataSettings: View {
     var browser = WKBrowserSession.shared
     private let questionState = State<BrowserDataQuestion?>(initialValue: nil)
     private let isDeletedState = State(initialValue: false)
 
     var body: some View {
-        SettingsSection(title: T("Pippa’s Browser", table: "Composer")) {
-            SettingsRow(title: T("Cookies and sign-ins of all websites", table: "Browser"),
-                        detail: isDeletedState.wrappedValue ? T("Deleted. Websites you open from now on can store new ones.", table: "Browser")
-                            : T("They stay on this Mac, so you’re still signed in next time.", table: "Browser")) {
-                Button(T("Delete…", table: "Vault"), role: .destructive) { questionState.wrappedValue = .all }
-                    .pippa(.secondary)
-                    .accessibilityLabel(T("Delete Cookies and Sign-Ins…", table: "Browser"))
-            }
+        SettingsRow(symbol: "globe", title: T("Pippa’s Browser", table: "Composer"),
+                    detail: isDeletedState.wrappedValue ? T("Deleted. Websites you open from now on can store new ones.", table: "Browser")
+                        : T("Cookies and sign-ins stay on this Mac.", table: "Browser")) {
+            Button(T("Delete…", table: "Vault"), role: .destructive) { questionState.wrappedValue = .all }
+                .pippa(.secondary)
+                .accessibilityLabel(T("Delete Cookies and Sign-Ins…", table: "Browser"))
         }
         .asksToDelete(questionState.projectedValue, in: browser) { isDeletedState.wrappedValue = $0 }
     }

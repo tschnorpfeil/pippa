@@ -22,7 +22,7 @@ private struct MoveToApplicationsCard: View {
     }
 }
 
-/// General: Applications nudge (if needed), shortcut, login item, Pippa Island, the start page, and For You.
+/// General: Applications nudge (if needed), shortcut and login item, Pippa Island, the start page.
 struct GeneralSettings: View {
     @ObservedObject var island = Island.shared
     @ObservedObject private var activities = IslandActivities.shared
@@ -37,11 +37,11 @@ struct GeneralSettings: View {
     }
 
     var body: some View {
-        SettingsScroll {
+        SettingsScroll(tab: .general) {
             if AppBundleLocation.outsideApplications {
                 MoveToApplicationsCard()
             }
-            SettingsSection {
+            SettingsSection(title: T("App", table: "Settings")) {
                 SettingsRow(title: T("Keyboard shortcut", table: "Settings")) {
                     Picker(T("Keyboard shortcut", table: "Settings"), selection: hotkeyState.projectedValue) {
                         ForEach(Hotkey.allCases) { Text($0.display).tag($0) }
@@ -85,7 +85,8 @@ struct GeneralSettings: View {
                     }
                     .padding(.bottom, Space.ml)
                 }
-                SettingsDivider()
+            }
+            SettingsSection(title: "Pippa Island") {
                 SettingsRow(title: T("Show Pippa Island", table: "Settings"),
                             detail: T("Sits at the top of your screen for quick questions and live status.", table: "Settings")) {
                     Toggle(T("Show Pippa Island", table: "Settings"), isOn: $island.isShown)
@@ -95,7 +96,8 @@ struct GeneralSettings: View {
                 if island.isShown {
                     SettingsDivider()
                     SettingsRow(title: T("Next event in Pippa Island", table: "Settings"),
-                                detail: T("Shows it from ten minutes before it starts, if your day is on the start page.", table: "Settings")) {
+                                detail: today.settings.showsDay == true ? T("From ten minutes before it starts.", table: "Settings")
+                                    : T("Turn on “Show my day” below to use this.", table: "Settings")) {
                         Toggle(T("Next event in Pippa Island", table: "Settings"), isOn: $activities.showsEvents)
                             .labelsHidden()
                             .toggleStyle(.switch)
@@ -104,7 +106,7 @@ struct GeneralSettings: View {
                     }
                     SettingsDivider()
                     SettingsRow(title: T("Names in the closed island", table: "Settings"),
-                                detail: T("Shows names of events, files and searches while the island is closed.", table: "Settings"),
+                                detail: T("Shows events, files and searches by name.", table: "Settings"),
                                 info: T("Others may see your screen, and macOS doesn’t tell Pippa when it is shared or recorded.", table: "Settings")) {
                         Toggle(T("Names in the closed island", table: "Settings"), isOn: $activities.namesWhenClosed)
                             .labelsHidden()
@@ -113,7 +115,6 @@ struct GeneralSettings: View {
                 }
             }
             StartPageSettings()
-            ForYouSettings()
         }
         .onAppear { loginStatus = SMAppService.mainApp.status }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
@@ -122,11 +123,14 @@ struct GeneralSettings: View {
     }
 }
 
-/// For You (opt-in proactivity): off by default; when on, 3 calm rows plus one collapsed disclosure.
+/// For You (opt-in proactivity): off by default and then one switch; when on, the routines, the quiet hours and the rest folded.
 struct ForYouSettings: View {
     @ObservedObject private var coordinator = ProactivityCoordinator.shared
     private let editingQuietHoursState = State(initialValue: false)
-    private let detailsExpandedState = State(initialValue: false)
+    private let detailsExpandedState: State<Bool>
+
+    /// `showsDetails`: pictures cannot click, so the folded rows start open.
+    init(showsDetails: Bool = false) { detailsExpandedState = State(initialValue: showsDetails) }
 
     private var editingQuietHours: Bool {
         get { editingQuietHoursState.wrappedValue }
@@ -135,28 +139,30 @@ struct ForYouSettings: View {
 
     var body: some View {
         let settings = coordinator.settings
-        let footer = settings.enabled
-            ? T("Notices pause during quiet hours, Focus, and while your Mac is locked.", table: "Settings")
-            : T("Off by default. Everything stays on this Mac.", table: "Settings")
-        SettingsSection(title: T("For You", table: "Views"), footer: footer) {
-            SettingsRow(title: T("Turn on For You", table: "Settings"),
-                        detail: T("Pippa prepares helpful updates quietly in the background.", table: "Settings")) {
-                Toggle(T("Turn on For You", table: "Settings"), isOn: Binding(
-                    get: { settings.enabled },
-                    set: { coordinator.setEnabled($0) }))
-                    .labelsHidden()
-                    .toggleStyle(.switch)
+        SettingsScroll(tab: .forYou) {
+            SettingsSection(footer: settings.enabled ? nil : T("Off by default. Everything stays on this Mac.", table: "Settings")) {
+                SettingsRow(title: T("Turn on For You", table: "Settings"),
+                            detail: T("Pippa prepares helpful updates quietly in the background.", table: "Settings")) {
+                    Toggle(T("Turn on For You", table: "Settings"), isOn: Binding(
+                        get: { settings.enabled },
+                        set: { coordinator.setEnabled($0) }))
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                }
+                if settings.enabled {
+                    SettingsDivider()
+                    SettingsRow(title: T("Routines", table: "Views"), detail: routinesSummary) {
+                        Button(T("Open For You…", table: "Settings")) { coordinator.openDesk() }.pippa(.secondary)
+                    }
+                }
             }
             if settings.enabled {
-                SettingsDivider()
-                SettingsRow(title: T("Routines", table: "Views"), detail: routinesSummary) {
-                    Button(T("Open For You…", table: "Settings")) { coordinator.openDesk() }.pippa(.secondary)
-                }
-                SettingsDivider()
-                quietAtNight(settings)
-                SettingsDivider()
-                DisclosureGroup(isExpanded: detailsExpandedState.projectedValue) {
-                    VStack(alignment: .leading, spacing: 0) {
+                SettingsSection(title: T("Notices", table: "Settings"),
+                                footer: T("Notices pause during quiet hours, Focus, and while your Mac is locked.", table: "Settings")) {
+                    quietAtNight(settings)
+                    SettingsDivider()
+                    SettingsDisclosure(title: T("Schedule, folder & notice limits", table: "Settings"), isExpanded: detailsExpandedState.projectedValue) {
+                        SettingsDivider()
                         morningOverview(settings)
                         SettingsDivider()
                         watchedFolder
@@ -169,13 +175,7 @@ struct ForYouSettings: View {
                             mutedRow(count: settings.mutedKinds.count)
                         }
                     }
-                    .padding(.top, Space.xs)
-                } label: {
-                    Text(T("Schedule, folder & notice limits", table: "Settings"))
-                        .font(Typo.callout)
-                        .foregroundStyle(Theme.ink)
                 }
-                .settingsBlock()
             }
         }
         .onAppear { coordinator.refreshFocusAuthorization() }
@@ -290,7 +290,7 @@ struct ForYouSettings: View {
 
     private func dailyLimit(_ settings: ProactivitySettings) -> some View {
         SettingsRow(title: T("Daily Island limit", table: "Settings"),
-                    detail: T("How many notices may appear in Pippa Island each day. Everything else waits quietly in For You.", table: "Settings")) {
+                    detail: T("Everything else waits quietly in For You.", table: "Settings")) {
             Picker(T("Daily Island limit", table: "Settings"), selection: Binding(
                 get: { ProactivitySettings.clampDailyCap(settings.dailyCap) },
                 set: { coordinator.setDailyCap($0) })) {
@@ -373,7 +373,7 @@ struct ForYouSettings: View {
     }
 }
 
-/// AI: calm privacy banner, where Pippa thinks (local-only default vs online AI), sharing rules, and abilities.
+/// AI: a summary, the three places Pippa can think in, what may go to an online AI while there is one, and abilities.
 struct AISettings: View {
     @ObservedObject var settings: SettingsModel
     @ObservedObject var setup: SetupModel
@@ -382,7 +382,6 @@ struct AISettings: View {
     private let showsOnlineSetupState = State(initialValue: false)
     private let showsLocalServerState = State(initialValue: false)
     private let showsMemorySheetState = State(initialValue: false)
-    private let localServerExpandedState = State(initialValue: false)
     private let accountOptionsExpandedState = State(initialValue: false)
     private let memoryCountState = State(initialValue: 0)
     private let failureState = State<String?>(initialValue: nil)
@@ -398,10 +397,6 @@ struct AISettings: View {
     private var showsMemorySheet: Bool {
         get { showsMemorySheetState.wrappedValue }
         nonmutating set { showsMemorySheetState.wrappedValue = newValue }
-    }
-    private var accountOptionsExpanded: Bool {
-        get { accountOptionsExpandedState.wrappedValue }
-        nonmutating set { accountOptionsExpandedState.wrappedValue = newValue }
     }
     private var busy: Bool { chat.isAnswering }
 
@@ -428,7 +423,7 @@ struct AISettings: View {
     }
 
     var body: some View {
-        SettingsScroll {
+        SettingsScroll(tab: .ai) {
             if usesOnlineAI || setup.hasLocalAI {
                 PrivacyModeBanner(mode: bannerMode)
             } else if setup.lead == .online {
@@ -437,12 +432,7 @@ struct AISettings: View {
 
             wherePippaThinks
 
-            if let failure = failureState.wrappedValue {
-                Text(failure)
-                    .font(Typo.footnote)
-                    .foregroundStyle(Theme.need)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            if let failure = failureState.wrappedValue { SettingsProblem(failure) }
 
             // Keep existing Keychain connections usable until the person switches to a newer sign-in.
             if hasLegacyConnection {
@@ -475,6 +465,7 @@ struct AISettings: View {
         }
     }
 
+    /// The three places, always in the same order. The one that answers now has the badge, the others one button.
     @ViewBuilder private var wherePippaThinks: some View {
         let needsSetup = !usesOnlineAI && !setup.hasLocalAI && setup.lead != .online
         let title = T("Where Pippa thinks", table: "Settings")
@@ -486,26 +477,19 @@ struct AISettings: View {
             }
         }
         SettingsSection(title: needsSetup ? nil : title) {
+            // The setup card is the built-in AI until it is there.
             if !needsSetup {
-                localAIRow
+                builtInRow
                 SettingsDivider()
             }
-            SettingsRow(title: T("Online AI", table: "Settings"),
-                        detail: usesOnlineAI ? settings.activeDestination?.label ?? activeServiceName
-                            : T("Off · Optional. Connect ChatGPT, Claude, or another service.", table: "Settings")) {
-                Button(usesOnlineAI ? T("Change…", table: "Settings") : T("Connect…", table: "Settings")) {
-                    showsOnlineSetup = true
-                }
-                .pippa(.secondary)
-                .disabled(busy)
-            }
-            if enabledLocalServer == nil {
-                SettingsDivider()
-                localServerDisclosure
-            }
+            localServerRow
+            SettingsDivider()
+            onlineRow
             if !isLocalOnlyDefault {
                 SettingsDivider()
-                accountOptionsDisclosure
+                SettingsDisclosure(title: T("Account & options", table: "Settings"), isExpanded: accountOptionsExpandedState.projectedValue) {
+                    PiProviderSettings(settings: settings, embedded: true)
+                }
             }
         }
         if setup.upgrade != nil && !usesOnlineAI && !setup.usesLocalServer {
@@ -513,131 +497,80 @@ struct AISettings: View {
         }
     }
 
-    @ViewBuilder private var localAIRow: some View {
-        let title = T("On this Mac", table: "App")
-        if let server = enabledLocalServer {
-            VStack(alignment: .leading, spacing: Space.m) {
-                HStack(alignment: .top, spacing: Space.l) {
-                    VStack(alignment: .leading, spacing: Space.xxs) {
-                        Text(server.displayName)
-                            .font(Typo.callout)
-                            .foregroundStyle(Theme.ink)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Text(T("Local server on this Mac · Tools are only tested with Pippa’s built-in AI", table: "Settings"))
-                            .font(Typo.footnote)
-                            .foregroundStyle(Theme.ink2)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .layoutPriority(1)
-                    Spacer(minLength: Space.m)
-                    Group {
-                        if usesOnlineAI {
-                            Button(T("Use this Mac", table: "Settings")) { useLocal() }
-                                .pippa(.secondary)
-                                .disabled(busy)
-                        } else {
-                            ActiveBadge()
-                        }
-                    }
-                    .fixedSize()
-                }
-                HStack(spacing: Space.l) {
-                    Button(T("Change…", table: "Settings")) { showsLocalServer = true }
-                        .pippa(.secondary)
-                        .disabled(busy)
-                    Button(setup.lead == .online ? T("Disconnect", table: "Settings") : T("Use Built-in AI", table: "Settings")) {
-                        useBuiltInLocal()
-                    }
-                    .pippa(.quiet)
-                    .disabled(busy)
-                }
-            }
-            .settingsBlock()
-        } else if !setup.isReady && setup.lead == .online {
-            SettingsRow(title: title, detail: usesOnlineAI
-                        ? T("Needs 16 GB memory · Online AI is active", table: "Settings")
-                        : T("Needs 16 GB memory · Use an online AI below", table: "Settings")) {
+    private var builtInRow: some View {
+        let title = T("On this Mac", table: "App"), isUnavailable = !setup.isReady && setup.lead == .online
+        return SettingsRow(symbol: "laptopcomputer", title: title,
+                           detail: isUnavailable ? T("Needs 16 GB memory", table: "Settings")
+                               : setup.isReady ? T("Ready · Chosen automatically for your Mac", table: "Settings")
+                               : T("Not set up yet", table: "Settings")) {
+            if isUnavailable {
                 SettingsStatus(symbol: "info.circle", color: Theme.ink3, text: T("Unavailable", table: "Settings"))
+            } else if enabledLocalServer != nil {
+                button(T("Use Built-in AI", table: "Settings"), for: title) { useBuiltInLocal() }
+            } else if usesOnlineAI {
+                button(T("Use this Mac", table: "Settings"), for: title) { useLocal() }
+            } else {
+                ActiveBadge()
+            }
+        }
+    }
+
+    @ViewBuilder private var localServerRow: some View {
+        let title = T("Local model server", table: "Settings")
+        if let server = enabledLocalServer {
+            SettingsRow(symbol: "server.rack", title: server.displayName,
+                        detail: T("Tools are only tested with the built-in AI.", table: "Settings")) {
+                HStack(spacing: Space.l) {
+                    // Without a built-in AI to go back to, this is the way out.
+                    if setup.lead == .online {
+                        button(T("Disconnect", table: "Settings"), for: title, .quiet) { useBuiltInLocal() }
+                    }
+                    if usesOnlineAI {
+                        button(T("Use this Mac", table: "Settings"), for: title) { useLocal() }
+                    } else {
+                        ActiveBadge()
+                    }
+                    button(T("Change…", table: "Settings"), for: title) { showsLocalServer = true }
+                }
             }
         } else {
-            SettingsRow(title: title, detail: setup.isReady
-                        ? T("Ready · Chosen automatically for your Mac", table: "Settings")
-                        : T("Not set up yet", table: "Settings")) {
-                if usesOnlineAI {
-                    Button(T("Use this Mac", table: "Settings")) { useLocal() }
-                        .pippa(.secondary)
-                        .disabled(busy)
-                } else {
-                    ActiveBadge()
-                }
+            SettingsRow(symbol: "server.rack", title: title,
+                        // One that was in use before stays saved, switched off.
+                        detail: settings.inferenceSettings.localServer?.displayName ?? T("LM Studio, Ollama, or custom", table: "Settings"),
+                        info: T("Use an OpenAI-compatible server already running on this Mac instead of downloading Pippa’s built-in AI.", table: "Settings")) {
+                button(T("Connect…", table: "Settings"), for: title) { showsLocalServer = true }
             }
         }
     }
 
-    private var localServerDisclosure: some View {
-        DisclosureGroup(isExpanded: localServerExpandedState.projectedValue) {
-            SettingsRow(
-                title: T("LM Studio, Ollama, or custom", table: "Settings"),
-                detail: T("Use an OpenAI-compatible server already running on this Mac instead of downloading Pippa’s built-in AI.", table: "Settings")
-            ) {
-                Button(T("Connect…", table: "Settings")) { showsLocalServer = true }
-                    .pippa(.secondary)
-                    .disabled(busy)
+    private var onlineRow: some View {
+        let title = T("Online AI", table: "Settings")
+        return SettingsRow(symbol: "cloud", title: title,
+                           detail: usesOnlineAI ? settings.activeDestination?.label ?? activeServiceName
+                               : T("Off · Optional. Connect ChatGPT, Claude, or another service.", table: "Settings")) {
+            HStack(spacing: Space.l) {
+                if usesOnlineAI { ActiveBadge() }
+                button(usesOnlineAI ? T("Change…", table: "Settings") : T("Connect…", table: "Settings"), for: title) { showsOnlineSetup = true }
             }
-            .padding(.top, Space.xs)
-        } label: {
-            Text(T("Local model server", table: "Settings"))
-                .font(Typo.callout)
-                .foregroundStyle(Theme.ink)
         }
-        .settingsBlock()
     }
 
-    private var accountOptionsDisclosure: some View {
-        DisclosureGroup(isExpanded: accountOptionsExpandedState.projectedValue) {
-            if accountOptionsExpanded {
-                PiProviderSettings(settings: settings, embedded: true)
-                    .padding(.top, Space.xs)
-            }
-        } label: {
-            Text(T("Account & options", table: "Settings"))
-                .font(Typo.callout)
-                .foregroundStyle(Theme.ink)
-        }
-        .settingsBlock()
+    /// A row's button. VoiceOver also hears which row: “Connect…” stands here twice.
+    private func button(_ label: String, for row: String, _ kind: ButtonKind = .secondary, _ action: @escaping () -> Void) -> some View {
+        Button(label, action: action)
+            .pippa(kind)
+            .disabled(busy)
+            .accessibilityLabel("\(row), \(label)")
     }
 
     /// Calm banner shown on Macs that can't run the local AI yet have no online AI connected.
     private var connectOnlineBanner: some View {
-        HStack(spacing: Space.l) {
-            Image(systemName: "cloud")
-                .font(Typo.body.weight(.semibold))
-                .foregroundStyle(Theme.accent)
-                .frame(width: 30, height: 30)
-                .background(Theme.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
-                .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: Space.xxs) {
-                Text(T("Connect an online AI to start", table: "Settings"))
-                    .font(Typo.callout.weight(.semibold))
-                    .foregroundStyle(Theme.ink)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(T("This Mac doesn’t have enough memory for the built-in AI. Connect ChatGPT, Claude, or another service below.", table: "Settings"))
-                    .font(Typo.footnote)
-                    .foregroundStyle(Theme.ink2)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .layoutPriority(1)
-
-            Spacer(minLength: Space.m)
-        }
-        .padding(.horizontal, Space.xl)
-        .padding(.vertical, Space.l)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.accentTint, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
-                .strokeBorder(Theme.accent.opacity(0.22), lineWidth: 1)
+        SettingsBanner(symbol: "cloud", color: Theme.accent, ground: Theme.accentTint, edge: Theme.accent.opacity(0.22)) {
+            Text(T("Connect an online AI to start", table: "Settings"))
+                .font(Typo.callout.weight(.semibold))
+                .foregroundStyle(Theme.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            SettingsNote(T("This Mac doesn’t have enough memory for the built-in AI. Connect ChatGPT, Claude, or another service below.", table: "Settings"))
         }
     }
 
@@ -709,10 +642,10 @@ struct SharingSettings: View {
                 .labelsHidden()
             }
             SettingsDivider()
-            DisclosureGroup(T("Choose per app", table: "Settings"), isExpanded: perAppExpandedState.projectedValue) {
-                VStack(spacing: 0) { sourceRows }
+            SettingsDisclosure(title: T("Choose per app", table: "Settings"), isExpanded: perAppExpandedState.projectedValue) {
+                SettingsDivider()
+                sourceRows
             }
-            .settingsBlock()
 
             if let handoff {
                 let handoffName = OnlineServiceNames.displayName(for: handoff)
@@ -939,17 +872,20 @@ struct OptionalCapabilitySettings: View {
         SettingsSection(title: T("What Pippa can use", table: "Settings"),
                         footer: failureState.wrappedValue ?? T("Changes apply from your next question.", table: "Settings")) {
             SettingsRow(title: T("Web search", table: "Settings"),
-                        detail: T("Looks things up online and asks you before the first search in each conversation.", table: "Settings")) {
-                if let onlineService {
-                    VStack(alignment: .trailing, spacing: Space.xs) {
-                        labeledToggle(T("With the AI on this Mac", table: "Settings"), title: T("Web search", table: "Settings"), online: false, \.web)
-                        labeledToggle(T("With %@", table: "Settings", onlineService), title: T("Web search", table: "Settings"), online: true, \.web)
-                    }
-                } else {
+                        detail: T("Asks you before the first search in each conversation.", table: "Settings")) {
+                if onlineService == nil {
                     Toggle(T("Web search", table: "Settings"), isOn: binding(online: false, \.web))
                         .labelsHidden()
                         .toggleStyle(.switch)
                 }
+            }
+            // One line for each AI, its switch in the column of all the others.
+            if let onlineService {
+                VStack(spacing: Space.m) {
+                    perAI(T("With the AI on this Mac", table: "Settings"), online: false)
+                    perAI(T("With %@", table: "Settings", onlineService), online: true)
+                }
+                .padding(.bottom, Space.l)
             }
             SettingsDivider()
             SettingsRow(title: T("What Pippa remembers", table: "Settings"), detail: memoryDetail) {
@@ -963,11 +899,17 @@ struct OptionalCapabilitySettings: View {
         }
     }
 
-    private func labeledToggle(_ label: String, title: String, online: Bool, _ key: WritableKeyPath<OptionalCapabilities.Choice, Bool>) -> some View {
-        Toggle(label, isOn: binding(online: online, key))
-            .toggleStyle(.switch)
-            .controlSize(.small)
-            .accessibilityLabel("\(title), \(label)")
+    private func perAI(_ label: String, online: Bool) -> some View {
+        HStack(spacing: Space.l) {
+            Text(label).font(Typo.callout).foregroundStyle(Theme.ink).accessibilityHidden(true)
+            Spacer(minLength: Space.m)
+            Toggle(label, isOn: binding(online: online, \.web))
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .accessibilityLabel("\(T("Web search", table: "Settings")), \(label)")
+        }
+        .padding(.leading, Space.l)
+        .overlay(alignment: .leading) { Capsule().fill(Theme.hairlineLifted).frame(width: 2) }
     }
 
     private func binding(online: Bool, _ key: WritableKeyPath<OptionalCapabilities.Choice, Bool>) -> Binding<Bool> {
@@ -992,7 +934,7 @@ struct UpdateSettings: View {
     @ObservedObject private var updates = Updates.shared
 
     var body: some View {
-        SettingsScroll {
+        SettingsScroll(tab: .updates) {
             if AppBundleLocation.outsideApplications {
                 MoveToApplicationsCard()
             }

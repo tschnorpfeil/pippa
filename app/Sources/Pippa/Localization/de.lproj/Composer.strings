@@ -59,8 +59,6 @@
 "stop cancel end answer" = "stopp stoppen abbrechen anhalten beenden antwort";
 "settings preferences options" = "einstellungen optionen";
 "check updates new version" = "updates aktualisieren aktualisierung neue version";
-"settings island shortcut hotkey dock login start notices remember facts memory" = "einstellungen insel kurzbefehl tastenkürzel dock anmeldung start hinweise merken angaben gedächtnis";
-"settings model online provider key sign in chatgpt claude gemini download web search sharing" = "einstellungen ki modell online anbieter schlüssel anmelden chatgpt claude gemini laden websuche teilen";
 "settings allow access privacy mail calendar reminders photos contacts microphone files" = "einstellungen erlauben zugriff datenschutz mail kalender erinnerungen fotos kontakte mikrofon dateien berechtigungen";
 "settings vault private details iban card number pdf password" = "einstellungen tresor private angaben iban karte nummer pdf passwort";
 "settings version new release" = "einstellungen version neu aktualisieren";
@@ -160,3 +158,6 @@
 "AI Settings…" = "KI-Einstellungen …";
 "Each AI knows only what you asked it in this conversation." = "Jede KI kennt nur, was du sie in dieser Unterhaltung gefragt hast.";
 "You can change the AI when Pippa has finished answering." = "Du kannst die KI wechseln, sobald Pippa fertig geantwortet hat.";
+"settings island shortcut hotkey dock login start page my day" = "einstellungen insel kurzbefehl tastenkürzel dock anmeldung startseite mein tag";
+"settings model online provider key sign in chatgpt claude gemini local server lm studio ollama download web search sharing remember facts memory" = "einstellungen ki modell online anbieter schlüssel anmelden chatgpt claude gemini lokaler server lm studio ollama laden websuche teilen merken angaben gedächtnis";
+"settings for you routines notices quiet hours morning overview night focus folder" = "einstellungen für dich routinen hinweise ruhezeiten morgenüberblick nachts ruhig fokus ordner";
