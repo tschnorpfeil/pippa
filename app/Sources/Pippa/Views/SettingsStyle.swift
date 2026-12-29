@@ -13,6 +13,7 @@ struct SettingsScroll<Content: View>: View {
     private let isNarrowState = State(initialValue: false)
 
     var body: some View {
+        let narrowThreshold = SettingsWindow.width - 1
         ScrollView {
             VStack(alignment: .leading, spacing: Space.xxl) {
                 VStack(alignment: .leading, spacing: Space.xs) {
@@ -34,7 +35,7 @@ struct SettingsScroll<Content: View>: View {
             .frame(maxWidth: .infinity)
         }
         .scrollBounceBehavior(.basedOnSize)
-        .onGeometryChange(for: Bool.self) { $0.size.width < SettingsWindow.width - 1 } action: { isNarrowState.wrappedValue = $0 }
+        .onGeometryChange(for: Bool.self) { $0.size.width < narrowThreshold } action: { isNarrowState.wrappedValue = $0 }
         .environment(\.settingsAreNarrow, isNarrowState.wrappedValue)
         .font(Typo.callout)
         .foregroundStyle(Theme.ink)
