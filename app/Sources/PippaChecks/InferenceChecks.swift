@@ -132,7 +132,8 @@ func runInferenceChecks() async {
         let builtIn = onlineAgain.usingBuiltInLocalAI()
         let old = try JSONDecoder().decode(InferenceSettings.self, from: Data(#"{"policy":"localOnly"}"#.utf8))
         let sparse = try JSONDecoder().decode(LocalServerConnection.self, from: Data(#"{"endpoint":"http://127.0.0.1:1234/v1","modelID":"m"}"#.utf8))
-        return !onlineAgain.usesLocalServer && !builtIn.usesLocalServer && !builtIn.usesOnlineAI && builtIn.handoffModel == online
+        return !onlineAgain.usesLocalServer && onlineAgain.configuredLocalServer?.modelID == ownServer.modelID
+            && !builtIn.usesLocalServer && builtIn.configuredLocalServer == nil && !builtIn.usesOnlineAI && builtIn.handoffModel == online
             && builtIn.localServer?.enabled == false && builtIn.localServer?.modelID == ownServer.modelID
             && old.localServer == nil && !old.usesLocalServer && sparse.enabled && sparse.contextWindow == 32768
     }

@@ -677,9 +677,8 @@ final class PiSession {
         guard let connection else {
             await removeOnlineProvider(from: modelsJSON)
             if let server = settings.activeLocalServer {
-                return LaunchRoute(key: "loopback|\(server.canonicalBaseURL)|\(server.modelID)|\(server.contextWindow)",
-                                   localServer: server)
-                    .with(settings.capabilities.local, apps: settings.appUse, whatsApp: settings.whatsAppFolder != nil)
+                return Self.loopbackRoute(server, capabilities: settings.capabilities.local,
+                                          apps: settings.appUse, whatsApp: settings.whatsAppFolder != nil)
             }
             return LaunchRoute(key: "local|" + (try Self.installTarget(ProcessInfo.processInfo.environment)).model)
                 .with(settings.capabilities.local, apps: settings.appUse, whatsApp: settings.whatsAppFolder != nil)
@@ -733,9 +732,17 @@ final class PiSession {
         return server
     }
 
+    /// Builds the local launch route for a validated loopback server (shared by launch and route checks).
+    static func loopbackRoute(_ server: LocalServerConnection, capabilities: OptionalCapabilities.Choice,
+                              apps: Bool = false, whatsApp: Bool = false) -> LaunchRoute {
+        LaunchRoute(key: "loopback|\(server.canonicalBaseURL)|\(server.modelID)|\(server.contextWindow)",
+                    localServer: server)
+            .with(capabilities, apps: apps, whatsApp: whatsApp)
+    }
+
     /// Starts the local oMLX server for an isolated read-only routine without touching chat state or any online provider.
     func ensureLocalModelForRoutine() async throws {
-        if let server = SettingsModel.shared.inferenceSettings.activeLocalServer {
+        if let server = SettingsModel.shared.inferenceSettings.configuredLocalServer {
             try server.validated()
             return
         }
@@ -743,8 +750,13 @@ final class PiSession {
         try await server.ensureRunning()
     }
 
-    /// Stops Pippa's own oMLX server when the person switches to their own model server on this Mac.
+    /// Stops Pippa's own oMLX server when the person switches to their own model server on this Mac,
+    /// waiting for any in-flight background routine to finish first.
     func stopOwnedLocalServer() async {
+        while !Task.isCancelled, RoutineAIRunner.shared.isRunning {
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+        guard SettingsModel.shared.inferenceSettings.configuredLocalServer != nil else { return }
         let server = localServer
         localServer = nil
         localPlan = nil

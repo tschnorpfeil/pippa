@@ -63,15 +63,13 @@ public enum LocalServerClient {
         }
     }
 
-    /// Reads `context_length` or `max_context_length` as a positive JSON integer (ignoring booleans and zero)
-    /// and clamps it into `LocalServerConnection.contextRange` so discovered models never fail validation.
+    /// Reads `context_length` as a positive JSON integer (ignoring booleans, zero, and model-architecture
+    /// `max_context_length` which may exceed what the server actually loaded) and clamps it into
+    /// `LocalServerConnection.contextRange` so discovered models never fail validation.
     private static func contextWindow(from entry: [String: Any]) -> Int? {
-        func positiveInt(_ value: Any?) -> Int? {
-            guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
-            let count = number.intValue
-            return count > 0 && Double(count) == number.doubleValue ? count : nil
-        }
-        guard let raw = positiveInt(entry["context_length"]) ?? positiveInt(entry["max_context_length"]) else { return nil }
+        guard let number = entry["context_length"] as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
+        let raw = number.intValue
+        guard raw > 0, Double(raw) == number.doubleValue else { return nil }
         return min(max(raw, LocalServerConnection.contextRange.lowerBound), LocalServerConnection.contextRange.upperBound)
     }
 

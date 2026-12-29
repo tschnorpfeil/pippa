@@ -98,7 +98,7 @@ final class RoutineAIRunner {
         let resolvedLanguage = Self.resolvedLanguage(language)
         let settings = SettingsModel.shared.inferenceSettings
         let includeMemory = settings.capabilities.local.memory
-        let activeLocalServer = settings.activeLocalServer
+        let activeLocalServer = settings.configuredLocalServer
         let deadline = ContinuousClock.now.advanced(by: Self.hardTimeout)
 
         // Ensure the local model server is ready within the same hard timeout; never route to an online provider.

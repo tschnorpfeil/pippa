@@ -100,7 +100,7 @@ final class AIPickerModel: ObservableObject {
         var sections: [PickSection] = []
 
         let mac = T("On this Mac", table: "App")
-        if let server = saved.localServer, server.enabled, let valid = try? server.validated() {
+        if let valid = saved.configuredLocalServer {
             var rows: [PickRow] = []
             let serverTitle = valid.displayName
             if query.isEmpty || SearchEntry(id: "", title: serverTitle, more: [mac, valid.serverDisplayName, valid.modelID].joined(separator: " ")).score(query) != nil {

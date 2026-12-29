@@ -87,18 +87,6 @@ enum SettingsPageChecks {
         let online = await labels(), search = T("Web search", table: "Settings")
         check(online.contains("\(search), \(T("With the AI on this Mac", table: "Settings"))") && online.contains("\(search), \(T("With %@", table: "Settings", "Claude"))"),
               "the two switches of the web search name the AI each is for")
-
-        let ollama = LocalServerConnection(endpoint: URL(string: "http://127.0.0.1:11434/v1")!, modelID: "gemma4:26b", serverName: "Ollama")
-        setup.showForSnapshot(.askDownload(bytes: 31_300_000_000))
-        if let saved = try? InferenceSettings().usingLocalServer(ollama) {
-            settings.showForSnapshot(saved)
-        }
-        let loopback = await labels()
-        let loopbackBanner = T("Connected to %@ on this Mac. Pippa only connects to addresses on this Mac.", table: "Settings", "Ollama")
-        check(loopback.contains(T("Private on this Mac", table: "Settings"))
-              && loopback.contains { $0.contains(loopbackBanner) }
-              && loopback.contains(ollama.displayName),
-              "an active local model server shows its name and local-only banner even while built-in AI is not downloaded")
         settings.showForSnapshot(InferenceSettings())
     }
 

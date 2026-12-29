@@ -401,10 +401,7 @@ struct AISettings: View {
     private var busy: Bool { chat.isAnswering }
 
     private var usesOnlineAI: Bool { settings.inferenceSettings.usesOnlineAI }
-    private var enabledLocalServer: LocalServerConnection? {
-        guard let server = settings.inferenceSettings.localServer, server.enabled else { return nil }
-        return try? server.validated()
-    }
+    private var enabledLocalServer: LocalServerConnection? { settings.inferenceSettings.configuredLocalServer }
     private var handoff: ShareDestination? { ShareDestination.handoff(settings.inferenceSettings, recipients: .unresolved) }
     private var hasLegacyConnection: Bool {
         settings.inferenceSettings.activePiModel == nil && settings.inferenceSettings.connection != nil

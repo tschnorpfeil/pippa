@@ -95,8 +95,8 @@ private func runLocalServerClientChecks() async {
             """#).0
         guard list == [.init(id: "z", name: "Alpha", contextWindow: 1_048_576), .init(id: "bool-ctx", name: "bool-ctx"),
                        .init(id: "odd", name: "odd"), .init(id: "qwen-2b", name: "qwen-2b", contextWindow: 4096),
-                       .init(id: "qwen-10b", name: "qwen-10b", contextWindow: 8192), .init(id: "tiny-ctx", name: "tiny-ctx", contextWindow: 4096),
-                       .init(id: "zero-fallback", name: "zero-fallback", contextWindow: 32768)] else {
+                       .init(id: "qwen-10b", name: "qwen-10b"), .init(id: "tiny-ctx", name: "tiny-ctx", contextWindow: 4096),
+                       .init(id: "zero-fallback", name: "zero-fallback")] else {
             print("  \(String(describing: list))"); return false
         }
         guard try await models(#"{"data":[]}"#).0 == [], try await models(#"{"object":"list","data":null}"#).0 == [] else { return false }

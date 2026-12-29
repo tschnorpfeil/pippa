@@ -217,9 +217,9 @@ func runProviderChecks() async {
         try Data(#"{"httpProxy":"http://proxy.example.invalid:1",,}"#.utf8).write(to: agent.appendingPathComponent("settings.json"))
         let unread = try PiRecipientSnapshot.create(localServer: server, from: agent, in: parent)
         return snapshot.identity != nil && !fm.fileExists(atPath: same.directory.path)
-            && (try others.allSatisfy { other in
+            && others.allSatisfy { other in
                 (try? snapshot.adopt(PiRecipientSnapshot.create(localServer: other, from: agent, in: parent))) == nil
-            })
+            }
             && json(unread.directory.appendingPathComponent("settings.json"))?.allKeys as? [String] == ["compaction"]
     }
     check("Own server: Pi's provider list and recipients never offer it, and the first run does not ask people who use one") {

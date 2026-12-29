@@ -280,7 +280,7 @@
 "Model" = "Model";
 "Loading models…" = "Loading models…";
 "Server is running, but no model is loaded yet. Load a model there, then refresh." = "Server is running, but no model is loaded yet. Load a model there, then refresh.";
-"Pippa’s tools and prompts are only tested with her built-in local AI. How well tool calls work depends on the model you choose." = "Pippa’s tools and prompts are only tested with her built-in local AI. How well tool calls work depends on the model you choose.";
+"Pippa’s tools and prompts are only tested with her built-in local AI. Load the model with at least a 32k context window on your server." = "Pippa’s tools and prompts are only tested with her built-in local AI. Load the model with at least a 32k context window on your server.";
 "Test & Use" = "Test & Use";
 "Testing…" = "Testing…";
 "Expanded" = "Expanded";

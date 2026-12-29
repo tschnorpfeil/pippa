@@ -227,9 +227,7 @@ enum SharingRouteChecks {
         let lmStudio = try! LocalServerConnection(endpoint: LocalServerConnection.parseEndpoint("http://127.0.0.1:1234/v1"),
                                                   modelID: ollama.modelID, serverName: "LM Studio", contextWindow: 32768).validated()
         func loopbackRoute(_ server: LocalServerConnection, whatsApp: Bool = true) -> PiSession.LaunchRoute {
-            PiSession.LaunchRoute(key: "loopback|\(server.canonicalBaseURL)|\(server.modelID)|\(server.contextWindow)",
-                                  localServer: server)
-                .with(.init(web: true, memory: true), apps: true, whatsApp: whatsApp)
+            PiSession.loopbackRoute(server, capabilities: .init(web: true, memory: true), apps: true, whatsApp: whatsApp)
         }
         let loopback = loopbackRoute(ollama)
         let loopbackNoWhatsApp = loopbackRoute(ollama, whatsApp: false)
@@ -353,8 +351,7 @@ enum SharingRouteChecks {
                                                 modelID: "gemma4:26b", serverName: "Ollama", contextWindow: 32768).validated()
         let loopbackSettings = try! InferenceSettings().usingLocalServer(ollama)
         save(loopbackSettings)
-        var loopbackWarm = PiSession.LaunchRoute(key: "loopback|\(ollama.canonicalBaseURL)|\(ollama.modelID)|\(ollama.contextWindow)",
-                                                 localServer: ollama).with(.init())
+        var loopbackWarm = PiSession.loopbackRoute(ollama, capabilities: .init())
         loopbackWarm.admission = .init(settings: loopbackSettings, revision: session.settingsRevision)
         do {
             _ = try await session.admitted(loopbackWarm, text: prompt, outgoing: .local(prompt),

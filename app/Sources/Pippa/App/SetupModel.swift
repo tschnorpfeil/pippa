@@ -61,8 +61,8 @@ final class SetupModel: ObservableObject {
     }
     /// The person's own model server on this Mac (LM Studio, Ollama, …) is switched on in Settings.
     var usesLocalServer: Bool { SettingsModel.shared.inferenceSettings.usesLocalServer }
-    /// Either Pippa's built-in AI or the person's own model server on this Mac can answer.
-    var hasLocalAI: Bool { isReady || usesLocalServer }
+    /// Either Pippa's built-in AI or the person's own configured model server on this Mac can answer locally.
+    var hasLocalAI: Bool { isReady || SettingsModel.shared.inferenceSettings.configuredLocalServer != nil }
     var canAnswer: Bool { hasLocalAI || usesOnlineAI }
     /// The setup card shows: a question, a download or a problem, and no online AI or local server in use already.
     var needsAttention: Bool { FirstRunSetup.needsAttention(state, usesOnlineAI: usesOnlineAI, usesLocalServer: usesLocalServer) }
@@ -174,7 +174,7 @@ final class SetupModel: ObservableObject {
 
     /// Everything without network; stops at the download question or an error.
     func begin() {
-        guard !usesLocalServer, let flow, task == nil else { return }
+        guard let flow, task == nil else { return }
         let attempt = UUID()
         attemptID = attempt
         isWaitingForNetwork = false
@@ -243,15 +243,16 @@ final class SetupModel: ObservableObject {
         }
     }
 
-    /// "Pause": pauses the download (what came stays) and returns to the setup card.
+    /// "Pause": pauses the download (what came stays) and returns to the setup card. Also clears saved download consent
+    /// so an in-flight `prepare()` won't auto-start a download after switching to an external local server.
     func stopDownload() {
+        resumeConsent = false
+        hadDownloadConsent = false
+        if let roots { try? PippaSettings.saveDownloadConsent(nil, to: roots.support) }
         guard case .downloading = shown else { return }
         let stopped = task
         stopped?.cancel()
         isWaitingForNetwork = false
-        resumeConsent = false
-        hadDownloadConsent = false
-        if let roots { try? PippaSettings.saveDownloadConsent(nil, to: roots.support) }
         // The cancelled download may still be writing its `.part` file: ask again only once it has ended, so a new
         // attempt never inspects or writes the same file alongside it. A fresh attempt ID drops its late progress.
         let attempt = UUID()
@@ -289,7 +290,7 @@ final class SetupModel: ObservableObject {
         status.finish(result, earlierAnswers: flow?.earlierModel != nil)
         readLocalModel()
         if isReady, upgrade != nil, !wasReady { PiSession.shared.settingsChanged() }
-        if case .askDownload = result, resumeConsent { resumeConsent = false; load() }
+        if case .askDownload = result, resumeConsent, SettingsModel.shared.inferenceSettings.configuredLocalServer == nil { resumeConsent = false; load() }
         if case .ready = result {
             hadDownloadConsent = false
             resumeConsent = false

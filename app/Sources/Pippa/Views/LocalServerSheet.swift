@@ -112,7 +112,7 @@ struct LocalServerSheet: View {
             }
 
             VStack(alignment: .leading, spacing: Space.s) {
-                note("wrench.and.screwdriver", T("Pippa’s tools and prompts are only tested with her built-in local AI. How well tool calls work depends on the model you choose.", table: "Settings"))
+                note("wrench.and.screwdriver", T("Pippa’s tools and prompts are only tested with her built-in local AI. Load the model with at least a 32k context window on your server.", table: "Settings"))
                 note("laptopcomputer", T("Make sure the model itself runs on this Mac, not in the server’s cloud.", table: "Settings"))
             }
 

@@ -280,7 +280,7 @@
 "Model" = "Modell";
 "Loading models…" = "Modelle werden geladen …";
 "Server is running, but no model is loaded yet. Load a model there, then refresh." = "Der Server läuft, aber es ist noch kein Modell geladen. Lade dort ein Modell und aktualisiere die Liste.";
-"Pippa’s tools and prompts are only tested with her built-in local AI. How well tool calls work depends on the model you choose." = "Pippas Werkzeuge und Anweisungen sind nur mit ihrer eingebauten lokalen KI getestet. Wie gut Werkzeugaufrufe klappen, hängt vom gewählten Modell ab.";
+"Pippa’s tools and prompts are only tested with her built-in local AI. Load the model with at least a 32k context window on your server." = "Pippas Werkzeuge und Anweisungen sind nur mit ihrer eingebauten lokalen KI getestet. Lade das Modell auf deinem Server mit mindestens 32k Kontextfenster.";
 "Test & Use" = "Testen & nutzen";
 "Testing…" = "Wird getestet …";
 "Expanded" = "Ausgeklappt";

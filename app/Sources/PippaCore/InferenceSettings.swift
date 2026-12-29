@@ -155,10 +155,15 @@ public struct InferenceSettings: Codable, Sendable, Equatable {
     public var whatsAppFolder: Data?
     /// The person's own model server on this Mac (LM Studio, Ollama, …) instead of Pippa's own AI. Missing: none.
     public var localServer: LocalServerConnection?
-    /// The server that answers now: switched on, still a valid address on this Mac, and no online AI in use.
-    public var activeLocalServer: LocalServerConnection? {
-        guard !usesOnlineAI, let server = localServer, server.enabled, let valid = try? server.validated() else { return nil }
+    /// The saved local model server while switched on and valid, even when an online AI answers chats
+    /// (used by local-only background routines and as the local fallback).
+    public var configuredLocalServer: LocalServerConnection? {
+        guard let server = localServer, server.enabled, let valid = try? server.validated() else { return nil }
         return valid
+    }
+    /// The server that answers chats now: switched on, still a valid address on this Mac, and no online AI in use.
+    public var activeLocalServer: LocalServerConnection? {
+        usesOnlineAI ? nil : configuredLocalServer
     }
     public var usesLocalServer: Bool { activeLocalServer != nil }
     public init(policy: InferencePolicy = .localOnly, connection: ModelConnection? = nil, subscriptionModel: String? = nil,

@@ -116,8 +116,10 @@ models from `/v1/models`, and tests the chosen model before switching.
   private process-scoped folder and leaves `~/.pi/agent/models.json` and `pippa-local` untouched.
 - **Same safety controls, untested models.** Pippa's tool list, `--no-context-files`, action-class confirmations,
   RunJournal **Undo**, Touch ID **Vault**, and per-app permissions work the same way. Because Pippa's tools and prompts
-  are only tested against her built-in local AI, tool-calling reliability depends on the model you choose. Make sure the
-  selected model runs locally on your Mac rather than forwarding requests to a remote service.
+  are only tested against her built-in local AI, tool-calling reliability depends on the model you choose. Load the model
+  with at least a **32k context window** in LM Studio or Ollama so Pippa's tool definitions and instructions fit
+  comfortably, and make sure the selected model runs locally on your Mac rather than forwarding requests to a remote
+  service.
 
 ## Online AI instead
 
