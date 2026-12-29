@@ -153,17 +153,26 @@ public struct InferenceSettings: Codable, Sendable, Equatable {
     public var appUse: Bool
     /// Settings → Permissions → "WhatsApp": the folder the person chose, as a bookmark. Missing: off.
     public var whatsAppFolder: Data?
+    /// The person's own model server on this Mac (LM Studio, Ollama, …) instead of Pippa's own AI. Missing: none.
+    public var localServer: LocalServerConnection?
+    /// The server that answers now: switched on, still a valid address on this Mac, and no online AI in use.
+    public var activeLocalServer: LocalServerConnection? {
+        guard !usesOnlineAI, let server = localServer, server.enabled, let valid = try? server.validated() else { return nil }
+        return valid
+    }
+    public var usesLocalServer: Bool { activeLocalServer != nil }
     public init(policy: InferencePolicy = .localOnly, connection: ModelConnection? = nil, subscriptionModel: String? = nil,
                 piModel: PiModelSelection? = nil, capabilities: OptionalCapabilities = OptionalCapabilities(),
                 sharing: SourceSharing = SourceSharing(), handoffModel: PiModelSelection? = nil, handoffConnection: UUID? = nil,
-                macAccess: ShareDestination? = nil, appUse: Bool = false, whatsAppFolder: Data? = nil) {
+                macAccess: ShareDestination? = nil, appUse: Bool = false, whatsAppFolder: Data? = nil,
+                localServer: LocalServerConnection? = nil) {
         self.policy = policy; self.connection = connection; self.subscriptionModel = subscriptionModel
         self.piModel = piModel; self.capabilities = capabilities; self.sharing = sharing; self.handoffModel = handoffModel
         self.handoffConnection = handoffConnection; self.macAccess = macAccess; self.appUse = appUse
-        self.whatsAppFolder = whatsAppFolder
+        self.whatsAppFolder = whatsAppFolder; self.localServer = localServer
     }
     enum CodingKeys: String, CodingKey {
-        case policy, connection, subscriptionModel, piModel, capabilities, sharing, handoffModel, handoffConnection, macAccess, appUse, whatsAppFolder
+        case policy, connection, subscriptionModel, piModel, capabilities, sharing, handoffModel, handoffConnection, macAccess, appUse, whatsAppFolder, localServer
     }
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -178,6 +187,7 @@ public struct InferenceSettings: Codable, Sendable, Equatable {
         macAccess = try values.decodeIfPresent(ShareDestination.self, forKey: .macAccess)
         appUse = try values.decodeIfPresent(Bool.self, forKey: .appUse) ?? false
         whatsAppFolder = try values.decodeIfPresent(Data.self, forKey: .whatsAppFolder)
+        localServer = try values.decodeIfPresent(LocalServerConnection.self, forKey: .localServer)
     }
 
     /// Whether `destination` has the person's Mac access: only a verified recipient, and only while its configuration,
@@ -201,6 +211,22 @@ public struct InferenceSettings: Codable, Sendable, Equatable {
             saved.handoffConnection = connection.id; saved.handoffModel = nil
         }
         saved.piModel = nil; saved.subscriptionModel = nil; saved.policy = .localOnly
+        return saved
+    }
+
+    /// "Use this Mac" with the person's own model server.
+    public func usingLocalServer(_ server: LocalServerConnection) throws -> Self {
+        var valid = try server.validated()
+        valid.enabled = true
+        var saved = onThisMac()
+        saved.localServer = valid
+        return saved
+    }
+
+    /// "Use this Mac" with Pippa's own AI; a connected model server stays saved, switched off.
+    public func usingBuiltInLocalAI() -> Self {
+        var saved = onThisMac()
+        saved.localServer?.enabled = false
         return saved
     }
 
@@ -234,6 +260,7 @@ public struct InferenceSettings: Codable, Sendable, Equatable {
         catch { UserMessage.record(error, context: "inference-settings-load"); return Self() }
         guard value.policy == .localOnly || value.connection != nil,
               value.connection == nil || (try? value.connection?.validated()) != nil,
+              value.localServer == nil || (try? value.localServer?.validated()) != nil,
               value.activePiModel?.isValid != false, value.handoffModel?.isValid != false else {
             DiagnosticsLog.shared.event("inference-settings-ungueltig")
             return Self()
@@ -243,6 +270,7 @@ public struct InferenceSettings: Codable, Sendable, Equatable {
     public func save(to base: URL = Pippa.supportDirectory) throws {
         guard activePiModel?.isValid != false, handoffModel?.isValid != false else { throw InferenceError.invalidResponse }
         if let connection { try connection.validated() }
+        try localServer?.validated()
         guard policy == .localOnly || connection != nil else {
             throw InferenceError.invalidConnection(L("Please connect an online AI first.", table: "Core"))
         }

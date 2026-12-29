@@ -69,20 +69,21 @@ public enum PiModelTuning {
     }
 
     /// Key in Pi's per-model settings.
-    public static func settingsKey(modelID: String) -> String { PiInstaller.providerKey + "/" + modelID }
+    public static func settingsKey(modelID: String, provider: String = PiInstaller.providerKey) -> String { provider + "/" + modelID }
 
-    /// Merges Pippa's per-model values into Pi's settings document. Compaction values for `pippa-local` models are
-    /// Pippa's and always set; a thinking level is only added where none is set yet.
-    public static func merge(into document: [String: Any], models: [PiProviderModel], catalog: ModelCatalog = .bundled()) -> [String: Any] {
+    /// Merges Pippa's per-model values into Pi's settings document. Compaction values for `provider`'s models are
+    /// Pippa's and always set; a thinking level is only added where none is set yet, and only for Pippa's own models.
+    public static func merge(into document: [String: Any], models: [PiProviderModel], provider: String = PiInstaller.providerKey,
+                             catalog: ModelCatalog = .bundled()) -> [String: Any] {
         var document = document
         var compaction = document["compaction"] as? [String: Any] ?? [:]
         var overrides = compaction["modelOverrides"] as? [String: Any] ?? [:]
         var levels = document["modelThinkingLevels"] as? [String: Any] ?? [:]
         for model in models {
-            let key = settingsKey(modelID: model.id)
+            let key = settingsKey(modelID: model.id, provider: provider)
             overrides[key] = ["reserveTokens": reserveTokens(contextWindow: model.contextWindow, maxTokens: model.maxTokens),
                               "keepRecentTokens": keepRecentTokens(contextWindow: model.contextWindow)]
-            guard PiReasoningStyle.of(modelKey: model.id, catalog: catalog) != nil, let level = catalog.model(model.id)?.thinking else { continue }
+            guard provider == PiInstaller.providerKey, PiReasoningStyle.of(modelKey: model.id, catalog: catalog) != nil, let level = catalog.model(model.id)?.thinking else { continue }
             if levels[key] == nil { levels[key] = level }
         }
         compaction["modelOverrides"] = overrides

@@ -13,10 +13,10 @@ public enum FirstRunSetup {
         return .local
     }
 
-    /// The setup card shows a question, a download or a problem, unless an online AI is already in use: people who
-    /// connected one before never see the first-run choice again.
-    public static func needsAttention(_ state: PiSetupState, usesOnlineAI: Bool) -> Bool {
-        if usesOnlineAI { return false }
+    /// The setup card shows a question, a download or a problem, unless an online AI or the person's own model server is
+    /// already in use: people who connected one before never see the first-run choice again.
+    public static func needsAttention(_ state: PiSetupState, usesOnlineAI: Bool, usesLocalServer: Bool = false) -> Bool {
+        if usesOnlineAI || usesLocalServer { return false }
         switch state {
         case .askDownload, .downloading, .failed: return true
         case .preparing, .ready: return false
