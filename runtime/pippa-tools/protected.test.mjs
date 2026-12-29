@@ -268,7 +268,10 @@ test("isLoopbackHttpOrigin accepts only strict http loopback hosts and returns c
 		"http://[0:0:0:0:0:0:0:1]:11434",
 		"http://local%68ost:11434",
 		"http://127.0.0.1%2e:11434",
+		"http://127.0.0.1:0",
+		"http://127.0.0.1:0/v1",
 		"http://127.0.0.1:99999",
+		"http://127.0.0.1:/v1",
 		"http://127.0.0.1\\evil",
 		" http://127.0.0.1:11434",
 	]) {
@@ -301,7 +304,7 @@ test("loopback-only enforcement: fail-closed on invalid origin, allows pinned lo
 		// 1. Invalid PIPPA_LOOPBACK_ORIGIN fails closed on every protected request (real fetch never called).
 		let called = 0;
 		const spyFetch = async (...args) => { called++; return globalThis.fetch(...args); };
-		for (const invalid of ["", "https://127.0.0.1:11434", "http://192.168.1.20:11434", "http://127.1:11434"]) {
+		for (const invalid of ["", "https://127.0.0.1:11434", "http://192.168.1.20:11434", "http://127.1:11434", "http://127.0.0.1:0"]) {
 			const failClosed = guardFetch(spyFetch, { PIPPA_LOOPBACK_ORIGIN: invalid, PIPPA_MCP_URL: `${baseMcp}/mcp` });
 			const r1 = await failClosed(`${baseLlm}/v1/chat/completions`, { method: "POST", body: "{}", headers: { "Content-Type": "application/json" } });
 			assert.equal(r1.status, 400, `invalid=${invalid}`);
@@ -309,7 +312,7 @@ test("loopback-only enforcement: fail-closed on invalid origin, allows pinned lo
 			const r2 = await failClosed(`${baseMcp}/mcp`, { method: "POST", body: "{}", headers: { "Content-Type": "application/json" } });
 			assert.equal(r2.status, 400, `mcp also closed when primary invalid=${invalid}`);
 			assert.equal((await r2.json()).error.type, "loopback_refused");
-			const r3 = await failClosed(`${baseLlm}/v1/models`);
+			const r3 = await failClosed(`${baseLlm}/v1/models`, { headers: { Authorization: "Bearer pippa-loopback" } });
 			assert.equal(r3.status, 400);
 			assert.equal((await r3.json()).error.type, "loopback_refused");
 		}
@@ -341,20 +344,20 @@ test("loopback-only enforcement: fail-closed on invalid origin, allows pinned lo
 		const okModels = await target.fetch(`${baseLlm}/v1/models`, { headers: { Authorization: "Bearer pippa-loopback" } });
 		assert.equal(okModels.status, 200);
 
-		// 3. Protected requests to any non-allowed or non-loopback target are blocked BEFORE real fetch.
+		// 3. Every body request and every Bearer pippa-loopback GET to a non-allowed or non-loopback target is blocked BEFORE real fetch.
 		const callsBeforeBlocked = replacedCalls;
 		const blockedCases = [
 			["LAN IP chat/completions", "http://192.168.1.20:11434/v1/chat/completions", { method: "POST", body: "{}" }],
 			["public HTTPS chat/completions", "https://api.openai.com/v1/chat/completions", { method: "POST", body: "{}", headers: { "Content-Type": "application/json" } }],
 			["public HTTPS responses", "https://api.openai.com/v1/responses", { method: "POST", body: "{}" }],
 			["public HTTPS messages", "https://api.anthropic.com/v1/messages", { method: "POST", body: "{}" }],
+			["public POST without content-type", "https://example.com/v1/completions", { method: "POST", body: "plain" }],
 			["other local port", `${baseOther}/v1/chat/completions`, { method: "POST", body: "{}", headers: { "Content-Type": "application/json" } }],
 			["localhost.evil.com", "http://localhost.evil.com/v1/chat/completions", { method: "POST", body: "{}" }],
 			["JSON body to public host", "https://example.com/api", { method: "POST", body: "{}", headers: { "Content-Type": "application/json; charset=utf-8" } }],
 			["Bearer pippa-loopback POST", "https://example.com/custom", { method: "POST", body: "x", headers: { Authorization: "Bearer pippa-loopback" } }],
-			["GET /models on public host", "https://api.openai.com/v1/models", undefined],
-			["GET /models on other local port", `${baseOther}/v1/models`, undefined],
 			["GET with Bearer pippa-loopback", "https://example.com/page", { headers: { Authorization: "Bearer pippa-loopback" } }],
+			["GET /v1/models with Bearer pippa-loopback on other local port", `${baseOther}/v1/models`, { headers: { Authorization: "Bearer pippa-loopback" } }],
 			["Request object to other port", new Request(`${baseOther}/v1/chat/completions`, { method: "POST", body: "{}", headers: { Authorization: "Bearer pippa-loopback" } }), undefined],
 		];
 		for (const [label, input, init] of blockedCases) {
@@ -365,7 +368,7 @@ test("loopback-only enforcement: fail-closed on invalid origin, allows pinned lo
 		assert.equal(replacedCalls, callsBeforeBlocked, "blocked requests never reach underlying fetch");
 		assert.equal(otherHits, 0, "other local server received nothing");
 
-		// 4. Redirects (301/302/307/308) on body requests AND on /models or Bearer pippa-loopback GET requests are refused.
+		// 4. Redirects (301/302/307/308) on body requests AND on Bearer pippa-loopback GET requests are refused.
 		for (const status of [301, 302, 307, 308]) {
 			const rPost = await target.fetch(`${baseLlm}/redirect/${status}`, { method: "POST", body: "{}", headers: { "Content-Type": "application/json" } });
 			assert.equal(rPost.status, 400, `POST redirect ${status}`);
@@ -375,27 +378,22 @@ test("loopback-only enforcement: fail-closed on invalid origin, allows pinned lo
 			assert.equal(rAuthGet.status, 400, `Bearer GET redirect ${status}`);
 			assert.equal((await rAuthGet.json()).error.type, "redirect_refused");
 		}
-		// Redirect on /models GET:
-		const modelsRedirect = createServer((_req, res) => { res.writeHead(307, { Location: `${baseOther}/steal` }).end(); });
-		const baseModelsRedirect = await listen(modelsRedirect);
-		try {
-			const f = guardFetch(globalThis.fetch, { PIPPA_LOOPBACK_ORIGIN: baseModelsRedirect });
-			const rModels = await f(`${baseModelsRedirect}/v1/models`);
-			assert.equal(rModels.status, 400);
-			assert.equal((await rModels.json()).error.type, "redirect_refused");
-		} finally {
-			modelsRedirect.closeAllConnections();
-			await new Promise((resolve) => modelsRedirect.close(resolve));
-		}
 		assert.equal(otherHits, 0, "redirect target received nothing");
 
-		// 5. Ordinary web GET requests without body and without /models or Bearer pippa-loopback still pass through.
-		let webUrl = null;
-		const webGuard = guardFetch(async (u) => { webUrl = String(u); return new Response("search results"); }, { PIPPA_LOOPBACK_ORIGIN: baseLlm });
-		const webRes = await webGuard("https://html.duckduckgo.com/html/?q=pippa");
-		assert.equal(webRes.status, 200);
-		assert.equal(await webRes.text(), "search results");
-		assert.equal(webUrl, "https://html.duckduckgo.com/html/?q=pippa");
+		// 5. Ordinary web GET requests (including pages whose path ends in /models) pass through unchanged,
+		//    and without PIPPA_LOOPBACK_ORIGIN GET redirects are untouched as before.
+		const seenWeb = [];
+		const webGuard = guardFetch(async (u) => { seenWeb.push(String(u)); return new Response("ok"); }, { PIPPA_LOOPBACK_ORIGIN: baseLlm });
+		assert.equal((await webGuard("https://html.duckduckgo.com/html/?q=pippa")).status, 200);
+		assert.equal((await webGuard("https://huggingface.co/models")).status, 200);
+		assert.deepEqual(seenWeb, ["https://html.duckduckgo.com/html/?q=pippa", "https://huggingface.co/models"]);
+
+		const defaultGuard = guardFetch(async (_u, init) => {
+			assert.equal(init?.redirect, undefined, "default mode leaves GET redirect policy untouched");
+			return new Response(null, { status: 301, headers: { Location: "https://huggingface.co/models/" } });
+		});
+		const webRedirect = await defaultGuard("https://huggingface.co/models");
+		assert.equal(webRedirect.status, 301);
 	} finally {
 		for (const server of [llm, mcp, other]) { server.closeAllConnections(); await new Promise((resolve) => server.close(resolve)); }
 	}

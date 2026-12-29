@@ -6,10 +6,9 @@
  * address, not wherever it forwards to.
  *
  * When `PIPPA_LOOPBACK_ORIGIN` is set in the environment at startup, `refuseRedirects()` also pins a loopback-only
- * allowlist (`PIPPA_LOOPBACK_ORIGIN` plus a loopback `PIPPA_MCP_URL`, if set) in its closure. Protected requests
- * (body requests with `Authorization: Bearer pippa-loopback`, `Content-Type: application/json`, or an LLM API path,
- * plus GET/HEAD requests to `/models` or with `Authorization: Bearer pippa-loopback`) are refused with HTTP 400
- * (`loopback_refused`) before `fetch` runs unless their target is a strict `http:` loopback origin in the allowlist.
+ * allowlist (`PIPPA_LOOPBACK_ORIGIN` plus a loopback `PIPPA_MCP_URL`, if set) in its closure. Every request carrying a
+ * body and any GET/HEAD request carrying `Authorization: Bearer pippa-loopback` is refused with HTTP 400
+ * (`loopback_refused`) before `fetch` runs unless its target is a strict `http:` loopback origin in the allowlist.
  * If `PIPPA_LOOPBACK_ORIGIN` is set to an invalid value, every protected request fails closed.
  *
  * pippa-tools.ts calls `refuseRedirects()` when Pi loads it, before Pi's first provider request and before
@@ -24,20 +23,23 @@
  */
 
 const GUARDED = Symbol.for("pippa.refuseRedirects");
-const STRICT_LOOPBACK_URL = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(?::(\d+))?(?:[/?#]|$)/i;
+const STRICT_LOOPBACK_URL = /^http:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(?:[/?#]|$)/i;
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
-const LLM_API_PATH = /(?:^|\/)(?:chat\/completions|responses|messages)\/?$/i;
-const MODELS_PATH = /(?:^|\/)models\/?$/i;
 
 /**
- * Validates that `raw` uses strict `http:` with host `127.0.0.1`, `localhost`, or `[::1]` (no trailing dot,
- * userinfo, percent-encoding, shorthand IPv4, IPv4-mapped IPv6, or other hosts) and returns its canonical origin.
+ * Validates that `raw` uses strict `http:` with host `127.0.0.1`, `localhost`, or `[::1]` and port 1..65535 when
+ * present (no trailing dot, userinfo, percent-encoding, shorthand IPv4, IPv4-mapped IPv6, or other hosts) and returns
+ * its canonical origin.
  */
 export function isLoopbackHttpOrigin(raw: unknown): string | null {
 	if (typeof raw !== "string" || !STRICT_LOOPBACK_URL.test(raw)) return null;
 	let parsed: URL;
 	try { parsed = new URL(raw); } catch { return null; }
 	if (parsed.protocol !== "http:" || parsed.username || parsed.password || !LOOPBACK_HOSTS.has(parsed.hostname)) return null;
+	if (parsed.port !== "") {
+		const port = Number(parsed.port);
+		if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
+	}
 	return parsed.origin;
 }
 
@@ -62,11 +64,6 @@ function requestUrl(input: any): string | null {
 	if (input instanceof URL) return input.href;
 	if (typeof input === "object" && input && typeof input.url === "string") return input.url;
 	return null;
-}
-
-function pathnameOf(url: string | null): string {
-	if (!url) return "";
-	try { return new URL(url).pathname; } catch { return ""; }
 }
 
 function readHeader(headers: any, target: string): string | null {
@@ -108,11 +105,6 @@ function hasLoopbackAuth(input: any, init: any): boolean {
 	return auth !== null && /^\s*bearer\s+pippa-loopback\s*$/i.test(auth);
 }
 
-function isJsonContentType(input: any, init: any): boolean {
-	const ct = getHeader(input, init, "content-type");
-	return ct !== null && /^\s*application\/json(?:\s*;|$)/i.test(ct);
-}
-
 function loopbackPolicy(env?: Record<string, string | undefined>): Set<string> | null {
 	if (!env || env.PIPPA_LOOPBACK_ORIGIN === undefined) return null;
 	const primary = isLoopbackHttpOrigin(env.PIPPA_LOOPBACK_ORIGIN);
@@ -133,12 +125,9 @@ export function guardFetch<F extends (...args: any[]) => Promise<any>>(
 	const wrapped = async function (input: any, init?: any) {
 		const hasBody = carriesBody(input, init);
 		const url = requestUrl(input);
-		const pathname = pathnameOf(url);
-		const loopbackAuth = hasLoopbackAuth(input, init);
-		const protectedGet = !hasBody && (MODELS_PATH.test(pathname) || loopbackAuth);
-		const protectedBody = hasBody && (loopbackAuth || isJsonContentType(input, init) || LLM_API_PATH.test(pathname));
+		const protectedGet = allowed !== null && !hasBody && hasLoopbackAuth(input, init);
 
-		if (allowed !== null && (protectedBody || protectedGet)) {
+		if (allowed !== null && (hasBody || protectedGet)) {
 			const origin = isLoopbackHttpOrigin(url);
 			if (!origin || !allowed.has(origin)) {
 				const message = loopbackReason(url, allowed.size > 0);
