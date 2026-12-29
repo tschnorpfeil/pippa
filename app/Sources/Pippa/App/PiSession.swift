@@ -222,7 +222,7 @@ final class PiSession {
         var route = try await launchRoute(outgoing, handoff: handoff)
         // Before anything starts: a refused message never reaches a Pi process.
         var text = try Self.message(outgoing, route: route)
-        if route.online == nil && route.piModel == nil {
+        if route.online == nil && route.piModel == nil && route.localServer == nil {
             onStarting(true)
             let server: OMLXServer
             do { server = try await localModelServer(); try await server.ensureRunning() }
@@ -294,7 +294,8 @@ final class PiSession {
     /// an unverified recipient, which gets a fresh session each time).
     static func sameRecipient(_ a: LaunchRoute, _ b: LaunchRoute) -> Bool {
         a.destination == b.destination && a.piModel == b.piModel && a.online?.connection == b.online?.connection
-            && a.online?.key == b.online?.key && a.egress == b.egress && a.capabilities == b.capabilities && a.handoff == b.handoff
+            && a.online?.key == b.online?.key && a.localServer == b.localServer && a.egress == b.egress
+            && a.capabilities == b.capabilities && a.handoff == b.handoff
             && (a.destination != nil || a.key == b.key)
     }
 
@@ -409,6 +410,16 @@ final class PiSession {
     /// within the turn is renewed there first, under Pi's lock, and the folder's recipient is read from what Pi will use.
     /// `prepare` compares that with the route; any other difference sends nothing.
     private func pinRecipient(_ route: LaunchRoute) async throws -> PiRecipientSnapshot? {
+        if let server = route.localServer {
+            let env = ProcessInfo.processInfo.environment
+            let (_, agent) = try Self.installation(env)
+            let root = Self.snapshotRoot, parent = Self.snapshotDirectory
+            return try await Task.detached {
+                Self.sweepSnapshots(root)
+                do { return try PiRecipientSnapshot.create(localServer: server, from: agent, in: parent) }
+                catch { throw Failure.setup(error.localizedDescription) }
+            }.value
+        }
         guard let destination = route.destination else { return nil }
         let env = ProcessInfo.processInfo.environment
         let (roots, agent) = try Self.installation(env)
@@ -514,9 +525,10 @@ final class PiSession {
                                         skillsDirectory: PippaSkill.bundledDirectory(),
                                         memoryFile: PiConversationDefault.memoryFile(support: Pippa.supportDirectory),
                                         digestDirectory: PiConversationDefault.digestDirectory(support: Pippa.supportDirectory))
-        var launcher = try await Self.launcher(env, modelID: route.piModel?.modelID ?? route.online?.connection.modelID)
+        var launcher = try await Self.launcher(env, modelID: route.piModel?.modelID ?? route.online?.connection.modelID ?? route.localServer?.modelID)
         if let online = route.online { launcher.piArguments = PiOnlineProvider.launchArguments(online.connection) }
         if let model = route.piModel { launcher.piArguments = model.launchArguments }
+        if let server = route.localServer { launcher.piArguments = try PiLoopbackProvider.launchArguments(server) }
         // An existing session must start in the folder it was created in, or Pi doesn't find it.
         let cwd = PiSessionFiles.pinnedWorkingDirectory(id: PippaPiLaunch.piSessionID(session), in: Self.sessionDirectory) ?? work
         var mcp: (endpoint: PippaPiLaunch.MCPEndpoint, extension: URL)
@@ -525,7 +537,8 @@ final class PiSession {
         mcp.endpoint.exposure = route.mcpExposure
         let language = Bundle.module.preferredLocalizations.first ?? "en"
         let configuration = PippaPiLaunch.configuration(launcher: launcher, workingDirectory: cwd, paths: paths, sessionID: session,
-                                                        language: language, environment: extra, mcp: mcp, capabilities: route.capabilities)
+                                                        language: language, environment: extra, mcp: mcp, capabilities: route.capabilities,
+                                                        loopbackOrigin: route.localServer?.origin)
         let fresh = PiRPCClient(configuration: configuration)
         try Task.checkCancellation()
         client = fresh
@@ -548,6 +561,8 @@ final class PiSession {
         var key: String
         var online: (connection: ModelConnection, key: String)?
         var piModel: PiModelSelection?
+        /// The person's own model server on this Mac (LM Studio, Ollama, …); `nil` on every other route.
+        var localServer: LocalServerConnection?
         var capabilities = PippaPiLaunch.Capabilities.all
         /// The online AI that receives what is sent; `nil` for the AI on this Mac.
         var destination: ShareDestination?
@@ -661,6 +676,11 @@ final class PiSession {
         }
         guard let connection else {
             await removeOnlineProvider(from: modelsJSON)
+            if let server = settings.activeLocalServer {
+                return LaunchRoute(key: "loopback|\(server.canonicalBaseURL)|\(server.modelID)|\(server.contextWindow)",
+                                   localServer: server)
+                    .with(settings.capabilities.local, apps: settings.appUse, whatsApp: settings.whatsAppFolder != nil)
+            }
             return LaunchRoute(key: "local|" + (try Self.installTarget(ProcessInfo.processInfo.environment)).model)
                 .with(settings.capabilities.local, apps: settings.appUse, whatsApp: settings.whatsAppFolder != nil)
         }
@@ -715,8 +735,20 @@ final class PiSession {
 
     /// Starts the local oMLX server for an isolated read-only routine without touching chat state or any online provider.
     func ensureLocalModelForRoutine() async throws {
+        if let server = SettingsModel.shared.inferenceSettings.activeLocalServer {
+            try server.validated()
+            return
+        }
         let server = try await localModelServer()
         try await server.ensureRunning()
+    }
+
+    /// Stops Pippa's own oMLX server when the person switches to their own model server on this Mac.
+    func stopOwnedLocalServer() async {
+        let server = localServer
+        localServer = nil
+        localPlan = nil
+        await server?.stop()
     }
 
     /// Typing is intent to ask. Never send the draft, start an online provider, or load on merely opening a window.
@@ -724,6 +756,7 @@ final class PiSession {
     func prewarmForInput() {
         let settings = SettingsModel.shared.inferenceSettings
         guard settings.activePiModel == nil, PiOnlineProvider.activeConnection(settings) == nil,
+              settings.activeLocalServer == nil,
               SetupModel.shared.isReady, !ChatModel.shared.isAnswering, preloadTask == nil else { return }
         guard prewarmGate.begin() else { return }
         preloadTask = Task {

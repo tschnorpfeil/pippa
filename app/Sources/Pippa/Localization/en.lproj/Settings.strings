@@ -277,3 +277,27 @@
 "Pippa found no chats there. Try again and click Allow without opening another folder." = "Pippa found no chats there. Try again and click Allow without opening another folder.";
 "WhatsApp now stores its chats in a way this version of Pippa can’t read." = "WhatsApp now stores its chats in a way this version of Pippa can’t read.";
 "WhatsApp is busy just now. Please try again." = "WhatsApp is busy just now. Please try again.";
+
+/* Local model server (issue #261) */
+"Connected to %@ on this Mac. Pippa only connects to addresses on this Mac." = "Connected to %@ on this Mac. Pippa only connects to addresses on this Mac.";
+"Local server on this Mac · Tools are only tested with Pippa’s built-in AI" = "Local server on this Mac · Tools are only tested with Pippa’s built-in AI";
+"Use Built-in AI" = "Use Built-in AI";
+"Local model server" = "Local model server";
+"LM Studio, Ollama, or custom" = "LM Studio, Ollama, or custom";
+"Use an OpenAI-compatible server already running on this Mac instead of downloading Pippa’s built-in AI." = "Use an OpenAI-compatible server already running on this Mac instead of downloading Pippa’s built-in AI.";
+"Use a Local Model Server" = "Use a Local Model Server";
+"Looking for LM Studio and Ollama on this Mac…" = "Looking for LM Studio and Ollama on this Mac…";
+"Detected on this Mac" = "Detected on this Mac";
+"Running" = "Running";
+"No models loaded" = "No models loaded";
+"1 model" = "1 model";
+"%lld models" = "%lld models";
+"Server" = "Server";
+"Refresh Models" = "Refresh Models";
+"Model" = "Model";
+"Loading models…" = "Loading models…";
+"Server is running, but no model is loaded yet. Load a model there, then refresh." = "Server is running, but no model is loaded yet. Load a model there, then refresh.";
+"Pippa’s tools and prompts are only tested with her built-in local AI. How well tool calls work depends on the model you choose." = "Pippa’s tools and prompts are only tested with her built-in local AI. How well tool calls work depends on the model you choose.";
+"Pippa only connects to addresses on this Mac (127.0.0.1, localhost, [::1]). Make sure the model itself runs locally on your Mac." = "Pippa only connects to addresses on this Mac (127.0.0.1, localhost, [::1]). Make sure the model itself runs locally on your Mac.";
+"Test & Use" = "Test & Use";
+"Testing…" = "Testing…";

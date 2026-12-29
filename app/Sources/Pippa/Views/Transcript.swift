@@ -87,7 +87,7 @@ struct Transcript: View {
         guard isLast, let error = message.error, message.destination != nil,
               SettingsModel.shared.inferenceSettings.usesOnlineAI else { return nil }
         if error == ChatModel.limitMessage(.signedOut) { return .openSettings }
-        if setup.isReady { return .useLocal }
+        if setup.hasLocalAI { return .useLocal }
         if error == ChatModel.limitMessage(.quota) { return .openSettings }
         return nil
     }

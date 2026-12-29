@@ -581,15 +581,20 @@ enum AIBadge {
     static func label(_ setup: SetupModel) -> String {
         let settings = SettingsModel.shared.inferenceSettings
         if settings.usesOnlineAI { return OnlineServiceNames.activeLabel(for: settings) }
+        if let server = settings.activeLocalServer { return server.serverDisplayName }
         return localProblem(setup) ?? T("On this Mac", table: "App")
     }
 
     /// The AI on this Mac by its name, or why it can't answer yet.
-    static func localName(_ setup: SetupModel) -> String { localProblem(setup) ?? setup.localModel ?? T("On this Mac", table: "App") }
+    static func localName(_ setup: SetupModel) -> String {
+        if let server = SettingsModel.shared.inferenceSettings.activeLocalServer { return server.modelDisplayName }
+        return localProblem(setup) ?? setup.localModel ?? T("On this Mac", table: "App")
+    }
 
     /// Why the AI on this Mac can't answer yet; `nil` when it can.
     static func localProblem(_ setup: SetupModel) -> String? {
-        switch setup.state {
+        if SettingsModel.shared.inferenceSettings.usesLocalServer { return nil }
+        return switch setup.state {
         case .ready: nil
         case .preparing: T("Getting ready…", table: "App")
         case .downloading: T("Loading AI…", table: "App")

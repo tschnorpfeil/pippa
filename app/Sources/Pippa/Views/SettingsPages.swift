@@ -380,7 +380,9 @@ struct AISettings: View {
     @ObservedObject private var chat = ChatModel.shared
 
     private let showsOnlineSetupState = State(initialValue: false)
+    private let showsLocalServerState = State(initialValue: false)
     private let showsMemorySheetState = State(initialValue: false)
+    private let localServerExpandedState = State(initialValue: false)
     private let accountOptionsExpandedState = State(initialValue: false)
     private let memoryCountState = State(initialValue: 0)
     private let failureState = State<String?>(initialValue: nil)
@@ -388,6 +390,10 @@ struct AISettings: View {
     private var showsOnlineSetup: Bool {
         get { showsOnlineSetupState.wrappedValue }
         nonmutating set { showsOnlineSetupState.wrappedValue = newValue }
+    }
+    private var showsLocalServer: Bool {
+        get { showsLocalServerState.wrappedValue }
+        nonmutating set { showsLocalServerState.wrappedValue = newValue }
     }
     private var showsMemorySheet: Bool {
         get { showsMemorySheetState.wrappedValue }
@@ -400,6 +406,10 @@ struct AISettings: View {
     private var busy: Bool { chat.isAnswering }
 
     private var usesOnlineAI: Bool { settings.inferenceSettings.usesOnlineAI }
+    private var enabledLocalServer: LocalServerConnection? {
+        guard let server = settings.inferenceSettings.localServer, server.enabled else { return nil }
+        return try? server.validated()
+    }
     private var handoff: ShareDestination? { ShareDestination.handoff(settings.inferenceSettings, recipients: .unresolved) }
     private var hasLegacyConnection: Bool {
         settings.inferenceSettings.activePiModel == nil && settings.inferenceSettings.connection != nil
@@ -408,7 +418,10 @@ struct AISettings: View {
     private var activeServiceName: String { OnlineServiceNames.activeLabel(for: settings.inferenceSettings) }
 
     private var bannerMode: PrivacyModeBanner.Mode {
-        guard usesOnlineAI else { return .localOnly(web: settings.inferenceSettings.capabilities.local.web) }
+        guard usesOnlineAI else {
+            return .localOnly(web: settings.inferenceSettings.capabilities.local.web,
+                              serverName: settings.inferenceSettings.activeLocalServer?.serverDisplayName)
+        }
         return settings.hasMacAccess
             ? .onlineWithMacAccess(serviceName: activeServiceName)
             : .online(serviceName: activeServiceName)
@@ -416,7 +429,7 @@ struct AISettings: View {
 
     var body: some View {
         SettingsScroll {
-            if usesOnlineAI || setup.isReady {
+            if usesOnlineAI || setup.hasLocalAI {
                 PrivacyModeBanner(mode: bannerMode)
             } else if setup.lead == .online {
                 connectOnlineBanner
@@ -454,13 +467,16 @@ struct AISettings: View {
         .sheet(isPresented: showsOnlineSetupState.projectedValue) {
             OnlineSetupSheet(settings: settings, setup: setup) { showsOnlineSetup = false }
         }
+        .sheet(isPresented: showsLocalServerState.projectedValue) {
+            LocalServerSheet(settings: settings, setup: setup) { showsLocalServer = false }
+        }
         .sheet(isPresented: showsMemorySheetState.projectedValue) {
             MemorySettingsSheet(close: { showsMemorySheet = false }, onChange: { reloadMemoryCount() })
         }
     }
 
     @ViewBuilder private var wherePippaThinks: some View {
-        let needsSetup = !usesOnlineAI && !setup.isReady && setup.lead != .online
+        let needsSetup = !usesOnlineAI && !setup.hasLocalAI && setup.lead != .online
         let title = T("Where Pippa thinks", table: "Settings")
         if needsSetup {
             VStack(alignment: .leading, spacing: Space.m) {
@@ -483,19 +499,61 @@ struct AISettings: View {
                 .pippa(.secondary)
                 .disabled(busy)
             }
+            if enabledLocalServer == nil {
+                SettingsDivider()
+                localServerDisclosure
+            }
             if !isLocalOnlyDefault {
                 SettingsDivider()
                 accountOptionsDisclosure
             }
         }
-        if setup.upgrade != nil && !usesOnlineAI {
+        if setup.upgrade != nil && !usesOnlineAI && !setup.usesLocalServer {
             SetupCard(setup: setup, showsOnlineOption: false, showsPDFHint: false)
         }
     }
 
     @ViewBuilder private var localAIRow: some View {
         let title = T("On this Mac", table: "App")
-        if !setup.isReady && setup.lead == .online {
+        if let server = enabledLocalServer {
+            VStack(alignment: .leading, spacing: Space.m) {
+                HStack(alignment: .top, spacing: Space.l) {
+                    VStack(alignment: .leading, spacing: Space.xxs) {
+                        Text(server.displayName)
+                            .font(Typo.callout)
+                            .foregroundStyle(Theme.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text(T("Local server on this Mac · Tools are only tested with Pippa’s built-in AI", table: "Settings"))
+                            .font(Typo.footnote)
+                            .foregroundStyle(Theme.ink2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .layoutPriority(1)
+                    Spacer(minLength: Space.m)
+                    Group {
+                        if usesOnlineAI {
+                            Button(T("Use this Mac", table: "Settings")) { useLocal() }
+                                .pippa(.secondary)
+                                .disabled(busy)
+                        } else {
+                            ActiveBadge()
+                        }
+                    }
+                    .fixedSize()
+                }
+                HStack(spacing: Space.l) {
+                    Button(T("Change…", table: "Settings")) { showsLocalServer = true }
+                        .pippa(.secondary)
+                        .disabled(busy)
+                    Button(setup.lead == .online ? T("Disconnect", table: "Settings") : T("Use Built-in AI", table: "Settings")) {
+                        useBuiltInLocal()
+                    }
+                    .pippa(.quiet)
+                    .disabled(busy)
+                }
+            }
+            .settingsBlock()
+        } else if !setup.isReady && setup.lead == .online {
             SettingsRow(title: title, detail: usesOnlineAI
                         ? T("Needs 16 GB memory · Online AI is active", table: "Settings")
                         : T("Needs 16 GB memory · Use an online AI below", table: "Settings")) {
@@ -514,6 +572,25 @@ struct AISettings: View {
                 }
             }
         }
+    }
+
+    private var localServerDisclosure: some View {
+        DisclosureGroup(isExpanded: localServerExpandedState.projectedValue) {
+            SettingsRow(
+                title: T("LM Studio, Ollama, or custom", table: "Settings"),
+                detail: T("Use an OpenAI-compatible server already running on this Mac instead of downloading Pippa’s built-in AI.", table: "Settings")
+            ) {
+                Button(T("Connect…", table: "Settings")) { showsLocalServer = true }
+                    .pippa(.secondary)
+                    .disabled(busy)
+            }
+            .padding(.top, Space.xs)
+        } label: {
+            Text(T("Local model server", table: "Settings"))
+                .font(Typo.callout)
+                .foregroundStyle(Theme.ink)
+        }
+        .settingsBlock()
     }
 
     private var accountOptionsDisclosure: some View {
@@ -567,6 +644,15 @@ struct AISettings: View {
     private func useLocal() {
         do {
             try settings.saveInferenceSettings(settings.inferenceSettings.onThisMac())
+            failureState.wrappedValue = nil
+        } catch {
+            failureState.wrappedValue = error.localizedDescription
+        }
+    }
+
+    private func useBuiltInLocal() {
+        do {
+            try settings.useBuiltInLocalAI()
             failureState.wrappedValue = nil
         } catch {
             failureState.wrappedValue = error.localizedDescription

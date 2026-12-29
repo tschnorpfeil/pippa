@@ -113,8 +113,8 @@ struct ActiveBadge: View {
 /// or which online AI is active. The switch is in the row for this Mac.
 struct PrivacyModeBanner: View {
     enum Mode: Equatable {
-        /// `web`: web search is on for the AI on this Mac.
-        case localOnly(web: Bool)
+        /// `web`: web search is on for the AI on this Mac. `serverName`: the person's own model server on this Mac.
+        case localOnly(web: Bool, serverName: String? = nil)
         case online(serviceName: String)
         case onlineWithMacAccess(serviceName: String)
     }
@@ -199,8 +199,9 @@ struct PrivacyModeBanner: View {
 
     private var subtitle: String {
         switch mode {
-        case .localOnly(let web):
-            T("The AI runs on this Mac. Your questions, files, and notes go to no online AI unless you send them there yourself.", table: "Settings")
+        case .localOnly(let web, let serverName):
+            (serverName.map { T("Connected to %@ on this Mac. Pippa only connects to addresses on this Mac.", table: "Settings", $0) }
+             ?? T("The AI runs on this Mac. Your questions, files, and notes go to no online AI unless you send them there yourself.", table: "Settings"))
                 + (web ? " " + T("Web searches and page visits go online.", table: "Settings") : "")
         case .online(let serviceName):
             T("Your questions go to %@. To share something from your Mac, review it first with +.", table: "Settings", serviceName)

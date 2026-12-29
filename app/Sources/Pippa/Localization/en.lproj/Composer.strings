@@ -150,6 +150,7 @@
 
 /* Which AI answers. */
 "AI for your next question" = "AI for your next question";
+"Built-in AI" = "Built-in AI";
 "Choose AI…" = "Choose AI…";
 "choose change switch ai model provider chatgpt claude gemini" = "choose change switch ai model provider chatgpt claude gemini";
 "Search AIs" = "Search AIs";

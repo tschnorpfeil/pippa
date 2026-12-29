@@ -9,6 +9,7 @@ import PippaCore
 @MainActor
 final class SetupModel: ObservableObject {
     @Published var showsOnlineSetup = false
+    @Published var showsLocalServerSetup = false
     static let shared = SetupModel()
 
     @Published private var status = PiSetupStatus()
@@ -58,13 +59,17 @@ final class SetupModel: ObservableObject {
         let settings = SettingsModel.shared.inferenceSettings
         return settings.usesOnlineAI
     }
-    var canAnswer: Bool { isReady || usesOnlineAI }
-    /// The setup card shows: a question, a download or a problem, and no online AI in use already.
-    var needsAttention: Bool { FirstRunSetup.needsAttention(state, usesOnlineAI: usesOnlineAI) }
+    /// The person's own model server on this Mac (LM Studio, Ollama, …) is switched on in Settings.
+    var usesLocalServer: Bool { SettingsModel.shared.inferenceSettings.usesLocalServer }
+    /// Either Pippa's built-in AI or the person's own model server on this Mac can answer.
+    var hasLocalAI: Bool { isReady || usesLocalServer }
+    var canAnswer: Bool { hasLocalAI || usesOnlineAI }
+    /// The setup card shows: a question, a download or a problem, and no online AI or local server in use already.
+    var needsAttention: Bool { FirstRunSetup.needsAttention(state, usesOnlineAI: usesOnlineAI, usesLocalServer: usesLocalServer) }
     /// What the setup card draws: the stronger AI while there is one to load, otherwise the setup itself.
     var shown: PiSetupState { status.shown }
     /// The start page offers the stronger AI below the composer.
-    var offersUpgrade: Bool { upgrade != nil && !isUpgradePostponed && !usesOnlineAI }
+    var offersUpgrade: Bool { upgrade != nil && !isUpgradePostponed && !usesOnlineAI && !usesLocalServer }
     /// Online leads on the card only when this Mac can't run the AI itself.
     var lead: FirstRunSetup.Lead { FirstRunSetup.lead(state) }
 
@@ -115,8 +120,8 @@ final class SetupModel: ObservableObject {
             && localFlow.runtime?.isInstalled == true
         let isInstalled = localFlow.installer.modelDirectory(choice.model).map { ModelDownloader(directory: $0).isInstalled(choice.model) } == true
         // After an update that brought a stronger AI the earlier one answers: no "Getting Pippa ready…" page either.
-        isCheckingInitialState = !usesOnlineAI && !(wasReady && (isInstalled || localFlow.installedEarlierModel != nil))
-        startObservers(monitorNetwork: !(wasReady && isInstalled) && !usesOnlineAI)
+        isCheckingInitialState = !usesOnlineAI && !usesLocalServer && !(wasReady && (isInstalled || localFlow.installedEarlierModel != nil))
+        startObservers(monitorNetwork: !(wasReady && isInstalled) && !usesOnlineAI && !usesLocalServer)
     }
 
     deinit {
@@ -159,7 +164,7 @@ final class SetupModel: ObservableObject {
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, !self.isSnapshot, !self.usesOnlineAI, self.task == nil else { return }
+                guard let self, !self.isSnapshot, !self.usesOnlineAI, !self.usesLocalServer, self.task == nil else { return }
                 if case .failed(let problem) = self.state, problem.isOutOfSpace {
                     self.begin()
                 }
@@ -169,7 +174,7 @@ final class SetupModel: ObservableObject {
 
     /// Everything without network; stops at the download question or an error.
     func begin() {
-        guard let flow, task == nil else { return }
+        guard !usesLocalServer, let flow, task == nil else { return }
         let attempt = UUID()
         attemptID = attempt
         isWaitingForNetwork = false

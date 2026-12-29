@@ -87,9 +87,7 @@ struct SetupCard: View {
                 }
                 if showsOnlineOption {
                     SettingsDivider()
-                    Button(T("Use ChatGPT or Claude instead…", table: "App")) { openOnline() }
-                        .pippa(.quiet)
-                        .font(Typo.footnote)
+                    alternativeLinks(onlineTitle: T("Use ChatGPT or Claude instead…", table: "App"))
                 }
                 if showsPDFHint { pdfHint }
             case .downloading(let progress, let remaining):
@@ -121,9 +119,7 @@ struct SetupCard: View {
                 }
                 if showsOnlineOption {
                     SettingsDivider()
-                    Button(T("Use ChatGPT or Claude while waiting…", table: "App")) { openOnline() }
-                        .pippa(.quiet)
-                        .font(Typo.footnote)
+                    alternativeLinks(onlineTitle: T("Use ChatGPT or Claude while waiting…", table: "App"))
                 }
                 if showsPDFHint {
                     Label(T("Meanwhile, drop photos or PDFs here to make one PDF.", table: "Views"), systemImage: "doc.richtext")
@@ -137,6 +133,8 @@ struct SetupCard: View {
                     .fixedSize(horizontal: false, vertical: true)
                 if showsOnlineOption {
                     ActionPill(title: T("Connect ChatGPT or Claude", table: "App"), primary: true) { openOnline() }
+                    SettingsDivider()
+                    localServerLink
                 }
                 if showsPDFHint { pdfHint }
             case .failed(let problem) where problem.isOutOfSpace:
@@ -153,9 +151,7 @@ struct SetupCard: View {
                 }
                 if showsOnlineOption {
                     SettingsDivider()
-                    Button(T("Use ChatGPT or Claude instead…", table: "App")) { openOnline() }
-                        .pippa(.quiet)
-                        .font(Typo.footnote)
+                    alternativeLinks(onlineTitle: T("Use ChatGPT or Claude instead…", table: "App"))
                 }
             case .failed(let problem):
                 Text(problem.message)
@@ -170,9 +166,7 @@ struct SetupCard: View {
                 }
                 if showsOnlineOption {
                     SettingsDivider()
-                    Button(T("Use ChatGPT or Claude instead…", table: "App")) { openOnline() }
-                        .pippa(.quiet)
-                        .font(Typo.footnote)
+                    alternativeLinks(onlineTitle: T("Use ChatGPT or Claude instead…", table: "App"))
                 }
                 if problem.canRetry && !problem.isOutOfSpace {
                     details(problem)
@@ -198,6 +192,22 @@ struct SetupCard: View {
     }
 
     private func openOnline() { setup.showsOnlineSetup = true }
+    private func openLocalServer() { setup.showsLocalServerSetup = true }
+
+    private func alternativeLinks(onlineTitle: String) -> some View {
+        FlowRow(spacing: Space.l, maxItemWidth: 360) {
+            Button(onlineTitle) { openOnline() }
+                .pippa(.quiet)
+                .font(Typo.footnote)
+            localServerLink
+        }
+    }
+
+    private var localServerLink: some View {
+        Button(T("Use LM Studio or Ollama…", table: "App")) { openLocalServer() }
+            .pippa(.quiet)
+            .font(Typo.footnote)
+    }
 
     /// What works before any AI is set up.
     private var pdfHint: some View {

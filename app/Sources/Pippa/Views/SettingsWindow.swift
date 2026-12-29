@@ -50,6 +50,20 @@ final class SettingsModel: ObservableObject {
         }
     }
 
+    /// Conversations go to the person's own model server on this Mac from the next question on.
+    func useLocalServer(_ server: LocalServerConnection) throws {
+        try saveInferenceSettings(try inferenceSettings.usingLocalServer(server))
+        Task { await PiSession.shared.stopOwnedLocalServer() }
+    }
+
+    /// Conversations go to Pippa's built-in AI on this Mac; a saved model server stays switched off.
+    func useBuiltInLocalAI() throws {
+        try saveInferenceSettings(inferenceSettings.usingBuiltInLocalAI())
+        if !SetupModel.shared.isReady {
+            SetupModel.shared.begin()
+        }
+    }
+
     /// Sharing rules and the single-question recipient save like the capabilities: the next online Pi starts with them.
     func saveSharing(_ sharing: SourceSharing, removeRecipient: Bool) throws {
         var settings = removeRecipient ? inferenceSettings.withoutHandoff() : inferenceSettings

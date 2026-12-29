@@ -37,6 +37,18 @@ extension SnapshotArea {
             SnapshotScene("providers-first-run", size: NSSize(width: SettingsWindow.width, height: 820), modes: [.light], prepare: {
                 setup.showForSnapshot(.askDownload(bytes: 5_400_000_000))
             }) { SettingsView(tab: .ai, settings: .shared, setup: setup) },
+            SnapshotScene("settings-ai-local-server", size: NSSize(width: SettingsWindow.width, height: 400), chrome: false, fits: true, prepare: {
+                setup.showForSnapshot(.askDownload(bytes: 31_300_000_000))
+                let ollama = LocalServerConnection(endpoint: URL(string: "http://127.0.0.1:11434/v1")!, modelID: "gemma4:26b", serverName: "Ollama")
+                if let saved = try? InferenceSettings().usingLocalServer(ollama) {
+                    SettingsModel.shared.showForSnapshot(saved)
+                }
+            }) { SettingsView(tab: .ai, settings: .shared, setup: setup) },
+            SnapshotScene("local-server-sheet", size: NSSize(width: 520, height: 560), modes: [.light], prepare: {
+                setup.showForSnapshot(.askDownload(bytes: 31_300_000_000))
+            }) {
+                LocalServerSheet(settings: .shared, setup: setup, detected: Snapshots.sampleLocalServers(), loadsOnAppear: false) {}
+            },
             SnapshotScene("provider-login", size: NSSize(width: 520, height: 400), modes: [.light]) {
                 ProviderLoginSheet(provider: Snapshots.sampleLogin())
             },
@@ -55,6 +67,26 @@ private extension Snapshots {
         let current = ShareDestination(model, recipient: "snapshot-account")
         let previous = ShareDestination(key: "pi|fixture|other", label: "Previous", provider: "Fixture", recipient: "snapshot-previous")
         SettingsModel.shared.showForSnapshot(InferenceSettings(piModel: model, macAccess: macAccess ? current : previous), destination: current)
+    }
+
+    static func sampleLocalServers() -> [LocalServerClient.DetectedServer] {
+        [
+            LocalServerClient.DetectedServer(
+                preset: .lmStudio,
+                endpoint: URL(string: "http://127.0.0.1:1234/v1")!,
+                models: [
+                    .init(id: "qwen/qwen3-32b", name: "Qwen 3 32B", contextWindow: 32768),
+                    .init(id: "gemma-4-26b-it", name: "Gemma 4 26B", contextWindow: 65536),
+                ]
+            ),
+            LocalServerClient.DetectedServer(
+                preset: .ollama,
+                endpoint: URL(string: "http://127.0.0.1:11434/v1")!,
+                models: [
+                    .init(id: "gemma4:26b", name: "gemma4:26b", contextWindow: 32768),
+                ]
+            ),
+        ]
     }
 
     static func sampleLogin() -> PiProviderSettingsModel {

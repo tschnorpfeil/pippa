@@ -62,7 +62,7 @@ struct IslandStatus: Equatable {
         facts.answering = chat.isAnswering
         facts.ended = flash.map { $0 == .failed ? .failed : .well }
         facts.converting = chat.isMakingPDF
-        if !setup.usesOnlineAI {
+        if !setup.usesOnlineAI && !setup.usesLocalServer {
             facts.setup = switch setup.state {
             case .preparing: .preparing
             case .downloading(let progress, _): .downloading(progress)

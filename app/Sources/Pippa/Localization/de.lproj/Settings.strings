@@ -277,3 +277,27 @@
 "Pippa found no chats there. Try again and click Allow without opening another folder." = "Dort hat Pippa keine Chats gefunden. Versuch es noch einmal und klick auf „Erlauben“, ohne einen anderen Ordner zu öffnen.";
 "WhatsApp now stores its chats in a way this version of Pippa can’t read." = "WhatsApp speichert Chats jetzt so, dass diese Version von Pippa sie nicht lesen kann.";
 "WhatsApp is busy just now. Please try again." = "WhatsApp ist gerade beschäftigt. Versuch es bitte noch einmal.";
+
+/* Local model server (issue #261) */
+"Connected to %@ on this Mac. Pippa only connects to addresses on this Mac." = "Verbunden mit %@ auf diesem Mac. Pippa verbindet sich nur mit Adressen auf diesem Mac.";
+"Local server on this Mac · Tools are only tested with Pippa’s built-in AI" = "Lokaler Server auf diesem Mac · Werkzeuge sind nur mit Pippas eingebauter KI getestet";
+"Use Built-in AI" = "Eingebaute KI nutzen";
+"Local model server" = "Lokaler Modell-Server";
+"LM Studio, Ollama, or custom" = "LM Studio, Ollama oder eigener Server";
+"Use an OpenAI-compatible server already running on this Mac instead of downloading Pippa’s built-in AI." = "Nutze einen OpenAI-kompatiblen Server, der schon auf diesem Mac läuft, statt Pippas eingebaute KI herunterzuladen.";
+"Use a Local Model Server" = "Lokalen Modell-Server nutzen";
+"Looking for LM Studio and Ollama on this Mac…" = "Suche nach LM Studio und Ollama auf diesem Mac …";
+"Detected on this Mac" = "Auf diesem Mac gefunden";
+"Running" = "Läuft";
+"No models loaded" = "Kein Modell geladen";
+"1 model" = "1 Modell";
+"%lld models" = "%lld Modelle";
+"Server" = "Server";
+"Refresh Models" = "Modelle aktualisieren";
+"Model" = "Modell";
+"Loading models…" = "Modelle werden geladen …";
+"Server is running, but no model is loaded yet. Load a model there, then refresh." = "Der Server läuft, aber es ist noch kein Modell geladen. Lade dort ein Modell und aktualisiere die Liste.";
+"Pippa’s tools and prompts are only tested with her built-in local AI. How well tool calls work depends on the model you choose." = "Pippas Werkzeuge und Eingaben sind nur mit ihrer eingebauten lokalen KI getestet. Wie gut Werkzeugaufrufe klappen, hängt vom gewählten Modell ab.";
+"Pippa only connects to addresses on this Mac (127.0.0.1, localhost, [::1]). Make sure the model itself runs locally on your Mac." = "Pippa verbindet sich nur mit Adressen auf diesem Mac (127.0.0.1, localhost, [::1]). Achte darauf, dass das Modell selbst lokal auf deinem Mac läuft.";
+"Test & Use" = "Testen & nutzen";
+"Testing…" = "Wird getestet …";
