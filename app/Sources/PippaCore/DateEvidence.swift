@@ -92,7 +92,7 @@ public struct DateEvidence: Sendable {
     private static let dueBefore = try! NSRegularExpression(pattern: #"(?<!\p{L})("# + until + #"|fällig am|due on)\s?:?$"#)
     /// "3. bis", "01.04.2026 bis", "3. April bis": the end of a period, not of a deadline.
     private static let periodBefore = try! NSRegularExpression(
-        pattern: #"((?<![\d.,/-])\d{1,2}\.?|(?<!\d)\d{1,2}\. ?\d{1,2}\. ?(\d{2}|\d{4})?|\d\.? ?("# + (GermanText.months.keys.sorted(by: >) + [monthWords.lowercased()]).joined(separator: "|") + #")\.?( \d{4})?) bis( zum)?\s?:?$"#)
+        pattern: #"((?<![\d.,/-])\d{1,2}\.?|(?<!\d)\d{1,2}\. ?\d{1,2}(\. ?(\d{2}|\d{4})?)?|(?<!\d)\d{4}-\d{2}-\d{2}|\d\.? ?("# + (GermanText.months.keys.sorted(by: >) + [monthWords.lowercased()]).joined(separator: "|") + #")\.?( \d{4})?) bis( zum)?\s?:?$"#)
 
     /// "bis Freitag, 30. Mai": the weekday between the word and the date.
     private static let weekdayBefore = #"(?<!\p{L})((mon|diens|donners|frei|sams)tag|mittwoch|sonnabend|sonntag|(mon|tues|wednes|thurs|fri|satur|sun)day|(mo|di|mi|do|fr|sa|so)\.?),?$"#
