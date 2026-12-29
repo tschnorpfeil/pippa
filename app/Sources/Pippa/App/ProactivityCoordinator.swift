@@ -10,7 +10,8 @@ import PippaCore
 /// - Off (the default): zero timers, zero folder watchers, zero EventKit observers, zero SQLite opens.
 ///   Only `settings.json` and non-prompting authorization statuses are read.
 /// - Paused (off, with saved routines): the same, but what is prepared and the routines stay in view and can be changed.
-/// - Never opens the island by itself and never takes focus: a delivered island nudge only lights the menu bar dot.
+/// - Never opens the island by itself and never takes focus: a delivered island nudge shows one quiet row on the
+///   closed island and the menu bar dot.
 /// - Desk-only routines never spend daily Island budget and never set `activeNudge`, while appearing in `openMatters`.
 /// - Never asks for Calendar or Reminders access: reads and observes only what the person already allowed.
 /// - Background local AI runs only for explicitly opt-in `.localAIReadOnly` routines, strictly local and read-only,
@@ -35,6 +36,8 @@ final class ProactivityCoordinator: ObservableObject {
     @Published private(set) var settings: ProactivitySettings
     /// The one nudge waiting in the island. Set only after `ProactivityGate` and `recordDelivery` allowed it.
     @Published private(set) var activeNudge: ProactiveMatter?
+    /// An offered notice comes back after a restart until the first one was seen: from then on, offered means seen.
+    private var restoresOffered = true
     /// Result of "Preview now" in Settings, or why there is nothing to show.
     @Published private(set) var previewText: String?
     @Published private(set) var isPreviewing = false
@@ -135,7 +138,8 @@ final class ProactivityCoordinator: ObservableObject {
     private var hasSeededRoutines = false
     private var seedingTask: Task<Void, Never>?
     private var nextUpcomingMeetingLead: (date: Date, title: String)?
-    private let focusReader = SystemFocusStatusReader()
+    /// Checks bring their own: a locked screen holds every notice back.
+    var focusReader: any FocusStatusReading = SystemFocusStatusReader()
 
     /// Checks look at what would open instead.
     var openURL: (URL) -> Bool = { NSWorkspace.shared.open($0) }
@@ -1413,14 +1417,14 @@ final class ProactivityCoordinator: ObservableObject {
         return nil
     }
 
-    private func evaluateIslandDelivery(matterStore: ProactiveMatterStore, now: Date) async {
+    func evaluateIslandDelivery(matterStore: ProactiveMatterStore, now: Date) async {
         guard !Task.isCancelled, settings.enabled, activeNudge == nil else { return }
         let todayKey = ProactiveMatterStore.dayKey(for: now)
 
         // Restore a still-valid previously offered notice after app restart without re-spending daily budget.
-        let offered = (try? await matterStore.matters(states: [.offered])) ?? []
+        let offered = restoresOffered ? (try? await matterStore.matters(states: [.offered])) ?? [] : []
         for matter in offered.sorted(by: { $0.updatedAt > $1.updatedAt }) {
-            guard !Task.isCancelled, settings.enabled, activeNudge == nil else { return }
+            guard !Task.isCancelled, restoresOffered, settings.enabled, activeNudge == nil else { return }
             if settings.isMuted(matter.kind) { continue }
             if matter.kind == .morningBrief && (!settings.morningBriefEnabled || matter.matterKey != MorningBriefBuilder.matterKey(for: todayKey)) {
                 continue
@@ -1428,7 +1432,7 @@ final class ProactivityCoordinator: ObservableObject {
             let owner = resolveOwner(for: matter, in: routines)
             if let owner, !owner.enabled || owner.deliveryMode == .deskOnly { continue }
             let fresh = (try? await matterStore.isFresh(matterID: matter.id, expectedSourceVersion: matter.sourceVersion)) ?? false
-            if fresh {
+            if fresh, restoresOffered {
                 activeNudge = matter
                 return
             }
@@ -1971,6 +1975,12 @@ final class ProactivityCoordinator: ObservableObject {
 
     func clearNudge(_ matter: ProactiveMatter) {
         if activeNudge?.id == matter.id { activeNudge = nil }
+    }
+
+    /// The open island showed its card and closed: the notice makes room for the next one and stays open in For You.
+    func noticeSeen(_ id: UUID) {
+        restoresOffered = false
+        if activeNudge?.id == id { activeNudge = nil }
     }
 
     func refreshPublishedState() async {

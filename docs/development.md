@@ -913,8 +913,9 @@ build.
 
 What the closed island tells is decided in one place, `IslandActivity` (`PippaCore`): what wins, when it appears and when
 it goes. Events are the start page's (`IslandEvent.next`): the same read, choice and `MeetingLink`, and none before the
-person said yes to showing their day. The apps whose selections are read at once, and those where they never are, are in
-`SelectionRules`.
+person said yes to showing their day. A notice from For You comes last and stays until the island was open with its card
+and closed again (`ProactivityCoordinator.noticeSeen`); it stays open in For You. The apps whose selections are read at
+once, and those where they never are, are in `SelectionRules`.
 
 ### Mac app window checks
 

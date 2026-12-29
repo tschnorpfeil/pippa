@@ -41,25 +41,14 @@ struct IslandCompactView: View {
     @ObservedObject var island: Island
     /// Width of the camera housing; nil under the menu bar. The shape reaches into it up to 6 pt from its right edge.
     var housingWidth: CGFloat?
-    @ObservedObject private var proactivity = ProactivityCoordinator.shared
 
     var body: some View {
         let status = island.status
         Group {
             if let housingWidth {
                 HStack(spacing: IslandStyle.wingGap) {
-                    ZStack(alignment: .topTrailing) {
-                        IslandMark(status: status, size: IslandStatus.markSize,
-                                   hovered: island.isCompactHovered, pulseToken: island.pulseToken)
-                        if status.tone == .rest && proactivity.activeNudge != nil {
-                            Circle()
-                                .fill(IslandStyle.accent)
-                                .frame(width: 5, height: 5)
-                                .offset(x: 4, y: -1)
-                                .transition(.opacity)
-                                .accessibilityHidden(true)
-                        }
-                    }
+                    IslandMark(status: status, size: IslandStatus.markSize,
+                               hovered: island.isCompactHovered, pulseToken: island.pulseToken)
                     if status.showsCompact { IslandLine(status: status).transition(.opacity) }
                 }
                 .padding(.leading, IslandStyle.wingInset)
@@ -74,7 +63,6 @@ struct IslandCompactView: View {
                     }
                 }
                 .animation(IslandStyle.fade, value: status.showsCompact)
-                .animation(IslandStyle.fade, value: proactivity.activeNudge != nil)
             } else {
                 // Under the menu bar symbol: the symbol right above is her mark, the capsule only says what she does.
                 IslandLine(status: status)
@@ -306,6 +294,11 @@ struct IslandPanelView: View {
         .fontDesign(.rounded)
         .environment(\.colorScheme, .dark)
         .onAppear { if island.wantsFocus { focusField() } }
+        // Seen after a moment: the selected text may still take the card's place, or an answered question close the island.
+        .task(id: shownNotice) {
+            guard let shownNotice, (try? await Task.sleep(for: .milliseconds(500))) != nil else { return }
+            island.noticeShown(shownNotice)
+        }
         .onChange(of: island.focusToken) { focusField() }
         // The field stays usable while she answers, so it keeps the keyboard after Return; this brings it back if
         // something else took it.
@@ -424,6 +417,11 @@ struct IslandPanelView: View {
         if let event = island.upcoming?.event { return .event(event.id) }
         if let nudge = proactivity.activeNudge { return .proactive(nudge.id) }
         return .empty
+    }
+
+    /// The notice whose card is in view.
+    private var shownNotice: UUID? {
+        if island.isOpen, !island.dropMode, case .proactive(let id) = phase { id } else { nil }
     }
 
     /// The panel already says what she does: the step chain with "Thinking…" or "Writing…", the PDF progress,
