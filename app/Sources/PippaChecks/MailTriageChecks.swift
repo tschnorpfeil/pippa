@@ -69,6 +69,7 @@ func runMailTriageChecks() async {
             ("Ferien vom 3. April bis Freitag, 17. April", nil),
             ("Ferien vom 3. April 2026 bis 17. April 2026", nil),
             ("Ferien vom 03.04 bis 17.04.", nil),
+            ("Bitte überweisen Sie CHF 49.90 bis 30.05.", "30.05."),
             ("Ferien vom 2026-04-03 bis 2026-04-17", nil),
             ("Bitte zahlen Sie bis 30.05. 12:00 Uhr", "30.05."),
             ("Rechnung 123 bis zum 15.06.2026 bezahlen", "15.06.2026"),
