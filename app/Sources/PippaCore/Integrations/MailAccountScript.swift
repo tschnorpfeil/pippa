@@ -146,6 +146,23 @@ enum MailAccountScript {
             }
         }
 
+        /// Mail ids that arrived in the account's inbox since `cutoff`. `place` counts from 1 in `inboxAccounts`.
+        func arrivedIDs(account: String, place: Int, since cutoff: Date) async throws -> [Int] {
+            let seconds = Int32(max(0, min(-cutoff.timeIntervalSinceNow, 365 * 86_400)))
+            return try await run("arrivedIDs", {
+                [NSAppleEventDescriptor(string: account), NSAppleEventDescriptor(int32: Int32(place)), NSAppleEventDescriptor(int32: seconds)]
+            }) { try MailSearchFlow.parseIDs($0) }
+        }
+
+        /// One mail of that inbox as it arrived; `nil` when it is no longer there.
+        func arrivedMail(account: String, place: Int, mailID: Int) async throws -> ArrivedMail? {
+            let read = try await run("arrivedMail", {
+                [NSAppleEventDescriptor(string: account), NSAppleEventDescriptor(int32: Int32(place)), NSAppleEventDescriptor(int32: Int32(mailID)),
+                 NSAppleEventDescriptor(int32: Int32(ArrivedMail.largest))]
+            }) { try MailAccountParse.arrivedMail($0) }
+            return read.map { ArrivedMail(messageID: $0.messageID, size: $0.size, replied: $0.replied, source: $0.source.map(MailParser.bytes)) }
+        }
+
         /// One step: descriptors are built and read on the AppleScript queue, only Swift values leave it. `mutation`: the
         /// write lease is dispatched right before the Apple Event (`AppleEvents.call`), and once it was sent its answer
         /// is returned even when the caller was cancelled meanwhile: what Mail did must reach the read-back.
@@ -166,6 +183,21 @@ enum MailAccountScript {
 
 extension MailAccountScript.Live: MailHeaderSource {}
 
+/// One new mail for the background check (`MailTriage`).
+public struct ArrivedMail: Sendable {
+    /// Bytes; the source of a larger mail is not read.
+    static let largest = 10_000_000
+    public var messageID: String
+    public var size: Int
+    /// Mail's own "was replied to".
+    public var replied: Bool
+    /// `nil` above `largest`.
+    public var source: Data?
+    public init(messageID: String, size: Int, replied: Bool, source: Data?) {
+        self.messageID = messageID; self.size = size; self.replied = replied; self.source = source
+    }
+}
+
 /// Strict reading of the per-account answers: `{"ok", payload}`, or one word for what went wrong.
 public enum MailAccountParse {
     public static func payload(_ reply: NSAppleEventDescriptor) throws -> NSAppleEventDescriptor {
@@ -177,6 +209,7 @@ public enum MailAccountParse {
             guard reply.numberOfItems == 2, let payload = reply.atIndex(2), payload.descriptorType == typeAEList else { throw MailAccountProblem.failed }
             return payload
         case "timeout": throw MailAccountProblem.timeout
+        case "closed": throw PippaError.appNotOpen(Integration.mail.appName)
         case "denied": throw PippaError.accessDenied(Integration.mail.appName)
         case "nobox": throw MailMoveProblem.noFolder
         default: throw MailAccountProblem.failed
@@ -194,6 +227,14 @@ public enum MailAccountParse {
             return name
         }
         return MailInboxMessage(message: message, accountID: account.trimmingCharacters(in: .whitespacesAndNewlines), path: path)
+    }
+
+    /// `{}` (gone) or `{Message-ID, size, replied, source read, source}`.
+    static func arrivedMail(_ payload: NSAppleEventDescriptor) throws -> (messageID: String, size: Int, replied: Bool, source: String?)? {
+        if payload.numberOfItems == 0 { return nil }
+        guard payload.numberOfItems == 5, let messageID = payload.atIndex(1)?.stringValue, let size = payload.atIndex(2)?.int32Value,
+              let replied = payload.atIndex(3), let isRead = payload.atIndex(4), let source = payload.atIndex(5)?.stringValue else { throw MailAccountProblem.failed }
+        return (messageID, Int(size), replied.booleanValue, isRead.booleanValue ? source : nil)
     }
 
     /// `{{{path, role, ids, dates, Message-IDs}, …}, {{path, reason, count}, …}, unnamed}`.

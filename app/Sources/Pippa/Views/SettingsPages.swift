@@ -106,7 +106,7 @@ struct GeneralSettings: View {
                     }
                     SettingsDivider()
                     SettingsRow(title: T("Names in the closed island", table: "Settings"),
-                                detail: T("Shows events, files and searches by name.", table: "Settings"),
+                                detail: T("Shows events, files, searches and notices by name.", table: "Settings"),
                                 info: T("Others may see your screen, and macOS doesn’t tell Pippa when it is shared or recorded.", table: "Settings")) {
                         Toggle(T("Names in the closed island", table: "Settings"), isOn: $activities.namesWhenClosed)
                             .labelsHidden()

@@ -26,6 +26,8 @@ public enum IslandActivity: Sendable, Equatable {
     case file(URL)
     /// Setup has just finished.
     case ready
+    /// A notice waits in For You; it has all day.
+    case notice(title: String)
 
     /// Everything known at one moment.
     public struct Facts: Sendable, Equatable {
@@ -42,6 +44,8 @@ public enum IslandActivity: Sendable, Equatable {
         /// Events the person joined or put away.
         public var settledEvents: Set<String> = []
         public var file: File?
+        /// The title of the notice nobody has seen yet.
+        public var notice: String?
 
         public enum Ended: Sendable { case well, failed }
         public enum Setup: Sendable, Equatable { case preparing, downloading(Double), needed }
@@ -79,7 +83,8 @@ public enum IslandActivity: Sendable, Equatable {
         case nil: break
         }
         if let file = facts.file, now < file.finished.addingTimeInterval(fileStays) { return .file(file.url) }
-        return facts.ready ? .ready : nil
+        if facts.ready { return .ready }
+        return facts.notice.map { .notice(title: $0) }
     }
 
     /// The event to be on time for: the first to start, as long as one can still be on time or join.

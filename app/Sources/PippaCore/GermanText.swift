@@ -44,7 +44,8 @@ public enum GermanText {
         "september": 9, "sep": 9, "sept": 9, "oktober": 10, "okt": 10, "november": 11, "nov": 11, "dezember": 12, "dez": 12,
     ]
 
-    static let numericDate = try! NSRegularExpression(pattern: #"(?<![\d.])(\d{1,2})\.\s?(\d{1,2})\.\s?(\d{4}|\d{2})(?![\d])"#)
+    /// "30.05. 12:00" and "30.05. 12 Uhr" name a time, no year.
+    static let numericDate = try! NSRegularExpression(pattern: #"(?<![\d.])(\d{1,2})\.\s?(\d{1,2})\.\s?(\d{4}|\d{2}(?![:.]\d|\s?(?i:Uhr)))(?![\d])"#)
     static let isoDate = try! NSRegularExpression(pattern: #"(?<!\d)(\d{4})-(\d{2})-(\d{2})(?!\d)"#)
     static let wordDate = try! NSRegularExpression(
         pattern: #"(?<!\d)(\d{1,2})\.?\s+(Januar|Jänner|Februar|März|Maerz|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember|Jan|Feb|Mär|Mrz|Apr|Jun|Jul|Aug|Sept|Sep|Okt|Nov|Dez)\.?\s+(\d{4})(?!\d)"#,

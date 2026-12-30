@@ -34,7 +34,7 @@ Every n8n workflow composes four node pillars: **Triggers**, **Core Logic / Tran
 | `Extract from File` (PDF/DOCX/Image/XLSX) | Binary document → text | `TextReader.read` (PDFKit + Vision OCR + DOCX/RTF + `XLSXReader`) | **0 tokens**, on-device Vision OCR |
 | `Remove Duplicates` + state diff | Suppress repeated alerts | `watched_files` SHA-256 (`ProactiveMatterStore`) + `routine_snapshots` | **0 tokens**, silent when unchanged |
 | `Google / Outlook Calendar Trigger` | Upcoming meetings & schedule changes | `EKEventStoreChanged` observer + `CalendarRadarBuilder` + `UpcomingMeetingPrepBuilder` | **0 tokens**, native EventKit |
-| `Information Extractor` + `Text Classifier` | Turn messy bills/mail into structured fields & buckets | `LocalReflexTriageSchema` (Apple Foundation Models `DynamicGenerationSchema`) + deterministic DE/EN fallback | **0 extra RAM**, ~0.5 s, offline fallback |
+| `Information Extractor` + `Text Classifier` | Turn messy bills/mail into structured fields & buckets | `LocalReflexModel.triage` (Apple Foundation Models, plain text) + deterministic DE/EN fallback | **0 extra RAM**, ~0.5 s, offline fallback |
 | `AI Agent` + `Summarization Chain` | Read multiple sources and synthesize | `RoutineAIRunner` (isolated local oMLX, read-only MCP, 45 s timeout) + `digest.ts` | Local only, strictly read-only, never goes online |
 | `Merge` / `Aggregate` | Combine calendar + tasks + open items | `MorningBriefBuilder`, `EveningPreviewBuilder`, `WeeklyReviewBuilder` | **0 tokens**, pure Swift |
 | `Apple Shortcuts + Webhook` (Voice Note) | Dictate messy thoughts → tasks & dates | On-device `AppleDictationTranscriber` (`VoiceInputModel`) + journaled Calendar/Reminders writers | On-device speech + 1-click Undo (`RunJournal`) |
@@ -82,7 +82,7 @@ Across n8n's workflow library, six everyday personal workflows drive most non-de
 ### Steal
 - **The human "When → Pippa prepares" recipe mental model:** Every automation reads as one plain sentence instead of a
   multi-section scheduler form.
-- **Bounded, structured extraction over open-ended prompting:** Use deterministic Swift + Tier-0 schema extraction first;
+- **Bounded, structured extraction over open-ended prompting:** Use deterministic Swift + a Tier-0 plain-text verdict first;
   wake the main model only when genuine reasoning is needed.
 - **Semantic noise suppression:** Stay completely silent on newsletters, duplicates, and unchanged state.
 - **Outcome-first recipe discovery:** Group 1-click helpers by real-life jobs (*My Day*, *Files & Bills*, *Safety Nets*),

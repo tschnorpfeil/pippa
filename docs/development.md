@@ -682,6 +682,14 @@ are unchecked.
 senders of the folders `mail_move` may target and sender, read and flagged status of the inbox, and prints only numbers
 for the sender-history rule of [mail-sort.md](mail-sort.md) (proposals, held-back mails, a leave-one-out score).
 
+`Pippa --mail-triage-probe` measures `MailTriage`, which judges a new mail and its attachments on this Mac (answer needed,
+something to do, nothing); nothing in the app uses it yet. It is built and started the same way and only reads.
+`--list <new file>` writes the 200 newest inbox mails into a file only its owner can read, to be marked by hand: `x` needed
+a step, `!` a payment or a deadline. `--score <file>` judges exactly those mails as if they had just arrived and prints
+numbers only: found, missed, false cards per day, mails not judged, model failures and times. The questions in
+`MailTriage` were measured on 72 invented mails: 39 of 39 found with 10 false; with the owner's name in place of "the
+owner" 8 false. Change them only with a new measurement.
+
 **Against the real Pi.** `runtime/pippa-tools/real-pi-*.test.mjs`, `runtime/pippa-local-server/test/real-pi.test.mjs`
 and the Pi-dependent parts of `shell.test.mjs` load the pinned Pi and are skipped without one. Point them at it with
 `PIPPA_PI_CLI`:
@@ -915,8 +923,9 @@ build.
 
 What the closed island tells is decided in one place, `IslandActivity` (`PippaCore`): what wins, when it appears and when
 it goes. Events are the start page's (`IslandEvent.next`): the same read, choice and `MeetingLink`, and none before the
-person said yes to showing their day. The apps whose selections are read at once, and those where they never are, are in
-`SelectionRules`.
+person said yes to showing their day. A notice from For You comes last and stays until the island was open with its card
+and closed again (`ProactivityCoordinator.noticeSeen`); it stays open in For You. The apps whose selections are read at
+once, and those where they never are, are in `SelectionRules`.
 
 ### Mac app window checks
 

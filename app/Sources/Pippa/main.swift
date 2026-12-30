@@ -32,6 +32,12 @@ if CommandLine.arguments.dropFirst().contains("--mail-sort-probe") {
     Task { exit(await MailSortProbeCommand.run(arguments)) }
     dispatchMain()
 }
+// `Pippa --mail-triage-probe (--list | --score) <file>`: the same, read-only, for the judgement of new mail (`MailTriage`).
+if CommandLine.arguments.dropFirst().contains("--mail-triage-probe") {
+    let arguments = Array(CommandLine.arguments.dropFirst())
+    Task { exit(await MailTriageProbeCommand.run(arguments)) }
+    dispatchMain()
+}
 #endif
 let app = NSApplication.shared
 if CommandLine.arguments.dropFirst().contains("--verify-runtime") {

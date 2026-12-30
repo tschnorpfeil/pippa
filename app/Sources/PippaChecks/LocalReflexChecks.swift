@@ -217,69 +217,6 @@ func runLocalReflexChecks() async {
         return timedOut == nil && refused == nil && slow.triageCallCount == 1 && refusing.triageCallCount == 1
     }
 
-    check("LocalReflex: structured triage values are capped, cleaned and empty markers become nil") {
-        let longTitle = String(repeating: "T", count: 200)
-        let longReason = String(repeating: "r", count: 500)
-        let longDeadline = String(repeating: "1", count: 90)
-        let capped = LocalReflexTriageSchema.result(actionable: true, title: longTitle, reason: longReason, deadline: longDeadline)
-        let cleaned = LocalReflexTriageSchema.result(
-            actionable: true,
-            title: "  **\"Stromrechnung `Dezember`\"**  ",
-            reason: "„Zahlung   fällig“",
-            deadline: "'12.12.2026'"
-        )
-        let markers = ["none", "keine", "", "n/a", "null", "  NONE  ", "\"none\""]
-        let allEmpty = markers.allSatisfy { marker in
-            let mapped = LocalReflexTriageSchema.result(actionable: false, title: marker, reason: marker, deadline: marker)
-            return mapped == LocalReflexTriageResult(actionable: false)
-        }
-        let missingActionable = LocalReflexTriageSchema.result(actionable: nil, title: "Invoice", reason: "Due", deadline: "Friday")
-        return capped?.title?.count == LocalReflexTriageParser.maxTitleLength
-            && capped?.reason?.count == LocalReflexTriageParser.maxReasonLength
-            && capped?.deadlineHint?.count == LocalReflexTriageParser.maxDeadlineLength
-            && cleaned == LocalReflexTriageResult(
-                actionable: true,
-                title: "Stromrechnung Dezember",
-                reason: "Zahlung fällig",
-                deadlineHint: "12.12.2026"
-            )
-            && allEmpty
-            && missingActionable == nil
-            && LocalReflexTriageParser.parse("ACTIONABLE: yes\nTITLE: Rechnung\nREASON: none\nDEADLINE: keine")
-                == LocalReflexTriageResult(actionable: true, title: "Rechnung")
-    }
-
-    #if canImport(FoundationModels)
-    check("LocalReflex: dynamic triage schema builds with actionable, title, reason and deadline") {
-        guard let schema = try? LocalReflexTriageSchema.generationSchema(),
-              let data = try? JSONEncoder().encode(schema),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let properties = json["properties"] as? [String: [String: Any]] else { return false }
-        let types = properties.mapValues { $0["type"] as? String }
-        return Set(properties.keys) == Set(LocalReflexTriageSchema.fieldNames)
-            && types[LocalReflexTriageSchema.actionableField] == "boolean"
-            && types[LocalReflexTriageSchema.titleField] == "string"
-            && types[LocalReflexTriageSchema.reasonField] == "string"
-            && types[LocalReflexTriageSchema.deadlineField] == "string"
-    }
-
-    check("LocalReflex: generated structured content decodes through the same cleaning rules") {
-        let content = GeneratedContent(properties: [
-            "actionable": true,
-            "title": "**Mahnung Stadtwerke**",
-            "reason": String(repeating: "x", count: 300),
-            "deadline": "none",
-        ])
-        let missing = GeneratedContent(properties: ["title": "Invoice"])
-        let decoded = LocalReflexTriageSchema.result(from: content)
-        return decoded?.actionable == true
-            && decoded?.title == "Mahnung Stadtwerke"
-            && decoded?.reason?.count == LocalReflexTriageParser.maxReasonLength
-            && decoded?.deadlineHint == nil
-            && LocalReflexTriageSchema.result(from: missing) == nil
-    }
-    #endif
-
     check("LocalReflex: input budget derives conservatively from context size and is hard-capped") {
         let limit = LocalReflexInputBudget.characterLimit
         return limit(0) == 2000

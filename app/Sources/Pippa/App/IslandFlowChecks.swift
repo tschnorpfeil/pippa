@@ -435,7 +435,7 @@ enum IslandFlowChecks {
 
     // MARK: The closed island
 
-    private static let titles = ["Vertrauliches Gespräch mit Dr. Beispiel", "Kündigung-Beispiel.pdf", "Suche nach Scheidungsanwalt"]
+    private static let titles = ["Vertrauliches Gespräch mit Dr. Beispiel", "Kündigung-Beispiel.pdf", "Suche nach Scheidungsanwalt", "Mahnung von Dr. Beispiel"]
 
     /// Every label the closed island can show, with its longest numbers.
     private static func labels(_ language: String) -> [String] {
@@ -447,14 +447,14 @@ enum IslandFlowChecks {
                 text("Event in %lld min", "Island", 10), text("Continuing in %lld s", "Island", 888), text("Trying again in %lld s", "Island", 888),
                 text("Working on it…", "Island"), text("Writing…", "App"), text("Starting my AI…", "App"), text("Thinking…", "App"), text("That didn’t work", "App"),
                 text("Your answer is ready", "App"), text("Making one PDF…", "App"), text("Loading my AI · %lld %%", "App", 100), text("Getting ready…", "App"),
-                text("Set up my AI", "App"), text("Your file is ready", "Island"), text("Pippa is ready", "App")]
+                text("Set up my AI", "App"), text("Your file is ready", "Island"), text("Pippa is ready", "App"), text("Something for you", "Island")]
     }
 
     private static func words(_ check: (Bool, String) -> Void) {
         let chat = ChatModel.shared
         let event = IslandEvent(CalendarEvent(id: "e", title: titles[0], start: Date().addingTimeInterval(600), end: Date().addingTimeInterval(4_000), calendar: titles[0], location: titles[0]))
         let activities: [IslandActivity] = [.dragged, .question, .listening, .event(event, minutes: 10), .event(event, minutes: 0), .answer, .ended(failed: true), .ended(failed: false),
-                                            .conversion, .download(1), .preparing, .setup, .file(URL(fileURLWithPath: "/tmp/" + titles[1])), .ready]
+                                            .conversion, .download(1), .preparing, .setup, .file(URL(fileURLWithPath: "/tmp/" + titles[1])), .ready, .notice(title: titles[3])]
         var answer = ChatMessage(role: .assistant, text: "")
         answer.steps = [ChatStep(id: "1", label: titles[2], done: false)]
         chat.showSample([Conversation(id: "w", title: "", updated: Date(), messages: [ChatMessage(role: .user, text: "x"), answer])], current: "w", answering: true)
@@ -462,7 +462,7 @@ enum IslandFlowChecks {
         let closed = activities.map { IslandStatus.words(for: $0, chat: chat, names: false).label }
         let named = activities.map { IslandStatus.words(for: $0, chat: chat, names: true).label }
         check(closed.allSatisfy { label in !titles.contains { label.contains($0) } } && titles.allSatisfy { title in named.contains { $0.contains(title) } },
-              "the closed island names no event, file or search unless the person allowed names")
+              "the closed island names no event, file, search or notice unless the person allowed names")
         let running = Bundle.module.preferredLocalizations.first ?? "en"
         let known = Set(labels(running))
         check(closed.allSatisfy(known.contains), "every label of the closed island is measured below: \(closed.filter { !known.contains($0) })")
@@ -472,7 +472,7 @@ enum IslandFlowChecks {
                 let status = IslandStatus(tone: .notice("calendar"), label: label)
                 return status.wingWidth > IslandGeometry.wingWidth.upperBound || status.capsuleWidth > IslandGeometry.capsuleMaxWidth
             }
-            check(all.count == 19 && !all.contains("") && wide.isEmpty, "every label fits the wing and the capsule in \(language): \(wide)")
+            check(all.count == 20 && !all.contains("") && wide.isEmpty, "every label fits the wing and the capsule in \(language): \(wide)")
         }
     }
 }
