@@ -183,3 +183,8 @@
 "Don’t Start" = "Nicht starten";
 "It only reads." = "Er liest nur.";
 "It may change what Pippa can undo. Sending always asks." = "Er darf ändern, was Pippa rückgängig machen kann. Vor dem Senden fragt sie immer.";
+"Stop this task?" = "Diesen Auftrag stoppen?";
+"Delete this task and its result?" = "Diesen Auftrag mit seinem Ergebnis löschen?";
+"Stop" = "Stoppen";
+"Delete" = "Löschen";
+"Keep" = "Behalten";

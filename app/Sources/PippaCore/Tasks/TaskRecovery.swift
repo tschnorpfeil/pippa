@@ -11,12 +11,10 @@ extension TaskStore {
     public func settle(_ run: UUID, with journal: Executor, now: Date = Date()) async throws {
         let open = try steps(run).filter { $0.state == .unclear && Self.journaled.contains($0.tool) }
         guard !open.isEmpty else { return }
-        let rows = try await journal.runActions(run: run)
         for step in open where now.timeIntervalSince(step.started) < Double(Executor.runRetentionDays - 1) * 86_400 {
-            let own = rows.filter { $0.tool == step.tool && $0.state != .planned && $0.created >= step.started.addingTimeInterval(-1) }
+            let own = try await journal.runActions(run: run, step: step.key).filter { $0.state != .planned }
             if own.isEmpty { try settleStep(run, key: step.key, happened: false); continue }
-            // More than one open call of a tool: its rows do not say whose they are.
-            guard open.filter({ $0.tool == step.tool }).count == 1, own.allSatisfy({ $0.state == .done }) else { continue }
+            guard own.allSatisfy({ $0.state == .done }) else { continue }
             // A move cut off between two batches has more to do; a mail that is moved already is not moved again.
             if step.tool == "mail_move" { try settleStep(run, key: step.key, happened: false); continue }
             try settleStep(run, key: step.key, happened: true,

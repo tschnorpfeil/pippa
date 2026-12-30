@@ -73,6 +73,27 @@ func runTaskChecks() async {
         return mail.sendCount == 0 && made.json["done"] as? Bool == true && sent.json["status"] as? String == "waiting_for_person"
     }
 
+    await checkAsync("Task: after a crash the journal answers for each call by itself, also for two of one tool in the same second") {
+        let base = folder.appendingPathComponent("journal", isDirectory: true)
+        let store = try TaskStore(baseDirectory: base, process: UUID()), journal = try Executor(baseDirectory: base)
+        _ = try await store.add(PippaTask(title: "Zwei Termine", goal: "Trag beide ein.", mayChange: true, ai: .thisMac), request: "r")
+        guard let next = try await store.claimNext() else { return false }
+        var host = PippaMCPHost(integrations: DemoIntegrations(granted: true), sheets: DemoSheetReader(granted: true), hostData: DemoHostData(integrations: DemoIntegrations(granted: true)), askForAccess: false)
+        host.writer = DemoIntegrations(granted: true); host.reminderJournal = journal; host.turns = PippaMCPTurns()
+        host.task = TaskGate(store: store, claim: next.claim, mayChange: true, onHold: { _ in })
+        host.turns.begin(PippaMCPTurn(id: next.run.id, conversation: "c"))
+        let tools = PippaMCPTools(host: host)
+        let made = await context.call(tools, "calendar_add", ["title": "Eins", "date": "2027-03-04", "time": "10:00", "minutes": 30])
+        guard made.json["done"] as? Bool == true else { return false }
+        // The second was begun and Pippa ended before it reached the journal.
+        guard case .go = try await store.beginStep(next.claim, tool: "calendar_add", arguments: #"{"title":"Zwei"}"#) else { return false }
+        let later = try TaskStore(baseDirectory: base, process: UUID())
+        try await later.recover()
+        try await later.settle(next.run.id, with: journal)
+        let steps = try await later.steps(next.run.id)
+        return steps.count == 1 && steps[0].state == .finished && steps[0].arguments.contains("Eins")
+    }
+
     await checkAsync("tasks: starts from the person's words, twice the same call is one task, and words of others need a yes that shows it") {
         let store = try TaskStore(baseDirectory: folder.appendingPathComponent("tool", isDirectory: true))
         let others = LockedBox(false), mac = LockedBox(true), cards = LockedBox<[PippaMCPConfirmation]>([])
@@ -93,7 +114,13 @@ func runTaskChecks() async {
         guard refused.json["done"] as? Bool == false, cards.value.first?.content.contains("extern@example.test") == true, try await store.overviews().count == 1 else { return false }
         mac.mutate { $0 = false }
         let restricted = await context.call(tools, "tasks", ["action": "start", "goal": "Zähl Wörter."])
-        let stopped = await context.call(tools, "tasks", ["action": "stop", "id": String(task.id.uuidString.lowercased().prefix(8))])
+        let id = String(task.id.uuidString.lowercased().prefix(8))
+        // Words of others may neither stop nor delete one; deleting asks in any case.
+        let kept = await context.call(tools, "tasks", ["action": "stop", "id": id])
+        others.mutate { $0 = false }
+        let still = await context.call(tools, "tasks", ["action": "delete", "id": id])
+        guard kept.json["done"] as? Bool == false, still.json["done"] as? Bool == false, cards.value.count == 3, try await store.openRuns().count == 1 else { return false }
+        let stopped = await context.call(tools, "tasks", ["action": "stop", "id": id])
         let state = try await store.overviews().first?.latest?.state
         return restricted.json["done"] as? Bool == false && stopped.json["done"] as? Bool == true && !task.task.mayChange
             && state == .stopped

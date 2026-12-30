@@ -1,4 +1,3 @@
-import Darwin
 import Foundation
 
 public enum TaskStoreError: Error, Sendable, Equatable {
@@ -127,12 +126,11 @@ public actor TaskStore {
     // MARK: The engine
 
     /// Runs whose Pippa is gone go back to the queue; what they were doing is unclear. Call once before the first `claim`.
+    /// Only one Pippa runs at a time (`SingleInstance`), so every other one is gone.
     @discardableResult
     public func recover(now: Date = Date()) throws -> [TaskRun] {
         var recovered: [TaskRun] = []
         for run in try runs("WHERE state='working'") where run.process != process {
-            // Another Pippa process that still lives keeps its run.
-            if let pid = run.pid, pid != getpid(), kill(pid, 0) == 0 || errno == EPERM { continue }
             recovered.append(try change(run.id) { run in
                 run.interrupted = true
                 self.stall(&run, now: now)
@@ -159,7 +157,7 @@ public actor TaskStore {
         let run = try change(next.id) { run in
             guard run.state == next.state else { throw TaskStoreError.stale }
             run.state = .working; run.wait = nil; run.wake = nil
-            run.token = token; run.process = self.process; run.pid = getpid()
+            run.token = token; run.process = self.process
         }
         return (task, run, TaskClaim(run: run.id, token: token))
     }
@@ -225,7 +223,8 @@ public actor TaskStore {
         let key = TaskStep.key(tool, arguments)
         return try transaction {
             try check(claim)
-            if let known = try step(claim.run, key) {
+            let known = try step(claim.run, key)
+            if let known {
                 switch known.state {
                 case .finished: return .already(known.result ?? "{}")
                 case .unclear: return .unclear
@@ -236,7 +235,7 @@ public actor TaskStore {
                 // Other words for the same thing: as long as one of its calls is unclear, none of this tool goes by unasked.
                 return .unclear
             }
-            let card = try step(claim.run, key)?.card
+            let card = known?.card
             try save(TaskStep(key: key, tool: tool, arguments: arguments, state: .started, card: card, result: nil, started: now), run: claim.run)
             return .go(card: card)
         }
@@ -247,8 +246,18 @@ public actor TaskStore {
         try transaction {
             try check(claim)
             try save(TaskStep(key: key, tool: tool, arguments: arguments, state: .asking, card: card, result: nil, started: now), run: claim.run)
+            try ask(claim, question)
         }
-        try ask(claim, question)
+    }
+    /// The yes to one of Pi's questions counts once; asked again, it needs another. `true`: it counts now.
+    public func useYes(_ claim: TaskClaim, tool: String, key: String, question: UUID, now: Date = Date()) throws -> Bool {
+        let arguments = key + " " + question.uuidString, id = TaskStep.key(tool, arguments)
+        return try transaction {
+            try check(claim)
+            guard try step(claim.run, id) == nil else { return false }
+            try save(TaskStep(key: id, tool: tool, arguments: arguments, state: .finished, card: nil, result: "{}", started: now), run: claim.run)
+            return true
+        }
     }
     /// What came of a started call. Also after Stop: the truth about an action does not depend on who still wants it.
     /// `nil`: nothing happened, so it may be tried again.
@@ -300,7 +309,7 @@ public actor TaskStore {
             try body(&run)
             guard run != before else { return run }
             if run.state != before.state { run.seen = run.state != .needsYou && run.state != .done }
-            if run.state != .working { run.token = nil; run.process = nil; run.pid = nil }
+            if run.state != .working { run.token = nil; run.process = nil }
             run.updated = Date()
             try db.run("UPDATE runs SET state=?,record=? WHERE id=?", [.text(run.state.rawValue), .text(try Self.encode(run)), .text(id.uuidString)])
             return run

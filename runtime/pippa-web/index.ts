@@ -203,7 +203,9 @@ export function webGuard(save: (data: { v: 1; search: boolean; pages: string[] }
 	const known = new Set<string>();
 	let message = "";
 	let changed = false;
-	const learnMessage = () => { for (const url of addressesIn(message)) { known.add(samePage(url)); changed = true; } };
+	// A task's first message is what the person asked for. Its later ones are Pippa's notes, which may quote what a tool said.
+	let resumedTask = false;
+	const learnMessage = () => { if (!resumedTask) for (const url of addressesIn(message)) { known.add(samePage(url)); changed = true; } };
 	const ask = async (ctx: any, kind: "search" | "page", detail: string[]): Promise<string | undefined> => {
 		if (!ctx?.hasUI || !ctx?.ui?.confirm) return WEB_NO_ONE_TO_ASK_REASON;
 		const { title, message } = webAskText(kind, detail);
@@ -217,6 +219,7 @@ export function webGuard(save: (data: { v: 1; search: boolean; pages: string[] }
 		/** A new or a resumed conversation: what its last saved consent entry allowed, or nothing. */
 		sessionStart(entries: any[] = []) {
 			searchAllowed = false; known.clear(); message = ""; changed = false;
+			resumedTask = process.env.PIPPA_TASK !== undefined && entries.some((entry) => entry?.type === "message" && entry.message?.role === "user");
 			const saved = entries.filter((entry) => entry?.type === "custom" && entry.customType === CONSENT_ENTRY && entry.data?.v === 1).at(-1)?.data;
 			if (!saved) return;
 			searchAllowed = saved.search === true;

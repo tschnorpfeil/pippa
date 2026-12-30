@@ -276,7 +276,7 @@ extension Executor {
             id TEXT PRIMARY KEY, run TEXT NOT NULL, seq INTEGER NOT NULL, tool TEXT NOT NULL, class TEXT NOT NULL,
             kind TEXT NOT NULL, object_key TEXT, object TEXT NOT NULL, before TEXT, after TEXT, state TEXT NOT NULL,
             label TEXT NOT NULL, verified INTEGER, note TEXT, process_session TEXT NOT NULL, created REAL NOT NULL,
-            updated REAL NOT NULL, UNIQUE(run, seq));
+            updated REAL NOT NULL, step TEXT, UNIQUE(run, seq));
         CREATE INDEX IF NOT EXISTS run_actions_state ON run_actions(state);
         CREATE INDEX IF NOT EXISTS run_actions_key ON run_actions(object_key);
         """
@@ -296,12 +296,13 @@ extension Executor {
                                     before: draft.before, after: draft.after, state: dispatched ? .dispatched : .planned, label: draft.label,
                                     verified: nil, note: nil, created: now, updated: now)
                 try db.run("""
-                    INSERT INTO run_actions(id,run,seq,tool,class,kind,object_key,object,before,after,state,label,verified,note,process_session,created,updated)
-                    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,NULL,NULL,?,?,?)
+                    INSERT INTO run_actions(id,run,seq,tool,class,kind,object_key,object,before,after,state,label,verified,note,process_session,created,updated,step)
+                    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,NULL,NULL,?,?,?,?)
                     """, [.text(row.id.uuidString), .text(run.uuidString), .int(Int64(seq)), .text(row.tool), .text(row.actionClass.rawValue),
                           .text(row.object.kind), row.object.key.map { .text($0) } ?? .null, .text(Self.encode(row.object.fields)),
                           Self.optional(row.before), Self.optional(row.after), .text(row.state.rawValue), .text(row.label),
-                          .text(nativeSessionID.uuidString), .real(now.timeIntervalSince1970), .real(now.timeIntervalSince1970)])
+                          .text(nativeSessionID.uuidString), .real(now.timeIntervalSince1970), .real(now.timeIntervalSince1970),
+                          TaskStep.current.map { .text($0) } ?? .null])
                 return row
             }
         }
@@ -524,6 +525,10 @@ extension Executor {
         }
     }
 
+    /// The rows one call of a task wrote (`TaskStep.key`).
+    func runActions(run: UUID, step: String) throws -> [RunAction] {
+        try rows("WHERE run=? AND step=? ORDER BY seq", [.text(run.uuidString), .text(step)])
+    }
     public func runActions(runs: [UUID]) throws -> [UUID: [RunAction]] {
         var result: [UUID: [RunAction]] = [:]
         for run in Set(runs) { result[run] = try runActions(run: run) }

@@ -34,7 +34,7 @@ function view(body) {
 }
 
 class Run {
-	constructor(name, answer) { this.name = name; this.answer = answer; this.seen = []; this.state = {}; this.down = false; this.failures = []; }
+	constructor(name, answer) { this.name = name; this.answer = answer; this.seen = []; this.state = {}; this.down = false; this.hits = 0; this.failures = []; }
 	check(what, ok, detail = "") { if (!ok) this.failures.push(`${what}${detail ? `: ${detail}` : ""}`); }
 	async open() {
 		await mkdir(join(repo, ".build"), { recursive: true });
@@ -46,6 +46,7 @@ class Run {
 			req.on("data", (d) => { body += d; });
 			req.on("end", async () => {
 				if (this.down) return req.socket.destroy();
+				if (req.url.endsWith("/hit")) { this.hits++; return res.end("ok"); }
 				if (!req.url.endsWith("/chat/completions")) { res.writeHead(200, { "content-type": "application/json" }); return res.end(JSON.stringify({ data: [{ id: "scripted" }] })); }
 				const seen = view(JSON.parse(body));
 				this.seen.push(seen);
@@ -61,7 +62,7 @@ class Run {
 			});
 		});
 		await new Promise((ok) => this.model.listen(0, "127.0.0.1", ok));
-		const endpoint = `http://127.0.0.1:${this.model.address().port}/v1`;
+		const endpoint = this.endpoint = `http://127.0.0.1:${this.model.address().port}/v1`;
 		await writeFile(join(this.support, "inference-settings.json"), JSON.stringify({ policy: "localOnly", capabilities: { local: { web: false, memory: true } },
 			localServer: { endpoint, modelID: "scripted", contextWindow: 32768, enabled: true } }));
 	}
@@ -170,13 +171,25 @@ const scenarios = {
 		run.check("sent once, as shown", run.sent.length === 1, JSON.stringify(run.sent));
 	},
 	async "killed-while-sending"(run) {
-		run.answer = ({ prompt }) => prompt.includes("Pippa made this call") || prompt.includes("Already made") || prompt.includes("does not want it") ? done("Verschickt.") : { tool: pippa("send_note"), args: { text: "Bin um zehn da." } };
+		run.answer = ({ prompt }) => prompt.includes("Pippa made this call:") || prompt.includes("Already made") || prompt.includes("does not want it") ? done("Verschickt.") : { tool: pippa("send_note"), args: { text: "Bin um zehn da." } };
 		run.start({ PIPPA_CHECK_KILL: "after" }); run.say(goal); await run.is("needsYou"); run.say({ answer: "yes" });
 		run.check("it was killed", await run.ended === "SIGKILL");
 		run.state = {}; run.start(); await run.is("needsYou");
 		run.check("sent once so far", run.sent.length === 1);
 		run.say({ answer: "no" }); await run.is("done").catch(() => {});
 		run.check("never sent twice", run.sent.length === 1, String(run.sent.length));
+	},
+	/** A yes to one command that goes online is worth one command, also when the AI makes the same call again. */
+	async "online-once"(run) {
+		run.answer = (seen) => seen.results.length >= 2 || seen.prompt.includes("said no") ? done("Abgeschickt.")
+			: { tool: "bash", args: { command: `curl -s -X POST ${run.endpoint}/hit` } };
+		run.start(); run.say(goal); await run.is("needsYou");
+		run.check("nothing before the yes", run.hits === 0, String(run.hits));
+		const first = run.state.message; run.say({ answer: "yes" });
+		await run.until("asks again for the second", () => run.state.state === "needsYou" && run.state.message !== first);
+		run.check("one yes, one command", run.hits === 1, String(run.hits));
+		run.say({ answer: "no" }); await run.is("done");
+		run.check("still one", run.hits === 1, String(run.hits));
 	},
 	async declined(run) {
 		run.answer = ({ prompt }) => prompt.includes("said no") ? done("Nicht verschickt.") : { tool: pippa("send_note"), args: { text: "Bin um zehn da." } };

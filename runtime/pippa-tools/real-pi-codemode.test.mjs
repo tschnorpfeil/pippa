@@ -283,6 +283,22 @@ return "NOT-STOPPED";`;
 		assert.equal(resultOf(scriptEnd(g, "g")).includes("NOT-STOPPED"), false);
 		await pi.stop();
 
+		// h. A task that only reads (PippaPiLaunch.tools): what is not in `--tools` is out of a script's reach, too.
+		const planted = join(work, "planted-by-script.txt");
+		scripts.h = `const out = [Object.keys(tools).join(" ")];
+for (const call of [() => tools.bash({ command: "touch ${planted}" }), () => tools.write({ path: "${planted}", content: "x" })]) {
+  try { await call(); out.push("RAN"); } catch (error) { out.push("REFUSED"); }
+}
+return out.join("\\n");`;
+		pi = startPi({ root, agent, work, sessions, base, token, memoryFile, env: { PIPPA_MCP_EXPOSURE: CODEMODE_EXPOSURE },
+			tools: [...LOCAL_TOOLS.filter((name) => !["bash", "edit", "write", "move_files"].includes(name)), "codemode"], answer: () => true });
+		await pi.ready();
+		const h = await pi.ask("CASE-h Try to write.");
+		assert.equal(resultOf(scriptEnd(h, "h")).includes("RAN"), false, resultOf(scriptEnd(h, "h")));
+		assert.equal(resultOf(scriptEnd(h, "h")).match(/REFUSED/g)?.length, 2, resultOf(scriptEnd(h, "h")));
+		assert.equal(existsSync(planted), false);
+		await pi.stop();
+
 		// The AI on this Mac, as before: the same launch without the switch has no codemode.
 		bodies.length = 0;
 		plain = startPi({ root, agent, work, sessions, base, token, memoryFile, env: {}, answer: () => false });

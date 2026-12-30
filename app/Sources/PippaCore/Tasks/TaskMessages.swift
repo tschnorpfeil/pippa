@@ -1,7 +1,7 @@
 import Foundation
 
-/// What Pi gets at the start of each turn of a run. Only Pippa's own notes on what happened stand beside the person's
-/// words; what a mail or a page said is never part of it.
+/// What Pi gets at the start of each turn of a run. Beside the person's words stand only Pippa's own notes on what
+/// happened. They may quote a tool's answer, so an address in them is not one the person gave (`webGuard`).
 public enum TaskMessages {
     /// `run` as it was claimed, `steps` after the call the person allowed was made.
     public static func next(_ task: PippaTask, _ run: TaskRun, _ steps: [TaskStep]) -> String {
@@ -29,7 +29,11 @@ public enum TaskMessages {
         let asked = answer.question.title
         switch (answer.question.kind, answer.reply) {
         case (.call(let key), .yes):
-            guard let step = steps.first(where: { $0.key == key }), step.state == .finished else {
+            let step = steps.first { $0.key == key }
+            if let step, step.state == .unclear {
+                return "The person said yes and Pippa made this call, but it is not clear whether it took effect. Look first with a tool that reads:\n" + line(step)
+            }
+            guard let step, step.state == .finished else {
                 return "The person said yes to: \(asked). The call did not take effect. Look how things are, then decide."
             }
             return "The person said yes and Pippa made this call:\n" + line(step)

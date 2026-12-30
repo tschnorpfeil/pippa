@@ -608,7 +608,6 @@ final class PiSession {
             var route = self
             route.capabilities = PippaPiLaunch.Capabilities(web: choice.web, memory: choice.memory, apps: apps)
             route.capabilities.whatsApp = whatsApp
-            route.capabilities.tasks = true
             route.key += "|" + route.capabilities.key
             return route
         }
@@ -625,7 +624,6 @@ final class PiSession {
             if let macAccess, destination.isVerified {
                 route.sessionScope = destination.macAccessTag
                 route.capabilities = PippaPiLaunch.Capabilities(web: macAccess.web, memory: macAccess.memory, apps: apps)
-                route.capabilities.tasks = true
             } else {
                 let egress = PippaMCPEgress(rules: rules, web: choice.web)
                 route.egress = egress
@@ -667,6 +665,10 @@ final class PiSession {
                       route.destination?.sessionTag == chosen.sessionTag else { throw Failure.notAllowed }
             }
             route = route.running(job)
+        } else if TaskEngine.shared.runs, route.egress == nil {
+            // Only where they are carried out, and never for a restricted online AI.
+            route.capabilities.tasks = true
+            route.key += "|tasks"
         }
         route.admission = admission
         return route
@@ -723,7 +725,10 @@ final class PiSession {
             return LaunchRoute(key: "local|" + (try Self.installTarget(ProcessInfo.processInfo.environment)).model)
                 .with(settings.capabilities.local, apps: settings.appUse, whatsApp: settings.whatsAppFolder != nil)
         }
-        let key = try await Task.detached { try ModelCredentialStore.read(connection.id) }.value ?? ""
+        let key = try await Task.detached { [alone = job != nil] in
+            // Nobody may be there to answer a dialog of the Keychain.
+            try alone ? ModelCredentialStore.readWithoutPrompt(connection.id) : ModelCredentialStore.read(connection.id)
+        }.value ?? ""
         _ = try await Task.detached { try PiOnlineProvider.sync(connection, modelsJSON: modelsJSON) }.value
         let destination = ShareDestination(connection, recipient: PiRecipient.fingerprint(connection, key: key))
         let routeKey = [prefix + "online", connection.id.uuidString, connection.provider.rawValue, connection.endpoint.absoluteString,

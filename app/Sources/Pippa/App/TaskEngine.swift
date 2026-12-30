@@ -68,16 +68,21 @@ final class TaskEngine: ObservableObject {
         var said = ""
         var error: String?
         var told = false
+        /// The run waits for the person or is over: Pi may not start another tool.
+        var onHold = false
         init(task: PippaTask, run: TaskRun, claim: TaskClaim) { self.task = task; self.run = run; self.claim = claim }
     }
     private var active: [UUID: Turn] = [:]
     private var started = false
     private var quitting = false
     private var wake: Task<Void, Never>?
-    private var claiming = false
+    private var claiming: Task<Void, Never>?
     private var again = false
     private var awake: NSObjectProtocol?
     private var watching: Set<AnyCancellable> = []
+
+    /// Tasks are carried out here. Not in `Pippa --ask`, and not while the file cannot be opened.
+    var runs: Bool { started }
 
     /// A run on the AI of this Mac is working: its server has to stay.
     var usesLocalServer: Bool { active.values.contains { $0.task.ai == .thisMac } }
@@ -102,6 +107,7 @@ final class TaskEngine: ObservableObject {
     func shutdown() async {
         quitting = true
         wake?.cancel()
+        await claiming?.value
         for turn in active.values { turn.turns.active?.cancelWrites() }
         for turn in active.values { await turn.session.stop(); await turn.session.shutdown() }
         for turn in active.values { await turn.work?.value }
@@ -140,6 +146,8 @@ final class TaskEngine: ObservableObject {
         try await store.delete(task)
         let sessions = PiSession.sessionDirectory
         for run in runs {
+            // It may be open in the chat (`ChatModel.open`).
+            await PiSession.shared.release(Self.conversation(run.id))
             _ = PiSessionFiles.trash(conversation: PippaPiLaunch.piSessionID(Self.conversation(run.id)), in: sessions) { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
         }
         await refresh()
@@ -161,9 +169,8 @@ final class TaskEngine: ObservableObject {
     func look() {
         Task { await refresh() }
         guard started, !quitting, let store else { return }
-        guard !claiming else { again = true; return }
-        claiming = true
-        Task {
+        guard claiming == nil else { again = true; return }
+        claiming = Task {
             repeat {
                 again = false
                 let local = !usesLocalServer && !Self.chatUsesThisMac
@@ -174,7 +181,7 @@ final class TaskEngine: ObservableObject {
                     }
                 } catch { UserMessage.record(error, context: "tasks-claim") }
             } while again && !quitting
-            claiming = false
+            claiming = nil
             await refresh()
             setClock(try? await store.nextWake())
         }
@@ -254,7 +261,7 @@ final class TaskEngine: ObservableObject {
         host.confirmAction = TaskGate.confirm
         if local {
             // Bounded: Pi gives a tool five minutes.
-            host.beforeCall = { for _ in 0..<480 where await chatUsesThisMac { try? await Task.sleep(for: .milliseconds(500)) } }
+            host.beforeCall = { for _ in 0..<480 { guard !Task.isCancelled, await chatUsesThisMac else { return }; try? await Task.sleep(for: .milliseconds(500)) } }
         }
         return host
     }
@@ -276,8 +283,12 @@ final class TaskEngine: ObservableObject {
     /// The run waits for the person or is over.
     private func end(_ run: UUID, atOnce: Bool) async {
         guard let turn = active[run] else { return }
-        // Pi keeps the tool's answer that says so before its turn is cut.
-        if !atOnce { try? await Task.sleep(for: .milliseconds(700)) }
+        // Pi keeps the tool's answer that says so before its turn is cut (`follow`); this is for one that never arrives.
+        if !atOnce {
+            turn.onHold = true
+            try? await Task.sleep(for: .milliseconds(700))
+            guard active[run] === turn else { return }
+        }
         if atOnce { await turn.session.shutdown() } else { await turn.session.stop() }
     }
 
@@ -298,11 +309,13 @@ final class TaskEngine: ObservableObject {
             }
             if await owns(turn), !quitting {
                 let text = TaskMessages.next(turn.task, turn.run, try await store.steps(id))
+                turn.gate.sending()
                 try await turn.session.ask(.local(text), conversation: conversation, onEvent: { event in self.follow(event, turn) })
             }
         } catch { failure = error }
         await turn.session.shutdown()
         await turn.gate.settled()
+        if turn.told { await turn.gate.heard() }
         guard await owns(turn) else { return }
         do {
             if quitting { try await store.release(turn.claim) }
@@ -326,15 +339,16 @@ final class TaskEngine: ObservableObject {
         case .textDelta(let delta): turn.said += delta
         case .startsOver: turn.said = ""
         case .notice(let text, "pippa-change"): PippaMCPService.recordFileChanges(text, run: id)
+        case .toolEnded where turn.onHold: Task { await turn.session.stop() }
         case .assistantEnded(_, let reason, let error): turn.error = reason == "error" ? error ?? "" : nil
         default: break
         }
         // Its AI answers: the message arrived, so what it said is not said again.
         switch event {
         case .toolStarted, .textDelta, .thinkingDelta:
-            guard !turn.told, let store else { return }
+            guard !turn.told else { return }
             turn.told = true
-            Task { try? await store.told(turn.claim) }
+            Task { await turn.gate.heard() }
         default: break
         }
     }

@@ -183,10 +183,8 @@ public struct PippaMCPTools: Sendable {
                 return Self.toolResult(id: id, outcome.text, isError: outcome.isError)
             }
             if let task = host.task, (extra.map(\.actionClass) ?? PippaActionClasses.of(name)) != .read {
-                var reply: [String: Any] = [:]
                 let outcome = await task.perform(name, arguments) {
-                    reply = await self.dispatch(id: id, name: name, arguments: arguments, extra: extra, context: context)
-                    return Self.outcome(of: reply)
+                    Self.outcome(of: await self.dispatch(id: id, name: name, arguments: arguments, extra: extra, context: context))
                 }
                 return Self.toolResult(id: id, outcome.text, isError: outcome.isError)
             }

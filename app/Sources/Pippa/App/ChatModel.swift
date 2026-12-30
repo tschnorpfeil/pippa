@@ -1153,7 +1153,7 @@ final class ChatModel: ObservableObject {
             }
             if let source = SourceLog.source(tool: name, arguments: arguments) { pendingSources[call] = source }
             // What the answer may rest on, from the tool's name; counted when it starts, read or not.
-            if !TaskDesk.ownTools.contains(SourceLog.bareToolName(name)) { updateLast(in: id) { $0.readOthers = true } }
+            if TaskDesk.readsOthers(SourceLog.bareToolName(name), arguments: arguments) { updateLast(in: id) { $0.readOthers = true } }
             let read = SharingSource.read(byTool: name)
             if !read.isEmpty { updateLast(in: id) { $0.provenance = Array(Set($0.provenance ?? []).union(read)).sorted() } }
         case .toolProgress(let call, let part, let of, let merging):

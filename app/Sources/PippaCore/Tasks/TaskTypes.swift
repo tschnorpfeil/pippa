@@ -108,7 +108,6 @@ public struct TaskRun: Codable, Sendable, Equatable, Identifiable {
     public internal(set) var ended: Date?
     var token: UUID?
     var process: UUID?
-    var pid: Int32?
 
     /// `state` and the rest: only for a sample window; a real run starts queued.
     public init(task: UUID, event: String, state: State = .queued, wait: Wait? = nil, wake: Date? = nil, question: TaskQuestion? = nil,
@@ -179,6 +178,9 @@ public struct TaskStep: Codable, Sendable, Equatable {
     /// What the tool answered.
     public var result: String?
     public var started: Date
+
+    /// The call that is being made now, for the rows it writes in the run journal.
+    @TaskLocal static var current: String?
 
     /// The card asked whether to make a call again that may have been made before.
     static let repeatCard = "again:"

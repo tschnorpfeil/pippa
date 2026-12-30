@@ -205,12 +205,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let server = PiSession.shared.ownedServer
         let reply = TerminateReply()
         Task { @MainActor in
-            async let stoppingLocalModel: Void? = server?.stop()
             async let stoppingProactivity: Void = ProactivityCoordinator.shared.shutdown()
-            // Before the local AI goes: each task writes down where it stands.
+            // Before the AI on this Mac goes, or a task would take its end for a failure.
             async let stoppingTasks: Void = TaskEngine.shared.shutdown()
             await PiSession.shared.shutdown()
             await stoppingTasks
+            async let stoppingLocalModel: Void? = server?.stop()
             await ChatModel.shared.filesSettled(within: .seconds(5))
             await stoppingProactivity
             _ = await stoppingLocalModel

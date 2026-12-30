@@ -12,6 +12,7 @@ public final class TaskGate: Sendable {
     /// does not come in this turn.
     let onHold: @Sendable (_ atOnce: Bool) -> Void
     private let running = OSAllocatedUnfairLock(initialState: 0)
+    private let sent = OSAllocatedUnfairLock(initialState: false)
 
     public init(store: TaskStore, claim: TaskClaim, mayChange: Bool, onHold: @escaping @Sendable (_ atOnce: Bool) -> Void) {
         self.store = store; self.claim = claim; self.mayChange = mayChange; self.onHold = onHold
@@ -44,10 +45,21 @@ public final class TaskGate: Sendable {
     /// Waits until no call that changes something is running: what it did is written down before the run goes on or ends.
     public func settled() async { while running.withLock({ $0 }) > 0 { try? await Task.sleep(for: .milliseconds(100)) } }
 
+    /// Pi works on the message of this turn, so what it said is not said again. The first sign of that writes it down
+    /// before anything else about the run is.
+    public func heard() async {
+        guard sent.withLock({ $0 }) else { return }
+        try? await store.told(claim)
+        sent.withLock { $0 = false }
+    }
+    /// The message goes out now.
+    public func sending() { sent.withLock { $0 = true } }
+
     /// Runs `body` at most once for this tool and these arguments. `body` gives the tool's answer.
     func perform(_ tool: String, _ arguments: [String: Any], body: () async -> PippaMCPToolResult) async -> PippaMCPToolResult {
         running.withLock { $0 += 1 }
         defer { running.withLock { $0 -= 1 } }
+        await heard()
         let text = TaskStep.canonical(arguments), key = TaskStep.key(tool, text)
         let start: TaskStore.StepStart
         do { start = try await store.beginStep(claim, tool: tool, arguments: text) }
@@ -64,7 +76,7 @@ public final class TaskGate: Sendable {
             return await hold(tool, text, card: TaskStep.repeatCard + key, question: question)
         case .go(let card):
             let call = Call(allowed: card)
-            let outcome = await Self.$call.withValue(call) { await body() }
+            let outcome = await TaskStep.$current.withValue(key) { await Self.$call.withValue(call) { await body() } }
             if let shown = call.shown {
                 try? await store.endStep(claim.run, key: key, result: nil)
                 let question = TaskQuestion(kind: .call(key: key), title: shown.card.title,
@@ -75,7 +87,7 @@ public final class TaskGate: Sendable {
             case .none:
                 try? await store.endStep(claim.run, key: key, result: nil)
                 // The draft is gone (Mail was quit meanwhile): it may be saved again, and its new card asks again.
-                if tool == PippaMCPMailSend.name, let draft = arguments["draft"] as? String, !Task.isCancelled {
+                if tool == PippaMCPMailSend.name, Self.status(outcome) == "draft_gone" || Self.status(outcome) == "unknown_draft", let draft = arguments["draft"] as? String, !Task.isCancelled {
                     try? await store.forget(claim.run, tool: "mail_draft", resultNaming: draft)
                 }
             case .done: try? await store.endStep(claim.run, key: key, result: outcome.text)
@@ -90,6 +102,10 @@ public final class TaskGate: Sendable {
         catch { return PippaMCPTools.notDispatched("cancelled", tell: PippaMCPWriteTools.stoppedText) }
         onHold(false)
         return Self.waiting
+    }
+
+    private static func status(_ outcome: PippaMCPToolResult) -> String? {
+        ((try? JSONSerialization.jsonObject(with: Data(outcome.text.utf8))) as? [String: Any])?["status"] as? String
     }
 
     enum Effect { case none, done, unclear }
@@ -118,16 +134,14 @@ public final class TaskGate: Sendable {
     /// and `false`: the person has answered exactly this one. `nil`: it is put to them and the turn ends.
     public func piQuestion(method: String, title: String, message: String, options: [String], answered: TaskAnswer?) async -> TaskAnswer.Reply? {
         let key = TaskStep.digest([method, title, message, options.joined(separator: "\n")].joined(separator: "\n\n"))
-        if case .pi(let asked, _)? = answered?.question.kind, asked == key {
-            // Remembered, so that the same question after an interruption says that it may have been carried out.
-            if answered?.reply == .yes, case .go? = try? await store.beginStep(claim, tool: method, arguments: key) {
-                try? await store.endStep(claim.run, key: TaskStep.key(method, key), result: "{}")
-            }
-            return answered?.reply
+        await heard()
+        if let answered, case .pi(let asked, _) = answered.question.kind, asked == key {
+            guard answered.reply == .yes else { return answered.reply }
+            if (try? await store.useYes(claim, tool: method, key: key, question: answered.question.id)) == true { return .yes }
         }
         var message = message
         let before = (try? await store.steps(claim.run)) ?? []
-        if before.contains(where: { $0.key == TaskStep.key(method, key) }) {
+        if before.contains(where: { $0.tool == method && $0.arguments.hasPrefix(key) }) {
             message += (message.isEmpty ? "" : "\n\n") + L("You already said yes to this in this task. It may have happened.", table: "MCP")
         }
         let question = TaskQuestion(kind: .pi(key: key, method: method), title: title, message: message, options: options, takesText: method != "confirm")
@@ -150,6 +164,7 @@ enum PippaMCPTaskDone {
         guard let result = arguments["result"] as? String, !result.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return PippaMCPTools.notDispatched("invalid_arguments", error: "result is required.", next: "Call task_done again with the result.")
         }
+        await gate.heard()
         do { try await gate.store.finish(gate.claim, result: result) }
         catch { return PippaMCPTools.notDispatched("cancelled", tell: PippaMCPWriteTools.stoppedText) }
         gate.onHold(false)

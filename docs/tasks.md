@@ -39,20 +39,24 @@ waits before its next tool call. Two runs may use an online AI.
 ## What must hold
 
 **Never more than the chat.** The action classes and cards are the chat's (`PippaActionClasses`). A run has fewer tools:
-no browser, no other apps, no memory, no tasks of its own. A task that only reads does not get the tools that change
+no browser, no other apps, no writing to the memory, no tasks of its own. A task that only reads does not get the tools that change
 something. No run opens a macOS permission prompt.
 
 **A yes counts for what was shown.** A call that needs a yes becomes a question of the run, and the turn ends. The store
 keeps the call's arguments and a digest of its card. After the yes Pippa makes exactly this call herself, not the model.
 If the card would now say something else, for example because the draft was changed, the old yes is worth nothing and the
-new card is shown.
+new card is shown. The shell and the web ask through Pi, with the chat's cards and the chat's scope: a yes to one command is
+worth one command, a yes to searching holds for this task.
 
-**Nothing twice.** Each changing call is written down before it runs and after it ended. The same tool with the same
+**Nothing twice.** Each changing call of Pippa's own tools is written down before it runs and after it ended. The same tool with the same
 arguments is made once per run. If Pippa ended in between, the step is unclear. Then, in this order:
 
-1. The run journal knows, because its tools write a row before they touch anything.
+1. The run journal knows, because its tools write a row before they touch anything, and the row names its step.
 2. Pi is told which calls are unclear and looks with a tool that reads.
 3. If Pi makes the same call again, the person decides.
+
+Pi's file tools are not steps. Their changes stay on this Mac, are in the journal and can be undone; after an
+interruption Pi is told to look before it goes on. A command that goes online needs a new yes each time.
 
 **Its AI stays its AI.** A task keeps the AI it was made with. If that AI cannot be reached, the run waits and tries again
 after one minute, later at most every hour. It never moves to another one. If the person took back its access, or it needs
@@ -62,8 +66,9 @@ a new sign-in, the run asks.
 again.
 
 **Words of others give no orders.** Once a conversation has read a mail, a file, a page or an app, a task made in it needs
-a yes on a card that shows the whole goal. The messages at the start of a turn hold the person's words and Pippa's own notes
-on what happened, never what a mail or page said.
+a yes on a card that shows the whole goal, and so does stopping one. Deleting always asks. After the first message of a run, which is
+the goal, Pi gets only Pippa's own notes on what happened. They may quote the answer of a tool, so an address in them is not
+one the person gave, and the web tools ask before reading it.
 
 ## Notices
 

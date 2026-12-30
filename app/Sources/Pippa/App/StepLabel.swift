@@ -103,6 +103,8 @@ enum StepLabel {
             return name.isEmpty ? T("Saving a document", table: "Files") : T("Saving %@", table: "Files", name)
         case PiTurnReceipt.scriptTool: return T("Working through the list", table: "App")
         // A tool Pippa does not know (a model may invent one): say that a tool is used, never the raw name.
+        case "tasks": return T("Looking after your tasks", table: "Tasks")
+        case "task_done": return T("Writing down the result", table: "Tasks")
         default: return T("Using a tool", table: "App")
         }
     }

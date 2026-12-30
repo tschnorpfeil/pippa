@@ -183,3 +183,8 @@
 "Don’t Start" = "Don’t Start";
 "It only reads." = "It only reads.";
 "It may change what Pippa can undo. Sending always asks." = "It may change what Pippa can undo. Sending always asks.";
+"Stop this task?" = "Stop this task?";
+"Delete this task and its result?" = "Delete this task and its result?";
+"Stop" = "Stop";
+"Delete" = "Delete";
+"Keep" = "Keep";
