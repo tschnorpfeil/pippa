@@ -79,8 +79,8 @@ public actor PippaMCPTurn {
     public nonisolated func setExtendedBudget(_ on: Bool) { budget.set(on) }
 
     /// `conversation`: the conversation this answer belongs to, so a Mail draft saved in it can be sent later in it.
-    public init(origin: PippaMCPOrigin? = nil, allowsNativeWrites: Bool = true, extendedBudget: Bool = false, conversation: String? = nil) {
-        let id = UUID()
+    /// `id`: a task's run, whose turns share one entry in the run journal; otherwise each answer is its own.
+    public init(id: UUID = UUID(), origin: PippaMCPOrigin? = nil, allowsNativeWrites: Bool = true, extendedBudget: Bool = false, conversation: String? = nil) {
         self.id = id
         self.writes = PippaMCPWriteScope(turnID: id, origin: origin, allowsNativeWrites: allowsNativeWrites, conversation: conversation)
         self.budget = BudgetFlag(extendedBudget)

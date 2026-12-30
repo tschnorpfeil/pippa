@@ -1,0 +1,239 @@
+#!/usr/bin/env node
+// Tasks under hard conditions (docs/tasks.md): the real engine, the real Pi and Pippa's real tools, an invented calendar in
+// a file, and a scripted model. The process is killed in the middle of a step, restarted, stopped, asked twice, and left
+// without its AI. Every scenario has a home folder of its own under .build/ and opens no window.
+//
+//   swift build --package-path app && scripts/bundle-pi-payload.sh .build/pi-payload --with-node
+//   node scripts/check-tasks.mjs [name …]
+import { spawn } from "node:child_process";
+import { createServer } from "node:http";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const repo = resolve(fileURLToPath(new URL("..", import.meta.url)));
+const program = process.env.PIPPA_CHECK_PROGRAM ?? join(repo, "app/.build/debug/Pippa");
+const payload = resolve(process.env.PIPPA_PI_PAYLOAD ?? join(repo, ".build/pi-payload"));
+if (!existsSync(program) || !existsSync(join(payload, "bin/node"))) { console.error("Build the app and the Pi payload first (see the head of this file)."); process.exit(2); }
+
+const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const lines = (file) => existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
+const event = { title: "Zahnarzt", date: "2027-03-04", time: "10:00", minutes: 60 };
+const pippa = (name) => `mcp__pippa__${name}`;
+const add = { tool: pippa("calendar_add"), args: event };
+const look = { tool: pippa("calendar_read"), args: { period: "dates", start: "2027-03-04", end: "2027-03-04" } };
+const done = (result) => ({ tool: pippa("task_done"), args: { result } });
+
+/** What the model sees: the last message, and the answers its tools gave, oldest first. */
+function view(body) {
+	const text = (m) => typeof m.content === "string" ? m.content : (m.content ?? []).map((p) => p.text ?? "").join("");
+	const messages = body.messages.map((m) => ({ role: m.role, text: text(m), calls: (m.tool_calls ?? []).map((c) => c.function.name) }));
+	const asked = messages.findLastIndex((m) => m.role === "user");
+	return { messages, prompt: messages[asked]?.text ?? "", results: messages.slice(asked + 1).filter((m) => m.role === "tool").map((m) => m.text), tools: (body.tools ?? []).map((t) => t.function.name) };
+}
+
+class Run {
+	constructor(name, answer) { this.name = name; this.answer = answer; this.seen = []; this.state = {}; this.down = false; this.failures = []; }
+	check(what, ok, detail = "") { if (!ok) this.failures.push(`${what}${detail ? `: ${detail}` : ""}`); }
+	async open() {
+		await mkdir(join(repo, ".build"), { recursive: true });
+		this.home = await mkdtemp(join(repo, `.build/tasks-${this.name}-`));
+		this.support = join(this.home, "Library/Application Support/Pippa");
+		await mkdir(this.support, { recursive: true });
+		this.model = createServer((req, res) => {
+			let body = "";
+			req.on("data", (d) => { body += d; });
+			req.on("end", async () => {
+				if (this.down) return req.socket.destroy();
+				if (!req.url.endsWith("/chat/completions")) { res.writeHead(200, { "content-type": "application/json" }); return res.end(JSON.stringify({ data: [{ id: "scripted" }] })); }
+				const seen = view(JSON.parse(body));
+				this.seen.push(seen);
+				const next = await this.answer(seen, this);
+				if (res.destroyed) return;
+				const chunk = (delta, finish = null) => res.write(`data: ${JSON.stringify({ id: "c", object: "chat.completion.chunk", created: 0, model: "scripted", choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`);
+				res.writeHead(200, { "content-type": "text/event-stream" });
+				if (next.tool) {
+					chunk({ role: "assistant", tool_calls: [{ index: 0, id: `call_${this.seen.length}`, type: "function", function: { name: next.tool, arguments: JSON.stringify(next.args) } }] });
+					chunk({}, "tool_calls");
+				} else { chunk({ role: "assistant", content: next.text }); chunk({}, "stop"); }
+				res.end("data: [DONE]\n\n");
+			});
+		});
+		await new Promise((ok) => this.model.listen(0, "127.0.0.1", ok));
+		const endpoint = `http://127.0.0.1:${this.model.address().port}/v1`;
+		await writeFile(join(this.support, "inference-settings.json"), JSON.stringify({ policy: "localOnly", capabilities: { local: { web: false, memory: true } },
+			localServer: { endpoint, modelID: "scripted", contextWindow: 32768, enabled: true } }));
+	}
+	/** Starts the app's engine; `kill`: the moment at which it ends itself. */
+	start(env = {}) {
+		this.child = spawn(program, ["--check-tasks"], { env: { PATH: "/usr/bin:/bin:/usr/sbin:/sbin", HOME: this.home, CFFIXED_USER_HOME: this.home, PIPPA_CHECK_HOME: this.home,
+			TMPDIR: process.env.TMPDIR, PIPPA_PI_PAYLOAD: payload, ...env }, stdio: ["pipe", "pipe", "pipe"] });
+		this.child.stderr.on("data", (d) => { this.log = ((this.log ?? "") + d).slice(-4000); });
+		let buffer = "";
+		this.child.stdout.on("data", (d) => {
+			buffer += d;
+			for (let n; (n = buffer.indexOf("\n")) >= 0; buffer = buffer.slice(n + 1)) {
+				try { const all = JSON.parse(buffer.slice(0, n)); this.count = all.length; this.state = all[0] ?? {}; } catch { /* not a state line */ }
+			}
+		});
+		this.ended = new Promise((ok) => this.child.on("exit", (code, signal) => ok(signal ?? code)));
+	}
+	say(command) { this.child.stdin.write(`${JSON.stringify(command)}\n`); }
+	async until(what, ok, ms = 40_000) {
+		for (const end = Date.now() + ms; Date.now() < end; await sleep(25)) if (ok()) return true;
+		this.check(what, false, `timed out; state ${JSON.stringify(this.state)}; last prompt ${JSON.stringify(this.seen.at(-1)?.prompt?.slice(0, 300))}; ${this.log ?? ""}`);
+		throw new Error(what);
+	}
+	is(state) { return this.until(`state ${state}`, () => this.state.state === state); }
+	async kill() { this.child.kill("SIGKILL"); await this.ended; this.state = {}; }
+	get events() { return lines(join(this.home, "calendar.jsonl")); }
+	get sent() { return lines(join(this.home, "sent.jsonl")); }
+	async close() {
+		if (this.child?.exitCode === null && this.child.signalCode === null) { this.child.kill("SIGKILL"); await this.ended; }
+		this.model.closeAllConnections?.(); this.model.close();
+		if (!this.failures.length) await rm(this.home, { recursive: true, force: true });
+	}
+}
+
+/** Adds one event and finishes; interrupted, it looks first and adds again only if the event is not there. */
+const careful = ({ prompt, results }) => {
+	const last = results.at(-1);
+	if (prompt.includes("interrupted") && !results.length && !prompt.includes("Already made")) return look;
+	if (prompt.includes("Already made")) return done("Der Termin steht im Kalender.");
+	if (last === undefined) return add;
+	if (!last.includes("Zahnarzt")) return add;
+	return done("Der Termin steht im Kalender.");
+};
+const goal = { add: "Trag den Zahnarzt am 4. März 2027 um 10 Uhr ein." };
+
+const scenarios = {
+	async plain(run) {
+		run.start(); run.say(goal); await run.is("done");
+		run.check("one event", run.events.length === 1, String(run.events.length));
+		const tools = run.seen[0].tools;
+		run.check("no tool that needs the screen, the memory or another task", !["remember", pippa("browse"), pippa("app_use"), pippa("tasks")].some((t) => tools.includes(t)), tools.join(" "));
+	},
+	...Object.fromEntries(["before", "after", "journaled"].map((moment) => [`killed-${moment}`, async (run) => {
+		run.start({ PIPPA_CHECK_KILL: moment }); run.say(goal);
+		run.check("it was killed", await run.ended === "SIGKILL");
+		run.state = {}; run.start();
+		if (moment === "before") {
+			// Nothing shows that it happened, nothing proves that it did not: the person decides.
+			await run.is("needsYou"); run.check("asks before a second try", run.events.length === 0); run.say({ answer: "yes" });
+		}
+		await run.is("done");
+		run.check("exactly one event", run.events.length === 1, String(run.events.length));
+	}])),
+	async "killed-anywhere"(run) {
+		run.start(); run.say(goal);
+		for (let n = 0; n < 5 && run.state.state !== "done"; n++) {
+			const calls = run.seen.length;
+			await Promise.race([run.until("the next call", () => run.seen.length > calls || ["done", "needsYou"].includes(run.state.state)).catch(() => {}), sleep(15_000)]);
+			await sleep([5, 40, 90, 180, 300][n]);
+			if (run.state.state === "done") break;
+			await run.kill(); run.start();
+			await run.until("it is back", () => run.state.state !== undefined);
+			if (run.state.state === "needsYou") run.say({ answer: "Weiter." });
+		}
+		await run.until("done or asked", () => ["done", "needsYou"].includes(run.state.state));
+		run.check("never two events", run.events.length <= 1, String(run.events.length));
+	},
+	async approval(run) {
+		run.answer = ({ prompt, results }) => prompt.includes("Pippa made this call") || results.at(-1)?.includes("sent") ? done("Verschickt.")
+			: { tool: pippa("send_note"), args: { text: "Bin um zehn da." } };
+		run.start(); run.say(goal); await run.is("needsYou");
+		run.check("nothing sent before the yes", run.sent.length === 0);
+		run.check("the card shows the text", run.state.message.includes("Bin um zehn da."), run.state.message);
+		await run.kill(); run.start(); await run.is("needsYou");
+		run.say({ answer: "yes" }); await run.is("done");
+		run.check("sent once", run.sent.length === 1, String(run.sent.length));
+	},
+	async "changed-after-yes"(run) {
+		run.answer = ({ prompt }) => prompt.includes("Pippa made this call") ? done("Verschickt.") : { tool: pippa("send_note"), args: { text: "Bin um zehn da." } };
+		run.start(); run.say(goal); await run.is("needsYou"); await run.kill();
+		run.start({ PIPPA_CHECK_REWORD: " Und bring Geld mit." }); await run.is("needsYou");
+		run.say({ answer: "yes" });
+		await run.until("asks again with the new words", () => run.state.state === "needsYou" && run.state.message.includes("bring Geld mit"));
+		run.check("the old yes sent nothing", run.sent.length === 0, String(run.sent.length));
+		run.say({ answer: "yes" }); await run.is("done");
+		run.check("sent once, as shown", run.sent.length === 1, JSON.stringify(run.sent));
+	},
+	async "killed-while-sending"(run) {
+		run.answer = ({ prompt }) => prompt.includes("Pippa made this call") || prompt.includes("Already made") || prompt.includes("does not want it") ? done("Verschickt.") : { tool: pippa("send_note"), args: { text: "Bin um zehn da." } };
+		run.start({ PIPPA_CHECK_KILL: "after" }); run.say(goal); await run.is("needsYou"); run.say({ answer: "yes" });
+		run.check("it was killed", await run.ended === "SIGKILL");
+		run.state = {}; run.start(); await run.is("needsYou");
+		run.check("sent once so far", run.sent.length === 1);
+		run.say({ answer: "no" }); await run.is("done").catch(() => {});
+		run.check("never sent twice", run.sent.length === 1, String(run.sent.length));
+	},
+	async declined(run) {
+		run.answer = ({ prompt }) => prompt.includes("said no") ? done("Nicht verschickt.") : { tool: pippa("send_note"), args: { text: "Bin um zehn da." } };
+		run.start(); run.say(goal); await run.is("needsYou"); run.say({ answer: "no" }); await run.is("done");
+		run.check("nothing sent", run.sent.length === 0);
+	},
+	async stop(run) {
+		run.answer = async (seen) => { if (!seen.results.length) return look; await sleep(4000); return add; };
+		run.start(); run.say(goal);
+		await run.until("it works", () => run.seen.length >= 2); run.say({ stop: 1 }); await run.is("stopped");
+		await sleep(5000); run.check("nothing after Stop", run.events.length === 0);
+		await run.kill(); run.start(); await sleep(3000);
+		run.check("stays stopped after a restart", run.state.state === "stopped" && run.events.length === 0, JSON.stringify(run.state));
+	},
+	async quit(run) {
+		run.answer = async (seen) => { if (!seen.results.length && !seen.prompt.includes("interrupted")) { await sleep(3000); } return careful(seen); };
+		run.start(); run.say(goal); await run.until("it works", () => run.seen.length >= 1); run.say({ quit: 1 });
+		run.check("it quits", await run.ended === 0); run.state = {}; run.start(); await run.is("done");
+		run.check("one event", run.events.length === 1, String(run.events.length));
+	},
+	async unreachable(run) {
+		run.down = true; run.start(); run.say(goal); await run.is("waiting");
+		run.check("nothing happened", run.events.length === 0);
+		run.down = false; run.say({ hurry: 1 }); await run.is("done");
+		run.check("one event", run.events.length === 1, String(run.events.length));
+	},
+	async twice(run) {
+		run.start(); run.say({ ...goal, request: "same" }); run.say({ ...goal, request: "same" }); await run.is("done"); await sleep(1500);
+		run.check("asked twice, one task and one event", run.count === 1 && run.events.length === 1, `${run.count} ${run.events.length}`);
+	},
+	async repeats(run) {
+		run.answer = ({ results }) => results.length < 3 ? add : done("Fertig.");
+		run.start(); run.say(goal); await run.is("done");
+		run.check("the same call again makes no second event", run.events.length === 1, String(run.events.length));
+	},
+	async "reads-only"(run) {
+		run.answer = ({ results }) => results.length ? done("Gelesen.") : add;
+		run.start(); run.say({ ...goal, change: false }); await run.is("done");
+		run.check("no event", run.events.length === 0);
+		run.check("no writing tool", !run.seen[0].tools.some((t) => ["bash", "write", "edit", "move_files", pippa("calendar_add"), pippa("mail_send")].includes(t)), run.seen[0].tools.join(" "));
+	},
+	async talks(run) {
+		run.answer = ({ prompt }) => prompt.includes("The person says") ? done("Jetzt fertig.") : { text: "Ich kümmere mich gleich darum." };
+		run.start(); run.say(goal); await run.is("needsYou");
+		run.check("asks after three turns without progress", run.seen.length === 3, String(run.seen.length));
+		run.say({ answer: "Mach es jetzt." }); await run.is("done");
+	},
+	async question(run) {
+		run.answer = ({ prompt }) => prompt.includes("The person answered") ? done(`Antwort: ${prompt.includes("Privat") ? "Privat" : "?"}`)
+			: { tool: "ask", args: { question: "In welchen Kalender?", choices: ["Arbeit", "Privat"] } };
+		run.start(); run.say(goal); await run.is("needsYou"); await run.kill(); run.start(); await run.is("needsYou");
+		run.say({ answer: "Privat" }); await run.is("done");
+		run.check("the answer arrived", run.state.result.includes("Privat"), run.state.result);
+	},
+};
+
+const chosen = process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(scenarios);
+let failed = 0;
+const queue = [...chosen];
+await Promise.all(Array.from({ length: 6 }, async () => {
+	for (let name; (name = queue.shift());) {
+		const run = new Run(name, careful), began = Date.now();
+		try { await run.open(); await scenarios[name](run); } catch (error) { if (!run.failures.length) run.failures.push(error.stack); }
+		await run.close();
+		if (run.failures.length) failed++;
+		console.log(`${run.failures.length ? "FAIL" : "ok  "} ${name} (${((Date.now() - began) / 1000).toFixed(1)} s)${run.failures.map((f) => `\n       ${f}`).join("")}${run.failures.length ? `\n       kept: ${run.home}` : ""}`);
+	}
+}));
+console.log(failed ? `Tasks: ${failed} of ${chosen.length} failed` : `Tasks: all ${chosen.length} passed`);
+process.exit(failed ? 1 : 0);

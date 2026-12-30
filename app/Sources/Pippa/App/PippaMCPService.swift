@@ -10,10 +10,6 @@ import PippaCore
 /// in Pippa's extensions folder. Pi conversations require this endpoint; direct native utilities do not.
 @MainActor
 enum PippaMCPService {
-    private static var server: PippaMCPServer?
-    private static var startingServer: PippaMCPServer?
-    private static var generation: UInt64 = 0
-
     /// What Pippa's readers read in this app run, in order; PiRPCChat collects it per answer.
     nonisolated static let readNotes = Notes<PippaMCPReadNote>()
     /// What Pippa's writers did (calendar, reminders, mail drafts, prepared files), for the receipt under the answer.
@@ -31,7 +27,7 @@ enum PippaMCPService {
     static func end(_ turn: PippaMCPTurn) {
         currentHost.turns.end(turn)
         WKBrowserSession.shared.endWork()
-        serverEgress?.onlineBrowser?.end(turn)
+        PippaMCPLane.chat.ended(turn)
         if currentHost.turns.active == nil { AppUsePresenter.shared.end() }
     }
 
@@ -124,33 +120,6 @@ enum PippaMCPService {
         return readNotes.take(turnID: turnID, at: \.turnID).compactMap(\.card)
     }
 
-    enum EndpointFailure: Error, Equatable { case extensionMissing, serverUnavailable }
-
-    /// Only entry point from `PiRPCChat`: starts the server if needed; address, key and extension for
-    /// `PippaPiLaunch.configuration(…, mcp:)`, which turns them into `addMCP`. Failure stops Pi admission before any user prompt.
-    /// `egress`: set for an online AI's Pi. The endpoint is new per Pi process (`invalidateEndpoint`), so its limits hold
-    /// for exactly that process and never carry over to the AI on this Mac or back.
-    /// `apps`: whether this Pi's server lists `app_use` (`PippaPiLaunch.Capabilities.apps`).
-    static func endpoint(extensions: URL, egress: PippaMCPEgress? = nil, apps: Bool = false, whatsApp: Bool = false) async throws -> (endpoint: PippaPiLaunch.MCPEndpoint, extension: URL) {
-        let file = ProcessInfo.processInfo.environment["PIPPA_PI_MCP"] ?? extensions.appendingPathComponent("pippa-mcp.ts").path
-        try Task.checkCancellation()
-        guard FileManager.default.fileExists(atPath: file) else { throw EndpointFailure.extensionMissing }
-        if server != nil, serverEgress != egress || serverApps != apps || serverWhatsApp != whatsApp { invalidateEndpoint() }
-        let running = try await started(egress: egress, apps: apps, whatsApp: whatsApp)
-        return (.init(url: running.url, token: running.token), URL(fileURLWithPath: file))
-    }
-
-    /// An abandoned Pi process must never borrow a later answer's authority.
-    static func invalidateEndpoint() {
-        generation &+= 1
-        server?.revoke()
-        startingServer?.revoke()
-        serverEgress?.onlineBrowser?.invalidate()
-        serverEgress = nil; serverApps = false; serverWhatsApp = false
-        AppUsePresenter.shared.end()
-        server = nil; startingServer = nil
-    }
-
     /// Before the first system prompt when reading, Pippa's own sentence (texts like the permission card of the
     /// connections, `PermissionContent`). "Erlauben …" → then the Mac asks; "Später" → nothing asked, nothing read.
     static func explain(_ subject: PippaMCPAccessSubject, _ sentence: String) async -> Bool {
@@ -167,7 +136,7 @@ enum PippaMCPService {
     static var asksForAccess = true {
         didSet {
             guard asksForAccess != oldValue else { return }
-            invalidateEndpoint()
+            PippaMCPLane.chat.invalidateEndpoint()
             host = nil
         }
     }
@@ -389,39 +358,6 @@ enum PippaMCPService {
         _ = try? await NSWorkspace.shared.openApplication(at: url, configuration: config)
     }
 
-    /// The limits the running server was started with.
-    private static var serverEgress: PippaMCPEgress?
-    private static var serverApps = false
-    private static var serverWhatsApp = false
-
-    private static func onlineHost(_ host: PippaMCPHost, egress: PippaMCPEgress) -> PippaMCPHost {
-        var host = host
-        var egress = egress
-        // `browse` and the server give an online AI without Mac access no names and fill nothing in (`PippaMCPHost.egress`).
-        host.browser = nil
-        host.onBrowserHandoff = nil
-        if egress.web {
-            let turns = host.turns
-            let confirm = host.confirmBrowser
-            let demo = ProcessInfo.processInfo.environment["PIPPA_DEMO"] == "1"
-            // Navigation policy and the tool's initial open must consult the same turn-scoped approvals.
-            let approvals = PippaMCPBrowserApprovals()
-            egress.onlineBrowser = PippaMCPOnlineBrowser(approvals: approvals) { turn in
-                if demo { return DemoBrowserOperator() }
-                guard let session = WKBrowserSession.makeOnline() else { return nil }
-                session.onArrival = { url, _ in approvals.arrived(at: url, conversation: turn.writes.conversation) }
-                session.authorizeNavigation = { url, _, _ in
-                    await authorizeNavigation(url, turn: turn, approvals: approvals, isCurrent: { turns.active === turn }) { title, message, lasts in
-                        await confirm?("open", title, message, lasts) == true
-                    }
-                }
-                return session
-            }
-        }
-        host.egress = egress
-        return host
-    }
-
     /// Navigation check for one local tab: only the conversation whose turn is running uses its approvals; any other
     /// tab cannot borrow that turn, and a human handoff click in another tab stays allowed without prompting here.
     static func authorizeLocalNavigation(url: URL, tabKey: String, personsStep: Bool, turns: PippaMCPTurns,
@@ -439,7 +375,7 @@ enum PippaMCPService {
     /// One main-frame destination or popup in `turn`: a host approved earlier in the turn passes, any other asks the
     /// person first. Refused once the turn was cancelled or (`isCurrent`) is no longer the one this browser serves,
     /// also while the question was open.
-    private static func authorizeNavigation(_ url: URL, turn: PippaMCPTurn, approvals: PippaMCPBrowserApprovals,
+    static func authorizeNavigation(_ url: URL, turn: PippaMCPTurn, approvals: PippaMCPBrowserApprovals,
                                             isCurrent: () -> Bool,
                                             confirm: (_ title: String, _ message: String, _ lasts: Bool) async -> Bool) async -> Bool {
         guard isCurrent(), !turn.writes.snapshot.cancelled, let host = PippaMCPBrowserTool.normalizedHost(url), !approvals.refuses(url, turn: turn.id) else { return false }
@@ -450,40 +386,5 @@ enum PippaMCPService {
         approvals.approve(host, turn: turn.id)
         approvals.approve(address: url, turn: turn.id)
         return true
-    }
-
-    private static func started(egress: PippaMCPEgress?, apps: Bool, whatsApp: Bool) async throws -> PippaMCPServer {
-        if let server, serverEgress == egress, serverApps == apps, serverWhatsApp == whatsApp { return server }
-        let generation = Self.generation
-        var host = currentHost
-        host.egress = nil
-        if let egress { host = onlineHost(host, egress: egress) }
-        host.appUse = apps ? AppUseWiring.operating() : nil
-        host.whatsApp = whatsApp && egress == nil ? InferenceSettings.load(from: PiSession.settingsDirectory).whatsAppFolder.map(WhatsAppChats.init(bookmark:)) : nil
-        host.whatsAppAllowed = { [folder = PiSession.settingsDirectory] in InferenceSettings.load(from: folder).whatsAppFolder != nil }
-        do {
-            let fresh = try PippaMCPServer(host: host)
-            startingServer = fresh
-            defer { if startingServer === fresh { startingServer = nil } }
-            try await withTaskCancellationHandler {
-                try await withThrowingTaskGroup(of: Void.self) { group in
-                    group.addTask { try await fresh.start() }
-                    group.addTask {
-                        try await Task.sleep(for: .seconds(5))
-                        fresh.revoke()
-                        throw EndpointFailure.serverUnavailable
-                    }
-                    defer { group.cancelAll() }
-                    try await group.next()
-                }
-            } onCancel: { fresh.revoke() }
-            guard generation == Self.generation, !Task.isCancelled else { fresh.revoke(); throw CancellationError() }
-            server = fresh; serverEgress = host.egress; serverApps = apps; serverWhatsApp = whatsApp
-            return fresh
-        } catch {
-            if Task.isCancelled || generation != Self.generation { throw CancellationError() }
-            DiagnosticsLog.shared.event("mcp-server-fehler", ["fehler": "listener unavailable"])
-            throw EndpointFailure.serverUnavailable
-        }
     }
 }

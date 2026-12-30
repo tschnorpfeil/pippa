@@ -32,7 +32,19 @@ public struct PippaMCPTools: Sendable {
 
     /// `app_use` exists only while the person's switch is on, and never for a restricted online AI or a routine. It is
     /// not in `toolNames`: those are the tools every session has.
-    var listsAppUse: Bool { host.appUse != nil && host.egress == nil && !host.readOnly }
+    var listsAppUse: Bool { host.appUse != nil && host.egress == nil && !host.readOnly && host.task == nil }
+
+    /// The tools of a run or of a chat that can set up tasks, from those every session has.
+    private func listed(_ tools: [[String: Any]]) -> [[String: Any]] {
+        guard host.task != nil else { return tools + (host.tasks != nil && !host.readOnly ? PippaMCPTasks.toolList() : []) }
+        return tools.filter { allowsInTask($0["name"] as? String ?? "") } + PippaMCPTaskDone.toolList()
+    }
+    /// What a run may call: a reading task only readers, any other also what changes something, never what needs the screen.
+    private func allowsInTask(_ name: String) -> Bool {
+        guard let task = host.task else { return true }
+        if name == PippaMCPTaskDone.name || PippaActionClasses.of(name) == .read { return true }
+        return task.mayChange && !PippaActionClasses.asksPerStep.contains(name)
+    }
 
     /// `whatsapp_search` exists only with the folder the person chose. The app never sets it for an online AI.
     var listsWhatsApp: Bool { host.whatsApp != nil && host.egress == nil && !host.readOnly }
@@ -114,9 +126,10 @@ public struct PippaMCPTools: Sendable {
                 return Self.result(id: id, ["tools": allowed])
             }
             // A background routine (`host.readOnly`) sees only tools that change nothing.
-            let ownTools = host.readOnly
+            let everyTool = host.readOnly
                 ? Self.toolList().filter { PippaActionClasses.of($0["name"] as? String ?? "") == .read }
                 : Self.toolList()
+            let ownTools = listed(everyTool)
             let appTools = (listsAppUse ? PippaMCPAppUseTool.toolList() : []) + (listsWhatsApp ? PippaMCPWhatsAppTool.toolList() : [])
             let extraTools = host.extraTools.filter { !Self.toolNames.contains($0.name) && (!host.readOnly || $0.actionClass == .read) }
             let tools = ownTools + appTools + extraTools.map { extra in
@@ -130,13 +143,18 @@ public struct PippaMCPTools: Sendable {
             // Pippa's own tools first: a host tool never replaces one.
             let extra = Self.toolNames.contains(name) ? nil : host.extraTools.first { $0.name == name }
             guard Self.toolNames.contains(name) || extra != nil || (listsAppUse && name == PippaMCPAppUseTool.name)
-                || (listsWhatsApp && name == PippaMCPWhatsAppTool.name) else {
+                || (listsWhatsApp && name == PippaMCPWhatsAppTool.name)
+                || (host.task != nil && name == PippaMCPTaskDone.name) || (host.task == nil && host.tasks != nil && name == PippaMCPTasks.name) else {
                 return Self.error(id: id, code: -32602, message: "Unknown tool")
             }
             // A background routine only reads: refused before the class gate and before any body, `mail_send` included.
             if host.readOnly, (extra.map(\.actionClass) ?? PippaActionClasses.of(name)) != .read {
                 DiagnosticsLog.shared.event("mcp-read-only-refused", ["name": name])
                 let refused = Self.notDispatched("read_only", error: "Background routines can only read and cannot make changes or contact external services.")
+                return Self.toolResult(id: id, refused.text, isError: true)
+            }
+            guard allowsInTask(name) || extra != nil else {
+                let refused = Self.notDispatched("not_in_task", error: "This task may not use this tool.")
                 return Self.toolResult(id: id, refused.text, isError: true)
             }
             // Refuse before dispatch. A permitted tool runs once and its result is encoded once.
@@ -155,119 +173,155 @@ public struct PippaMCPTools: Sendable {
             if name != PippaMCPBrowserTool.name, Vault.isMentioned(in: arguments) {
                 return Self.toolResult(id: id, invalid("Entries of the Vault only work as the text of a field in browse. Nothing was done.").text, isError: true)
             }
-            // `mail_send` builds its card from the draft as Mail has it now, then passes the same gate (PippaMCPMailSend.swift).
-            if name == PippaMCPMailSend.name {
-                let outcome = await PippaMCPWriteTools(host: host, scope: context.writes).mailSend(arguments, context: context)
-                if let receipt = outcome.receipt { host.onWrite?(receipt) }
+            await host.beforeCall?()
+            if name == PippaMCPTaskDone.name, let task = host.task {
+                let outcome = await PippaMCPTaskDone.call(arguments, gate: task)
                 return Self.toolResult(id: id, outcome.text, isError: outcome.isError)
             }
-            // The class gate runs before every other body (PippaMCPActionClass.swift).
-            let actionClass = extra.map(\.actionClass) ?? PippaActionClasses.of(name)
-            let card = extra?.describe(arguments)
-            if let refused = await gate(name, actionClass, card: card, context: context) {
-                return Self.toolResult(id: id, refused.text, isError: refused.isError)
-            }
-            if let extra {
-                // After the yes on the card: a run journal row (no Undo) before the body, done or unclear after it.
-                var row: PippaMCPRunRow?
-                if let actionClass, let card, actionClass.needsConfirmation {
-                    do {
-                        row = try await PippaMCPRunRow.dispatch(host, run: context.turn?.id, tool: name, actionClass: actionClass,
-                                                                object: RunObject(kind: "confirmed." + actionClass.rawValue, fields: [:]),
-                                                                label: Self.cardLabel(card))
-                    } catch {
-                        let refused = Self.notDispatched("unavailable", error: "Pippa's journal is unavailable, so nothing ran.")
-                        return Self.toolResult(id: id, refused.text, isError: true)
-                    }
-                }
-                let outcome = await extra.run(arguments)
-                if outcome.isError { await row?.abandon(dispatched: true) } else { await row?.complete(verified: nil) }
+            if name == PippaMCPTasks.name, let desk = host.tasks {
+                let outcome = await PippaMCPTasks(desk: desk, host: host, context: context).call(arguments)
                 return Self.toolResult(id: id, outcome.text, isError: outcome.isError)
             }
-            if name == PippaMCPComputeTool.name {
-                let outcome = PippaMCPComputeTool(host: host).call(arguments)
-                return Self.toolResult(id: id, outcome.text, isError: outcome.isError)
-            }
-            if name == PippaMCPNotesTool.name {
-                let outcome = await PippaMCPNotesTool(host: host, reader: host.notes).call(arguments)
-                var note = Self.readNote(name, ToolInput(name, [:]), outcome, calendar: host.calendar)
-                note.turnID = context.turn?.id
-                host.turns.whileActive(context.turn, generation: context.turnGeneration) { host.onRead?(note) }
-                return Self.toolResult(id: id, outcome)
-            }
-            if name == PippaMCPWhatsAppTool.name, let chats = host.whatsApp {
-                let outcome = host.whatsAppAllowed()
-                    ? await PippaMCPWhatsAppTool(chats: chats, calendar: host.calendar).call(arguments) : PippaMCPWhatsAppTool.turnedOff()
-                var note = Self.readNote(name, ToolInput(name, [:]), outcome, calendar: host.calendar)
-                note.turnID = context.turn?.id
-                host.turns.whileActive(context.turn, generation: context.turnGeneration) { host.onRead?(note) }
-                return Self.toolResult(id: id, outcome)
-            }
-            if name == PippaMCPContactsTool.name {
-                let outcome = await PippaMCPContactsTool(host: host, store: host.contacts).call(arguments)
-                var note = Self.readNote(name, ToolInput(name, [:]), outcome, calendar: host.calendar)
-                note.turnID = context.turn?.id
-                host.turns.whileActive(context.turn, generation: context.turnGeneration) { host.onRead?(note) }
-                return Self.toolResult(id: id, outcome)
-            }
-            // Reading a document and looking up online live in PippaMCPTurn.swift (own arguments, own limits).
-            if PippaMCPTurnTools.names.contains(name) {
-                let outcome = await PippaMCPTurnTools(turns: host.turns, passwords: host.documentPasswords, askPassword: host.askDocumentPassword, calendar: host.calendar, now: host.now)
-                    .call(name, arguments, turn: context.turn)
-                // One note per call keeps repeated document reads aligned with Pi's tool events.
-                let filename = URL(fileURLWithPath: arguments["path"] as? String ?? "").lastPathComponent
-                    .split(whereSeparator: \.isNewline).joined(separator: " ")
-                var note = PippaMCPReadNote(tool: name, read: !outcome.isError,
-                                          line: outcome.isError
-                                            ? L("Not read: %@", table: "MCP", String(filename.prefix(80)))
-                                            : L("Read: %@", table: "MCP", String(filename.prefix(80))),
-                                          permissionRepair: outcome.permissionRepair)
-                note.turnID = context.turn?.id
-                host.onRead?(note)
-                return Self.toolResult(id: id, outcome.text, isError: outcome.isError)
-            }
-            // Event, reminder, mail draft (PippaMCPWrite.swift); the receipt goes to the app.
-            if name == PippaMCPFilePreparation.name {
-                let outcome = await PippaMCPFilePreparation(host: host, turn: context.turn, scope: context.writes).call(arguments)
-                if let receipt = outcome.receipt { host.onWrite?(receipt) }
-                if !context.writes.snapshot.cancelled, host.turns.active === context.turn {
-                    host.onRead?(PippaMCPFilePreparation.readNote(for: outcome, turnID: context.turn?.id))
+            if let task = host.task, (extra.map(\.actionClass) ?? PippaActionClasses.of(name)) != .read {
+                var reply: [String: Any] = [:]
+                let outcome = await task.perform(name, arguments) {
+                    reply = await self.dispatch(id: id, name: name, arguments: arguments, extra: extra, context: context)
+                    return Self.outcome(of: reply)
                 }
                 return Self.toolResult(id: id, outcome.text, isError: outcome.isError)
             }
-            if name == PippaMCPSaveDocument.name {
-                let outcome = await PippaMCPSaveDocument(host: host, turn: context.turn, scope: context.writes).call(arguments)
-                var note = PippaMCPReadNote(tool: name, read: !outcome.isError, line: "", card: outcome.card,
-                                            permissionRepair: outcome.permissionRepair)
-                note.turnID = context.turn?.id
-                host.turns.whileActive(context.turn, generation: context.turnGeneration) { host.onRead?(note) }
-                return Self.toolResult(id: id, outcome.text, isError: outcome.isError)
-            }
-            if name == PippaMCPBrowserTool.name {
-                let outcome = await browse(arguments, context: context)
-                return Self.toolResult(id: id, outcome.text, isError: outcome.isError)
-            }
-            if name == PippaMCPAppUseTool.name {
-                let outcome = await PippaMCPAppUseTool(host: host, context: context).call(arguments)
-                return Self.toolResult(id: id, outcome.text, isError: outcome.isError)
-            }
-            if PippaMCPWriteTools.names.contains(name) {
-                let outcome = await PippaMCPWriteTools(host: host, scope: context.writes).call(name, arguments)
-                if let receipt = outcome.receipt { host.onWrite?(receipt) }
-                if let card = outcome.card, !outcome.isError, !context.writes.snapshot.cancelled {
-                    var note = PippaMCPReadNote(tool: name, read: true, line: outcome.receipt?.name ?? name, card: card)
-                    note.turnID = context.turn?.id
-                    host.turns.whileActive(context.turn, generation: context.turnGeneration) { host.onRead?(note) }
-                }
-                let visible = host.egress?.scrubWriter(name, outcome) ?? outcome
-                return Self.toolResult(id: id, visible.text, isError: visible.isError)
-            }
-            let input = ToolInput(name, arguments)
-            let outcome = await call(name, input, context: context)
-            return Self.toolResult(id: id, outcome)
+            return await dispatch(id: id, name: name, arguments: arguments, extra: extra, context: context)
         default:
             return Self.error(id: id, code: -32601, message: "Method not found")
         }
+    }
+
+    /// Runs a call Pippa makes herself: the one the person allowed on its card while no Pi was running (TaskEngine).
+    public func run(_ name: String, json: String) async -> PippaMCPToolResult {
+        let arguments = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any] ?? [:]
+        let body = try? JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": ["name": name, "arguments": arguments]])
+        guard let body, let data = await handle(body), let reply = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+            return Self.notDispatched("unavailable")
+        }
+        return Self.outcome(of: reply)
+    }
+
+    private static func outcome(of reply: [String: Any]) -> PippaMCPToolResult {
+        let result = reply["result"] as? [String: Any], content = result?["content"] as? [[String: Any]]
+        return PippaMCPToolResult(text: content?.first?["text"] as? String ?? "", isError: result?["isError"] as? Bool ?? true)
+    }
+
+    private func dispatch(id: Any, name: String, arguments: [String: Any], extra: PippaMCPHostTool?, context: PippaMCPRequestContext) async -> [String: Any] {
+        // `mail_send` builds its card from the draft as Mail has it now, then passes the same gate (PippaMCPMailSend.swift).
+        if name == PippaMCPMailSend.name {
+            let outcome = await PippaMCPWriteTools(host: host, scope: context.writes).mailSend(arguments, context: context)
+            if let receipt = outcome.receipt { host.onWrite?(receipt) }
+            return Self.toolResult(id: id, outcome.text, isError: outcome.isError)
+        }
+        // The class gate runs before every other body (PippaMCPActionClass.swift).
+        let actionClass = extra.map(\.actionClass) ?? PippaActionClasses.of(name)
+        let card = extra?.describe(arguments)
+        if let refused = await gate(name, actionClass, card: card, context: context) {
+            return Self.toolResult(id: id, refused.text, isError: refused.isError)
+        }
+        if let extra {
+            // After the yes on the card: a run journal row (no Undo) before the body, done or unclear after it.
+            var row: PippaMCPRunRow?
+            if let actionClass, let card, actionClass.needsConfirmation {
+                do {
+                    row = try await PippaMCPRunRow.dispatch(host, run: context.turn?.id, tool: name, actionClass: actionClass,
+                                                            object: RunObject(kind: "confirmed." + actionClass.rawValue, fields: [:]),
+                                                            label: Self.cardLabel(card))
+                } catch {
+                    let refused = Self.notDispatched("unavailable", error: "Pippa's journal is unavailable, so nothing ran.")
+                    return Self.toolResult(id: id, refused.text, isError: true)
+                }
+            }
+            let outcome = await extra.run(arguments)
+            if outcome.isError { await row?.abandon(dispatched: true) } else { await row?.complete(verified: nil) }
+            return Self.toolResult(id: id, outcome.text, isError: outcome.isError)
+        }
+        if name == PippaMCPComputeTool.name {
+            let outcome = PippaMCPComputeTool(host: host).call(arguments)
+            return Self.toolResult(id: id, outcome.text, isError: outcome.isError)
+        }
+        if name == PippaMCPNotesTool.name {
+            let outcome = await PippaMCPNotesTool(host: host, reader: host.notes).call(arguments)
+            var note = Self.readNote(name, ToolInput(name, [:]), outcome, calendar: host.calendar)
+            note.turnID = context.turn?.id
+            host.turns.whileActive(context.turn, generation: context.turnGeneration) { host.onRead?(note) }
+            return Self.toolResult(id: id, outcome)
+        }
+        if name == PippaMCPWhatsAppTool.name, let chats = host.whatsApp {
+            let outcome = host.whatsAppAllowed()
+                ? await PippaMCPWhatsAppTool(chats: chats, calendar: host.calendar).call(arguments) : PippaMCPWhatsAppTool.turnedOff()
+            var note = Self.readNote(name, ToolInput(name, [:]), outcome, calendar: host.calendar)
+            note.turnID = context.turn?.id
+            host.turns.whileActive(context.turn, generation: context.turnGeneration) { host.onRead?(note) }
+            return Self.toolResult(id: id, outcome)
+        }
+        if name == PippaMCPContactsTool.name {
+            let outcome = await PippaMCPContactsTool(host: host, store: host.contacts).call(arguments)
+            var note = Self.readNote(name, ToolInput(name, [:]), outcome, calendar: host.calendar)
+            note.turnID = context.turn?.id
+            host.turns.whileActive(context.turn, generation: context.turnGeneration) { host.onRead?(note) }
+            return Self.toolResult(id: id, outcome)
+        }
+        // Reading a document and looking up online live in PippaMCPTurn.swift (own arguments, own limits).
+        if PippaMCPTurnTools.names.contains(name) {
+            let outcome = await PippaMCPTurnTools(turns: host.turns, passwords: host.documentPasswords, askPassword: host.askDocumentPassword, calendar: host.calendar, now: host.now)
+                .call(name, arguments, turn: context.turn)
+            // One note per call keeps repeated document reads aligned with Pi's tool events.
+            let filename = URL(fileURLWithPath: arguments["path"] as? String ?? "").lastPathComponent
+                .split(whereSeparator: \.isNewline).joined(separator: " ")
+            var note = PippaMCPReadNote(tool: name, read: !outcome.isError,
+                                      line: outcome.isError
+                                        ? L("Not read: %@", table: "MCP", String(filename.prefix(80)))
+                                        : L("Read: %@", table: "MCP", String(filename.prefix(80))),
+                                      permissionRepair: outcome.permissionRepair)
+            note.turnID = context.turn?.id
+            host.onRead?(note)
+            return Self.toolResult(id: id, outcome.text, isError: outcome.isError)
+        }
+        // Event, reminder, mail draft (PippaMCPWrite.swift); the receipt goes to the app.
+        if name == PippaMCPFilePreparation.name {
+            let outcome = await PippaMCPFilePreparation(host: host, turn: context.turn, scope: context.writes).call(arguments)
+            if let receipt = outcome.receipt { host.onWrite?(receipt) }
+            if !context.writes.snapshot.cancelled, host.turns.active === context.turn {
+                host.onRead?(PippaMCPFilePreparation.readNote(for: outcome, turnID: context.turn?.id))
+            }
+            return Self.toolResult(id: id, outcome.text, isError: outcome.isError)
+        }
+        if name == PippaMCPSaveDocument.name {
+            let outcome = await PippaMCPSaveDocument(host: host, turn: context.turn, scope: context.writes).call(arguments)
+            var note = PippaMCPReadNote(tool: name, read: !outcome.isError, line: "", card: outcome.card,
+                                        permissionRepair: outcome.permissionRepair)
+            note.turnID = context.turn?.id
+            host.turns.whileActive(context.turn, generation: context.turnGeneration) { host.onRead?(note) }
+            return Self.toolResult(id: id, outcome.text, isError: outcome.isError)
+        }
+        if name == PippaMCPBrowserTool.name {
+            let outcome = await browse(arguments, context: context)
+            return Self.toolResult(id: id, outcome.text, isError: outcome.isError)
+        }
+        if name == PippaMCPAppUseTool.name {
+            let outcome = await PippaMCPAppUseTool(host: host, context: context).call(arguments)
+            return Self.toolResult(id: id, outcome.text, isError: outcome.isError)
+        }
+        if PippaMCPWriteTools.names.contains(name) {
+            let outcome = await PippaMCPWriteTools(host: host, scope: context.writes).call(name, arguments)
+            if let receipt = outcome.receipt { host.onWrite?(receipt) }
+            if let card = outcome.card, !outcome.isError, !context.writes.snapshot.cancelled {
+                var note = PippaMCPReadNote(tool: name, read: true, line: outcome.receipt?.name ?? name, card: card)
+                note.turnID = context.turn?.id
+                host.turns.whileActive(context.turn, generation: context.turnGeneration) { host.onRead?(note) }
+            }
+            let visible = host.egress?.scrubWriter(name, outcome) ?? outcome
+            return Self.toolResult(id: id, visible.text, isError: visible.isError)
+        }
+        let input = ToolInput(name, arguments)
+        let outcome = await call(name, input, context: context)
+        return Self.toolResult(id: id, outcome)
     }
 
     /// What the card showed, in one line, as the journal row's name.

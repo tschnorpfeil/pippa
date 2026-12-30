@@ -65,11 +65,18 @@ public enum PippaPiLaunch {
         /// A background routine: only reading tools (`readOnlyTools`), no shell, writes, memory or web, whatever else is set.
         public var readOnly: Bool
         /// "Let Pippa use other apps": the app's server lists `app_use`. Never for a restricted online AI or a routine.
-        public var apps: Bool { get { switchedApps && online == nil && !readOnly } set { switchedApps = newValue } }
+        public var apps: Bool { get { switchedApps && online == nil && !readOnly && task == nil } set { switchedApps = newValue } }
         private var switchedApps: Bool
         /// The app's server lists `whatsapp_search`. Only for the AI on this Mac; the app sets it on that route alone.
         public var whatsApp: Bool { get { switchedWhatsApp && online == nil && !readOnly } set { switchedWhatsApp = newValue } }
         private var switchedWhatsApp = false
+        /// The app's server lists `tasks`: this chat may set up work in the background. Never for a restricted online AI,
+        /// a routine or a run itself.
+        public var tasks: Bool { get { switchedTasks && online == nil && !readOnly && task == nil } set { switchedTasks = newValue } }
+        private var switchedTasks = false
+        /// A task's run and what it may do: the chat's tools without those that need the person at the screen, without
+        /// `remember` (nobody sees what would stay), and with `task_done`. `nil`: an answer in the chat.
+        public var task: TaskRights?
         public init(web: Bool = true, memory: Bool = true, online: Online? = nil, readOnly: Bool = false, apps: Bool = false) {
             self.web = web; self.memory = memory; self.online = online; self.readOnly = readOnly; switchedApps = apps
         }
@@ -78,8 +85,11 @@ public enum PippaPiLaunch {
         public var key: String {
             "web=\(web ? 1 : 0),memory=\(memory && online == nil ? 1 : 0)" + (online.map { ",online=" + $0.mcpTools.joined(separator: "+") } ?? "")
                 + (readOnly ? ",readonly=1" : "") + (apps ? ",apps=1" : "") + (whatsApp ? ",whatsapp=1" : "")
+                + (tasks ? ",tasks=1" : "") + (task.map { ",task=" + $0.rawValue } ?? "")
         }
     }
+
+    public enum TaskRights: String, Sendable, Equatable, Hashable { case reads, changes }
 
     /// What an online AI's Pi gets (issue #193): no file, shell or reading tools, no personal notes, no working-folder
     /// path; only `ask`, web access when it is on, and the app's MCP tools listed here (writers whose results carry no
@@ -100,6 +110,10 @@ public enum PippaPiLaunch {
     public static let appUseVariable = "PIPPA_APP_USE"
     /// The same for `whatsapp_search`.
     public static let whatsAppVariable = "PIPPA_WHATSAPP"
+    /// The same for `tasks`.
+    public static let tasksVariable = "PIPPA_TASKS"
+    /// Tells pippa-mcp.ts that a task runs, and which tools must and must not be there (`TaskRights`).
+    public static let taskVariable = "PIPPA_TASK"
 
     /// Tells the extensions that the person's own model server on this Mac answers, and the only origin Pi may ask for it.
     public static let loopbackOriginVariable = "PIPPA_LOOPBACK_ORIGIN"
@@ -123,6 +137,8 @@ public enum PippaPiLaunch {
         var env = launcher.environment.merging(environment) { $1 }
         env[egressVariable] = nil; env[egressToolsVariable] = nil; env[readOnlyVariable] = nil; env[appUseVariable] = capabilities.apps ? "1" : nil
         env[whatsAppVariable] = capabilities.whatsApp ? "1" : nil
+        env[tasksVariable] = capabilities.tasks ? "1" : nil
+        env[taskVariable] = capabilities.task?.rawValue
         let origin = capabilities.online == nil ? loopbackOrigin : nil
         env[loopbackOriginVariable] = origin
         if origin != nil {
@@ -193,6 +209,8 @@ public enum PippaPiLaunch {
                                "web_search", "fetch_content", "mcp__pippa__*"]
     public static let webTools = ["web_search", "fetch_content"]
     public static let memoryTools = ["remember"]
+    /// The shell counts: what a command does is not known before.
+    public static let fileChangeTools = ["bash", "edit", "write", "move_files"]
 
     /// `tools` without those of a capability that is off, in the same order.
     public static func tools(_ capabilities: Capabilities) -> [String] {
@@ -200,7 +218,8 @@ public enum PippaPiLaunch {
         if let online = capabilities.online {
             return onlineTools + (capabilities.web ? webTools : []) + online.mcpTools.map { "mcp__pippa__" + $0 }
         }
-        let off = Set((capabilities.web ? [] : webTools) + (capabilities.memory ? [] : memoryTools))
+        let off = Set((capabilities.web ? [] : webTools) + (capabilities.memory && capabilities.task == nil ? [] : memoryTools)
+            + (capabilities.task == .reads ? fileChangeTools : []))
         return tools.filter { !off.contains($0) }
     }
 
@@ -208,7 +227,11 @@ public enum PippaPiLaunch {
     public static func nativeTools(_ capabilities: Capabilities) -> [String] {
         if capabilities.readOnly { return PiNativeReadiness.readOnlyTools }
         guard let online = capabilities.online else {
-            return PiNativeReadiness.tools + (capabilities.apps ? [PiNativeReadiness.appTool] : []) + (capabilities.whatsApp ? [PiNativeReadiness.whatsAppTool] : [])
+            if let task = capabilities.task {
+                return (task == .reads ? PiNativeReadiness.readOnlyTools : PiNativeReadiness.tools.filter { $0 != PiNativeReadiness.screenTool })
+                    + [PiNativeReadiness.taskDoneTool] + (capabilities.whatsApp ? [PiNativeReadiness.whatsAppTool] : [])
+            }
+            return PiNativeReadiness.tools + (capabilities.tasks ? [PiNativeReadiness.tasksTool] : []) + (capabilities.apps ? [PiNativeReadiness.appTool] : []) + (capabilities.whatsApp ? [PiNativeReadiness.whatsAppTool] : [])
         }
         return online.mcpTools.map { "mcp__pippa__" + $0 }
     }
@@ -267,8 +290,25 @@ public enum PippaPiLaunch {
         // Without this line the AI looks only in files and notes for what somebody sent.
         let chats = !capabilities.whatsApp ? "" : de ? "\nWas ein Mensch geschickt haben kann, such auch in WhatsApp und Mail, bevor du sagst, dass es fehlt."
             : "\nWhat a person may have sent, search in WhatsApp and Mail too before you say it is missing."
+        if let task = capabilities.task {
+            return (de ? german : english) + chats + "\n" + (de ? germanTask : englishTask) + (task == .reads ? (de ? germanReads : englishReads) : "")
+        }
         return (de ? german : english) + chats + "\n" + (de ? germanPictures : englishPictures)
     }
+
+    /// A run has nobody in front of it and ends only with `task_done` (docs/tasks.md).
+    static let germanTask = """
+    Du arbeitest jetzt allein an einem Auftrag im Hintergrund. Niemand liest mit, was du zwischendurch schreibst. Arbeite, bis das Ziel erreicht ist, und prüf das Ergebnis selbst.
+    Schließ jeden Auftrag mit task_done ab, erst wenn alles erledigt ist oder feststeht, dass es nicht geht. Darin steht das ganze Ergebnis für die Person, mit Fundstellen.
+    Wurdest du unterbrochen, sieh erst nach, was schon geschehen ist, bevor du etwas wiederholst.
+    """
+    static let englishTask = """
+    You are working on a task in the background, on your own. Nobody reads what you write in between. Work until the goal is reached and check the result yourself.
+    End every task with task_done, only when everything is done or it is certain that it cannot be done. It holds the whole result for the person, with where you found things.
+    If you were interrupted, first look what has already happened before you repeat anything.
+    """
+    static let germanReads = "\nDieser Auftrag darf nur lesen, nichts ändern."
+    static let englishReads = "\nThis task may only read, not change anything."
 
     /// How an answer shows a picture: the chat draws fenced blocks marked chart, svg, html and draft (`Artifact`).
     static let germanPictures = """

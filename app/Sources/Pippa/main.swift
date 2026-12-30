@@ -40,6 +40,14 @@ if CommandLine.arguments.dropFirst().contains("--mail-triage-probe") {
 }
 #endif
 let app = NSApplication.shared
+// `Pippa --check-tasks`: the task engine without a window, played by scripts/check-tasks.mjs.
+#if DEBUG
+if CommandLine.arguments.dropFirst().contains("--check-tasks") {
+    app.setActivationPolicy(.prohibited)
+    Task { @MainActor in await TaskRunCheck.run() }
+    app.run()
+}
+#endif
 if CommandLine.arguments.dropFirst().contains("--verify-runtime") {
     do { try BundleVerification.run(); exit(0) }
     catch { FileHandle.standardError.write(Data("Bundle verification failed: \(error)\n".utf8)); exit(1) }

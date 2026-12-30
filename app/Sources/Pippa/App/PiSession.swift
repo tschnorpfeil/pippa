@@ -9,6 +9,21 @@ import PippaCore
 final class PiSession {
     static let shared = PiSession()
 
+    /// One turn of a task's run (TaskEngine): the same way to Pi as the chat, with what the task fixed.
+    struct Job {
+        let run: UUID
+        let ai: TaskAI
+        let rights: PippaPiLaunch.TaskRights
+        /// The run's own, so its writes and the chat's never cancel each other.
+        let turns: PippaMCPTurns
+        let ask: PiUIHandler
+    }
+    private let lane: PippaMCPLane
+    private let job: Job?
+
+    init() { lane = .chat; job = nil }
+    init(lane: PippaMCPLane, job: Job) { self.lane = lane; self.job = job }
+
     /// Who can answer while Pippa works. The window can; `Pippa --ask` cannot, so it neither opens a dialog nor grants anything.
     enum Interaction {
         case window
@@ -55,11 +70,14 @@ final class PiSession {
         /// The approved destination is no longer the one Pippa would send to. Nothing was sent.
         case destinationChanged
         case settingsChanged
+        /// The task's AI is no longer set up or no longer has Mac access. Nothing was sent, to it or to another one.
+        case notAllowed
 
         var errorDescription: String? {
             switch self {
             case .needsReview: T("Pippa uses an online AI now. Nothing was sent; check what you want to share and send again.", table: "App")
             case .destinationChanged: T("The online AI changed since you checked. Nothing was sent; check again for the new one.", table: "App")
+            case .notAllowed: T("This task’s AI is no longer allowed on this Mac. Choose it again in Settings, or stop the task.", table: "App")
             case .settingsChanged: T("The AI settings changed. Nothing was sent. Send your question again when you’re ready.", table: "App")
             case .setup: T("Pippa isn't set up yet. Open Settings to finish setting up her AI.", table: "App")
             case .nativeTools: T("Pippa couldn't start her Mac tools. Quit Pippa and open her again.", table: "App")
@@ -96,7 +114,8 @@ final class PiSession {
     private var preparations: [UUID: Task<Void, Never>] = [:]
     /// Counts every saved change of the AI settings in this process (`settingsChanged`, on the main actor). A route read
     /// before a change is never admitted (`admit`).
-    private(set) var settingsRevision = 0
+    var settingsRevision: Int { job == nil ? revision : Self.shared.revision }
+    private var revision = 0
     /// The Pi session scope of the running answer when Continue may pick it up later (`resumeScope(_:)`), else `nil`.
     var answerScope: String?
     /// The Pi session of the running or last answer (`ChatMessage.session`), also on this Mac; `nil` until it is known.
@@ -132,11 +151,11 @@ final class PiSession {
     /// question goes out, then `false`. `without`: saved facts the person left out of this conversation, by digest.
     func ask(_ outgoing: Outgoing, conversation: String, handoff: Bool = false, without: [String] = [], onStarting: @escaping (Bool) -> Void = { _ in },
              onEvent: @escaping (PiRPCEvent) -> Void) async throws {
-        let turn = PippaMCPTurn(conversation: conversation)
-        PippaMCPService.begin(turn)
-        defer { PippaMCPService.end(turn) }
+        let turn = PippaMCPTurn(id: job?.run ?? UUID(), conversation: conversation)
+        if let job { job.turns.begin(turn) } else { PippaMCPService.begin(turn) }
+        defer { if let job { job.turns.end(turn) } else { PippaMCPService.end(turn) } }
         var settled = false
-        defer { if !settled { needsFreshClient = true; PippaMCPService.invalidateEndpoint() } }
+        defer { if !settled { needsFreshClient = true; lane.invalidateEndpoint() } }
         defer { onStarting(false) }
         answerScope = nil
         answerSession = nil
@@ -158,7 +177,7 @@ final class PiSession {
         answerScope = Self.resumeScope(route)
         answerSession = route.destination == nil ? Self.macSession : route.sessionScope
         // An online AI with the tools of the AI on this Mac sorts a whole inbox: a larger Mail budget for this answer.
-        turn.setExtendedBudget(route.hasMacAccess)
+        turn.setExtendedBudget(route.hasMacAccess || job != nil)
         try Task.checkCancellation()
         let stream: AsyncThrowingStream<PiRPCEvent, Error>
         // The settings revision the prompt was admitted under (`admit` runs right before `send`, without awaiting).
@@ -341,7 +360,7 @@ final class PiSession {
         let shouldClearQueue = steeredInTurn
         steeredInTurn = false
         endSteering()
-        PippaMCPService.cancelNativeTurn()
+        if let job { job.turns.active?.cancelWrites() } else { PippaMCPService.cancelNativeTurn() }
         pendingPrompt?.cancel()
         preloadTask?.cancel()
         if let startupTask {
@@ -471,7 +490,7 @@ final class PiSession {
     /// The model's or Pi's settings changed: the next question starts Pi afresh.
     func settingsChanged() {
         endSteering()
-        settingsRevision += 1
+        revision += 1
         needsFreshClient = true
         preloadTask?.cancel()
         prewarmGate.reset()
@@ -489,7 +508,7 @@ final class PiSession {
                 if let snapshot, (try? snapshot.adopt(pinned)) != nil { return client }
             } else if snapshot == nil { return client }
         }
-        PippaMCPService.invalidateEndpoint()
+        lane.invalidateEndpoint()
         if let old = client { await old.shutdown(); client = nil }
         await retireSnapshot()
         snapshot = pinned
@@ -532,7 +551,7 @@ final class PiSession {
         // An existing session must start in the folder it was created in, or Pi doesn't find it.
         let cwd = PiSessionFiles.pinnedWorkingDirectory(id: PippaPiLaunch.piSessionID(session), in: Self.sessionDirectory) ?? work
         var mcp: (endpoint: PippaPiLaunch.MCPEndpoint, extension: URL)
-        do { mcp = try await PippaMCPService.endpoint(extensions: extensions, egress: route.egress, apps: route.capabilities.apps, whatsApp: route.capabilities.whatsApp) }
+        do { mcp = try await lane.endpoint(extensions: extensions, egress: route.egress, capabilities: route.capabilities) }
         catch { throw Failure.nativeTools(String(describing: error)) }
         mcp.endpoint.exposure = route.mcpExposure
         let language = Bundle.module.preferredLocalizations.first ?? "en"
@@ -542,13 +561,13 @@ final class PiSession {
         let fresh = PiRPCClient(configuration: configuration)
         try Task.checkCancellation()
         client = fresh
-        await fresh.setUIHandler(interaction.uiHandler)
+        await fresh.setUIHandler(job?.ask ?? interaction.uiHandler)
         do {
             try await fresh.start()
             try await fresh.verifyNativeTools(expected: PippaPiLaunch.nativeTools(route.capabilities))
             try Task.checkCancellation()
         } catch {
-            PippaMCPService.invalidateEndpoint()
+            lane.invalidateEndpoint()
             await fresh.shutdown()
             throw error
         }
@@ -573,6 +592,13 @@ final class PiSession {
         var sessionScope: String?
         /// The recipient for single questions while conversations stay on this Mac.
         var handoff = false
+        /// This route in a task's run: the same recipient and permissions, the tools of a run.
+        func running(_ job: Job) -> Self {
+            var route = self
+            route.capabilities.task = job.rights
+            route.key += "|" + route.capabilities.key
+            return route
+        }
         /// The settings this route was read from, and when (`PiSession.admit`).
         var admission: Admission?
 
@@ -582,6 +608,7 @@ final class PiSession {
             var route = self
             route.capabilities = PippaPiLaunch.Capabilities(web: choice.web, memory: choice.memory, apps: apps)
             route.capabilities.whatsApp = whatsApp
+            route.capabilities.tasks = true
             route.key += "|" + route.capabilities.key
             return route
         }
@@ -598,6 +625,7 @@ final class PiSession {
             if let macAccess, destination.isVerified {
                 route.sessionScope = destination.macAccessTag
                 route.capabilities = PippaPiLaunch.Capabilities(web: macAccess.web, memory: macAccess.memory, apps: apps)
+                route.capabilities.tasks = true
             } else {
                 let egress = PippaMCPEgress(rules: rules, web: choice.web)
                 route.egress = egress
@@ -616,7 +644,10 @@ final class PiSession {
         var mcpExposure: String { hasMacAccess ? PippaPiLaunch.MCPEndpoint.directWithCodemode : "direct" }
 
         /// Pi process environment variables tied to this route's call budget (`runtime/pippa-tools/pippa-assist.ts`).
-        var budgetEnvironment: [String: String] { hasMacAccess ? ["PIPPA_MAX_CALLS": "80"] : [:] }
+        /// A run has nobody waiting for its words, so its turns are longer.
+        var budgetEnvironment: [String: String] {
+            capabilities.task != nil ? ["PIPPA_MAX_CALLS": hasMacAccess ? "200" : "80"] : hasMacAccess ? ["PIPPA_MAX_CALLS": "80"] : [:]
+        }
     }
 
     /// A Pi provider, an existing Keychain connection, or the model on this Mac, as saved in Settings, with the effective
@@ -627,7 +658,16 @@ final class PiSession {
         // Read before anything is awaited, with the revision of that moment (`admit`).
         let settings = InferenceSettings.load(from: Self.settingsDirectory)
         let admission = Admission(settings: settings, revision: settingsRevision)
-        var route = try await launchRoute(outgoing, handoff: handoff, settings: settings)
+        guard let used = job == nil ? settings : job?.ai.applied(to: settings) else { throw Failure.notAllowed }
+        var route = try await launchRoute(outgoing, handoff: handoff, settings: used)
+        if let job {
+            if case .online(let chosen, _, _) = job.ai {
+                // The same account, not only the same model: another sign-in is another recipient.
+                guard route.hasMacAccess, route.destination?.key == chosen.key,
+                      route.destination?.sessionTag == chosen.sessionTag else { throw Failure.notAllowed }
+            }
+            route = route.running(job)
+        }
         route.admission = admission
         return route
     }
@@ -703,12 +743,16 @@ final class PiSession {
 
     /// Pi's models.json keeps no online entry while another route is active. Best effort: a failure is only logged.
     private func removeOnlineProvider(from modelsJSON: URL) async {
+        // The chat may use it beside a run on this Mac.
+        guard job == nil else { return }
         do { _ = try await Task.detached { try PiOnlineProvider.sync(nil, modelsJSON: modelsJSON) }.value }
         catch { UserMessage.record(error, context: "online-provider-sync") }
     }
 
     /// The local oMLX server for `pippa-local`, created when the plan (model, port) changes.
     private func localModelServer() async throws -> OMLXServer {
+        // One for the app: a run shares the chat's.
+        if job != nil { return try await Self.shared.localModelServer() }
         let target = try Self.installTarget(ProcessInfo.processInfo.environment)
         let support = Pippa.supportDirectory
         let plan: PiLocalServer.Plan
@@ -753,7 +797,7 @@ final class PiSession {
     /// Stops Pippa's own oMLX server when the person switches to their own model server on this Mac,
     /// waiting for any in-flight background routine to finish first.
     func stopOwnedLocalServer() async {
-        while !Task.isCancelled, RoutineAIRunner.shared.isRunning {
+        while !Task.isCancelled, RoutineAIRunner.shared.isRunning || TaskEngine.shared.usesLocalServer {
             try? await Task.sleep(for: .milliseconds(250))
         }
         guard SettingsModel.shared.inferenceSettings.configuredLocalServer != nil else { return }

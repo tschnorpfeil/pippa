@@ -46,6 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Updates.shared.start()
         // Watches nothing unless For You is switched on in Settings.
         ProactivityCoordinator.shared.start()
+        TaskEngine.shared.start()
         // Before the window, so the start page has its layout from the first frame.
         TodayModel.shared.start()
         // Ordinary launches show the chat; respect a hidden launch requested by macOS.
@@ -204,7 +205,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task { @MainActor in
             async let stoppingLocalModel: Void? = server?.stop()
             async let stoppingProactivity: Void = ProactivityCoordinator.shared.shutdown()
+            // Before the local AI goes: each task writes down where it stands.
+            async let stoppingTasks: Void = TaskEngine.shared.shutdown()
             await PiSession.shared.shutdown()
+            await stoppingTasks
             await ChatModel.shared.filesSettled(within: .seconds(5))
             await stoppingProactivity
             _ = await stoppingLocalModel

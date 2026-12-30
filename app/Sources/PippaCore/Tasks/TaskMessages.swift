@@ -1,0 +1,56 @@
+import Foundation
+
+/// What Pi gets at the start of each turn of a run. Only Pippa's own notes on what happened stand beside the person's
+/// words; what a mail or a page said is never part of it.
+public enum TaskMessages {
+    /// `run` as it was claimed, `steps` after the call the person allowed was made.
+    public static func next(_ task: PippaTask, _ run: TaskRun, _ steps: [TaskStep]) -> String {
+        guard run.begun else {
+            return [task.goal, task.doneWhen.map { "Done when: " + $0 }, notes(run, steps)].compactMap { $0 }.joined(separator: "\n\n")
+        }
+        return [notes(run, steps), "Go on with the task: " + task.title + ". When its goal is reached, call task_done with the whole result."]
+            .compactMap { $0 }.joined(separator: "\n\n")
+    }
+
+    private static func notes(_ run: TaskRun, _ steps: [TaskStep]) -> String? {
+        var notes: [String] = []
+        if run.interrupted {
+            let made = steps.filter { $0.state == .finished }.suffix(10), open = steps.filter { $0.state == .unclear }
+            notes.append("You were interrupted. Results of your last calls may be missing here."
+                + (made.isEmpty ? "" : "\nAlready made, never repeat:\n" + made.map(line).joined(separator: "\n"))
+                + (open.isEmpty ? "" : "\nNot clear whether these happened. Look first with a tool that reads; only if it did not happen, make the same call again:\n"
+                    + open.map(line).joined(separator: "\n")))
+        }
+        if let answer = run.answer { notes.append(told(answer, steps)) }
+        return notes.isEmpty ? nil : notes.joined(separator: "\n\n")
+    }
+
+    private static func told(_ answer: TaskAnswer, _ steps: [TaskStep]) -> String {
+        let asked = answer.question.title
+        switch (answer.question.kind, answer.reply) {
+        case (.call(let key), .yes):
+            guard let step = steps.first(where: { $0.key == key }), step.state == .finished else {
+                return "The person said yes to: \(asked). The call did not take effect. Look how things are, then decide."
+            }
+            return "The person said yes and Pippa made this call:\n" + line(step)
+        case (.call(let key), _) where steps.first(where: { $0.key == key })?.isRepeat == true:
+            return "It was not clear whether this had already happened. The person looked and does not want it made again:\n"
+                + (steps.first { $0.key == key }.map(line) ?? "")
+        case (.call, _): return "The person said no to: \(asked). Nothing happened. Do not try another way to do the same."
+        case (.pi(_, "confirm"), .yes):
+            return "The person said yes to: \(asked)\n\(answer.question.message)\nMake exactly the same call again now."
+        case (.pi(_, "confirm"), _): return "The person said no to: \(asked). Do not try another way to do the same."
+        case (.pi, .text(let words)): return "You asked: \(asked)\nThe person answered: \(quoted(words)). Do not ask this again."
+        case (.pi, _): return "You asked: \(asked)\nThe person gave no answer. Take the most reasonable reading and say in the result what you assumed."
+        case (.stuck, .text(let words)): return "The person says: \(quoted(words))"
+        case (.stuck, _): return "The person wants you to try again."
+        }
+    }
+
+    private static func line(_ step: TaskStep) -> String {
+        "- \(step.tool) \(step.arguments.prefix(400))" + (step.state == .finished ? " → " + (step.result ?? "").prefix(400) : "")
+    }
+    private static func quoted(_ text: String) -> String {
+        (try? JSONSerialization.data(withJSONObject: [text], options: .withoutEscapingSlashes)).map { String(String(decoding: $0, as: UTF8.self).dropFirst().dropLast()) } ?? text
+    }
+}
