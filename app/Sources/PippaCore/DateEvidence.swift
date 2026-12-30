@@ -84,4 +84,64 @@ public struct DateEvidence: Sendable {
         }
         return out.sorted { $0.range.lowerBound < $1.range.lowerBound }
     }
+
+    // MARK: A day by which something is due
+
+    /// The words right before a deadline, for a pattern that adds its own ends (also used by `AnswerNextSteps`).
+    static let until = #"bis( spätestens)?( zum)?|spätestens (bis zum|am)|by|no later than"#
+    private static let dueBefore = try! NSRegularExpression(pattern: #"(?<!\p{L})("# + until + #"|fällig am|due on)\s?:?$"#)
+    /// "3. bis", "01.04.2026 bis", "3. April bis": the end of a period, not of a deadline.
+    private static let periodBefore = try! NSRegularExpression(
+        pattern: #"((?<![\d.,/-])\d{1,2}\.?|(?<!\d)(0?[1-9]|[12]\d|3[01])\. ?(0?[1-9]|1[0-2])(\. ?(\d{2}|\d{4})?)?|(?<!\d)\d{4}-\d{2}-\d{2}|\d\.? ?("# + (GermanText.months.keys.sorted(by: >) + [monthWords.lowercased()]).joined(separator: "|") + #")\.?( \d{4})?) bis( zum)?\s?:?$"#)
+
+    /// "bis Freitag, 30. Mai": the weekday between the word and the date.
+    private static let weekdayBefore = #"(?<!\p{L})((mon|diens|donners|frei|sams)tag|mittwoch|sonnabend|sonntag|(mon|tues|wednes|thurs|fri|satur|sun)day|(mo|di|mi|do|fr|sa|so)\.?),?$"#
+
+    /// A day as written, with or without its year.
+    struct WrittenDay: Equatable, Sendable { var day: Int, month: Int, year: Int? }
+
+    /// 30. Mai · 30 May · 15th of October
+    private static let dayWord = try! NSRegularExpression(
+        pattern: #"(?<!\d)(\d{1,2})(?:st|nd|rd|th|\.)?\s+(?:of\s+)?("# + (GermanText.months.keys.sorted(by: >) + [monthWords]).joined(separator: "|") + #")(?!\p{L})"#,
+        options: [.caseInsensitive])
+    /// May 30 · Jan. 5th
+    private static let wordDay = try! NSRegularExpression(
+        pattern: #"(?<!\p{L})("# + monthWords + #")\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?!\w|[.:]\d)"#, options: [.caseInsensitive])
+    /// 30.05.
+    private static let dayNumber = try! NSRegularExpression(pattern: #"(?<![\d.,])(\d{1,2})\.\s?(\d{1,2})\.(?!\d)"#)
+
+    /// Every date in the text, those without a year too. No year is made up.
+    static func writtenDays(in text: String) -> [TextMatch<WrittenDay>] {
+        var out = dates(in: text).map { TextMatch(value: WrittenDay(day: $0.value.day, month: $0.value.month, year: $0.value.year), range: $0.range, text: $0.text) }
+        for (pattern, dayGroup, monthGroup) in [(dayWord, 1, 2), (wordDay, 2, 1), (dayNumber, 1, 2)] {
+            for m in pattern.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+                guard let r = Range(m.range, in: text), let dayRange = Range(m.range(at: dayGroup), in: text), let monthRange = Range(m.range(at: monthGroup), in: text),
+                      let day = Int(text[dayRange]) else { continue }
+                let name = text[monthRange].lowercased()
+                // 2028 is a leap year: 29 February is a day.
+                guard let month = Int(name) ?? GermanText.months[name] ?? englishMonths[name], DayDate(year: 2028, month: month, day: day) != nil,
+                      !out.contains(where: { $0.range.overlaps(r) }) else { continue }
+                out.append(TextMatch(value: WrittenDay(day: day, month: month, year: nil), range: r, text: String(text[r])))
+            }
+        }
+        return out.sorted { $0.range.lowerBound < $1.range.lowerBound }
+    }
+
+    /// The one day the texts name right behind words such as "bis zum", "fällig am" or "due by", as written there;
+    /// `nil` without one and with two different ones.
+    static func deadline(in texts: [String]) -> String? {
+        var found: [TextMatch<WrittenDay>] = []
+        for text in texts {
+            for match in writtenDays(in: text) {
+                let before = text[..<match.range.lowerBound].suffix(60).lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                    .replacingOccurrences(of: weekdayBefore, with: "", options: .regularExpression).trimmingCharacters(in: .whitespaces)
+                let whole = NSRange(before.startIndex..., in: before)
+                if dueBefore.firstMatch(in: before, range: whole) != nil, periodBefore.firstMatch(in: before, range: whole) == nil { found.append(match) }
+            }
+        }
+        // "30. Mai" and "30.05.2026" are the same day; the more exact one is shown.
+        guard let first = found.first(where: { $0.value.year != nil }) ?? found.first,
+              found.allSatisfy({ $0.value.day == first.value.day && $0.value.month == first.value.month && ($0.value.year ?? first.value.year) == first.value.year }) else { return nil }
+        return first.text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
 }
