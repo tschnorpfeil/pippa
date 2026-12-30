@@ -74,7 +74,7 @@ class Run {
 		this.child.stdout.on("data", (d) => {
 			buffer += d;
 			for (let n; (n = buffer.indexOf("\n")) >= 0; buffer = buffer.slice(n + 1)) {
-				try { const all = JSON.parse(buffer.slice(0, n)); this.count = all.length; this.state = all[0] ?? {}; } catch { /* not a state line */ }
+				try { const all = JSON.parse(buffer.slice(0, n)); if (!Array.isArray(all)) { this.chat = all; continue; } this.count = all.length; this.state = all[0] ?? {}; } catch { /* not a state line */ }
 			}
 		});
 		this.ended = new Promise((ok) => this.child.on("exit", (code, signal) => ok(signal ?? code)));
@@ -113,6 +113,16 @@ const scenarios = {
 		run.check("one event", run.events.length === 1, String(run.events.length));
 		const tools = run.seen[0].tools;
 		run.check("no tool that needs the screen, the memory or another task", !["remember", pippa("browse"), pippa("app_use"), pippa("tasks")].some((t) => tools.includes(t)), tools.join(" "));
+	},
+	/** The whole way: a sentence in the chat, the task it makes, and its result, while the chat is free again. */
+	async chat(run) {
+		run.answer = (seen) => seen.tools.includes(pippa("task_done")) ? careful(seen)
+			: seen.results.length ? { text: "Ich kümmere mich darum." } : { tool: pippa("tasks"), args: { action: "start", title: "Zahnarzt eintragen", goal: goal.add, may_change: true } };
+		run.start(); run.say({ say: `${goal.add} Mach das im Hintergrund.` });
+		await run.until("the chat answers", () => run.chat); run.check("without an error", !run.chat.error, run.chat.error);
+		await run.is("done");
+		run.check("one task, one event", run.count === 1 && run.events.length === 1, `${run.count} ${run.events.length}`);
+		run.check("what the person said", run.state.goal === goal.add && run.state.change === true, JSON.stringify(run.state));
 	},
 	...Object.fromEntries(["before", "after", "journaled"].map((moment) => [`killed-${moment}`, async (run) => {
 		run.start({ PIPPA_CHECK_KILL: moment }); run.say(goal);

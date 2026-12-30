@@ -30,12 +30,17 @@ enum TaskRunCheck {
         let engine = TaskEngine.shared
         engine.start()
         Task.detached { while let line = readLine() { await command(line, calendar) } }
-        var last = ""
+        var last = "", told: UUID?
         while true {
             let state = engine.overviews.map { task -> [String: Any] in
                 let run = task.latest
-                return ["title": task.task.title, "state": run?.state.rawValue ?? "", "question": run?.question?.title ?? "", "message": run?.question?.message ?? "",
+                return ["title": task.task.title, "goal": task.task.goal, "change": task.task.mayChange, "state": run?.state.rawValue ?? "", "question": run?.question?.title ?? "", "message": run?.question?.message ?? "",
                         "result": run?.result ?? "", "failures": run?.failures ?? 0]
+            }
+            if !ChatModel.shared.isAnswering, let answer = ChatModel.shared.current?.messages.last, answer.id != told, answer.role != .user {
+                told = answer.id
+                print(String(decoding: (try? JSONSerialization.data(withJSONObject: ["chat": answer.text, "error": answer.error ?? ""])) ?? Data(), as: UTF8.self))
+                fflush(stdout)
             }
             let line = String(decoding: (try? JSONSerialization.data(withJSONObject: state, options: .sortedKeys)) ?? Data(), as: UTF8.self)
             if line != last { print(line); fflush(stdout); last = line }
@@ -46,6 +51,12 @@ enum TaskRunCheck {
     private static func command(_ line: String, _ calendar: FileCalendar) async {
         guard let value = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any] else { return }
         let engine = TaskEngine.shared, latest = engine.overviews.first?.latest
+        // A sentence in the chat, in a new conversation, answered by whatever AI this home folder is set up with.
+        if let words = value["say"] as? String {
+            let chat = ChatModel.shared
+            chat.newConversation()
+            chat.submit(ShareComposer(text: words))
+        }
         if let goal = value["add"] as? String {
             let task = PippaTask(title: String(goal.prefix(40)), goal: goal, mayChange: value["change"] as? Bool ?? true, ai: .thisMac)
             _ = try? await engine.store?.add(task, request: value["request"] as? String ?? UUID().uuidString)

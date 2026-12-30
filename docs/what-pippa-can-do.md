@@ -40,6 +40,9 @@ and belongs to that provider, model and account. See [privacy and permissions](p
   person, appointment, reminder, mail, Safari tab or file, and `/` shows what Pippa can do.
 - **Your voice.** Click the microphone and talk. Your Mac turns it into text itself; nothing is sent until you press
   **Send**.
+- **Tasks in the background.** Say "do this in the background" and keep using the chat. **For You → Tasks** shows what is
+  running, what needs your answer and what is done, with each step. A task goes on after a restart. The Mac has to be
+  awake and Pippa open.
 - **For You** holds what Pippa prepared. Add routines there, such as an evening preview or a watched folder. They only
   read; nothing is sent or changed by itself. When something waits, the closed Pippa Island says "Something for you"
   until you have opened it. **Pause** keeps everything there until you resume. If you ask the same thing on three days,

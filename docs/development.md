@@ -15,6 +15,8 @@ PDF building) is one MCP server inside the app process, so macOS asks for "Pippa
 [oMLX](https://github.com/jundot/omlx) (MLX) runs the local model on a loopback-only server; it and the model are
 downloaded at setup, not bundled ([decision](omlx-switch.md)).
 
+Work apart from the chat has a Pi process of its own per turn: [Tasks](tasks.md).
+
 No code decides what the person means before Pi does, and no code rewrites Pi's answer afterwards. Tools return facts,
 not raw data: sorted, with full timestamps, at most 20 entries, documents read to text.
 
@@ -561,6 +563,8 @@ scripts/while-away.sh app/.build/debug/Pippa --check-answers [turns|asking|windo
 scripts/while-away.sh app/.build/debug/Pippa --bench-answer           # main-thread time and lag of an arriving answer, three recorded patterns
 PIPPA_KEYBOARD_CHECKS=1 scripts/while-away.sh app/.build/debug/Pippa --check-approvals        # only ⌘K, @, /, what may leave the Mac, deleting with Undo
 scripts/while-away.sh app/.build/debug/Pippa --check-artifacts [files|guards|dark|work|panel|answers|room|speed|reading|list|questions|reminders]    # its artifact part alone (list: beside a wide conversation list; questions: one that comes under the panel); PIPPA_ARTIFACT_PICTURES=<folder> keeps the pictures
+PIPPA_TASK_CHECKS=1 app/.build/debug/PippaChecks                        # only tasks: the store, no call twice, what a yes is worth
+scripts/bundle-pi-payload.sh .build/pi-payload --with-node && .build/pi-payload/bin/node scripts/check-tasks.mjs [name …]  # tasks killed, restarted, stopped and without their AI: real engine and Pi, scripted model, no window
 PIPPA_PAGE_CHECK_CHECKS=1 app/.build/debug/PippaChecks                  # only the look at a page the AI has written: what it finds, each guard alone, nothing leaves the page
 scripts/while-away.sh app/.build/debug/Pippa --check-browser          # only the browser part of it: invented and hostile pages, no network, and filling in from the Vault
 PIPPA_VAULT_CHECKS=1 app/.build/debug/PippaChecks                       # only the Vault: the filter, every road out of a page, each way a filling can go wrong
@@ -843,7 +847,7 @@ defaults domain, so back up that preferences file first.
 
 | What | Where |
 |---|---|
-| Conversations (`conversations/`), deleted ones while Undo works, then in the Trash, and Pi's sessions from before an edited question until its answer begins (`deleted-conversations/`), Pi sessions (`pi-sessions/`), Pi's working folder (`pi-work/`, with pages and scripts that could not be saved in `unsaved/`), `memory.md`, `Backups/`, web settings (`pi-web/`), `journal.sqlite`, oMLX and its model (`omlx/`), the Python runtime (`mlx-runtime/`), `settings.json` | `~/Library/Application Support/Pippa/` |
+| Conversations (`conversations/`), deleted ones while Undo works, then in the Trash, and Pi's sessions from before an edited question until its answer begins (`deleted-conversations/`), Pi sessions (`pi-sessions/`), Pi's working folder (`pi-work/`, with pages and scripts that could not be saved in `unsaved/`), `memory.md`, `Backups/`, tasks (`Tasks/tasks.sqlite`), drafts waiting for a yes to send (`mail-drafts.json`), web settings (`pi-web/`), `journal.sqlite`, oMLX and its model (`omlx/`), the Python runtime (`mlx-runtime/`), `settings.json` | `~/Library/Application Support/Pippa/` |
 | Tool results (`Results/`), read mails and their attachments (`Inbox/`), `pippa.lock` | `~/Library/Caches/Pippa/` |
 | Preferences | `~/Library/Preferences/io.github.tschnorpfeil.pippa.plist` |
 | Log `pippa.log` (version and events, no file contents; `PIPPA_LOG_DIR` overrides) | `~/Library/Logs/Pippa/` |

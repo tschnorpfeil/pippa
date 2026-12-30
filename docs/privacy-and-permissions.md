@@ -340,6 +340,19 @@ given. Check results, especially for actions you didn't expect.
   document's, so with an online AI it can go to that service. A PDF Pippa makes from a locked one has no password.
 - **Your originals stay unchanged** when she makes a PDF from your photos or scans. The result is a new file.
 
+## Tasks in the background
+
+- **You start them.** Pippa works on her own only on a task you asked for. If she read mails, files or websites in that
+  conversation, she first shows you the whole task and starts it only after your yes.
+- **Never more than in the chat.** Each task shows whether it only reads or may change what can be undone. Sending a mail
+  and everything else that asks in the chat asks here too, and your yes counts only for exactly what the card shows. In the
+  background Pippa uses neither her browser nor other apps, and opens no permission questions.
+- **It stays with its AI.** A task keeps the AI it was started with, on your Mac or online. If that AI can't be reached, the
+  task waits. An online AI needs **Mac access** for tasks and then receives what the task reads, as in the chat.
+- **Nothing twice.** If Pippa was interrupted and can't tell whether something already happened, she looks or asks you.
+- **Stop is final.** What was changed until then stays in the record of the task.
+- **Kept on your Mac.** Tasks, their steps and results stay in Pippa's own folder until you delete the task.
+
 ## Suggestions
 
 - **Under an answer** Pippa may offer up to three next steps. Some follow from what she read or did, such as a reminder
@@ -439,7 +452,7 @@ Pippa fills them into a field of a website when you ask her to. The website then
 
 | What | Where |
 |---|---|
-| Conversations, task records, settings, backups, her AI and its runtime | `~/Library/Application Support/Pippa` |
+| Conversations, tasks and their records, settings, backups, her AI and its runtime | `~/Library/Application Support/Pippa` |
 | Results, dropped mails and images, table copies | `~/Library/Caches/Pippa` |
 | Preferences | `~/Library/Preferences/io.github.tschnorpfeil.pippa.plist` |
 | Log | `~/Library/Logs/Pippa` |
