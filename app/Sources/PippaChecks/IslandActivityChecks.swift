@@ -17,13 +17,13 @@ func runIslandActivityChecks() {
         let file = URL(fileURLWithPath: "/tmp/a.pdf")
         var all = facts {
             $0.dragged = true; $0.questions = 2; $0.listening = true; $0.answering = true; $0.ended = .well; $0.converting = true
-            $0.setup = .downloading(0.4); $0.events = [event()]; $0.file = .init(url: file, finished: start.addingTimeInterval(-540)); $0.ready = true
+            $0.setup = .downloading(0.4); $0.events = [event()]; $0.file = .init(url: file, finished: start.addingTimeInterval(-540)); $0.ready = true; $0.notice = "Bill"
         }
         var told: [IslandActivity?] = []
         func tell() { told.append(at(-8, all)) }
         tell(); all.dragged = false; tell(); all.questions = 0; tell(); all.listening = false; tell(); all.answering = false; tell()
-        all.ended = nil; tell(); all.settledEvents = [event().id]; tell(); all.converting = false; tell(); all.setup = nil; tell(); all.file = nil; tell(); all.ready = false; tell()
-        return told == [.dragged, .question, .listening, .answer, .ended(failed: false), .event(event(), minutes: 8), .conversion, .download(0.4), .file(file), .ready, nil]
+        all.ended = nil; tell(); all.settledEvents = [event().id]; tell(); all.converting = false; tell(); all.setup = nil; tell(); all.file = nil; tell(); all.ready = false; tell(); all.notice = nil; tell()
+        return told == [.dragged, .question, .listening, .answer, .ended(failed: false), .event(event(), minutes: 8), .conversion, .download(0.4), .file(file), .ready, .notice(title: "Bill"), nil]
     }
     check("Activity: an event comes ten minutes ahead, counts down and comes before a running answer in the last two") {
         let free = facts { $0.events = [event()] }, busy = facts { $0.events = [event()]; $0.answering = true }
@@ -61,7 +61,7 @@ func runIslandActivityChecks() {
         return wakes > 10 && wakes < 40 && shown == nil
     }
     check("Activity: over a film only a question shows, and in full screen only what covers nothing or a question") {
-        let quiet: [IslandActivity] = [.question, .answer, .event(event(), minutes: 3), .conversion, .file(URL(fileURLWithPath: "/tmp/a.pdf")), .ended(failed: false)]
+        let quiet: [IslandActivity] = [.question, .answer, .event(event(), minutes: 3), .conversion, .file(URL(fileURLWithPath: "/tmp/a.pdf")), .ended(failed: false), .notice(title: "Bill")]
         return [true, false].allSatisfy { notch in quiet.filter { $0.shows(on: .film, atNotch: notch) } == [.question] }
             && quiet.allSatisfy { $0.shows(on: .fullScreen, atNotch: true) && $0.shows(on: .desktop, atNotch: false) }
             && quiet.filter { $0.shows(on: .fullScreen, atNotch: false) } == [.question]

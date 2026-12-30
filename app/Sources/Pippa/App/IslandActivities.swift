@@ -30,7 +30,7 @@ final class IslandActivities: ObservableObject {
     @Published var showsEvents = Pippa.defaults.object(forKey: "islandShowsEvents") as? Bool ?? true {
         didSet { Pippa.defaults.set(showsEvents, forKey: "islandShowsEvents"); readEvents(); changed() }
     }
-    /// Whether the closed island may name events, files and searches. macOS has no way to tell an app that the screen is
+    /// Whether the closed island may name events, files, searches and notices. macOS has no way to tell an app that the screen is
     /// being shared or recorded, so it is off: closed, the island says what happens, and names come when it is opened.
     @Published var namesWhenClosed = Pippa.defaults.bool(forKey: "islandNamesWhenClosed") {
         didSet { Pippa.defaults.set(namesWhenClosed, forKey: "islandNamesWhenClosed"); changed() }

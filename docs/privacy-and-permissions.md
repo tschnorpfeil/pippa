@@ -231,10 +231,11 @@ and so on) or send a question, not before.
 ### What others see on your screen
 
 macOS doesn't tell an app whether your screen is being shared or recorded. So the closed island never names an event, a
-file or a search: it says "Event in 8 min", not whose. Names show when you open it, or always, if you switch on
-**Settings → General → Names in the closed island**. While the app in front fills the display and keeps it awake, as
-films, calls and slide shows do, the closed island stays hidden. Only when Pippa waits for your answer does it show,
-small, with "Pippa has a question" and nothing else. Over any app that fills the display it does not open by itself.
+file, a search or a notice from **For You**: it says "Event in 8 min", not whose. Names show when you open it, or
+always, if you switch on **Settings → General → Names in the closed island**. While the app in front fills the display
+and keeps it awake, as films, calls and slide shows do, the closed island stays hidden. Only when Pippa waits for your
+answer does it show, small, with "Pippa has a question" and nothing else. Over any app that fills the display it does not
+open by itself.
 
 ## Why she runs outside the App Sandbox
 

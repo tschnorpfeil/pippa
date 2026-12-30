@@ -335,6 +335,8 @@ enum IslandSnapshots {
             ("event-while-working", true, { clean(); chat.showSample(sample(.working), current: "s1", answering: true); island.showForSnapshot(status(nil), upcoming: event(3)) }),
             ("event-and-selection", true, { reading(.text(selected())); island.showForSnapshot(status(nil), upcoming: event(9, title: "Quarterly planning with the whole team and guests")) }),
             ("file-closed", false, { closed(.file(file)) }),
+            ("notice-closed", false, { closed(.notice(title: sampleNudge.title)) }),
+            ("notice-closed-names", false, { closed(.notice(title: sampleNudge.title), names: true) }),
             ("file", true, {
                 clean()
                 try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)

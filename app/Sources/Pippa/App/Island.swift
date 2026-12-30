@@ -74,6 +74,8 @@ final class Island: ObservableObject {
     /// The island is closing: `endOpening` is due.
     private var endsOpening = false
     private var seenAnswer: UUID?
+    /// The notice whose card this opening showed.
+    private var seenNotice: UUID?
     /// True while `openChat()` is closing the island to transition into the chat window (preserves `frontApp`).
     private var openingChat = false
     private var presenting = false
@@ -187,7 +189,12 @@ final class Island: ObservableObject {
             IslandActivities.shared.fileSeen()
         }
         seenAnswer = nil
+        if let seenNotice { ProactivityCoordinator.shared.noticeSeen(seenNotice) }
+        seenNotice = nil
     }
+
+    /// The open island has shown this notice's card.
+    func noticeShown(_ id: UUID) { seenNotice = id }
 
     private func watch() {
         guard watches.isEmpty else { return }
@@ -198,7 +205,7 @@ final class Island: ObservableObject {
             Approvals.shared.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             DropFeedback.island.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             VoiceInputModel.shared.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
-            // A calm notice only changes what the open island shows; it never opens the island.
+            // A calm notice shows its row or its card; it never opens the island.
             ProactivityCoordinator.shared.objectWillChange.map { _ in () }.eraseToAnyPublisher())
         // objectWillChange comes before the change: read the models on the next turn of the run loop.
         watches.append(changes.receive(on: RunLoop.main).sink { [weak self] in self?.refresh() })
@@ -380,8 +387,10 @@ final class Island: ObservableObject {
     func refresh() {
         defer { updateMenuMark() }
         let now = Date(), activities = IslandActivities.shared
-        let facts = IslandStatus.facts(chat: .shared, setup: .shared, questions: Approvals.shared.questions.count, flash: flash,
+        var facts = IslandStatus.facts(chat: .shared, setup: .shared, questions: Approvals.shared.questions.count, flash: flash,
                                        targeted: DropFeedback.island.targeted, activities: activities)
+        // Open, the island has the notice's card; until it has closed, nobody knows whether the notice was seen.
+        facts.notice = isOpen || endsOpening ? nil : ProactivityCoordinator.shared.activeNudge?.title
         let activity = IslandActivity.current(facts, now: now)
         let next = IslandActivity.event(facts, now: now).map { Upcoming(event: $0, minutes: IslandActivity.minutes($0, now)) }
         if next != upcoming { upcoming = next }

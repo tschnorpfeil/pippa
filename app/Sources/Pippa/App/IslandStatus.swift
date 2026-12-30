@@ -5,7 +5,7 @@ import PippaCore
 struct IslandStatus: Equatable {
     enum Tone: Equatable {
         case rest, working, needsYou, done, failed
-        /// Something that can wait for a glance (an event, a finished file), with its symbol.
+        /// Something that can wait for a glance (an event, a finished file, a notice in For You), with its symbol.
         case notice(String)
     }
 
@@ -43,8 +43,8 @@ struct IslandStatus: Equatable {
         }
     }
 
-    /// What the island tells now (`IslandActivity`) in words. `names`: the closed island may name a file, a search or an
-    /// event; otherwise it only says what kind of thing happens, because anyone may be looking at the screen.
+    /// What the island tells now (`IslandActivity`) in words. `names`: the closed island may name a file, a search, an
+    /// event or a notice; otherwise it only says what kind of thing happens, because anyone may be looking at the screen.
     @MainActor
     static func current(chat: ChatModel, setup: SetupModel, questions: Int, flash: ChatModel.Unseen?, targeted: Bool,
                         activities: IslandActivities = .shared, now: Date = Date()) -> IslandStatus {
@@ -112,6 +112,8 @@ struct IslandStatus: Equatable {
         case .file(let url):
             return IslandStatus(tone: .notice("doc.fill"), label: names ? url.lastPathComponent : T("Your file is ready", table: "Island"))
         case .ready: return IslandStatus(tone: .done, label: T("Pippa is ready", table: "App"))
+        case .notice(let title):
+            return IslandStatus(tone: .notice("tray.fill"), label: names ? title : T("Something for you", table: "Island"))
         }
     }
 

@@ -28,6 +28,7 @@ enum TodayPageChecks {
         await keys(check)
         await narrow(check)
         await desk(check, folder)
+        await notices(check, folder)
         await pausing(check, folder)
         await pausedPage(check)
         await offer(check, folder)
@@ -403,6 +404,41 @@ enum TodayPageChecks {
             unreadable.readAgain()
             check(await holds { unreadable.couldNotRead }, "a store that can't be opened is not an empty day")
         } catch { check(false, "For You with a store: \(error)") }
+    }
+
+    /// A notice nobody has seen comes back after a restart. Once seen it makes room for the next one and stays in For You.
+    private static func notices(_ check: Check, _ folder: URL) async {
+        let base = folder.appendingPathComponent("notices", isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+            var settings = PippaSettings.load(from: base)
+            settings.proactivity = ProactivitySettings(enabled: true, quietHoursEnabled: false)
+            try settings.save(to: base)
+            let store = try ProactiveMatterStore(baseDirectory: base), now = Date()
+            func prepare(_ title: String) async throws -> ProactiveMatter? {
+                try await store.upsertPrepared(ProactiveMatterDraft(kind: .watchedFile, matterKey: title, sourceRef: "check", sourceVersion: "1", title: title, summary: "",
+                                                                    preparedPrompt: "Look."), now: now.addingTimeInterval(-60)).matter
+            }
+            guard let first = try await prepare("Bill") else { return check(false, "a notice is prepared") }
+            _ = try await store.recordDelivery(matterID: first.id, kind: first.kind, dayKey: ProactiveMatterStore.dayKey(for: now), cap: 2)
+            let coordinator = ProactivityCoordinator(directory: base)
+            coordinator.focusReader = StubFocusStatusReader()
+            await coordinator.evaluateIslandDelivery(matterStore: store, now: now)
+            check(coordinator.activeNudge?.id == first.id, "a notice nobody has seen is back after a restart")
+            coordinator.noticeSeen(first.id)
+            await coordinator.evaluateIslandDelivery(matterStore: store, now: now)
+            await coordinator.refreshPublishedState()
+            let state = try await store.matter(id: first.id)?.state
+            check(coordinator.activeNudge == nil && coordinator.openMatters.map(\.id) == [first.id] && state == .offered, "a seen notice does not come back and stays open in For You")
+            let second = try await prepare("Letter")
+            await coordinator.evaluateIslandDelivery(matterStore: store, now: now)
+            check(second != nil && coordinator.activeNudge?.id == second?.id, "and the next notice can come")
+            coordinator.update { $0.enabled = false }
+            coordinator.update { $0.enabled = true }
+            await coordinator.evaluateIslandDelivery(matterStore: store, now: now)
+            check(second != nil && coordinator.activeNudge?.id == second?.id, "a notice nobody has seen is back after a pause, not the seen one")
+            coordinator.update { $0.enabled = false }
+        } catch { check(false, "notices with a store: \(error)") }
     }
 
     /// Pausing takes nothing away: what is prepared and the routines stay in view, also after a restart, and can be
