@@ -245,6 +245,7 @@ struct IslandPanelView: View {
     @FocusState private var fieldFocused: Bool
     @ObservedObject private var drop = DropFeedback.island
     @ObservedObject private var proactivity = ProactivityCoordinator.shared
+    @ObservedObject private var tasks = TaskEngine.shared
     @ObservedObject private var settingsModel = SettingsModel.shared
     /// Dictation into the field, started only by the microphone button beside it.
     @ObservedObject private var voice = VoiceInputModel.shared
@@ -261,7 +262,7 @@ struct IslandPanelView: View {
     /// What the panel shows above its field: one at a time, crossfading.
     /// `proactive` is a calm notice: it ranks right above `empty`, so it never pushes a question, work, a download,
     /// the setup, an error or a fresh answer aside.
-    private enum Phase: Hashable { case question(String), working, makingPDF, download, setup, failed, answer, selected, event(String), proactive(UUID), empty }
+    private enum Phase: Hashable { case question(String), working, makingPDF, download, setup, failed, answer, selected, event(String), proactive(UUID), empty, tasks }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -415,6 +416,7 @@ struct IslandPanelView: View {
         if selection.offered != nil { return .selected }
         if selection.asksAboutApp { return .empty }
         if let event = island.upcoming?.event { return .event(event.id) }
+        if !tasks.news.isEmpty { return .tasks }
         if let nudge = proactivity.activeNudge { return .proactive(nudge.id) }
         return .empty
     }
@@ -528,6 +530,11 @@ struct IslandPanelView: View {
                     selectionLine
                     IslandEventCard(upcoming: upcoming) { island.settle(upcoming.event, opensLink: $0) }
                 }
+            }
+        case .tasks:
+            VStack(alignment: .leading, spacing: IslandStyle.gap) {
+                if selection.note != nil { selectionLine }
+                IslandTasksCard(engine: tasks)
             }
         case .proactive:
             if let nudge = proactivity.activeNudge {
@@ -1204,6 +1211,32 @@ private struct IslandVoiceBars: View {
             .frame(height: 14, alignment: .center)
             .animation(Theme.Curve.level, value: levels)
             .accessibilityHidden(true)
+        }
+    }
+}
+
+/// What tasks ended with or ask, all in one card. Answers are given on the page, where the whole question stands.
+struct IslandTasksCard: View {
+    @ObservedObject var engine: TaskEngine
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: IslandStyle.buttonGap) {
+            Text(T("Tasks", table: "Tasks")).font(IslandStyle.caption.weight(.semibold)).foregroundStyle(IslandStyle.accent)
+            ForEach(engine.news.prefix(3)) { item in
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(item.task.title).font(IslandStyle.title).foregroundStyle(IslandStyle.white(IslandStyle.primary))
+                        .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                    Text(item.latest?.question?.title ?? item.latest?.result.map(AnswerExport.plain) ?? "")
+                        .font(IslandStyle.small).foregroundStyle(IslandStyle.white(IslandStyle.secondary))
+                        .lineLimit(engine.news.count > 1 ? 2 : 6).fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityElement(children: .combine)
+            }
+            HStack(spacing: IslandStyle.buttonGap) {
+                Button(T("Show", table: "Tasks")) { engine.show() }.buttonStyle(IslandButtonStyle(prominent: true))
+                Button(T("Later", table: "Island")) { Task { await engine.saw(engine.news.compactMap(\.latest?.id)) } }.buttonStyle(IslandButtonStyle())
+                Spacer(minLength: 0)
+            }
         }
     }
 }

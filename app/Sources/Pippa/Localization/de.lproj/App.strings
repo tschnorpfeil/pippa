@@ -430,3 +430,4 @@
 "Searching WhatsApp for “%@”" = "Sucht in WhatsApp nach „%@“";
 "Reading WhatsApp" = "Liest WhatsApp";
 "This passage may come from WhatsApp, which stays on this Mac. To ask about it, switch to the AI on this Mac." = "Diese Stelle kann aus WhatsApp stammen und bleibt auf diesem Mac. Um danach zu fragen, wechsle zur KI auf diesem Mac.";
+"This task’s AI is no longer allowed on this Mac. Choose it again in Settings, or stop the task." = "Die KI dieses Auftrags darf nicht mehr auf diesen Mac zugreifen. Erlaub es in den Einstellungen wieder oder stopp den Auftrag.";

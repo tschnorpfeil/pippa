@@ -91,6 +91,8 @@ public struct TaskRun: Codable, Sendable, Equatable, Identifiable {
     /// What the person answered, for Pi's next message. Cleared when a turn has taken it.
     public internal(set) var answer: TaskAnswer?
     public internal(set) var result: String?
+    /// The person has seen its question or its result.
+    public internal(set) var seen: Bool
     /// Turns that ended or broke off without a finished step, a question or a result.
     public internal(set) var stalls: Int
     /// Turns since the person last had a say.
@@ -107,6 +109,14 @@ public struct TaskRun: Codable, Sendable, Equatable, Identifiable {
     var token: UUID?
     var process: UUID?
     var pid: Int32?
+
+    /// `state` and the rest: only for a sample window; a real run starts queued.
+    public init(task: UUID, event: String, state: State = .queued, wait: Wait? = nil, wake: Date? = nil, question: TaskQuestion? = nil,
+                result: String? = nil, now: Date = Date()) {
+        id = UUID(); taskID = task; self.event = event; self.state = state; self.wait = wait; self.wake = wake; self.question = question; self.result = result
+        seen = true; stalls = 0; turns = 0; failures = 0; interrupted = false; begun = false
+        created = now; updated = now; ended = state.isFinal ? now : nil
+    }
 }
 
 /// What a run waits for the person to answer. It outlives the process: nothing of it is only in memory.
@@ -198,4 +208,5 @@ public struct TaskOverview: Sendable, Equatable, Identifiable {
     public var runs: [TaskRun]
     public var id: UUID { task.id }
     public var latest: TaskRun? { runs.first }
+    public init(task: PippaTask, runs: [TaskRun]) { self.task = task; self.runs = runs }
 }

@@ -14,7 +14,7 @@ public struct PippaMCPWhatsAppTool: Sendable {
         let string: [String: Any] = ["type": "string"]
         return [["name": name, "title": "WhatsApp",
                  "description": "Chats. query=words likely in the message, any counts; person=from/with; start/end=YYYY-MM-DD; id=what was said around it.",
-                 "inputSchema": ["type": "object", "additionalProperties": false,
+                 "inputSchema": ["type": "object",
                                  "properties": ["query": string, "person": string, "start": string, "end": string, "id": string]],
                  "annotations": PippaActionClasses.annotations(name)]]
     }

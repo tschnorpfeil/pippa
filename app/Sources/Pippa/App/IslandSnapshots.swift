@@ -214,12 +214,21 @@ enum IslandSnapshots {
                 ProactivityCoordinator.shared.configureForSnapshot(enabled: true, activeNudge: nil, openMatters: [sampleNudge, sampleSecond])
                 island.showForSnapshot(status())
             }),
+            // What tasks ended with or ask, in one card.
+            ("tasks-news", true, {
+                chat.frontApp = nil
+                chat.showSample([], current: nil, answering: false)
+                ProactivityCoordinator.shared.configureForSnapshot(enabled: false)
+                TaskEngine.shared.showSample([], news: Snapshots.sampleTasks().filter { [.needsYou, .done].contains($0.latest?.state) })
+                island.showForSnapshot(status())
+            }),
             // A calm notice waiting in the island, with a second one in For You.
             ("proactive-nudge", true, {
                 chat.frontApp = nil
                 DropFeedback.island.targeted = false
                 chat.showSample([], current: nil, answering: false)
                 let nudge = sampleNudge
+                TaskEngine.shared.showSample([])
                 ProactivityCoordinator.shared.configureForSnapshot(enabled: true, activeNudge: nudge, openMatters: [nudge, sampleSecond])
                 island.showForSnapshot(status())
             }),

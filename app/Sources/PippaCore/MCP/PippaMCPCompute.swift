@@ -32,8 +32,8 @@ public struct PippaMCPComputeTool: Sendable {
         let string: [String: Any] = ["type": "string"]
         return [[
             "name": name, "title": title,
-            "description": "Math: sum/subtract/multiply/divide/stats(numbers); add_days/add_weeks/add_months(date,n); days_between(date,to).",
-            "inputSchema": ["type": "object", "additionalProperties": false, "required": ["op"],
+            "description": "Math and dates: numbers; add_*: date,n; days_between: date,to.",
+            "inputSchema": ["type": "object", "required": ["op"],
                             "properties": ["op": ["enum": (arithmetic.union(dateOps)).sorted()], "numbers": ["type": "array"],
                                            "date": string, "to": string, "n": ["type": "integer"]]] as [String: Any],
             "annotations": PippaActionClasses.annotations(name),

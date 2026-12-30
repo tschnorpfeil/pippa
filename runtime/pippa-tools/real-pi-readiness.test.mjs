@@ -23,8 +23,8 @@ const extensionsDirectory = process.env.PIPPA_PI_EXTENSIONS_DIR || here;
 const launchSource = await readFile(join(here, "../../app/Sources/PiRPC/PippaPiLaunch.swift"), "utf8");
 const productionTools = [...launchSource.match(/public static let tools = \[([\s\S]*?)\]/)[1].matchAll(/"([^"]+)"/g)].map((match) => match[1]);
 const pippaExtensions = ["pippa-tools.ts", "pippa-assist.ts", "pippa-memory.ts", "pippa-mcp.ts"];
-const preparationSchema = { type: "object", additionalProperties: false, required: ["paths"], properties: {
-	paths: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 50 },
+const preparationSchema = { type: "object", required: ["paths"], properties: {
+	paths: { type: "array", items: { type: "string" } },
 	quality: { enum: ["original", "balanced", "compact"] }, size_limit_mb: { enum: [5, 10, 20] },
 } };
 

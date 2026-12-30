@@ -75,8 +75,7 @@ public actor TaskStore {
                 return TaskOverview(task: try self.task(id), runs: try runs("WHERE task=? ORDER BY created DESC, rowid DESC", [.text(id.uuidString)]))
             }
             try db.run("INSERT INTO tasks(id,request,record) VALUES(?,?,?)", [.text(task.id.uuidString), .text(request), .text(try Self.encode(task))])
-            let run = TaskRun(id: UUID(), taskID: task.id, event: event, state: .queued, wait: nil, wake: nil, question: nil, answer: nil, result: nil,
-                              stalls: 0, turns: 0, failures: 0, interrupted: false, begun: false, created: now, updated: now, ended: nil, token: nil, process: nil, pid: nil)
+            let run = TaskRun(task: task.id, event: event, now: now)
             try db.run("INSERT INTO runs(id,task,event,state,created,record) VALUES(?,?,?,?,?,?)",
                        [.text(run.id.uuidString), .text(task.id.uuidString), .text(event), .text(run.state.rawValue), .real(now.timeIntervalSince1970), .text(try Self.encode(run))])
             return TaskOverview(task: task, runs: [run])
@@ -121,6 +120,9 @@ public actor TaskStore {
             run.question = nil; run.state = .queued; run.stalls = 0; run.turns = 0; run.failures = 0
         }
     }
+
+    /// The person looked at the questions and results of these runs.
+    public func saw(_ runs: [UUID]) throws { for id in runs { try change(id) { $0.seen = true } } }
 
     // MARK: The engine
 
@@ -297,6 +299,7 @@ public actor TaskStore {
             let before = run
             try body(&run)
             guard run != before else { return run }
+            if run.state != before.state { run.seen = run.state != .needsYou && run.state != .done }
             if run.state != .working { run.token = nil; run.process = nil; run.pid = nil }
             run.updated = Date()
             try db.run("UPDATE runs SET state=?,record=? WHERE id=?", [.text(run.state.rawValue), .text(try Self.encode(run)), .text(id.uuidString)])

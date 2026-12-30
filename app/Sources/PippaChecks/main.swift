@@ -117,6 +117,7 @@ await focused("PIPPA_MEMORY_PROBE_CHECKS", "Memory probe") { await runMemoryProb
 await focused("PIPPA_VAULT_CHECKS", "Vault") { await runVaultChecks() }
 await focused("PIPPA_UPDATE_CHECKS", "Update action") { runUpdateActionChecks() }
 await focused("PIPPA_PROACTIVITY_CHECKS", "Proactivity") { await runProactivityChecks(); await runRoutineChecks() }
+await focused("PIPPA_TASK_CHECKS", "Task") { await runTaskChecks(); await runComputeAndBudgetChecks() }
 await focused("PIPPA_TODAY_CHECKS", "Today") { await runTodayChecks() }
 await focused("PIPPA_VOICE_CHECKS", "Voice") { await runVoiceDictationChecks() }
 
@@ -546,6 +547,7 @@ await runLocalReflexChecks()
 runUpdateActionChecks()
 await runProactivityChecks()
 await runRoutineChecks()
+await runTaskChecks()
 await runTodayChecks()
 await runVoiceDictationChecks()
 

@@ -25,16 +25,16 @@ public struct TaskDesk: Sendable {
 }
 
 /// `tasks`: Pippa sets up, lists, stops and deletes tasks from ordinary sentences. The page shows and changes the same records.
-struct PippaMCPTasks {
-    static let name = "tasks"
+public struct PippaMCPTasks {
+    public static let name = "tasks"
     let desk: TaskDesk
     let host: PippaMCPHost
     let context: PippaMCPRequestContext
 
-    static func toolList() -> [[String: Any]] {
+    public static func toolList() -> [[String: Any]] {
         let text: [String: Any] = ["type": "string"]
-        return [["name": name, "title": "Aufträge",
-          "description": "Work that goes on in the background while the person does something else. start: goal in full; may_change only if it needs changes. list first for ids.",
+        return [["name": name, "title": "Tasks",
+          "description": "Work in the background, while the person does something else. start: goal=all it needs to know, may_change if it needs changes. Others: id from list.",
           "inputSchema": ["type": "object", "properties": ["action": ["type": "string", "enum": ["start", "list", "stop", "delete"]], "id": text,
                                                            "title": text, "goal": text, "done_when": text, "may_change": ["type": "boolean"]], "required": ["action"]],
           "annotations": PippaActionClasses.annotations(name)]]

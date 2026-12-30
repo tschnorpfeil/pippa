@@ -116,11 +116,11 @@ func runComputeAndBudgetChecks() async {
             && refused(["op": "add_days", "date": "2026-02-03", "n": 1, "numbers": [1]])
             && refused(["op": "add_days", "date": "2026-02-03", "n": 1, "to": "2026-02-04"])
     }
-    check("compute: listed as one compact tool with a closed op enum and no extra fields") {
+    check("compute: listed as one compact tool with a closed op enum") {
         guard let tool = PippaMCPComputeTool.toolList().first, PippaMCPComputeTool.toolList().count == 1,
               let schema = tool["inputSchema"] as? [String: Any], let properties = schema["properties"] as? [String: Any],
               let ops = (properties["op"] as? [String: Any])?["enum"] as? [String] else { return false }
-        return tool["name"] as? String == PippaMCPComputeTool.name && schema["additionalProperties"] as? Bool == false
+        return tool["name"] as? String == PippaMCPComputeTool.name
             && Set(ops) == ["sum", "subtract", "multiply", "divide", "stats", "add_days", "add_weeks", "add_months", "days_between"]
             && (tool["description"] as? String ?? "").count <= 160
     }
@@ -257,9 +257,10 @@ func runComputeAndBudgetChecks() async {
     let everySwitchCeiling = 10_650
     check("Prompt budget: PippaMCPTools.toolList() stays under \(toolListCeiling) bytes of JSON, also with app_use or WhatsApp switched on, and under \(everySwitchCeiling) with both") {
         func size(_ tools: [[String: Any]]) -> Int { (try? JSONSerialization.data(withJSONObject: tools, options: [.sortedKeys]))?.count ?? .max }
-        let list = PippaMCPTools.toolList(), apps = PippaMCPAppUseTool.toolList(), chats = PippaMCPWhatsAppTool.toolList()
+        // As in the chat, where `tasks` is always there. The schemas lost `additionalProperties` for it (2026-12-31): about 390 bytes.
+        let list = PippaMCPTools.toolList() + PippaMCPTasks.toolList(), apps = PippaMCPAppUseTool.toolList(), chats = PippaMCPWhatsAppTool.toolList()
         let sizes = [size(list), size(list + apps), size(list + chats)], both = size(list + apps + chats)
-        print("  tool list: \(sizes[0]) bytes, with app_use \(sizes[1]), with WhatsApp \(sizes[2]) (ceiling \(toolListCeiling)), with both \(both); compute alone: \(size(PippaMCPComputeTool.toolList())) bytes; save_document: \(size(PippaMCPSaveDocument.toolList())) bytes")
+        print("  tool list: \(sizes[0]) bytes, with app_use \(sizes[1]), with WhatsApp \(sizes[2]) (ceiling \(toolListCeiling)), with both \(both); tasks alone: \(size(PippaMCPTasks.toolList())) bytes; compute alone: \(size(PippaMCPComputeTool.toolList())) bytes; save_document: \(size(PippaMCPSaveDocument.toolList())) bytes")
         return sizes.allSatisfy { $0 < toolListCeiling } && both < everySwitchCeiling
     }
 }

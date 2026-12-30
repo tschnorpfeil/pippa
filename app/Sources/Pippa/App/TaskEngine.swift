@@ -15,6 +15,34 @@ final class TaskEngine: ObservableObject {
     /// What a working run does right now, like the steps in the chat.
     @Published private(set) var doing: [UUID: String] = [:]
 
+    /// Questions and results nobody has seen yet, once there is a good moment for them: never during Focus, behind the lock
+    /// screen or in the quiet hours. They do not count against the suggestions a day, because the person ordered them.
+    @Published private(set) var news: [TaskOverview] = []
+    /// The next time For You opens, it shows the tasks.
+    @Published var opensTasks = false
+    private var newsWatch: Task<Void, Never>?
+
+    /// All news in one line for the closed island and the menu.
+    var notice: String? {
+        guard let first = news.first, let run = first.latest else { return nil }
+        if news.count > 1 { return T("%lld tasks have news", table: "Tasks", news.count) }
+        return run.state == .needsYou ? T("Needs your answer: %@", table: "Tasks", first.task.title) : T("Done: %@", table: "Tasks", first.task.title)
+    }
+    /// What the list counts beside For You: open questions, and results nobody has seen.
+    var waitingForPerson: Int { overviews.count { $0.latest.map { $0.state == .needsYou || $0.state == .done && !$0.seen } ?? false } }
+
+    func show() {
+        opensTasks = true
+        ProactivityCoordinator.shared.openDesk()
+    }
+
+    /// The questions and results on screen.
+    func saw(_ runs: [UUID]) async {
+        guard !runs.isEmpty else { return }
+        try? await store?.saw(runs)
+        await refresh()
+    }
+
     /// `nil`: the file cannot be opened. Nothing runs and `tasks` says so.
     lazy var store: TaskStore? = {
         do { return try TaskStore() } catch { UserMessage.record(error, context: "tasks-open"); return nil }
@@ -78,6 +106,9 @@ final class TaskEngine: ObservableObject {
         for turn in active.values { await turn.session.stop(); await turn.session.shutdown() }
         for turn in active.values { await turn.work?.value }
     }
+
+    /// Made-up tasks for the sample windows.
+    func showSample(_ tasks: [TaskOverview], doing: [UUID: String] = [:], news: [TaskOverview] = []) { overviews = tasks; self.doing = doing; self.news = news }
 
     // MARK: The person
 
@@ -161,6 +192,19 @@ final class TaskEngine: ObservableObject {
 
     private func refresh() async {
         if let now = try? await store?.overviews(), now != overviews { overviews = now }
+        tell()
+    }
+
+    private func tell() {
+        let unseen = overviews.filter { $0.latest.map { !$0.seen } ?? false }
+        let settings = ProactivityCoordinator.shared.settings, focus = SystemFocusStatusReader().currentStatus()
+        let quiet = settings.quietHoursEnabled && ProactivityGate.isInQuietHours(now: Date(), startHour: settings.quietStartHour, endHour: settings.quietEndHour, calendar: .autoupdatingCurrent)
+        let now = focus.isFocusActive || focus.isScreenLocked || quiet ? [] : unseen
+        if now != news { news = now }
+        newsWatch?.cancel()
+        // Held back: looked at again until the moment is good.
+        guard now.count < unseen.count, !quitting else { return }
+        newsWatch = Task { if (try? await Task.sleep(for: .seconds(60))) != nil { tell() } }
     }
 
     /// Someone waits for the AI of this Mac in the chat.

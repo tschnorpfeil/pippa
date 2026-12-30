@@ -206,7 +206,6 @@ extension MCPCheckContext {
             guard let read = tools.first(where: { $0["name"] as? String == "mail_read" }),
                   let schema = read["inputSchema"] as? [String: Any], let properties = schema["properties"] as? [String: Any] else { return false }
             return Set(properties.keys) == ["mail_ref", "message_id", "subject", "from"] && (schema["required"] as? [String] ?? []).isEmpty
-                && schema["additionalProperties"] as? Bool == false
                 && (properties["message_id"] as? [String: Any])?["type"] as? String == "string"
         }
 

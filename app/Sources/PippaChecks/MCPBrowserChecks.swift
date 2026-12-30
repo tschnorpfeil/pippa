@@ -56,7 +56,7 @@ func runMCPBrowserChecks() async {
         let properties = schema["properties"] as? [String: Any] ?? [:]
         let a = tool["annotations"] as? [String: Any] ?? [:]
         let bytes = (try? JSONSerialization.data(withJSONObject: [tool]))?.count ?? .max
-        return tool["name"] as? String == "browse" && schema["additionalProperties"] as? Bool == false
+        return tool["name"] as? String == "browse"
             && schema["required"] as? [String] == ["action"]
             && properties.keys.sorted() == ["action", "fields", "from", "ref", "snapshot_id", "submit", "text", "url", "value"]
             && (properties["action"] as? [String: Any])?["enum"] as? [String] == ["open", "snapshot", "read", "click", "fill", "select", "form", "wait", "scroll", "press", "back", "close"]

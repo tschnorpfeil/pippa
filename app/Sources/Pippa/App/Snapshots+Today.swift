@@ -65,6 +65,9 @@ extension SnapshotArea {
             desk("for-you-morning") { forYou(Snapshots.sampleMatters(), snoozed: Snapshots.sampleSnoozed()) },
             desk("for-you-one") { forYou(Array(Snapshots.sampleMatters().suffix(1))) },
             desk("for-you-empty") { forYou([]) },
+            SnapshotScene("tasks", size: NSSize(width: 900, height: 1500), prepare: { forYou([]); Snapshots.showTasks(Snapshots.sampleTasks()) }) { ProactiveDeskView(chat: chat, setup: setup, tab: .tasks) },
+            SnapshotScene("tasks-narrow", size: NSSize(width: 460, height: 1500), prepare: { forYou([]); Snapshots.showTasks(Snapshots.sampleTasks()) }) { ProactiveDeskView(chat: chat, setup: setup, tab: .tasks) },
+            SnapshotScene("tasks-empty", size: NSSize(width: 900, height: 500), prepare: { forYou([]); Snapshots.showTasks([]) }) { ProactiveDeskView(chat: chat, setup: setup, tab: .tasks) },
             desk("for-you-many", height: 1180) { forYou(Snapshots.manyMatters()) },
             desk("for-you-failed") {
                 var routines = Snapshots.sampleRoutines()
@@ -81,7 +84,7 @@ extension SnapshotArea {
 }
 
 @MainActor
-private extension Snapshots {
+extension Snapshots {
     /// Thursday, 24 December 2026, made up. `minute`: of the day.
     static func sampleDay(minute: Int = 9 * 60 + 30, matters: [ProactiveMatter]? = nil, events: [CalendarEvent]? = nil, reminders: [ReminderItem]? = nil,
                           failed: Bool = false, long: Bool = false, invited: Bool = false) -> Day {
@@ -114,6 +117,35 @@ private extension Snapshots {
         }
         let facts = DayFacts(events: failed ? .failed : .items((invited ? [stranger] : []) + made.filter { $0.start < at(0, day: 26) }), reminders: .items(failed ? [] : due), readAt: at(minute))
         return Day.make(facts, matters: prepared, now: at(minute), calendar: calendar, language: RoutineUI.language)
+    }
+
+    static func sampleTasks() -> [TaskOverview] {
+        let german = RoutineUI.language == "de", online = TaskAI.online(ShareDestination(key: "sample", label: "OpenAI · GPT-6.1 Terra", provider: "OpenAI"), model: nil, connection: nil)
+        func made(_ de: String, _ en: String, change: Bool = false, ai: TaskAI = .thisMac, _ run: (UUID) -> TaskRun) -> TaskOverview {
+            let task = PippaTask(title: german ? de : en, goal: german ? de : en, mayChange: change, ai: ai)
+            return TaskOverview(task: task, runs: [run(task.id)])
+        }
+        return [
+            made("Angebot an Anna schicken", "Send Anna the offer", change: true, ai: online) {
+                TaskRun(task: $0, event: "start", state: .needsYou, question: TaskQuestion(kind: .call(key: "k"), title: german ? "Diese Mail senden?" : "Send this mail?",
+                    message: german ? "An: anna@example.test\nBetreff: Angebot\n\nHallo Anna,\n\nanbei das Angebot. Passt dir Freitag um 10 Uhr?" : "To: anna@example.test\nSubject: Offer\n\nHi Anna,\n\nhere is the offer. Does Friday at 10 suit you?",
+                    options: german ? ["Nicht senden", "Senden"] : ["Don’t Send", "Send"]))
+            },
+            made("Fotos vom Umzug sortieren", "Sort the moving photos", change: true) {
+                TaskRun(task: $0, event: "start", state: .needsYou, question: TaskQuestion(kind: .pi(key: "k", method: "select"), title: german ? "Nach Tag oder nach Raum?" : "By day or by room?",
+                    options: german ? ["Nach Tag", "Nach Raum"] : ["By day", "By room"], takesText: true))
+            },
+            made("Offene Rechnungen auflisten", "List the open invoices") { TaskRun(task: $0, event: "start", state: .working) },
+            made("Hotels in Bremen vergleichen", "Compare hotels in Bremen", ai: online) { TaskRun(task: $0, event: "start", state: .waiting, wait: .ai, wake: Date().addingTimeInterval(900)) },
+            made("Verträge auf Fristen prüfen", "Check the contracts for deadlines") {
+                TaskRun(task: $0, event: "start", state: .done, result: german ? "**Zwei Verträge laufen bald aus:**\n\n- Internet: kündbar bis 31. Januar (Vertrag.pdf, Seite 2)\n- Fitnessstudio: kündbar bis 15. Februar (Studio.pdf, Seite 1)" : "**Two contracts end soon:**\n\n- Internet: cancel by 31 January (Contract.pdf, page 2)\n- Gym: cancel by 15 February (Gym.pdf, page 1)")
+            },
+            made("Alte Bildschirmfotos aufräumen", "Tidy up old screenshots", change: true) { TaskRun(task: $0, event: "start", state: .stopped) },
+        ]
+    }
+
+    static func showTasks(_ tasks: [TaskOverview]) {
+        TaskEngine.shared.showSample(tasks, doing: tasks.compactMap(\.latest).first { $0.state == .working }.map { [$0.id: StepLabel.text(tool: "read_document", arguments: #"{"path":"/Rechnung-Oktober.pdf"}"#)] } ?? [:])
     }
 
     static func manyMatters() -> [ProactiveMatter] {

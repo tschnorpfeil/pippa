@@ -173,3 +173,13 @@
 "Read WhatsApp: %@" = "WhatsApp gelesen: %@";
 "Searched WhatsApp for “%@”: %lld found" = "WhatsApp durchsucht nach „%@“: %lld gefunden";
 "newest messages" = "neueste Nachrichten";
+"Do this again?" = "Noch einmal ausführen?";
+"Pippa was interrupted and can’t tell whether this already happened. Please look first." = "Pippa wurde unterbrochen und weiß nicht, ob das schon passiert ist. Bitte sieh zuerst nach.";
+"Don’t Repeat" = "Nicht wiederholen";
+"Do It Again" = "Noch einmal";
+"You already said yes to this in this task. It may have happened." = "Du hast dem in diesem Auftrag schon einmal zugestimmt. Vielleicht ist es schon passiert.";
+"Start this task?" = "Diesen Auftrag starten?";
+"Start" = "Starten";
+"Don’t Start" = "Nicht starten";
+"It only reads." = "Er liest nur.";
+"It may change what Pippa can undo. Sending always asks." = "Er darf ändern, was Pippa rückgängig machen kann. Vor dem Senden fragt sie immer.";

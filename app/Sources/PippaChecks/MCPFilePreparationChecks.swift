@@ -47,7 +47,7 @@ func runMCPFilePreparationChecks() async {
         let properties = schema["properties"] as? [String: Any] ?? [:]
         let bytes = try JSONSerialization.data(withJSONObject: tools).count
         return properties.keys.sorted() == ["paths", "quality", "size_limit_mb"]
-            && schema["additionalProperties"] as? Bool == false && bytes < 900
+            && bytes < 900
             && PippaMCPTools.toolNames.filter { $0 == "prepare_files" }.count == 1
     }
 

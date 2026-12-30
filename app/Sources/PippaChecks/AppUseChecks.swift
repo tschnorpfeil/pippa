@@ -13,7 +13,7 @@ func runAppUseChecks() async {
         let bytes = (try? JSONSerialization.data(withJSONObject: [tool]))?.count ?? .max
         let browse = (try? JSONSerialization.data(withJSONObject: PippaMCPBrowserTool.toolList()))?.count ?? 0
         print("  app_use: \(bytes) bytes (browse: \(browse))")
-        return bytes < browse && bytes < 900 && schema["additionalProperties"] as? Bool == false && properties.keys.sorted() == ["action", "app", "do", "ref", "text"]
+        return bytes < browse && bytes < 900 && properties.keys.sorted() == ["action", "app", "do", "ref", "text"]
             && PippaActionClasses.of("app_use") == .external && PippaActionClasses.asksPerStep.contains("app_use")
             && !PippaMCPTools.toolNames.contains("app_use")
     }
