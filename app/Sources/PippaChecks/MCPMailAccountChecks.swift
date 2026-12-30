@@ -80,7 +80,6 @@ private final class FakeMailAccounts: MailAccountReading, @unchecked Sendable {
     var failFolders: Error?
     var failFolder: [[String]: Error] = [:]
     private(set) var folderSearches: [[String]] = []
-    private(set) var largeSearches: [[String]] = []
 
     private func allFolders(_ account: String) -> [Folder] {
         [Folder(path: ["INBOX"], role: .inbox, mails: stored(account, .inbox)), Folder(path: ["Sent"], role: .sent, mails: stored(account, .sent)),
@@ -110,7 +109,6 @@ private final class FakeMailAccounts: MailAccountReading, @unchecked Sendable {
         return result
     }
     func largeCandidates(account: String, query: String, readStatus: MailReadStatus, folder: [String]) async throws -> [MailSearchCandidate] {
-        lock.withLock { largeSearches.append(folder) }
         return try matches(account, query, folder)
     }
     private func matches(_ account: String, _ query: String, _ folder: [String]) throws -> [MailSearchCandidate] {
@@ -407,7 +405,7 @@ extension MCPCheckContext {
                 && data(newest)["mailbox"] as? String == "inbox" && fake.folderSearches == searches
                 && mails(inboxOnly).isEmpty && (inboxOnly.json["next"] as? String)?.contains("omit mailbox") == true
         }
-        await checkAsync("Mail folders: a very large folder is named when others match, searched when nothing else does, and searched on request") {
+        await checkAsync("Mail folders: a very large folder is searched like every other, and named when it does not answer") {
             func big() -> FakeMailAccounts {
                 let fake = twoAccounts(a: 3)
                 fake.extraFolders[privat.id] = [.init(path: ["Alle Nachrichten"], role: nil, mails: [stored("Kita", 50), stored("Nur", 51)], count: 64_418),
@@ -416,23 +414,19 @@ extension MCPCheckContext {
             }
             let fake = big(), w = world(fake)
             let named = await call(w.tools, "mail_search", ["query": "Kita"])
-            let untouched = fake.largeSearches.isEmpty
-            let asked = await call(w.tools, "mail_search", ["query": "Kita", "mailbox": "large"])
             let alone = await call(world(big()).tools, "mail_search", ["query": "Nur"])
+            let slow = big()
+            slow.failFolder[["Alle Nachrichten"]] = MailAccountProblem.timeout
+            let late = await call(world(slow).tools, "mail_search", ["query": "Nur"])
             // Told to stop searching, Pippa still hears which folder was left out.
-            let last = world(big()), turn = PippaMCPTurn()
+            let last = world(slow), turn = PippaMCPTurn()
             last.turns.begin(turn)
             var stopped = ""
             for _ in 0..<4 { stopped = await call(last.tools, "mail_search", ["query": "Kita"]).json["next"] as? String ?? "" }
             last.turns.end(turn)
-            let slow = big()
-            slow.failFolder[["Alle Nachrichten"]] = MailAccountProblem.timeout
-            let late = await call(world(slow).tools, "mail_search", ["query": "Nur"])
-            let next = named.json["next"] as? String ?? "", lateNext = late.json["next"] as? String ?? ""
-            return keys(named) == ["Privat/Kita 52"] && untouched && data(named)["complete"] as? Bool == false
-                && next.contains("Alle Nachrichten") && next.contains("64418") && next.contains("mailbox large")
-                && keys(asked) == ["Privat/Kita 50"] && data(asked)["complete"] as? Bool == true
-                && stopped.contains("stop") && stopped.contains("Alle Nachrichten") && !stopped.contains("mailbox large")
+            let lateNext = late.json["next"] as? String ?? ""
+            return Set(keys(named)) == ["Privat/Kita 50", "Privat/Kita 52"] && data(named)["complete"] as? Bool == true
+                && stopped.contains("stop") && stopped.contains("Alle Nachrichten")
                 && keys(alone) == ["Privat/Nur 51"] && data(alone)["complete"] as? Bool == true
                 && mails(late).isEmpty && coverage(late)["Arbeit"] == "ok" && data(late)["complete"] as? Bool == false && lateNext.contains("Alle Nachrichten") && lateNext.contains("never say it does not exist")
         }

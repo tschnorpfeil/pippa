@@ -169,11 +169,11 @@ extension PippaMCPTools {
         // A search word looks into every folder; without one, "the newest mails" are those of the inbox.
         var mailbox: MailBoxKind? = query.isEmpty || readStatus == .unanswered ? .inbox : nil
         if let raw = input.mailbox {
-            if raw == Self.everyMailbox || raw == Self.largeMailbox {
+            if raw == Self.everyMailbox {
                 guard !query.isEmpty || input.cursor != nil else { return invalid("mailbox \(raw) needs a query.") }
                 mailbox = nil
             } else {
-                guard let kind = MailBoxKind(rawValue: raw) else { return invalid("mailbox must be all, inbox, sent, drafts or large.") }
+                guard let kind = MailBoxKind(rawValue: raw) else { return invalid("mailbox must be all, inbox, sent or drafts.") }
                 mailbox = kind
             }
         }
@@ -207,7 +207,7 @@ extension PippaMCPTools {
             return reply
         }
         let searchCount = reservedFreshSearch ? await turn?.commitMailSearch() : nil
-        var result = await mailSearchAccounts(reader, input, query: query, readStatus: readStatus, mailbox: mailbox, large: input.mailbox == Self.largeMailbox, limit: limit, turn: turn)
+        var result = await mailSearchAccounts(reader, input, query: query, readStatus: readStatus, mailbox: mailbox, limit: limit, turn: turn)
         if searchCount == searchCap {
             Self.withStop(&result, count: searchCap)
         }

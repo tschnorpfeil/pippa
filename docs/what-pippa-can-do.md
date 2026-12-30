@@ -52,9 +52,9 @@ operate other mail or messaging apps, also not with **Let Pippa use other apps**
 without her card.
 
 Ask **“Find the emails from the daycare”** and Pippa searches the sender and subject in every folder of every account:
-Inbox, Archive, Sent, your own folders, Trash and Junk. Each email names its folder. A very large folder, such as All
-Mail in a Gmail account, takes Apple Mail a minute or more; Pippa searches it when nothing else matches or when you ask,
-and otherwise says that she left it out.
+Inbox, Archive, Sent, your own folders, Trash and Junk. Each email names its folder. A folder with more
+than 20,000 emails, such as a large archive or All Mail in a Gmail account, takes up to a minute the first time and less
+after that, until you quit Pippa. Of such a folder she looks at the newest 500 matches and says so when there are more.
 
 Ask **“When was I last at the dentist?”** and Pippa searches titles, places, notes and people in every calendar, a year back
 and two years ahead. For an earlier time, name it. New events can come with an alert: “Remind me an hour before.”

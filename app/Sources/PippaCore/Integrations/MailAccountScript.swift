@@ -34,10 +34,40 @@ enum MailAccountScript {
         }
 
         func largeCandidates(account: String, query: String, readStatus: MailReadStatus, folder: [String]) async throws -> [MailSearchCandidate] {
-            try await run("largeCandidates", {
-                [NSAppleEventDescriptor(string: account), NSAppleEventDescriptor(string: query), NSAppleEventDescriptor(string: readStatus.rawValue),
-                 MailMoveParse.list(folder), NSAppleEventDescriptor(int32: Int32(MailEveryFolder.largeTimeout)), NSAppleEventDescriptor(int32: Int32(MailEveryFolder.largeMatches))]
-            }) { try MailSearchFlow.parseCandidates($0) }
+            let found = try await MailHeaderCache.shared.search(self, account: account, folder: folder, query: query, readStatus: readStatus, limit: MailEveryFolder.largeMatches)
+            let messageIDs = try await messageIDs(account: account, ids: found.map(\.id), folder: folder)
+            return zip(found, messageIDs).map { MailSearchCandidate(id: $0.id, date: $0.row.date, messageID: $1.isEmpty ? nil : $1) }
+        }
+
+        func messageIDs(account: String, ids: [Int], folder: [String]) async throws -> [String] {
+            guard !ids.isEmpty else { return [] }
+            return try await run("folderMessageIDs", {
+                let list = NSAppleEventDescriptor.list()
+                for (i, id) in ids.enumerated() { list.insert(NSAppleEventDescriptor(int32: Int32(id)), at: i + 1) }
+                return [NSAppleEventDescriptor(string: account), MailMoveParse.list(folder), list]
+            }) { reply in
+                guard reply.numberOfItems == ids.count else { throw MailAccountProblem.failed }
+                return AppleEvents.strings(reply)
+            }
+        }
+
+        func columns(_ wanted: [MailColumns.Name], account: String, folder: [String]) async throws -> MailColumns {
+            try await run("folderColumns", { [NSAppleEventDescriptor(string: account), MailMoveParse.list(folder), MailMoveParse.list(wanted.map(\.rawValue))] }) { reply in
+                let lists = AppleEvents.items(reply)
+                guard lists.count == wanted.count else { throw MailAccountProblem.failed }
+                var columns = MailColumns()
+                for (name, list) in zip(wanted, lists) {
+                    let values = AppleEvents.items(list)
+                    switch name {
+                    case .id: columns.ids = try values.map(MailSearchFlow.mailID)
+                    case .sender: columns.senders = values.map { $0.stringValue ?? "" }
+                    case .subject: columns.subjects = values.map { $0.stringValue ?? "" }
+                    case .date: columns.dates = try values.map(MailSearchFlow.parseOptionalDate)
+                    case .read: columns.read = values.map(\.booleanValue)
+                    }
+                }
+                return columns
+            }
         }
 
         func waiting(account: String, since cutoff: Date) async throws -> MailWaitingInput {
@@ -141,13 +171,17 @@ enum MailAccountScript {
             try Task.checkCancellation()
             guard AppleEvents.isRunning(.mail) else { throw PippaError.appNotOpen(Integration.mail.appName) }
             let value = try await AppleEvents.perform {
-                try parse(try MailAccountParse.payload(try AppleEvents.call(MailAccountScript.source, handler: handler, args(), app: .mail, mutation: mutation)))
+                // It may have quit while this waited in line, and a script would open it again.
+                guard AppleEvents.isRunning(.mail) else { throw PippaError.appNotOpen(Integration.mail.appName) }
+                return try parse(try MailAccountParse.payload(try AppleEvents.call(MailAccountScript.source, handler: handler, args(), app: .mail, mutation: mutation)))
             }
             if !mutation { try Task.checkCancellation() }
             return value
         }
     }
 }
+
+extension MailAccountScript.Live: MailHeaderSource {}
 
 /// One new mail for the background check (`MailTriage`).
 public struct ArrivedMail: Sendable {
