@@ -10,22 +10,37 @@ struct LocalServerSheet: View {
     @ObservedObject var setup: SetupModel
     var close: () -> Void
 
-    @State private var detected: [LocalServerClient.DetectedServer]
-    @State private var detecting: Bool
-    @State private var preset: LocalServerPreset
-    @State private var endpointText: String
-    @State private var models: [LocalServerClient.DiscoveredModel]
-    @State private var selectedModelID: String
-    @State private var manualModelID: String
-    @State private var serverRespondedEmpty: Bool
-    @State private var loadingModels = false
-    @State private var testing = false
-    @State private var problem: String?
-    @State private var userEdited = false
+    private let _detected: State<[LocalServerClient.DetectedServer]>
+    private var detected: [LocalServerClient.DetectedServer] { get { _detected.wrappedValue } nonmutating set { _detected.wrappedValue = newValue } }
+    private let _detecting: State<Bool>
+    private var detecting: Bool { get { _detecting.wrappedValue } nonmutating set { _detecting.wrappedValue = newValue } }
+    private let _preset: State<LocalServerPreset>
+    private var preset: LocalServerPreset { get { _preset.wrappedValue } nonmutating set { _preset.wrappedValue = newValue } }
+    private let _endpointText: State<String>
+    private var endpointText: String { get { _endpointText.wrappedValue } nonmutating set { _endpointText.wrappedValue = newValue } }
+    private let _models: State<[LocalServerClient.DiscoveredModel]>
+    private var models: [LocalServerClient.DiscoveredModel] { get { _models.wrappedValue } nonmutating set { _models.wrappedValue = newValue } }
+    private let _selectedModelID: State<String>
+    private var selectedModelID: String { get { _selectedModelID.wrappedValue } nonmutating set { _selectedModelID.wrappedValue = newValue } }
+    private let _manualModelID: State<String>
+    private var manualModelID: String { get { _manualModelID.wrappedValue } nonmutating set { _manualModelID.wrappedValue = newValue } }
+    private let _serverRespondedEmpty: State<Bool>
+    private var serverRespondedEmpty: Bool { get { _serverRespondedEmpty.wrappedValue } nonmutating set { _serverRespondedEmpty.wrappedValue = newValue } }
+    private let _loadingModels = State(initialValue: false)
+    private var loadingModels: Bool { get { _loadingModels.wrappedValue } nonmutating set { _loadingModels.wrappedValue = newValue } }
+    private let _testing = State(initialValue: false)
+    private var testing: Bool { get { _testing.wrappedValue } nonmutating set { _testing.wrappedValue = newValue } }
+    private let _problem = State<String?>(initialValue: nil)
+    private var problem: String? { get { _problem.wrappedValue } nonmutating set { _problem.wrappedValue = newValue } }
+    private let _userEdited = State(initialValue: false)
+    private var userEdited: Bool { get { _userEdited.wrappedValue } nonmutating set { _userEdited.wrappedValue = newValue } }
 
-    @State private var detectTask: Task<Void, Never>?
-    @State private var modelsTask: Task<Void, Never>?
-    @State private var testTask: Task<Void, Never>?
+    private let _detectTask = State<Task<Void, Never>?>(initialValue: nil)
+    private var detectTask: Task<Void, Never>? { get { _detectTask.wrappedValue } nonmutating set { _detectTask.wrappedValue = newValue } }
+    private let _modelsTask = State<Task<Void, Never>?>(initialValue: nil)
+    private var modelsTask: Task<Void, Never>? { get { _modelsTask.wrappedValue } nonmutating set { _modelsTask.wrappedValue = newValue } }
+    private let _testTask = State<Task<Void, Never>?>(initialValue: nil)
+    private var testTask: Task<Void, Never>? { get { _testTask.wrappedValue } nonmutating set { _testTask.wrappedValue = newValue } }
 
     private let loadsOnAppear: Bool
 
@@ -296,7 +311,7 @@ struct LocalServerSheet: View {
                 }
                 .padding(.vertical, Space.xs)
             } else if !models.isEmpty {
-                Picker(T("Model", table: "Settings"), selection: $selectedModelID) {
+                Picker(T("Model", table: "Settings"), selection: _selectedModelID.projectedValue) {
                     ForEach(models) { model in
                         Text(model.name).tag(model.id)
                     }

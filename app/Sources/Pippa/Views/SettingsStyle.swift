@@ -43,9 +43,14 @@ struct SettingsScroll<Content: View>: View {
     }
 }
 
+private struct SettingsAreNarrowKey: EnvironmentKey { static let defaultValue = false }
+
 extension EnvironmentValues {
     /// The window is smaller than a new one: rows with columns stack them.
-    @Entry var settingsAreNarrow = false
+    var settingsAreNarrow: Bool {
+        get { self[SettingsAreNarrowKey.self] }
+        set { self[SettingsAreNarrowKey.self] = newValue }
+    }
 }
 
 /// A group of rows with its title above it and, if given, a sentence below it. The group is the only surface: rows are
