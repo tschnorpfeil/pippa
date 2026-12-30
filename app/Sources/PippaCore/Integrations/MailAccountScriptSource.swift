@@ -341,45 +341,60 @@ extension MailAccountScript {
         return {"ok", {hits, skipped, unnamed}}
     end searchFolders
 
-    -- A folder too large for one Apple Event per property (64,000 mails take Mail about a minute for each): one search,
-    -- then every match by its own reference. At most `most` matches, as Mail lists them.
-    on largeCandidates(acctID, q, readMode, boxPath, secs, most)
-        set theIDs to {}
-        set theDates to {}
-        set theMessageIDs to {}
+    -- Properties of every mail in a folder, each in one Apple Event (`MailHeaderCache`). Never `whose` or a range here: in
+    -- 64,000 mails each takes Mail up to a minute, the whole column a few seconds.
+    on folderColumns(acctID, boxPath, columns)
+        set out to {}
         tell application id "com.apple.mail"
             try
-                with timeout of secs seconds
+                with timeout of 60 seconds
                     set box to my boxOf(acctID, boxPath)
-                    if readMode is "unread" then
-                        set found to (messages of box whose (subject contains q or sender contains q) and read status is false)
-                    else if readMode is "read" then
-                        set found to (messages of box whose (subject contains q or sender contains q) and read status is true)
-                    else
-                        set found to (messages of box whose subject contains q or sender contains q)
-                    end if
-                    set n to count of found
-                    if n > most then set n to most
-                    repeat with i from 1 to n
-                        set m to item i of found
-                        try
-                            set theID to id of m
-                            set theDate to date received of m
-                            set theMessageID to message id of m
-                            set end of theIDs to theID
-                            set end of theDates to theDate
-                            set end of theMessageIDs to theMessageID
-                        on error number errNum
-                            my rethrowAccess(errNum)
-                        end try
+                    repeat with wanted in columns
+                        set column to wanted as text
+                        if column is "id" then
+                            set found to id of messages of box
+                        else if column is "sender" then
+                            set found to sender of messages of box
+                        else if column is "subject" then
+                            set found to subject of messages of box
+                        else if column is "date" then
+                            set found to date received of messages of box
+                        else
+                            set found to read status of messages of box
+                        end if
+                        set end of out to found as list
                     end repeat
                 end timeout
             on error number errNum
                 return my problem(errNum)
             end try
         end tell
-        return {"ok", {theIDs, theDates, theMessageIDs}}
-    end largeCandidates
+        return {"ok", out}
+    end folderColumns
+
+    -- The Message-ID of each of these mails, "" for one that is gone.
+    on folderMessageIDs(acctID, boxPath, theIDs)
+        set out to {}
+        tell application id "com.apple.mail"
+            try
+                with timeout of 30 seconds
+                    set box to my boxOf(acctID, boxPath)
+                    repeat with wanted in theIDs
+                        set theMessageID to ""
+                        try
+                            set theMessageID to message id of («class mssg» id (contents of wanted) of box)
+                        on error number errNum
+                            my rethrowAccess(errNum)
+                        end try
+                        set end of out to theMessageID
+                    end repeat
+                end timeout
+            on error number errNum
+                return my problem(errNum)
+            end try
+        end tell
+        return {"ok", out}
+    end folderMessageIDs
 
     -- The message with this Mail id. In a folder named by its path directly by id: `whose` takes seconds per mail in a
     -- large folder. Mail then ignores the folder, so callers compare where the message says it is (identityOf).

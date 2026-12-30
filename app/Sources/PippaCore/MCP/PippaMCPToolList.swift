@@ -24,7 +24,7 @@ extension PippaMCPTools {
             tool("mail_search", "Mail suchen",
                  "Newest first. query=subject/sender in all folders; none=inbox; unanswered=waits for my reply; limit≤100.",
                  ["query": string, "unread": ["type": "boolean"], "read_status": ["enum": MailReadStatus.allCases.map(\.rawValue)],
-                  "mailbox": ["enum": [everyMailbox] + MailBoxKind.allCases.map(\.rawValue) + [largeMailbox]], "limit": integer, "account": string, "cursor": string]),
+                  "mailbox": ["enum": [everyMailbox] + MailBoxKind.allCases.map(\.rawValue)], "limit": integer, "account": string, "cursor": string]),
             tool("mail_read", "Mail öffnen",
                  "Mail via mail_ref (or message_id / subject+from). Saves attachments for read_document.",
                  ["mail_ref": string, "message_id": string, "subject": string, "from": string]),

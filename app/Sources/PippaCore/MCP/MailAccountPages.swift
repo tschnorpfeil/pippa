@@ -44,7 +44,7 @@ public protocol MailAccountReading: Sendable {
     func message(account: String, mailID: Int, messageID: String, path: [String], mailbox: MailBoxKind) async throws -> MailInboxMessage?
     /// Every match in every folder of the account, with its Message-ID, and the folders left out.
     func everyFolder(account: String, query: String, readStatus: MailReadStatus) async throws -> MailFolderMatches
-    /// The matches of a folder of more than `MailEveryFolder.largestFolder` mails, which takes Mail a minute or more; at
+    /// The matches of a folder of more than `MailEveryFolder.largestFolder` mails, from its headers; at
     /// most `MailEveryFolder.largeMatches`.
     func largeCandidates(account: String, query: String, readStatus: MailReadStatus, folder: [String]) async throws -> [MailSearchCandidate]
     func rows(account: String, ids: [Int], folder: [String], headerOnly: Bool) async throws -> [MailSearchRow]
@@ -273,9 +273,8 @@ struct MailSnapshot: Sendable {
     var id: String
     var query: String
     var readStatus: MailReadStatus = .all
-    /// `nil`: every folder of the accounts, or with `large` only the ones too large for the ordinary search.
+    /// `nil`: every folder of the accounts.
     var mailbox: MailBoxKind? = .inbox
-    var large = false
     var account: String?
     var entries: [MailPageEntry]
     var coverage: [MailAccountCoverage]

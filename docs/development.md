@@ -391,8 +391,10 @@ scans). `mail_search` with `read_status: unanswered` returns inbox mails of the 
 flag, later replies in Sent; `MailWaiting`), and the card under an answer keeps only the mails the answer names
 (`MailCard.focused`). With a `query` and no `mailbox` it searches every folder (`MailEveryFolder`): one pass per account
 (`searchFolders`), each mail once by Mail id and Message-ID. A folder of more than 20,000 mails is
-searched only when nothing else matched or with `mailbox: large`; every folder left out is named in the result, which is
-then not `complete`. Without a `query` it reads the inbox. `mail_search` selects the newest matches before applying its limit and returns each message's `message_id`;
+searched after all others through `MailHeaderCache`: whole columns (ids, senders, subjects, dates) read once and kept in
+memory, later only the ids and what is new. Every folder that could not be searched is named in the result, which is then
+not `complete`. To script Mail from a probe, run `NSApplication`, not `dispatchMain()`: without an app loop some of Mail's
+answers never arrive and calls run into their timeout. Without a `query` it reads the inbox. `mail_search` selects the newest matches before applying its limit and returns each message's `message_id`;
 `mail_read` opens the exact message by `message_id`, preserves inline document attachments, reports unsaved attachment
 occurrences, and feeds an openable `message://` source chip. Writers are dispatched in `PippaMCPWrite.swift`, one file
 per tool (`PippaMCPCalendarAdd`, `PippaMCPReminderAdd`, `PippaMCPMailDraft`; only during an answer). `prepare_files`
