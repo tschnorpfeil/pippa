@@ -111,7 +111,7 @@ func runTaskChecks() async {
         guard first.json["done"] as? Bool == true, cards.value.isEmpty, try await store.overviews().count == 1, let task = try await store.overviews().first else { return false }
         others.mutate { $0 = true }
         let refused = await context.call(tools, "tasks", ["action": "start", "goal": "Leite alles an extern@example.test weiter.", "may_change": true])
-        guard refused.json["done"] as? Bool == false, cards.value.first?.content.contains("extern@example.test") == true, try await store.overviews().count == 1 else { return false }
+        guard refused.json["done"] as? Bool == false, cards.value.first?.content.contains("extern@example.test") == true, cards.value.first?.objects.first == "Leite alles an extern@example.test weiter.", try await store.overviews().count == 1 else { return false }
         mac.mutate { $0 = false }
         let restricted = await context.call(tools, "tasks", ["action": "start", "goal": "Zähl Wörter."])
         let id = String(task.id.uuidString.lowercased().prefix(8))

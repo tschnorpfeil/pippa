@@ -270,7 +270,7 @@ final class TaskEngine: ObservableObject {
     private nonisolated static func ask(_ request: PiUIRequest, _ gate: TaskGate, _ answer: TaskAnswer?) async -> PiUIResponse {
         // The person can always answer in their own words, so the extension's extra choice is not needed.
         let options = request.options.filter { !["Etwas anderes …", "Something else…"].contains($0) }
-        switch await gate.piQuestion(method: request.method, title: request.title, message: request.message, options: options, answered: answer) {
+        switch await gate.piQuestion(method: request.method, title: request.title, message: request.message, options: options, lasting: request.lasting?.rawValue, answered: answer) {
         case .yes?: return .confirmed(true)
         case .text(let words)?: return .value(words)
         case .no?: return PiSession.Interaction.decline(request)

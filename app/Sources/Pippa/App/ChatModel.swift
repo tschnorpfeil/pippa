@@ -329,16 +329,16 @@ final class ChatModel: ObservableObject {
     var current: Conversation? { conversations.first { $0.id == currentID } }
     /// The conversation with the running answer (not necessarily the one on screen).
     var answering: Conversation? { answeringID.flatMap { id in conversations.first { $0.id == id } } }
-    /// The running answer belongs to the conversation on screen (Stop shows there, not elsewhere).
     /// Whether words of others are in this conversation: read by a tool, attached or quoted. Then they could be behind what
     /// Pi asks for, and a task needs a yes. An unknown conversation counts.
     func hasReadOthers(_ id: String?) -> Bool {
-        guard let id, let messages = conversations.first(where: { $0.id == id })?.messages else { return true }
-        return messages.contains { message in
-            message.role == .user ? !message.files.isEmpty || message.along != nil
+        guard let id, let conversation = conversations.first(where: { $0.id == id }) else { return true }
+        return conversation.retriedSources?.isEmpty == false || conversation.messages.contains { message in
+            message.role == .user ? !message.files.isEmpty || message.along != nil || message.selection != nil
                 : message.readOthers == true || message.provenance != [] || message.sources?.isEmpty == false
         }
     }
+    /// The running answer belongs to the conversation on screen (Stop shows there, not elsewhere).
     var isAnsweringHere: Bool { isAnswering && (answeringID == nil || answeringID == currentID) }
     /// One PDF is being made in the conversation on screen (Stop shows there when nothing is typed).
     var isMakingPDFHere: Bool { isMakingPDF && pdfConversationID == currentID }

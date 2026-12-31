@@ -149,7 +149,8 @@ private struct TaskCard: View {
         // The mark for "in your own words" (`ApprovalChoices`).
         let options = question.takesText && !question.options.isEmpty ? question.options + ["Something else…"] : question.options
         return PiUIRequest(id: question.id.uuidString, method: question.isYesNo ? "confirm" : options.isEmpty ? "editor" : "select",
-                           title: question.title, message: question.message, options: options)
+                           title: question.title, message: question.message, options: options,
+                           lasting: question.lasting.flatMap(PiUIRequest.Lasting.init))
     }
     static func reply(_ response: PiUIResponse, to question: TaskQuestion) -> TaskAnswer.Reply? {
         switch response {

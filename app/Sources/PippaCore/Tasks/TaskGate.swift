@@ -132,7 +132,7 @@ public final class TaskGate: Sendable {
 
     /// A question of one of Pi's extensions during a run (`ask`, the shell's yes for going online, a web search). `true`
     /// and `false`: the person has answered exactly this one. `nil`: it is put to them and the turn ends.
-    public func piQuestion(method: String, title: String, message: String, options: [String], answered: TaskAnswer?) async -> TaskAnswer.Reply? {
+    public func piQuestion(method: String, title: String, message: String, options: [String], lasting: String? = nil, answered: TaskAnswer?) async -> TaskAnswer.Reply? {
         let key = TaskStep.digest([method, title, message, options.joined(separator: "\n")].joined(separator: "\n\n"))
         await heard()
         if let answered, case .pi(let asked, _) = answered.question.kind, asked == key {
@@ -144,7 +144,7 @@ public final class TaskGate: Sendable {
         if before.contains(where: { $0.tool == method && $0.arguments.hasPrefix(key) }) {
             message += (message.isEmpty ? "" : "\n\n") + L("You already said yes to this in this task. It may have happened.", table: "MCP")
         }
-        let question = TaskQuestion(kind: .pi(key: key, method: method), title: title, message: message, options: options, takesText: method != "confirm")
+        let question = TaskQuestion(kind: .pi(key: key, method: method), title: title, message: message, options: options, takesText: method != "confirm", lasting: lasting)
         do { try await store.ask(claim, question) } catch { return .no }
         onHold(true)
         return nil

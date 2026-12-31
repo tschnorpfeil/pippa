@@ -136,10 +136,12 @@ public struct TaskQuestion: Codable, Sendable, Equatable, Identifiable {
     public var options: [String]
     /// Whether the person can answer in their own words.
     public var takesText: Bool
+    /// How long a yes to one of Pi's questions holds, for its button (`PiUIRequest.Lasting`). `nil`: this once.
+    public var lasting: String?
     public var asked: Date
-    public init(id: UUID = UUID(), kind: Kind, title: String, message: String = "", options: [String] = [], takesText: Bool = false, asked: Date = Date()) {
+    public init(id: UUID = UUID(), kind: Kind, title: String, message: String = "", options: [String] = [], takesText: Bool = false, lasting: String? = nil, asked: Date = Date()) {
         self.id = id; self.kind = kind; self.title = title; self.message = message; self.options = options
-        self.takesText = takesText; self.asked = asked
+        self.takesText = takesText; self.lasting = lasting; self.asked = asked
     }
     public var isYesNo: Bool {
         switch kind {
@@ -181,6 +183,8 @@ public struct TaskStep: Codable, Sendable, Equatable {
 
     /// The call that is being made now, for the rows it writes in the run journal.
     @TaskLocal static var current: String?
+    /// A spent yes to one of Pi's questions (`TaskStore.useYes`), no call of Pippa's tools.
+    var isYes: Bool { tool == "confirm" }
 
     /// The card asked whether to make a call again that may have been made before.
     static let repeatCard = "again:"

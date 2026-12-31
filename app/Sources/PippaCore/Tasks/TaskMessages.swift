@@ -15,7 +15,7 @@ public enum TaskMessages {
     private static func notes(_ run: TaskRun, _ steps: [TaskStep]) -> String? {
         var notes: [String] = []
         if run.interrupted {
-            let made = steps.filter { $0.state == .finished }.suffix(10), open = steps.filter { $0.state == .unclear }
+            let made = steps.filter { $0.state == .finished && !$0.isYes }.suffix(10), open = steps.filter { $0.state == .unclear }
             notes.append("You were interrupted. Results of your last calls may be missing here."
                 + (made.isEmpty ? "" : "\nAlready made, never repeat:\n" + made.map(line).joined(separator: "\n"))
                 + (open.isEmpty ? "" : "\nNot clear whether these happened. Look first with a tool that reads; only if it did not happen, make the same call again:\n"

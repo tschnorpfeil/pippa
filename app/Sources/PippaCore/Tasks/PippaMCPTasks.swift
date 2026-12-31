@@ -80,7 +80,7 @@ public struct PippaMCPTasks {
                              mayChange: arguments["may_change"] as? Bool ?? false, ai: ai, conversation: conversation)
         if await desk.hasReadOthers(conversation) {
             let rights = task.mayChange ? L("It may change what Pippa can undo. Sending always asks.", table: "MCP") : L("It only reads.", table: "MCP")
-            let card = PippaMCPConfirmation(tool: Self.name, actionClass: .external, title: L("Start this task?", table: "MCP"), objects: [rights],
+            let card = PippaMCPConfirmation(tool: Self.name, actionClass: .external, title: L("Start this task?", table: "MCP"), objects: [task.title, rights],
                                             content: [task.goal, task.doneWhen].compactMap { $0 }.joined(separator: "\n\n"),
                                             confirmLabel: L("Start", table: "MCP"), declineLabel: L("Don’t Start", table: "MCP"))
             if let refused = await PippaMCPTools(host: host).gate(Self.name, .external, card: card, context: context) { return refused }

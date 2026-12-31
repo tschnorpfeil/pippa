@@ -97,7 +97,9 @@ public struct PippaMCPFilePreparation: Sendable {
             do { request.paths = try request.paths.map { try protected.authorizedURL(URL(fileURLWithPath: BrowserDownloads.realPath($0) ?? $0)).path } }
             catch { throw ProtectedPathRefused() }
             let normalized = request
-            let worker = Task.detached(priority: .userInitiated) { await execute(normalized, turn: turn, lease: lease) }
+            // A detached task does not know which call of a task it works for (`TaskStep.current`).
+            let step = TaskStep.current
+            let worker = Task.detached(priority: .userInitiated) { await TaskStep.$current.withValue(step) { await execute(normalized, turn: turn, lease: lease) } }
             // Ending a Pi turn cancels its native scope even if the HTTP task itself stays alive.
             let monitor = Task {
                 while !Task.isCancelled {
