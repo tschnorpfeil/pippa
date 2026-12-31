@@ -5,7 +5,7 @@
 //
 //   swift build --package-path app && scripts/bundle-pi-payload.sh .build/pi-payload --with-node
 //   node scripts/check-tasks.mjs [name …]
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -208,6 +208,17 @@ const scenarios = {
 		run.answer = async (seen) => { if (!seen.results.length && !seen.prompt.includes("interrupted")) { await sleep(3000); } return careful(seen); };
 		run.start(); run.say(goal); await run.until("it works", () => run.seen.length >= 1); run.say({ quit: 1 });
 		run.check("it quits", await run.ended === 0); run.state = {}; run.start(); await run.is("done");
+		run.check("one event", run.events.length === 1, String(run.events.length));
+	},
+	/** Asleep: the app and its Pi stand still in the middle of a step and go on later. The Mac itself is not put to sleep. */
+	async asleep(run) {
+		run.answer = async (seen) => { if (!seen.results.length) return look; await sleep(1500); return seen.results.length === 1 ? add : done("Der Termin steht im Kalender."); };
+		run.start(); run.say(goal); await run.until("it works", () => run.seen.length >= 2);
+		const all = [run.child.pid, ...execFileSync("/usr/bin/pgrep", ["-P", String(run.child.pid)], { encoding: "utf8" }).split("\n").filter(Boolean).map(Number)];
+		for (const pid of all) process.kill(pid, "SIGSTOP");
+		await sleep(15_000);
+		for (const pid of all) process.kill(pid, "SIGCONT");
+		await run.is("done");
 		run.check("one event", run.events.length === 1, String(run.events.length));
 	},
 	async unreachable(run) {

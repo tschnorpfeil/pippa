@@ -95,6 +95,8 @@ if let index = CommandLine.arguments.firstIndex(of: "--snapshot-press"), Command
 // keyboard, `PIPPA_APP_USE_CHECKS=1` only using other apps, `PIPPA_SETTINGS_CHECKS=1` only the settings pages,
 // `PIPPA_TODAY_CHECKS=1` only the start page and For You, `PIPPA_ACCESSIBILITY_CHECKS=1` only what VoiceOver finds.
 if CommandLine.arguments.dropFirst().contains("--check-approvals") {
+    // Line by line, so that a run that is cut off shows where it was.
+    setvbuf(stdout, nil, _IOLBF, 0)
     Task { @MainActor in
         if ProcessInfo.processInfo.environment["PIPPA_KEYBOARD_CHECKS"] == "1" { exit(await KeyboardChecks.run()) }
         if ProcessInfo.processInfo.environment["PIPPA_APP_USE_CHECKS"] == "1" { exit(await AppUseUIChecks.run()) }

@@ -38,7 +38,7 @@ public struct PippaMCPTasks {
     public static func toolList() -> [[String: Any]] {
         let text: [String: Any] = ["type": "string"]
         return [["name": name, "title": "Tasks",
-          "description": "Work in the background, beside the chat. start: goal=all it needs to know, may_change if it needs changes. Others: id from list; list with id: result.",
+          "description": "Work in the background, beside the chat. start: goal=all it needs to know, may_change unless it only reads. Others: id from list; list with id: result.",
           "inputSchema": ["type": "object", "properties": ["action": ["type": "string", "enum": ["start", "list", "stop", "delete"]], "id": text,
                                                            "title": text, "goal": text, "done_when": text, "may_change": ["type": "boolean"]], "required": ["action"]],
           "annotations": PippaActionClasses.annotations(name)]]
