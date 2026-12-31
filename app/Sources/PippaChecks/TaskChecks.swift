@@ -95,6 +95,8 @@ func runTaskChecks() async {
         return steps.count == 1 && steps[0].state == .finished && steps[0].arguments.contains("Eins")
     }
 
+    await runTaskBrowserChecks(folder)
+
     let day = DateComponents(calendar: .current, year: 2027, month: 3, day: 1, hour: 9).date!
     @Sendable func entry(_ id: String, _ text: String = "") -> TaskEntry { TaskEntry(id: id, digest: text, content: #"{"id":"\#(id)"}"#) }
     await checkAsync("Trigger: what was there does not count, news start one run, the same again none, also after a restart") {
@@ -399,5 +401,169 @@ func runTaskChecks() async {
         let state = try await store.overviews().first?.latest?.state
         return restricted.json["done"] as? Bool == false && stopped.json["done"] as? Bool == true && !task.task.mayChange
             && state == .stopped
+    }
+}
+
+/// The browser in a task, on invented pages: what is opened, what is asked, and what a yes is worth later.
+private func runTaskBrowserChecks(_ folder: URL) async {
+    let context = MCPCheckContext()
+    /// What the site shows now; a check changes it behind the task's back.
+    final class Site: @unchecked Sendable {
+        let elements: LockedBox<[BrowserElementRef]>, login = LockedBox(false)
+        init() {
+            var send = BrowserElementRef(ref: "@e2", role: "button", name: "Absenden", submitsForm: true, formAction: "https://www.example.org/kontakt")
+            send.facts.inForm = true
+            elements = LockedBox([BrowserElementRef(ref: "@e1", role: "textbox", name: "Betreff", type: "text", value: "Termin"), send,
+                                  BrowserElementRef(ref: "@e3", role: "link", name: "Partner", href: "https://partner.example.net/start")])
+        }
+        func browser() -> DemoBrowserOperator {
+            DemoBrowserOperator { [self] url, id in
+                BrowserSnapshot(snapshotId: id, url: url.absoluteString, title: "Kontakt", text: "Erfunden", refs: elements.value, loginDetected: login.value)
+            }
+        }
+    }
+    struct Start { var store: TaskStore, run: TaskRun, claim: TaskClaim, tools: PippaMCPTools, browser: DemoBrowserOperator }
+    @Sendable func host(_ browser: DemoBrowserOperator) -> PippaMCPHost {
+        let demo = DemoIntegrations(granted: true)
+        var host = PippaMCPHost(integrations: demo, sheets: DemoSheetReader(granted: true), hostData: DemoHostData(integrations: demo), askForAccess: false)
+        host.turns = PippaMCPTurns(); host.browser = browser; host.resolveHostIsPrivate = { _ in false }
+        return host
+    }
+    /// One start of Pippa: the store lives on, the tab does not, unless `browser` is given.
+    func start(_ name: String, _ site: Site, changes: Bool = true, trigger: TaskTrigger? = nil, browser: DemoBrowserOperator? = nil) async throws -> Start {
+        let store = try TaskStore(baseDirectory: folder.appendingPathComponent("browser-" + name, isDirectory: true), process: UUID())
+        if try await store.overviews().isEmpty {
+            let task = try await store.add(PippaTask(title: "Kontakt", goal: "Schick das Formular ab.", mayChange: changes, ai: .thisMac, trigger: trigger, sites: ["www.example.org"]), request: "r")
+            if trigger != nil { try await store.now(task.id) }
+        }
+        try await store.recover()
+        guard let next = try await store.claimNext() else { throw PippaError.notAvailable }
+        let browser = browser ?? site.browser()
+        var host = host(browser)
+        host.requireActiveWriteTurn = true
+        host.task = TaskGate(store: store, claim: next.claim, mayChange: changes, browses: next.task.browses, sites: next.task.sites ?? [], onHold: { _ in })
+        host.turns.begin(PippaMCPTurn(id: next.run.id, conversation: next.run.id.uuidString))
+        return Start(store: store, run: next.run, claim: next.claim, tools: PippaMCPTools(host: host), browser: browser)
+    }
+    let page = "https://www.example.org/kontakt"
+    func clicks(_ browser: DemoBrowserOperator) -> Int { browser.actions.count { if case .click = $0 { true } else { false } } }
+    func opens(_ browser: DemoBrowserOperator) -> [String] { browser.actions.compactMap { if case .open(let url) = $0 { url.absoluteString } else { nil } } }
+    /// Opens the page and wants to press Send.
+    func asks(_ now: Start) async throws -> TaskQuestion {
+        _ = await context.call(now.tools, "browse", ["action": "open", "url": page])
+        let answer = await context.call(now.tools, "browse", ["action": "click", "ref": "@e2"])
+        guard answer.json["status"] as? String == "waiting_for_person", let question = try await now.store.run(now.run.id).question else { throw PippaError.notAvailable }
+        return question
+    }
+    func carryOut(_ now: Start) async throws { if let step = try await now.store.allowedStep(now.run.id) { await now.tools.carryOut(step) } }
+
+    await checkAsync("Task browser: the start card names the exact websites, and only its yes allows them; no wildcard, no local address, nothing that starts by itself") {
+        let store = try TaskStore(baseDirectory: folder.appendingPathComponent("browser-card", isDirectory: true)), cards = LockedBox<[PippaMCPConfirmation]>([]), yes = LockedBox(false)
+        var host = host(DemoBrowserOperator())
+        host.confirmAction = { card in cards.mutate { $0.append(card) }; return yes.value }
+        host.tasks = TaskDesk(store: store, ai: { .thisMac }, hasReadOthers: { _ in false }, stop: { _ in }, delete: { _ in }, changed: {}, read: { _ in [] })
+        host.turns.begin(PippaMCPTurn(conversation: "c"))
+        let tools = PippaMCPTools(host: host)
+        func start(_ more: [String: Any]) async -> Bool { await context.call(tools, "tasks", ["action": "start", "goal": "Lies die Zeiten."].merging(more) { $1 }).json["done"] as? Bool == true }
+        let no = await start(["sites": "https://www.example.org/a, shop.example.org"]), none = try await store.overviews().isEmpty
+        yes.mutate { $0 = true }
+        var refused: [Bool] = []
+        for sites in ["*.example.org", "192.168.1.1", "localhost", "example.org/ intranet.local"] { refused.append(await start(["sites": sites])) }
+        refused.append(await start(["sites": "www.example.org", "when": "daily 08:00"]))
+        let asked = cards.value.count, made = await start(["sites": "https://www.example.org/a, shop.example.org"])
+        let sites = try await store.overviews().first?.task.sites
+        return !no && none && !refused.contains(true) && asked == 1 && made && cards.value.last?.message.contains("shop.example.org, www.example.org") == true
+            && sites == ["shop.example.org", "www.example.org"]
+    }
+    await checkAsync("Task browser: an allowed website opens without a question, any other becomes one before anything loads, and its yes opens exactly that page") {
+        let site = Site(), first = try await start("hosts", site)
+        let own = await context.call(first.tools, "browse", ["action": "open", "url": page])
+        let other = await context.call(first.tools, "browse", ["action": "click", "ref": "@e3"])
+        let run = try await first.store.run(first.run.id)
+        guard own.json["done"] as? Bool == true, other.json["status"] as? String == "waiting_for_person", opens(first.browser) == [page], clicks(first.browser) == 0,
+              let question = run.question, question.message.contains("https://partner.example.net/start") else { return false }
+        try await first.store.answer(run.id, question: question.id, .yes)
+        let second = try await start("hosts", site)
+        try await carryOut(second)
+        let again = await context.call(second.tools, "browse", ["action": "open", "url": "https://partner.example.net/zwei"])
+        return opens(second.browser) == ["https://partner.example.net/start", "https://partner.example.net/zwei"] && again.json["done"] as? Bool == true && clicks(second.browser) == 0
+    }
+    await checkAsync("Task browser: a click asks with the words of the chat's card and touches nothing; a no holds, also when it is tried again") {
+        let site = Site(), first = try await start("card", site), question = try await asks(first)
+        let chat = LockedBox<[String]>([]), browser = site.browser()
+        var inChat = host(browser)
+        inChat.confirmBrowser = { _, title, message, _ in chat.mutate { $0 = [title, message] }; return true }
+        inChat.turns.begin(PippaMCPTurn(conversation: "c"))
+        let tools = PippaMCPTools(host: inChat)
+        _ = await context.call(tools, "browse", ["action": "open", "url": page]); _ = await context.call(tools, "browse", ["action": "click", "ref": "@e2"])
+        try await first.store.answer(first.run.id, question: question.id, .no)
+        let second = try await start("card", site)
+        _ = await context.call(second.tools, "browse", ["action": "open", "url": page])
+        let again = await context.call(second.tools, "browse", ["action": "click", "ref": "@e2"])
+        let state = try await second.store.run(second.run.id).state
+        return chat.value == [question.title, question.message] && clicks(browser) == 1 && clicks(first.browser) == 0 && clicks(second.browser) == 0
+            && again.json["status"] as? String == "declined" && state == .working
+    }
+    await checkAsync("Task browser: after a restart the yes loads the page again and does the step once; the same step later needs another yes") {
+        let site = Site(), first = try await start("once", site), question = try await asks(first)
+        try await first.store.answer(first.run.id, question: question.id, .yes)
+        // The refs are others now; what they stand for is the same.
+        site.elements.mutate { $0.insert(BrowserElementRef(ref: "@e9", role: "button", name: "Hilfe"), at: 0); $0[2].ref = "@e4" }
+        let second = try await start("once", site)
+        try await carryOut(second); try await carryOut(second)
+        let done = try await second.store.steps(second.run.id).filter { $0.state == .finished }.count
+        let again = await context.call(second.tools, "browse", ["action": "click", "ref": "@e4"])
+        return opens(second.browser) == [page] && clicks(second.browser) == 1 && done == 1 && again.json["status"] as? String == "waiting_for_person" && clicks(second.browser) == 1
+    }
+    let changes: [(String, @Sendable (inout [BrowserElementRef]) -> Void)] = [
+        ("leads elsewhere", { $0[1].formAction = "https://www.example.org/loeschen" }), ("has another name", { $0[1].name = "Kaufen" }),
+        ("is there twice", { var twin = $0[1]; twin.ref = "@e7"; $0.append(twin) }), ("stands under another text", { $0[0].value = "Kündigung" }), ("is gone", { $0.remove(at: 1) }),
+    ]
+    for (index, (what, change)) in changes.enumerated() {
+        await checkAsync("Task browser: when the button \(what) after the yes, nothing happens and the yes is over") {
+            let site = Site(), first = try await start("changed\(index)", site), question = try await asks(first)
+            try await first.store.answer(first.run.id, question: question.id, .yes)
+            site.elements.mutate(change)
+            let second = try await start("changed\(index)", site, browser: first.browser)
+            try await carryOut(second)
+            let left = try await second.store.steps(second.run.id)
+            return clicks(first.browser) == 0 && left.isEmpty
+        }
+    }
+    await checkAsync("Task browser: Pippa gone in the middle of a step leaves it unclear; nothing is done again before the person has looked") {
+        let site = Site(), first = try await start("crash", site), question = try await asks(first)
+        try await first.store.answer(first.run.id, question: question.id, .yes)
+        let second = try await start("crash", site)
+        guard let step = try await second.store.allowedStep(second.run.id), case .go = try await second.store.beginStep(second.claim, tool: step.tool, arguments: step.arguments) else { return false }
+        let third = try await start("crash", site)
+        try await carryOut(third)
+        let told = TaskMessages.next(try await third.store.task(third.run.taskID), third.run, try await third.store.steps(third.run.id))
+        let look = try await asks(third)
+        return clicks(third.browser) == 0 && told.contains("Not clear whether these happened") && look.title == L("Do this again?", table: "MCP") && look.message.contains(question.message)
+    }
+    await checkAsync("Task browser: a sign-in waits for the person and goes on after Done, also in the same page") {
+        let site = Site(), first = try await start("login", site)
+        site.login.mutate { $0 = true }
+        let opened = await context.call(first.tools, "browse", ["action": "open", "url": page])
+        let run = try await first.store.run(first.run.id)
+        guard opened.json["status"] as? String == "waiting_for_person", opened.json["data"] == nil, let question = run.question, question.kind == .page(.signIn), question.page == page else { return false }
+        try await first.store.answer(run.id, question: question.id, .yes)
+        let second = try await start("login", site, browser: first.browser)
+        let seen = await context.call(second.tools, "browse", ["action": "snapshot"]), typed = await context.call(second.tools, "browse", ["action": "snapshot"])
+        // Reading again reads again.
+        let ids = [seen, typed].compactMap { ($0.json["data"] as? [String: Any])?["snapshot_id"] as? String }
+        let state = try await second.store.run(run.id).state
+        return seen.json["done"] as? Bool == true && Set(ids).count == 2 && state == .working
+    }
+    await checkAsync("Task browser: not in a task that starts by itself, not for an online AI without Mac access; a task that reads presses nothing; no Vault") {
+        let site = Site(), byItself = try await start("trigger", site, trigger: TaskTrigger(source: .time(.daily(hour: 8, minute: 0)), repeats: true)), reads = try await start("reads", site, changes: false)
+        let refused = await context.call(byItself.tools, "browse", ["action": "open", "url": page])
+        var online = host(site.browser())
+        online.egress = PippaMCPEgress(rules: SourceSharing(), web: true); online.task = TaskGate(store: reads.store, claim: reads.claim, mayChange: true, browses: true, onHold: { _ in })
+        let away = await context.call(PippaMCPTools(host: online), "browse", ["action": "open", "url": page])
+        let looked = await context.call(reads.tools, "browse", ["action": "open", "url": page]), pressed = await context.call(reads.tools, "browse", ["action": "click", "ref": "@e2"])
+        let vault = await context.call(try await start("vault", site).tools, "browse", ["action": "fill", "ref": "@e1", "text": "{{vault:IBAN}}"])
+        return refused.json["status"] as? String == "not_in_task" && byItself.browser.actions.isEmpty && away.json["status"] as? String == "not_in_task" && looked.json["done"] as? Bool == true
+            && pressed.json["status"] as? String == "not_in_task" && clicks(reads.browser) == 0 && vault.json["done"] as? Bool == false && vault.json["status"] as? String != "waiting_for_person"
     }
 }

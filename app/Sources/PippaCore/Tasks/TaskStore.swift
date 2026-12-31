@@ -68,6 +68,7 @@ public actor TaskStore {
         var task = task
         task.title = Self.line(task.title, limit: 80)
         task.goal = task.goal.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !task.browses { task.sites = nil }
         guard task.isComplete, (task.doneWhen?.utf8.count ?? 0) <= 4096, !request.isEmpty else {
             throw TaskStoreError.invalidRequest
         }
@@ -122,6 +123,7 @@ public actor TaskStore {
                 if reply == .yes { step.state = .allowed } else { step.state = .finished; step.result = step.isRepeat ? TaskStep.settledByPerson : TaskStep.declined }
                 try self.save(step, run: id)
             }
+            if asked.kind == .page(.signIn), reply == .yes, let site = asked.page.flatMap(URL.init).flatMap(PippaMCPBrowserTool.normalizedHost) { run.signedIn = Set(run.signedIn ?? []).union([site]).sorted() }
             run.answer = TaskAnswer(question: asked, reply: reply)
             run.question = nil; run.state = .queued; run.stalls = 0; run.turns = 0; run.failures = 0
         }
@@ -296,6 +298,7 @@ public actor TaskStore {
             var task = try task(id)
             let before = task
             try body(&task)
+            if !task.browses { task.sites = nil }
             guard task != before else { return task }
             guard task.isComplete else { throw TaskStoreError.invalidRequest }
             task.updated = now
@@ -388,11 +391,15 @@ public actor TaskStore {
     func readsChats(_ claim: TaskClaim) throws { try owned(claim) { $0.chats = true } }
 
     public func ask(_ claim: TaskClaim, _ question: TaskQuestion) throws {
-        try owned(claim) { run in run.question = question; run.state = .needsYou; run.stalls = 0 }
+        try owned(claim) { run in run.question = question; run.state = .needsYou; run.stalls = 0; run.page = question.page ?? run.page }
     }
     public func wait(_ claim: TaskClaim, _ wait: TaskRun.Wait, until wake: Date) throws {
-        try owned(claim) { run in run.wait = wait; run.wake = wake; run.state = .waiting; run.failures += 1 }
+        try owned(claim) { run in run.wait = wait; run.wake = wake; run.state = .waiting; if wait == .ai { run.failures += 1 } }
     }
+    /// A task gave its page back: whoever waits for the browser tries again.
+    public func browserIsFree() throws { for run in try openRuns() where run.wait == .browser { try hurry(run.id) } }
+    /// The person's yes to a website holds for this run.
+    func allow(_ site: String, _ claim: TaskClaim) throws { try owned(claim) { $0.sites = Set($0.sites ?? []).union([site]).sorted() } }
     /// The run goes on when `trigger` brings something that was not `there`, or when its end has come.
     func wait(_ claim: TaskClaim, for trigger: TaskTrigger, there: TaskReading?, now: Date = Date()) throws {
         try owned(claim) { run in
@@ -507,16 +514,16 @@ public actor TaskStore {
                 return .unclear
             }
             let card = known?.card
-            try save(TaskStep(key: key, tool: tool, arguments: arguments, state: .started, card: card, result: nil, started: now), run: claim.run)
+            try save(TaskStep(key: key, tool: tool, arguments: arguments, state: .started, card: card, result: nil, note: known?.note, started: now), run: claim.run)
             return .go(card: card)
         }
     }
     /// The call waits for the person's yes to `card`; the run asks and ends its turn.
-    public func holdStep(_ claim: TaskClaim, tool: String, arguments: String, card: String, question: TaskQuestion, now: Date = Date()) throws {
+    public func holdStep(_ claim: TaskClaim, tool: String, arguments: String, card: String, question: TaskQuestion, note: String? = nil, now: Date = Date()) throws {
         let key = TaskStep.key(tool, arguments)
         try transaction {
             try check(claim)
-            try save(TaskStep(key: key, tool: tool, arguments: arguments, state: .asking, card: card, result: nil, started: now), run: claim.run)
+            try save(TaskStep(key: key, tool: tool, arguments: arguments, state: .asking, card: card, result: nil, note: note, started: now), run: claim.run)
             try ask(claim, question)
         }
     }
@@ -553,6 +560,8 @@ public actor TaskStore {
     public func forget(_ run: UUID, tool: String, resultNaming text: String) throws {
         try transaction { for step in try steps(run) where step.tool == tool && step.result?.contains(text) == true { try dropStep(run, step.key) } }
     }
+    /// The yes no longer fits what is there: it is worth nothing from now on.
+    func lapse(_ run: UUID, key: String) throws { try transaction { if try step(run, key)?.state == .allowed { try dropStep(run, key) } } }
     /// The call the person said yes to and that was not made yet.
     public func allowedStep(_ run: UUID) throws -> TaskStep? { try steps(run).first { $0.state == .allowed } }
 

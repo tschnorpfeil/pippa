@@ -40,8 +40,10 @@ public struct PippaMCPTools: Sendable {
         return tools.filter { allowsInTask($0["name"] as? String ?? "") } + PippaMCPTaskDone.toolList() + PippaMCPTaskNews.toolList() + PippaMCPTaskWait.toolList()
     }
     /// What a run may call: a reading task only readers, any other also what changes something, never what needs the screen.
+    /// The browser only in work the person started once; there it asks through the task, and a reading task only looks.
     private func allowsInTask(_ name: String) -> Bool {
         guard let task = host.task else { return true }
+        if name == PippaMCPBrowserTool.name { return task.browses && host.egress == nil && !host.readOnly }
         if name == PippaMCPTaskDone.name || PippaActionClasses.of(name) == .read { return true }
         return task.mayChange && !PippaActionClasses.asksPerStep.contains(name)
     }
@@ -122,7 +124,7 @@ public struct PippaMCPTools: Sendable {
             if let egress = host.egress {
                 // Restricted sessions have no readers. An overlapping read-only policy leaves no tools.
                 let tools = PippaMCPWriteTools.toolList(restricted: true) + PippaMCPBrowserTool.toolList(restricted: true)
-                let allowed = tools.filter { !host.readOnly && egress.allows($0["name"] as? String ?? "") }
+                let allowed = tools.filter { !host.readOnly && egress.allows($0["name"] as? String ?? "") && allowsInTask($0["name"] as? String ?? "") }
                 return Self.result(id: id, ["tools": allowed])
             }
             // A background routine (`host.readOnly`) sees only tools that change nothing.
@@ -189,6 +191,10 @@ public struct PippaMCPTools: Sendable {
                 let outcome = await PippaMCPTasks(desk: desk, host: host, context: context).call(arguments)
                 return Self.toolResult(id: id, outcome.text, isError: outcome.isError)
             }
+            if let task = host.task, name == PippaMCPBrowserTool.name {
+                let outcome = await task.browsing { Self.outcome(of: await self.dispatch(id: id, name: name, arguments: arguments, extra: nil, context: context)) }
+                return Self.toolResult(id: id, outcome.text, isError: outcome.isError)
+            }
             if let task = host.task, (extra.map(\.actionClass) ?? PippaActionClasses.of(name)) != .read {
                 let outcome = await task.perform(name, arguments) {
                     Self.outcome(of: await self.dispatch(id: id, name: name, arguments: arguments, extra: extra, context: context))
@@ -201,7 +207,18 @@ public struct PippaMCPTools: Sendable {
         }
     }
 
-    /// Runs a call Pippa makes herself: the one the person allowed on its card while no Pi was running (TaskEngine).
+    /// The call the person allowed on its card while no Pi was running (TaskEngine). A step in the browser is looked for on the
+    /// page as it is now; every other call is made as it was asked about.
+    public func carryOut(_ step: TaskStep) async {
+        guard step.tool == PippaMCPBrowserTool.name else { _ = await run(step.tool, json: step.arguments); return }
+        guard let task = host.task, allowsInTask(step.tool) else { await host.task?.lapse(step); return }
+        let context = captureRequest()
+        _ = await task.browsing {
+            await PippaMCPBrowserTool(host: host, turn: context.turn?.id, conversation: context.turn?.writes.conversation, writes: context.writes).carryOut(step)
+        }
+    }
+
+    /// Runs a call Pippa makes herself.
     public func run(_ name: String, json: String) async -> PippaMCPToolResult {
         let arguments = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any] ?? [:]
         let body = try? JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": ["name": name, "arguments": arguments]])

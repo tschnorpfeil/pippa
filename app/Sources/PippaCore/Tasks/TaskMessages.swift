@@ -59,13 +59,15 @@ public enum TaskMessages {
         case (.pi(_, "confirm"), _): return "The person said no to: \(asked). Do not try another way to do the same."
         case (.pi, .text(let words)): return "You asked: \(asked)\nThe person answered: \(quoted(words)). Do not ask this again."
         case (.pi, _): return "You asked: \(asked)\nThe person gave no answer. Take the most reasonable reading and say in the result what you assumed."
-        case (.stuck, .text(let words)): return "The person says: \(quoted(words))"
+        case (.page, .yes): return "The person says they are done with the page. Call browse with action snapshot and go on from what it shows."
+        case (.stuck, .text(let words)), (.page, .text(let words)): return "The person says: \(quoted(words))"
+        case (.page, _): return "The person did not finish what the page asked of them. Go on without it, or finish and say so."
         case (.stuck, _): return "The person wants you to try again."
         }
     }
 
     private static func line(_ step: TaskStep) -> String {
-        "- \(step.tool) \(step.arguments.prefix(400))" + (step.state == .finished ? " → " + (step.result ?? "").prefix(400) : "")
+        "- \(step.tool) \((step.note ?? step.arguments).prefix(400))" + (step.state == .finished ? " → " + (step.result ?? "").prefix(400) : "")
     }
     private static func quoted(_ text: String) -> String {
         (try? JSONSerialization.data(withJSONObject: [text], options: .withoutEscapingSlashes)).map { String(String(decoding: $0, as: UTF8.self).dropFirst().dropLast()) } ?? text

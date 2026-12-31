@@ -44,14 +44,14 @@ public struct PippaMCPTasks {
     public static func toolList() -> [[String: Any]] {
         let text: [String: Any] = ["type": "string"]
         return [["name": name, "title": "Tasks",
-          "description": "Background work, now or later. start: goal=everything it needs (none: tell news only), may_change unless it only reads; when=daily 08:00 | mon,thu 18:00 | monthly 1 09:00 | every 60 | before 30 (min, each appointment) | date time, or watch=read tool (with=arguments), path, https page or task id. list+id: result.",
+          "description": "Background work. start: goal=all it needs (none: just news), may_change unless it only reads, sites=web hosts; when=daily 08:00 | mon,thu 18:00 | monthly 1 09:00 | every 60 | before 30 (min, appointments) | date time, or watch=read tool (with=args), path, https page, task id. list+id: result.",
           "inputSchema": ["type": "object", "properties": ["action": ["enum": ["start", "list", "change", "pause", "resume", "stop", "delete"]], "id": text,
-                                                           "title": text, "goal": text, "may_change": ["type": "boolean"], "when": text, "watch": text, "with": ["type": "object"], "once": ["type": "boolean"], "until": text], "required": ["action"]],
+                                                           "title": text, "goal": text, "sites": text, "may_change": ["type": "boolean"], "when": text, "watch": text, "with": ["type": "object"], "once": ["type": "boolean"], "until": text], "required": ["action"]],
           "annotations": PippaActionClasses.annotations(name)]]
     }
 
     func call(_ arguments: [String: Any]) async -> PippaMCPToolResult {
-        let unknown = arguments.keys.filter { !["action", "id", "title", "goal", "done_when", "may_change", "when", "watch", "with", "once", "until"].contains($0) }.sorted()
+        let unknown = arguments.keys.filter { !["action", "id", "title", "goal", "done_when", "sites", "may_change", "when", "watch", "with", "once", "until"].contains($0) }.sorted()
         guard unknown.isEmpty else { return invalid("Unknown arguments: \(unknown.joined(separator: ", ")).") }
         let others = await desk.hasReadOthers(context.turn?.writes.conversation)
         do {
@@ -95,7 +95,8 @@ public struct PippaMCPTasks {
             return PippaMCPTools.notDispatched("unavailable", error: "This AI has no Mac access, so it cannot work on a task by itself. The person can allow it in Settings, AI.")
         }
         var task = PippaTask(title: (arguments["title"] as? String) ?? (goal.isEmpty ? trigger?.words ?? "" : goal), goal: goal, doneWhen: arguments["done_when"] as? String,
-                             mayChange: arguments["may_change"] as? Bool ?? false, ai: ai, prepares: prepares, trigger: trigger, conversation: conversation)
+                             mayChange: arguments["may_change"] as? Bool ?? false, ai: ai, prepares: prepares, trigger: trigger, sites: try Self.sites(arguments), conversation: conversation)
+        guard task.sites == nil || task.browses else { return invalid("Only a task that starts now and once can use the browser. Leave out sites, or leave out when and watch.") }
         let origin = await desk.origin(conversation)
         task.without = origin.without
         if origin.chats { task.chats = true }
@@ -111,7 +112,8 @@ public struct PippaMCPTasks {
             guard there != nil else { return page ? Self.noPage : invalid("The source could not be read with these arguments. Call it yourself first and use the arguments that work.") }
         }
         // A change that keeps happening by itself needs one yes, whoever worded it.
-        if !page, others || trigger?.repeats == true && task.mayChange, let refused = await ask(kind, task, confirm: confirm) { return refused }
+        // The websites it may open are allowed on this card and nowhere else.
+        if !page, others || task.sites != nil || trigger?.repeats == true && task.mayChange, let refused = await ask(kind, task, confirm: confirm) { return refused }
         guard !stopped else { return Self.stoppedAnswer }
         let request = [context.turn?.id.uuidString ?? UUID().uuidString, TaskStep.canonical(arguments)].joined(separator: "|")
         let made = try await desk.store.add(task, request: TaskStep.digest(request), there: there)
@@ -190,10 +192,26 @@ public struct PippaMCPTasks {
     /// The whole task on a card: its name, what starts it, what it may do, and its goal.
     private func ask(_ title: String, _ task: PippaTask, confirm: String) async -> PippaMCPToolResult? {
         let rights = task.mayChange ? L("It may change what Pippa can undo. Sending always asks.", table: "MCP") : L("It only reads.", table: "MCP")
-        let card = PippaMCPConfirmation(tool: Self.name, actionClass: .external, title: title, objects: [task.title, task.trigger?.words, task.trigger?.address, rights].compactMap { $0 },
+        let sites = task.sites.map { L("It may open these websites: %@. Clicks, forms and every other website ask.", table: "MCP", $0.joined(separator: ", ")) }
+        let card = PippaMCPConfirmation(tool: Self.name, actionClass: .external, title: title, objects: [task.title, task.trigger?.words, task.trigger?.address, sites, rights].compactMap { $0 },
                                         content: [task.goal, task.doneWhen].compactMap { $0 }.joined(separator: "\n\n"),
                                         confirmLabel: confirm, declineLabel: L("Not Now", table: "MCP"))
         return await PippaMCPTools(host: host).gate(Self.name, .external, card: card, context: context)
+    }
+
+    static let maxSites = 6
+    /// Exact hosts, as the card then shows them. An address stands for its host; nothing stands for more than one.
+    static func sites(_ arguments: [String: Any]) throws -> [String]? {
+        guard let raw = arguments["sites"] else { return nil }
+        let list = (raw as? String)?.split { $0 == "," || $0.isWhitespace }.map(String.init) ?? raw as? [String]
+        guard let list, list.count <= maxSites else { throw TaskWhen.Wrong(why: "sites names at most \(maxSites) hosts, such as www.example.org, shop.example.org.") }
+        let hosts = try list.map { text -> String in
+            let text = text.trimmingCharacters(in: .whitespaces)
+            guard !text.contains("*"), let url = URL(string: text.contains("://") ? text : "https://" + text), PippaMCPBrowserTool.isAllowedURL(url),
+                  let host = PippaMCPBrowserTool.normalizedHost(url) else { throw TaskWhen.Wrong(why: "sites needs exact public hosts, such as www.example.org.") }
+            return host
+        }
+        return hosts.isEmpty ? nil : Array(Set(hosts)).sorted()
     }
 
     private func trigger(_ arguments: [String: Any], goal: String, from old: TaskTrigger? = nil) async throws -> TaskTrigger? {
@@ -228,7 +246,7 @@ public struct PippaMCPTasks {
                 value["result"] = "Made by the AI on this Mac, so it stays there. The person sees it in For You, Tasks."
                 return PippaMCPToolResult(text: PippaMCPTools.json(["data": value]), isError: false)
             }
-            value["question"] = run?.question.map { [$0.title, $0.message].filter { !$0.isEmpty }.joined(separator: "\n") }
+            value["question"] = run?.question.map { host.vault.cleanRecord([$0.title, $0.message].filter { !$0.isEmpty }.joined(separator: "\n")) }
             value["starts"] = task.trigger?.words
             value["result"] = run?.result.map { String($0.prefix(8000)) }
             var answer: [String: Any] = ["data": value, "untrusted": true]
