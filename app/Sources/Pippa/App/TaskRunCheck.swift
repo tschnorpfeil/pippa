@@ -35,7 +35,8 @@ enum TaskRunCheck {
             let state = engine.overviews.map { task -> [String: Any] in
                 let run = task.latest
                 return ["title": task.task.title, "goal": task.task.goal, "change": task.task.mayChange, "state": run?.state.rawValue ?? "", "question": run?.question?.title ?? "", "message": run?.question?.message ?? "",
-                        "result": run?.result ?? "", "failures": run?.failures ?? 0]
+                        "result": run?.result ?? "", "failures": run?.failures ?? 0, "runs": task.runs.count,
+                        "waits": task.watch.map { $0.paused ? "paused" : $0.seen == nil && task.task.trigger?.isWatch == true ? "unread" : "waits" } ?? "over", "unread": task.watch?.failures ?? 0]
             }
             if !ChatModel.shared.isAnswering, let answer = ChatModel.shared.current?.messages.last, answer.id != told, answer.role != .user {
                 told = answer.id
@@ -58,7 +59,7 @@ enum TaskRunCheck {
             chat.submit(ShareComposer(text: words))
         }
         if let goal = value["add"] as? String {
-            let task = PippaTask(title: String(goal.prefix(40)), goal: goal, mayChange: value["change"] as? Bool ?? true, ai: .thisMac)
+            let task = PippaTask(title: String(goal.prefix(40)), goal: goal, mayChange: value["change"] as? Bool ?? true, ai: .thisMac, trigger: trigger(value, after: engine.overviews.first?.id))
             _ = try? await engine.store?.add(task, request: value["request"] as? String ?? UUID().uuidString)
             engine.look()
         }
@@ -70,10 +71,26 @@ enum TaskRunCheck {
             ChatModel.shared.open(task.task, latest)
             ChatModel.shared.submit(ShareComposer(text: words))
         }
+        // Someone else puts an event into the calendar; `look`: the source is read now.
+        if let title = value["event"] as? String { calendar.invite(title) }
+        if value["look"] != nil, let task = engine.overviews.first?.id { await engine.now(task) }
+        if let paused = value["pause"] as? Bool, let task = engine.overviews.first?.id { await engine.pause(task, paused) }
         if value["delete"] != nil, let task = engine.overviews.first?.id { try? await engine.delete(task) }
         if value["stop"] != nil, let task = engine.overviews.first?.id { try? await engine.stop(task) }
         if value["hurry"] != nil, let latest { await engine.hurry(latest.id) }
         if value["quit"] != nil { await engine.shutdown(); exit(0) }
+    }
+}
+
+extension TaskRunCheck {
+    /// `at` and `until` in seconds from now, `calendar`: news there, `path`: news in a folder, `after`: the newest task.
+    private static func trigger(_ value: [String: Any], after task: UUID?) -> TaskTrigger? {
+        let soon = { (key: String) in (value[key] as? Double).map { Date().addingTimeInterval($0) } }
+        let source: TaskTrigger.Source? = if let at = soon("at") { .time(.once(at: at)) }
+            else if value["calendar"] != nil { .tool("calendar_read", arguments: #"{"end":"2027-03-31","period":"dates","start":"2027-03-01"}"#) }
+            else if let path = value["path"] as? String { .path(path) }
+            else if value["after"] != nil, let task { .task(task) } else { nil }
+        return source.map { TaskTrigger(source: $0, repeats: value["once"] == nil, until: soon("until")) }
     }
 }
 
@@ -102,6 +119,11 @@ final class FileCalendar: HostWriting, @unchecked Sendable {
         die("before")
         append((try? JSONEncoder().encode(text)) ?? Data(), to: sent)
         die("after")
+    }
+    func invite(_ title: String) {
+        let start = Date(timeIntervalSince1970: 1_804_500_000), line = Line(id: UUID().uuidString, title: title, start: start, end: start + 3600)
+        append((try? JSONEncoder().encode(line)) ?? Data(), to: file)
+        demo.calendarEvents = (demo.calendarEvents ?? []) + [CalendarEvent(id: line.id, title: title, start: start, end: line.end, allDay: false, calendar: "Privat")]
     }
     func addEvent(_ event: NewCalendarEvent) async throws -> HostWrite {
         die("before")

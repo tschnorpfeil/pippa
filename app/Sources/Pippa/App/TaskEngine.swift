@@ -158,6 +158,10 @@ final class TaskEngine: ObservableObject {
         return taken
     }
 
+    /// Reads a task's source now, or starts it now besides its times.
+    func now(_ task: UUID) async { try? await store?.now(task); look() }
+    func pause(_ task: UUID, _ paused: Bool) async { try? await store?.pause(task, paused); look() }
+
     func hurry(_ run: UUID) async { try? await store?.hurry(run); look() }
 
     // MARK: Taking turns
@@ -219,11 +223,11 @@ final class TaskEngine: ObservableObject {
         }
     }
 
-    /// What the task's own runs made or changed: it does not start itself again.
-    private func ownWork(_ task: UUID, _ store: TaskStore) async -> Set<String> {
+    /// What the task's own runs made or changed.
+    private func ownWork(_ task: UUID, _ store: TaskStore) async -> [UUID: Set<String>] {
         guard let journal = PippaMCPService.currentHost.reminderJournal,
-              let runs = try? await store.overviews().first(where: { $0.id == task })?.runs.map(\.id), let rows = try? await journal.runActions(runs: runs) else { return [] }
-        return Set(rows.values.joined().flatMap { Array($0.object.fields.values) + Array(($0.after ?? [:]).values) })
+              let runs = try? await store.overviews().first(where: { $0.id == task })?.runs.map(\.id), let rows = try? await journal.runActions(runs: runs) else { return [:] }
+        return rows.mapValues { Set($0.flatMap { Array($0.object.fields.values) + Array(($0.after ?? [:]).values) }) }
     }
 
     private func dropSession(_ run: UUID) async {

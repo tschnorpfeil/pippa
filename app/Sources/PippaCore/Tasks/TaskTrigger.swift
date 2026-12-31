@@ -37,22 +37,51 @@ public struct TaskEntry: Codable, Sendable, Equatable {
     public var digest: String
     /// JSON of the entry, for the run it sets off. Words of others: Pi gets them as the answer of a tool, never as a message.
     public var content: String
+    /// The answer was about this one thing, so only what it says can be new.
+    var alone = false
+    /// From a list that was cut: behind entries seen before, an unknown one is old and only moved up.
+    var cut = false
 
     public init(id: String, digest: String, content: String) { self.id = id; self.digest = digest; self.content = content }
 
     private static let names = ["id", "message_id", "path"]
+    /// Differ between two readings although nothing happened: a day's name ("Today") and names that hold for one answer only.
+    private static let passing: Set<String> = ["label", "mail_ref"]
+    /// What a person does with an entry does not make it another one.
+    private static let handled: Set<String> = ["unread", "replied", "forwarded", "flagged"]
 
-    /// The entries of a reader's answer: every object in a list under `data`. `nil`: it did not read, so nothing can be said
-    /// about what is new. An entry without a name of its own is named by what it says.
+    /// The entries of a reader's answer: the objects in the lists under `data`, or `data` itself if it is one thing. `nil`:
+    /// it did not read, so nothing can be said about what is new.
     public static func list(_ answer: String) -> [TaskEntry]? {
         guard let value = (try? JSONSerialization.jsonObject(with: Data(answer.utf8))) as? [String: Any], value["error"] == nil,
-              let data = value["data"] as? [String: Any] else { return nil }
-        let lists = data.keys.sorted().compactMap { data[$0] as? [[String: Any]] }
-        // A reader of one thing, such as a document, is one entry.
-        return (lists.isEmpty ? [data] : lists.flatMap { $0 }).map { entry in
-            let content = TaskStep.canonical(entry), digest = TaskStep.digest(content)
-            return TaskEntry(id: names.lazy.compactMap { entry[$0] as? String }.first { !$0.isEmpty } ?? digest, digest: digest, content: content)
+              let data = value["data"] as? [String: Any], data["dataOmitted"] == nil else { return nil }
+        guard name(data) == nil, let lists = lists(data) else {
+            var entry = entry(data)
+            entry.alone = true
+            return [entry]
         }
+        let cut = value["truncated"] as? Bool == true || data["truncated"] as? Bool == true
+        return lists.flatMap(entries).map { var entry = $0; entry.cut = cut; return entry }
+    }
+
+    /// An object without a name that holds a list of objects, such as a day with its appointments, is not an entry; they are.
+    private static func entries(_ object: [String: Any]) -> [TaskEntry] {
+        guard name(object) == nil, let lists = lists(object) else { return [entry(object)] }
+        let shared = object.filter { !($0.value is [Any]) }
+        return lists.flatMap { entries($0.merging(shared) { own, _ in own }) }
+    }
+    private static func lists(_ object: [String: Any]) -> [[String: Any]]? {
+        let lists = object.keys.sorted().compactMap { object[$0] as? [[String: Any]] }
+        return lists.isEmpty ? nil : lists.flatMap { $0 }
+    }
+    private static func name(_ object: [String: Any]) -> String? { names.lazy.compactMap { object[$0] as? String }.first { !$0.isEmpty } }
+    /// Without a name of its own an entry is named by what it says.
+    private static func entry(_ object: [String: Any]) -> TaskEntry {
+        var said = object.filter { !passing.contains($0.key) }
+        // A series moves on by itself, and a longer appointment is listed on the first day that is asked for.
+        if said["recurring"] as? Bool == true || said["span"] != nil { said["date"] = nil }
+        let id = name(object) ?? TaskStep.digest(TaskStep.canonical(said.filter { !handled.contains($0.key) }))
+        return TaskEntry(id: id, digest: TaskStep.digest(TaskStep.canonical(said)), content: TaskStep.canonical(object))
     }
 
     /// The files of a folder, or one file, by path, size and time. Hidden ones and ones still being written stay out.
@@ -75,6 +104,8 @@ public struct TaskWatch: Codable, Sendable, Equatable {
     public internal(set) var seen: [String: String]?
     /// The order entries came in, so that the oldest are forgotten first.
     var order: [String] = []
+    /// The last reading that worked.
+    public internal(set) var read: Date?
     /// The next look, or the next time.
     public internal(set) var next: Date?
     /// Readings in a row that failed.
@@ -82,12 +113,17 @@ public struct TaskWatch: Codable, Sendable, Equatable {
     /// The person holds it.
     public internal(set) var paused = false
     static let kept = 5000
+    public init() {}
 
     /// Takes in a reading and says what is new in it.
-    mutating func take(_ entries: [TaskEntry], changes: Bool) -> [TaskEntry] {
+    public mutating func take(_ entries: [TaskEntry], changes: Bool) -> [TaskEntry] {
         let first = seen == nil
         var known = seen ?? [:]
-        let news = entries.filter { entry in known[entry.id] == nil || changes && known[entry.id] != entry.digest }
+        let lastKnown = entries.lastIndex { known[$0.id] != nil } ?? entries.count
+        let news = entries.enumerated().filter { index, entry in
+            guard let before = known[entry.id] else { return !entry.cut || index < lastKnown }
+            return (changes || entry.alone) && before != entry.digest
+        }.map(\.element)
         for entry in entries {
             if known.updateValue(entry.digest, forKey: entry.id) == nil { order.append(entry.id) }
         }

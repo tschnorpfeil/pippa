@@ -104,11 +104,28 @@ func runTaskChecks() async {
         let again = try await TaskStore(baseDirectory: base, process: UUID()).observe(id, [entry("a"), entry("b")], now: day + 1800)
         // Gone and back is not new, a failed reading says nothing, and its own work does not start it.
         try await store.observe(id, [], now: day + 2700); try await store.observe(id, nil, now: day + 3600)
-        let back = try await store.observe(id, [entry("b")], now: day + 9000), own = try await store.observe(id, [entry("mine")], own: ["mine"], now: day + 9900)
+        let runs1 = try await store.openRuns()[0].id
+        let back = try await store.observe(id, [entry("b")], now: day + 9000), own = try await store.observe(id, [entry("mine")], own: [runs1: ["mine"]], now: day + 9900)
         // Two more before the first run had its turn: one run that knows all of them.
         try await store.observe(id, [entry("c"), entry("d")], now: day + 10800)
         let runs = try await store.openRuns()
         return !first && news && !again && !back && !own && runs.count == 1 && runs[0].entryCount == 3 && runs[0].entries?.count == 3
+    }
+    check("Trigger: entries are found in groups, by name; a cut list brings up nothing old, one thing counts when it says something else") {
+        func read(_ data: String) -> [TaskEntry] { TaskEntry.list("{\"data\":\(data)}") ?? [] }
+        func day(_ label: String, _ events: String) -> String { "{\"days\":[{\"date\":\"2027-03-04\",\"label\":\"\(label)\",\"events\":[\(events)]}]}" }
+        let one = #"{"id":"e1","title":"A"}"#, two = #"{"id":"e2","title":"B"}"#
+        var calendar = TaskWatch(), mails = TaskWatch(), note = TaskWatch(), nameless = TaskWatch()
+        _ = calendar.take(read(day("Tomorrow", one)), changes: true)
+        let same = calendar.take(read(day("Today", one)), changes: true), added = calendar.take(read(day("Today", one + "," + two)), changes: true)
+        _ = mails.take(read(#"{"truncated":true,"mails":[{"message_id":"3"},{"message_id":"2"}]}"#), changes: false)
+        let deleted = mails.take(read(#"{"truncated":true,"mails":[{"message_id":"2"},{"message_id":"1"}]}"#), changes: false)
+        let came = mails.take(read(#"{"truncated":true,"mails":[{"message_id":"4"},{"message_id":"2"}]}"#), changes: false)
+        _ = note.take(read(#"{"id":"n","text":"x"}"#), changes: false)
+        let edited = note.take(read(#"{"id":"n","text":"y"}"#), changes: false)
+        _ = nameless.take(read(#"{"mails":[{"subject":"s","unread":true,"mail_ref":"m1"}]}"#), changes: false)
+        let opened = nameless.take(read(#"{"mails":[{"subject":"s","unread":false,"mail_ref":"m2"}]}"#), changes: false)
+        return same.isEmpty && added.map(\.id) == ["e2"] && added[0].content.contains("2027-03-04") && deleted.isEmpty && came.map(\.id) == ["4"] && edited.count == 1 && opened.isEmpty
     }
     await checkAsync("Trigger: once is once, an end without an event is told, a pause makes nothing up, another task's end starts it") {
         let store = try TaskStore(baseDirectory: folder.appendingPathComponent("ends", isDirectory: true))

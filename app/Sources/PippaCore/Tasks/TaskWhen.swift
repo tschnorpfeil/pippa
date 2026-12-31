@@ -45,7 +45,7 @@ enum TaskWhen {
 }
 
 extension TaskTrigger {
-    var isWatch: Bool { switch source { case .tool, .path: true; case .time, .task: false } }
+    public var isWatch: Bool { switch source { case .tool, .path: true; case .time, .task: false } }
 
     /// What starts the task, for a card, the page and Pi.
     public var words: String {

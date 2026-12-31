@@ -170,26 +170,36 @@ public actor TaskStore {
     }
 
     /// When the next waiting run is due.
-    public func nextWake() throws -> Date? { 
-        let ends = try tasks("").filter { try watch($0.id) != nil }.compactMap { $0.trigger?.until }
-        return (try openRuns().filter { $0.state == .waiting }.compactMap(\.wake) + ends + watches().filter { !$0.paused }.compactMap(\.next)).min()
+    public func nextWake() throws -> Date? {
+        var dates = try openRuns().filter { $0.state == .waiting }.compactMap(\.wake)
+        for task in try tasks("") {
+            guard let trigger = task.trigger, let watch = try watch(task.id) else { continue }
+            if let until = trigger.until { dates.append(until) }
+            if !watch.paused, let next = watch.next, try !isBusy(task) { dates.append(next) }
+        }
+        return dates.min()
     }
 
     // MARK: Triggers
+
+    /// While its run works, the source is left alone: what the run is changing there is not news.
+    private func isBusy(_ task: PippaTask) throws -> Bool {
+        try task.trigger?.isWatch == true && !runs("WHERE task=? AND state='working'", [.text(task.id.uuidString)]).isEmpty
+    }
 
     /// The tasks whose source is to be read, or whose time has come, now.
     public func due(now: Date = Date()) throws -> [PippaTask] {
         try tasks("ORDER BY rowid").filter { task in
             guard let watch = try watch(task.id), !watch.paused, let next = watch.next else { return false }
-            return next <= now && (task.trigger?.until ?? .distantFuture) > now
+            return try next <= now && (task.trigger?.until ?? .distantFuture) > now && !isBusy(task)
         }
     }
 
     /// A reading of the source. What is new in it, where the trigger stands now and the run it starts are one transaction:
     /// killed before it, the same news are found again; after it, they are not new any more. `nil`: it could not be read.
-    /// `own`: what the task itself made or changed.
+    /// `own`: what each run of the task made or changed; that does not start it again, what others change there later does.
     @discardableResult
-    public func observe(_ id: UUID, _ entries: [TaskEntry]?, own: Set<String> = [], now: Date = Date()) throws -> Bool {
+    public func observe(_ id: UUID, _ entries: [TaskEntry]?, own: [UUID: Set<String>] = [:], now: Date = Date()) throws -> Bool {
         try transaction {
             let task = try task(id)
             guard let trigger = task.trigger, var watch = try watch(id), !watch.paused else { return false }
@@ -201,7 +211,11 @@ public actor TaskStore {
             }
             watch.failures = 0
             watch.next = now.addingTimeInterval(Double(trigger.every) * 60)
-            let news = watch.take(entries, changes: trigger.changes).filter { !own.contains($0.id) }
+            let known = watch.seen ?? [:], last = watch.read ?? .distantPast
+            let since = try runs("WHERE task=?", [.text(id.uuidString)]).filter { ($0.ended ?? now) >= last }.map(\.id)
+            let made = own.values.reduce(into: Set()) { $0.formUnion($1) }, changed = since.reduce(into: Set()) { $0.formUnion(own[$1] ?? []) }
+            watch.read = now
+            let news = watch.take(entries, changes: trigger.changes).filter { known[$0.id] == nil ? !made.contains($0.id) : !changed.contains($0.id) }
             guard !news.isEmpty else { try save(watch, task: id); return false }
             try start(task, &watch, event: "new:" + TaskStep.digest(news.map { $0.id + " " + $0.digest }.joined(separator: "\n") + " \(now.timeIntervalSince1970)"),
                       entries: news.map(\.content), now: now)
@@ -249,8 +263,18 @@ public actor TaskStore {
             guard var watch = try watch(id), watch.paused != paused, let trigger = try task(id).trigger else { return }
             watch.paused = paused
             // What came up meanwhile is not made up for: a source is looked at afresh, a time is the next one.
-            if !paused { watch.next = try Self.first(trigger, now: now, calendar: calendar); watch.seen = nil; watch.order = [] }
+            if !paused { watch.next = try Self.first(trigger, now: now, calendar: calendar); watch.seen = nil; watch.order = []; watch.read = nil }
             try save(watch, task: id)
+        }
+    }
+
+    /// The person does not want to wait: the source is read now, or the task starts now besides its times.
+    public func now(_ id: UUID, now: Date = Date()) throws {
+        try transaction {
+            guard let trigger = try task(id).trigger, var watch = try watch(id) else { throw TaskStoreError.stale }
+            if trigger.isWatch, !watch.paused { watch.next = now; watch.failures = 0; try save(watch, task: id); return }
+            guard try runs("WHERE task=? AND state NOT IN ('done','stopped')", [.text(id.uuidString)]).isEmpty else { return }
+            try insert(TaskRun(task: id, event: "now:" + UUID().uuidString, now: now))
         }
     }
 
@@ -326,11 +350,9 @@ public actor TaskStore {
                    [.text(run.id.uuidString), .text(run.taskID.uuidString), .text(run.event), .text(run.state.rawValue), .real(run.created.timeIntervalSince1970), .text(try Self.encode(run))])
     }
     private func watch(_ task: UUID) throws -> TaskWatch? { try records("SELECT record FROM watches WHERE task=?", [.text(task.uuidString)]).first }
-    private func watches() throws -> [TaskWatch] { try records("SELECT record FROM watches", []) }
     private func save(_ watch: TaskWatch, task: UUID) throws {
         try db.run("INSERT INTO watches(task,record) VALUES(?,?) ON CONFLICT(task) DO UPDATE SET record=excluded.record", [.text(task.uuidString), .text(try Self.encode(watch))])
     }
-
 
     /// Pi has the message of this turn: the answer and the note about the interruption are told.
     public func told(_ claim: TaskClaim) throws { try owned(claim) { $0.begun = true; $0.answer = nil; $0.interrupted = false; $0.failures = 0 } }
