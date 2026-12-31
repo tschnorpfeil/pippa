@@ -51,7 +51,7 @@ struct Sidebar: View {
                 .listRowInsets(EdgeInsets(top: Space.xxs, leading: 0, bottom: 0, trailing: 0))
                 .selectionDisabled()
             ForYouRow(selected: showingForYou.wrappedValue,
-                      count: (proactivity.settings.enabled ? proactivity.openMatters.count : 0) + tasks.waitingForPerson) {
+                      count: proactivity.openMatters.count + tasks.waitingForPerson) {
                 showingForYou.wrappedValue = true
             }
             .listRowInsets(EdgeInsets(top: Space.xxs, leading: 0, bottom: Space.s, trailing: 0))

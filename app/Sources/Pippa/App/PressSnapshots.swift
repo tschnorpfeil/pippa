@@ -17,7 +17,7 @@ enum PressSnapshots {
         let settings = SettingsModel.shared.inferenceSettings
         defer { SettingsModel.shared.showForSnapshot(settings) }
         SettingsModel.shared.showForSnapshot(InferenceSettings())
-        ProactivityCoordinator.shared.configureForSnapshot(enabled: false)
+        ProactivityCoordinator.shared.configureForSnapshot()
         SidePanelModel.shared.showForSnapshot(nil)
         let chat = ChatModel.shared, setup = SetupModel.shared, island = Island.shared, approvals = Approvals.shared
         setup.showForSnapshot(.ready(adoptedFrom: nil))

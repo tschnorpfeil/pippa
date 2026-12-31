@@ -26,7 +26,7 @@ public struct PippaMCPAppUseTool: Sendable {
     public static func toolList() -> [[String: Any]] {
         let string: [String: Any] = ["type": "string"]
         return [["name": name, "title": "Apps",
-                 "description": "Use an open Mac app. see app→elements @aN (text=filter). act do+ref: press; set text; pick text=option or menu path A > B; scroll text=up|down; key text=return|tab|escape|up|down|left|right. Person is asked and watches.",
+                 "description": "Use an open Mac app. see app→elements @aN (text=filter). act do+ref: press; set text; pick text=option or menu path A > B; scroll text=up|down; key text=return|tab|escape|up|down|left|right.",
                  "inputSchema": ["type": "object", "required": ["action"], "properties": [
                     "action": ["enum": ["see", "act"]], "app": string, "do": ["enum": AppStepKind.allCases.map(\.rawValue)],
                     "ref": string, "text": string,

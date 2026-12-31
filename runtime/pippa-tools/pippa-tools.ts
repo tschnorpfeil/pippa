@@ -49,7 +49,7 @@ import { listFolder } from "./list-folder.ts";
 import { readTool } from "./document.ts";
 import { askTool } from "./ask.ts";
 import { registerLocalContextGuard } from "./context-guard.mjs";
-import { blockReason, egress, hideWorkingFolder, onlyAllowedTools, readOnly, readOnlyBlockReason } from "./egress.ts";
+import { blockReason, egress, hideWorkingFolder, onlyAllowedTools } from "./egress.ts";
 import { checkedFile, fileToolPath, guarded, isProtected, movableGuard, PROTECTED_REASON, protection, toolCallReason } from "./protected.ts";
 import { refuseRedirects } from "./transport.ts";
 import { guardVault } from "./vault.ts";
@@ -78,17 +78,7 @@ export default function (pi: ExtensionAPI) {
 	refuseRedirects();
 	guardVault(pi);
 	// An online AI answers: only `ask`, every other call blocked, no working-folder path (egress.ts).
-	// If both online egress and read-only mode are set, fail closed and register no tools.
 	const online = egress();
-	const readOnlyGuard = readOnly();
-	if (online && readOnlyGuard) {
-		const closed = { tools: new Set<string>() };
-		pi.on("before_provider_request", (event: any) => onlyAllowedTools(closed, event?.payload));
-		pi.on("before_agent_start", (event: any) => hideWorkingFolder(event));
-		pi.on("tool_call", (event: any) => ({ block: true, reason: readOnlyBlockReason(closed, String(event?.toolName ?? ""))! }));
-		pi.on("user_bash", () => ({ result: { output: "Direct shell execution is disabled in Pippa.", exitCode: 1, cancelled: false, truncated: false } }));
-		return;
-	}
 	if (online) {
 		pi.on("before_provider_request", (event: any) => onlyAllowedTools(online, event?.payload));
 		pi.on("before_agent_start", (event: any) => hideWorkingFolder(event));
@@ -104,112 +94,100 @@ export default function (pi: ExtensionAPI) {
 	// Results are capped below (budget.ts), so the guard leaves them alone.
 	registerLocalContextGuard(pi, { capToolResults: false });
 	// First of all tool_call handlers (this extension loads first; Pi stops at the first block): nothing that names a
-	// protected place runs, and no copy of it is kept (pippa-assist.ts). In read-only mode, any non-read tool is also blocked.
+	// protected place runs, and no copy of it is kept (pippa-assist.ts).
 	const where = protection();
 	const outside = (path: string) => !isProtected(path, where);
 	pi.on("tool_call", async (event: any, ctx: any) => {
 		const name = String(event?.toolName ?? "");
-		if (readOnlyGuard) {
-			const denied = readOnlyBlockReason(readOnlyGuard, name);
-			if (denied) return { block: true, reason: denied };
-		}
 		const reason = toolCallReason(name, event?.input, ctx?.cwd ?? process.cwd(), where);
 		if (!reason) return undefined;
 		const { path, file_path, content } = event?.input ?? {};
 		return { block: true, reason: reason + (name === "write" ? keepText(path ?? file_path, content, where) : "") };
 	});
-	pi.on("before_provider_request", (event: any) => {
-		const filtered = readOnlyGuard ? (onlyAllowedTools(readOnlyGuard, event?.payload) ?? event?.payload) : event?.payload;
-		const shortened = shortenParameters(filtered);
-		return shortened ?? (filtered !== event?.payload ? filtered : undefined);
-	});
+	pi.on("before_provider_request", (event: any) => shortenParameters(event?.payload));
 	const backups = backupDirectory();
-	if (!readOnlyGuard) {
-		if (backups) {
-			const back = putBackMoves(backups, movableGuard(where)).catch(() => {});
-			pi.on("before_agent_start", async () => {
-				await back;
-				const content = await movesPutBack(backups);
-				return content ? { message: { customType: "pippa-moves-back", content, display: false } } : undefined;
-			});
-		}
-		const shell = shellTool(createBashToolDefinition, { keep: backups ? (file) => backUp(file, backups) : undefined, protection: where });
-		pi.on("agent_start", () => shell.resetAnswer());
-		pi.registerTool(shell.definition(process.cwd()));
+	if (backups) {
+		const back = putBackMoves(backups, movableGuard(where)).catch(() => {});
+		pi.on("before_agent_start", async () => {
+			await back;
+			const content = await movesPutBack(backups);
+			return content ? { message: { customType: "pippa-moves-back", content, display: false } } : undefined;
+		});
 	}
+	const shell = shellTool(createBashToolDefinition, { keep: backups ? (file) => backUp(file, backups) : undefined, protection: where });
+	pi.on("agent_start", () => shell.resetAnswer());
+	pi.registerTool(shell.definition(process.cwd()));
 	const checked = (path: string) => checkedFile(path, where);
 	pi.registerTool(readTool((cwd) => createReadToolDefinition(cwd, { operations: {
 		access: (path) => access(checked(path), constants.R_OK),
 		readFile: (path) => readFile(checked(path)),
 		detectImageMimeType: (path) => detectSupportedImageMimeTypeFromFile(checked(path)),
 	} }), undefined, { path: (raw, cwd) => checked(fileToolPath(raw, cwd)) }).definition(process.cwd()));
-	if (!readOnlyGuard) {
-		// Now: pippa-mcp.ts takes the server's key out of the environment.
-		const look = pageLook();
-		void pruneUnsaved(where);
-		goOnAfterCut(pi);
-		for (const create of [createWriteToolDefinition, createEditToolDefinition]) {
-			const cwd = process.cwd();
-			pi.registerTool({
-				...create(cwd),
-				...(create === createWriteToolDefinition && { prepareArguments: (args: any) => withPath(args, where) }),
-				async execute(id: string, params: any, signal: AbortSignal | undefined, onUpdate: any, ctx: any) {
-					let file: string | undefined;
-					let before: { file: string; copy?: string; created?: boolean; after?: string } | undefined;
-					let was: string | undefined, saved = false;
-					const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
-					// Pi resolves the input before passing it to these operations. Freeze the canonical target for
-					// edit's read and write and revalidate it after awaiting the backup.
-					const target = (path: string) => {
-						const current = checked(path);
-						if (file !== undefined && current !== file) throw new Error(PROTECTED_REASON);
-						return file = current;
-					};
-					const tool = create(cwd, { operations: {
-						access: (path: string) => access(target(path), constants.R_OK | constants.W_OK),
-						readFile: async (path: string) => assertUtf8(path, await readFile(target(path))),
-						mkdir: async (dir: string) => { await mkdir(checked(dir), { recursive: true }); },
-						writeFile: async (path: string, content: string) => {
-							const resolved = target(path);
-							if (await exists(resolved)) was = sha256(assertUtf8(resolved, await readFile(resolved)));
-							if (backups) {
-								const created = !(await exists(resolved));
-								try {
-									const copy = await backUp(resolved, backups, undefined, () => { target(path); });
-									before = { file: resolved, copy, created };
-								} catch {
-									throw new Error("Not changed: Pippa could not keep a copy of the old version first.");
-								}
-							}
-							signal?.throwIfAborted();
-							const destination = target(path);
+	// Now: pippa-mcp.ts takes the server's key out of the environment.
+	const look = pageLook();
+	void pruneUnsaved(where);
+	goOnAfterCut(pi);
+	for (const create of [createWriteToolDefinition, createEditToolDefinition]) {
+		const cwd = process.cwd();
+		pi.registerTool({
+			...create(cwd),
+			...(create === createWriteToolDefinition && { prepareArguments: (args: any) => withPath(args, where) }),
+			async execute(id: string, params: any, signal: AbortSignal | undefined, onUpdate: any, ctx: any) {
+				let file: string | undefined;
+				let before: { file: string; copy?: string; created?: boolean; after?: string } | undefined;
+				let was: string | undefined, saved = false;
+				const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
+				// Pi resolves the input before passing it to these operations. Freeze the canonical target for
+				// edit's read and write and revalidate it after awaiting the backup.
+				const target = (path: string) => {
+					const current = checked(path);
+					if (file !== undefined && current !== file) throw new Error(PROTECTED_REASON);
+					return file = current;
+				};
+				const tool = create(cwd, { operations: {
+					access: (path: string) => access(target(path), constants.R_OK | constants.W_OK),
+					readFile: async (path: string) => assertUtf8(path, await readFile(target(path))),
+					mkdir: async (dir: string) => { await mkdir(checked(dir), { recursive: true }); },
+					writeFile: async (path: string, content: string) => {
+						const resolved = target(path);
+						if (await exists(resolved)) was = sha256(assertUtf8(resolved, await readFile(resolved)));
+						if (backups) {
+							const created = !(await exists(resolved));
 							try {
-								await saveText(destination, content, () => { target(path); });
-								saved = true;
-							} finally {
-								// What is on disk now, also after a write that failed halfway: the app tells a later save
-								// by the person apart from Pippa's own by it.
-								if (before) before.after = await readFile(destination).then(sha256, () => undefined);
+								const copy = await backUp(resolved, backups, undefined, () => { target(path); });
+								before = { file: resolved, copy, created };
+							} catch {
+								throw new Error("Not changed: Pippa could not keep a copy of the old version first.");
 							}
-						},
-					} });
-					try {
-						const result = await tool.execute(id, params, signal, onUpdate, ctx);
-						const said = file && await checkWritten(file, look, signal);
-						return { ...result, content: [...result.content, ...(said ? [{ type: "text", text: said }] : [])],
-							details: before ? { ...result.details, pippaBefore: before } : result.details };
-					} catch (error) {
-						const message = error instanceof Error ? error.message : String(error);
-						// Not after Stop: the person wants nothing more of it. `edit` has no whole text to keep.
-						const damaged = !saved && before?.copy !== undefined && before.after !== was;
-						const state = damaged ? "The file is damaged now: only a part of the new text is in it. Undo in Pippa brings the old version back." : undefined;
-						const text = message + (state ? `. ${state}` : "") + (signal?.aborted ? "" : keepText(params?.path, params?.content, where, undefined, state));
-						if (!before?.copy || !(saved || damaged)) throw new Error(text);
-						return { content: [{ type: "text", text }], details: { pippaBefore: before }, isError: true };
-					}
-				},
-			});
-		}
+						}
+						signal?.throwIfAborted();
+						const destination = target(path);
+						try {
+							await saveText(destination, content, () => { target(path); });
+							saved = true;
+						} finally {
+							// What is on disk now, also after a write that failed halfway: the app tells a later save
+							// by the person apart from Pippa's own by it.
+							if (before) before.after = await readFile(destination).then(sha256, () => undefined);
+						}
+					},
+				} });
+				try {
+					const result = await tool.execute(id, params, signal, onUpdate, ctx);
+					const said = file && await checkWritten(file, look, signal);
+					return { ...result, content: [...result.content, ...(said ? [{ type: "text", text: said }] : [])],
+						details: before ? { ...result.details, pippaBefore: before } : result.details };
+				} catch (error) {
+					const message = error instanceof Error ? error.message : String(error);
+					// Not after Stop: the person wants nothing more of it. `edit` has no whole text to keep.
+					const damaged = !saved && before?.copy !== undefined && before.after !== was;
+					const state = damaged ? "The file is damaged now: only a part of the new text is in it. Undo in Pippa brings the old version back." : undefined;
+					const text = message + (state ? `. ${state}` : "") + (signal?.aborted ? "" : keepText(params?.path, params?.content, where, undefined, state));
+					if (!before?.copy || !(saved || damaged)) throw new Error(text);
+					return { content: [{ type: "text", text }], details: { pippaBefore: before }, isError: true };
+				}
+			},
+		});
 	}
 	// Pi's direct RPC shell (`!command`) bypasses the tool wrapper and its sandbox; Pippa never offers it.
 	pi.on("user_bash", () => ({ result: { output: "Direct shell execution is disabled in Pippa.", exitCode: 1, cancelled: false, truncated: false } }));
@@ -222,7 +200,7 @@ export default function (pi: ExtensionAPI) {
 		return content ? { content } : undefined;
 	});
 
-	if (!readOnlyGuard) pi.registerTool(askTool());
+	pi.registerTool(askTool());
 
 	pi.registerTool({
 		name: "search_files",
@@ -237,7 +215,7 @@ export default function (pi: ExtensionAPI) {
 		annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
 		async execute(_id: string, params: any) {
 			const result = await search(String(params?.query ?? ""), params?.year ? String(params.year) : undefined, undefined,
-				{ kind: params?.kind ? String(params.kind) : undefined, sort: params?.sort === "name" ? "name" : "newest", maxChars: FACT_RESULT_CHARS, keep: outside, names: !readOnlyGuard });
+				{ kind: params?.kind ? String(params.kind) : undefined, sort: params?.sort === "name" ? "name" : "newest", maxChars: FACT_RESULT_CHARS, keep: outside });
 			return { content: [{ type: "text", text: JSON.stringify(result) }], details: result };
 		},
 	});
@@ -263,7 +241,7 @@ export default function (pi: ExtensionAPI) {
 		},
 	});
 
-	if (!readOnlyGuard) pi.registerTool(guarded({
+	pi.registerTool(guarded({
 		name: "move_files",
 		label: "Dateien einsortieren",
 		description: "Rename or move one item: from, to (new name, folder, or \"trash\" for the Trash). Sort many: folder (where they are now), groups (its subfolders or whole paths, created if missing). Rename many: list, a file in your working folder with one from<TAB>to per line (whole paths, or names and folder), written by a script. Never overwrites.",

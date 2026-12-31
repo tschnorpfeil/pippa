@@ -1492,7 +1492,7 @@ extension MCPCheckContext {
                         (tool["annotations"] as? [String: Any])?["readOnlyHint"] as? Bool == true)
             }
             let search = schema("mail_search"), read = schema("mail_read")
-            return search.properties == ["query", "unread", "read_status", "mailbox", "limit", "account", "cursor"] && search.required.isEmpty && search.readOnly
+            return search.properties == ["query", "read_status", "mailbox", "limit", "account", "cursor"] && search.required.isEmpty && search.readOnly
                 && read.properties == ["mail_ref", "message_id", "subject", "from"] && read.required.isEmpty && read.readOnly
                 && PippaMCPTools.toolNames.filter { $0.hasPrefix("mail") } == ["mail_search", "mail_read", "mail_folders", "mail_draft", "mail_move", "mail_send"]
         }

@@ -144,3 +144,11 @@
 "The server on this Mac sent an answer Pippa can’t use." = "The server on this Mac sent an answer Pippa can’t use.";
 "Pippa isn’t getting any further with this." = "Pippa isn’t getting any further with this.";
 "Tell her what to do differently, or stop the task." = "Tell her what to do differently, or stop the task.";
+"Nothing new came up in this time." = "Nothing new came up in this time.";
+"%lld new: %@" = "%lld new: %@";
+"Help me prepare for my next appointment." = "Help me prepare for my next appointment.";
+"New entry" = "New entry";
+"Please read the attached files and tell me in short what they are about." = "Please read the attached files and tell me in short what they are about.";
+"What is new there? Look at it with me." = "What is new there? Look at it with me.";
+"No longer there" = "No longer there";
+"Changed" = "Changed";

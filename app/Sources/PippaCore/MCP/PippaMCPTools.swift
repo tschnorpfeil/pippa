@@ -37,7 +37,7 @@ public struct PippaMCPTools: Sendable {
     /// The tools of a run or of a chat that can set up tasks, from those every session has.
     private func listed(_ tools: [[String: Any]]) -> [[String: Any]] {
         guard host.task != nil else { return tools + (host.tasks != nil && !host.readOnly ? PippaMCPTasks.toolList() : []) }
-        return tools.filter { allowsInTask($0["name"] as? String ?? "") } + PippaMCPTaskDone.toolList()
+        return tools.filter { allowsInTask($0["name"] as? String ?? "") } + PippaMCPTaskDone.toolList() + PippaMCPTaskNews.toolList() + PippaMCPTaskWait.toolList()
     }
     /// What a run may call: a reading task only readers, any other also what changes something, never what needs the screen.
     private func allowsInTask(_ name: String) -> Bool {
@@ -144,7 +144,7 @@ public struct PippaMCPTools: Sendable {
             let extra = Self.toolNames.contains(name) ? nil : host.extraTools.first { $0.name == name }
             guard Self.toolNames.contains(name) || extra != nil || (listsAppUse && name == PippaMCPAppUseTool.name)
                 || (listsWhatsApp && name == PippaMCPWhatsAppTool.name)
-                || (host.task != nil && name == PippaMCPTaskDone.name) || (host.task == nil && host.tasks != nil && name == PippaMCPTasks.name) else {
+                || (host.task != nil && [PippaMCPTaskDone.name, PippaMCPTaskNews.name, PippaMCPTaskWait.name].contains(name)) || (host.task == nil && host.tasks != nil && name == PippaMCPTasks.name) else {
                 return Self.error(id: id, code: -32602, message: "Unknown tool")
             }
             // A background routine only reads: refused before the class gate and before any body, `mail_send` included.
@@ -176,6 +176,13 @@ public struct PippaMCPTools: Sendable {
             await host.beforeCall?()
             if name == PippaMCPTaskDone.name, let task = host.task {
                 let outcome = await PippaMCPTaskDone.call(arguments, gate: task)
+                return Self.toolResult(id: id, outcome.text, isError: outcome.isError)
+            }
+            if name == PippaMCPTaskNews.name, let task = host.task {
+                return Self.toolResult(id: id, PippaMCPTaskNews.call(task).text, isError: false)
+            }
+            if name == PippaMCPTaskWait.name, let task = host.task {
+                let outcome = await PippaMCPTaskWait.call(arguments, gate: task, host: host)
                 return Self.toolResult(id: id, outcome.text, isError: outcome.isError)
             }
             if name == PippaMCPTasks.name, let desk = host.tasks {

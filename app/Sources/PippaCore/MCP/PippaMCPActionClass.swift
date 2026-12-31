@@ -54,7 +54,7 @@ public enum PippaActionClasses {
         // Sets up and ends tasks (Tasks/PippaMCPTasks.swift): only Pippa's own list, and the person can stop or delete each.
         PippaMCPTasks.name: .undoable,
         // Ends the run that calls it and changes nothing else.
-        PippaMCPTaskDone.name: .read,
+        PippaMCPTaskDone.name: .read, PippaMCPTaskNews.name: .read, PippaMCPTaskWait.name: .read,
         // `write` and `edit` keep a copy of the old file first; `move_files` records where each file was; `remember` changes only
         // Pippa's own notes, which the person can remove.
         "write": .undoable, "edit": .undoable, "move_files": .undoable, "remember": .undoable,

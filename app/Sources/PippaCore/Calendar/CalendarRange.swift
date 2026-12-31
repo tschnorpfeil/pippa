@@ -15,6 +15,8 @@ public struct CalendarRange: Sendable, Equatable, Codable {
         case days
         /// From now through the end of the N-th day (today counts as the first).
         case nextDays = "next_days"
+        /// What begins within the next minutes (`soonMinutes`).
+        case soon
         /// Where a search by words looks when the person names no period (`searchWindow`).
         case search
     }
@@ -24,6 +26,10 @@ public struct CalendarRange: Sendable, Equatable, Codable {
     public init(kind: Kind, start: Date, end: Date) {
         self.kind = kind; self.start = start; self.end = end
     }
+
+    /// Appointments that begin within the next minutes: for a task that starts before each of them (`TaskTrigger`).
+    public static let soon = "soon"
+    public static let soonMinutes = 5...240
 
     /// Longest period read at once, in days.
     public static let maxDays = 31
@@ -132,6 +138,7 @@ public struct CalendarRange: Sendable, Equatable, Codable {
         case "rest_of_week": return restOfWeek(now: now, calendar: calendar)
         case "next_week": return nextWeek(now: now, calendar: calendar)
         case "weekend": return weekend(now: now, calendar: calendar)
+        case soon: return request.minutes.flatMap { soonMinutes.contains($0) ? CalendarRange(kind: .soon, start: now, end: now.addingTimeInterval(Double($0) * 60)) : nil }
         case "next_days": return request.days.flatMap { nextDays($0, now: now, calendar: calendar) }
         case "dates":
             guard let first = request.start.flatMap(DayDate.init(iso:)), let last = (request.end ?? request.start).flatMap(DayDate.init(iso:)) else { return nil }

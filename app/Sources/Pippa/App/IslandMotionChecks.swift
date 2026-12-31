@@ -34,7 +34,7 @@ enum IslandMotionChecks {
         IslandActivities.shared.source = calendar
         SetupModel.shared.showForSnapshot(.ready(adoptedFrom: nil))
         SettingsModel.shared.showForSnapshot(InferenceSettings())
-        ProactivityCoordinator.shared.configureForSnapshot(enabled: false)
+        ProactivityCoordinator.shared.configureForSnapshot()
         let island = Island.shared, chat = ChatModel.shared
         chat.showSample([], current: nil, answering: false)
         island.start()

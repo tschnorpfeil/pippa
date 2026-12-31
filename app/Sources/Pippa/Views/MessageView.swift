@@ -37,7 +37,7 @@ struct MessageView: View, Equatable {
     enum ErrorFallback: Equatable { case useLocal, openSettings }
     private let hoverState = State(initialValue: false)
     /// Not part of `==`: the action is the same for every message.
-    @Environment(\.openRoutineEditor) private var openRoutineEditor
+    @Environment(\.openTaskEditor) private var openTaskEditor
     /// Cards, receipts and an error already there when the answer came on screen; ones that come later arrive.
     private let seenState = State<(cards: Int, receipts: Int, error: Bool)?>(initialValue: nil)
 
@@ -75,8 +75,8 @@ struct MessageView: View, Equatable {
                 HStack(spacing: Space.xxs) {
                     if !message.text.isEmpty {
                         CopyButton(text: message.text, compact: true)
-                        GhostButton(title: T("Make routine", table: "App"), symbol: "repeat", compact: true) {
-                            openRoutineEditor(.fromText(message.text))
+                        GhostButton(title: T("Do regularly", table: "App"), symbol: "repeat", compact: true) {
+                            openTaskEditor(.new(goal: message.text))
                         }
                     }
                     GhostButton(title: T("Edit", table: "App"), symbol: "pencil", compact: true) { chat.edit(message) }

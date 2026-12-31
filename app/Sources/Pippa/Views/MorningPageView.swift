@@ -8,9 +8,10 @@ import SwiftUI
 struct MorningPageView<Header: View>: View {
     @ObservedObject var chat: ChatModel
     @ObservedObject var setup: SetupModel
-    var showRoutines: () -> Void
+    var showTasks: () -> Void
     @ViewBuilder var header: Header
     @ObservedObject private var coordinator = ProactivityCoordinator.shared
+    @ObservedObject private var tasks = TaskEngine.shared
     @StateObject private var desk = MorningDesk()
     private let unfoldedState = State<Set<String>>(initialValue: [])
     private let laterOpen = State(initialValue: false)
@@ -51,10 +52,10 @@ struct MorningPageView<Header: View>: View {
 
     @ViewBuilder private func content(isNarrow: Bool) -> some View {
         let page = desk.page
-        if !coordinator.settings.enabled, !coordinator.isPaused {
+        if watched.isEmpty, page.all.isEmpty, coordinator.snoozedMatters.isEmpty, !coordinator.couldNotRead {
             notice(symbol: "sparkles", title: T("Pippa isn’t preparing anything yet", table: "Today"),
-                   text: T("Turn on a routine to let Pippa prepare helpful items here quietly.", table: "Views"),
-                   button: T("Browse Routines", table: "Views"), action: showRoutines)
+                   text: T("Your morning overview, new letters or what changes in your calendar can stand here.", table: "Tasks"),
+                   button: T("Choose Something", table: "Tasks"), action: showTasks)
         } else {
             if coordinator.couldNotRead {
                 notice(symbol: "exclamationmark.triangle", title: T("Pippa couldn’t open what she prepared", table: "Today"),
@@ -62,8 +63,7 @@ struct MorningPageView<Header: View>: View {
                        button: T("Try Again", table: "App"), action: coordinator.readAgain)
             } else if page.all.isEmpty {
                 notice(symbol: "checkmark.circle", title: T("Nothing needs you right now", table: "Today"),
-                       text: coordinator.isPaused ? T("Pippa prepares something again once you resume.", table: "Today")
-                           : T("What Pippa prepares next will appear here quietly.", table: "Today"))
+                       text: T("What Pippa prepares next will appear here quietly.", table: "Today"))
             }
             part("needs", T("Needs you", table: "Today"), page.needsYou, isNarrow)
             part("prepared", T("Prepared for you", table: "Today"), page.prepared, isNarrow)
@@ -87,7 +87,7 @@ struct MorningPageView<Header: View>: View {
                     }
                     .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                         ForEach(desk.laterChoices) { choice in
-                            Button(choice.title(language: RoutineUI.language)) { desk.later(matter, choice) }.tint(Theme.accentFill)
+                            Button(choice.title(language: DeskWords.language)) { desk.later(matter, choice) }.tint(Theme.accentFill)
                         }
                     }
             }
@@ -128,14 +128,15 @@ struct MorningPageView<Header: View>: View {
 
     // MARK: What she watches
 
-    /// One line that leads to the routines, and says when one of them didn't work. Paused, she watches nothing.
+    private var watched: [TaskOverview] { tasks.overviews.filter { $0.watch?.paused == false } }
+
+    /// One line that leads to what starts by itself, and says when a source cannot be read.
     @ViewBuilder private var watching: some View {
-        let routines = coordinator.settings.enabled ? coordinator.routines.filter(\.enabled) : []
-        let failed = routines.filter { $0.lastOutcome == .failed && !coordinator.runningRoutineIDs.contains($0.id) }.count
-        if !routines.isEmpty {
-            Button(action: showRoutines) {
+        let failed = watched.filter { ($0.watch?.failures ?? 0) >= 2 }.count
+        if !watched.isEmpty {
+            Button(action: showTasks) {
                 HStack(spacing: Space.s) {
-                    Text(T("Pippa is watching (%lld)", table: "Today", routines.count))
+                    Text(T("Pippa is watching (%lld)", table: "Today", watched.count))
                     if failed > 0 {
                         Label(T("%lld didn’t work last time", table: "Today", failed), systemImage: "exclamationmark.triangle").foregroundStyle(Theme.need)
                     }
@@ -173,7 +174,7 @@ struct MorningPageView<Header: View>: View {
                         VStack(alignment: .leading, spacing: Space.xxs) {
                             Text(matter.title).font(Typo.callout).foregroundStyle(Theme.ink).lineLimit(1)
                             if let until = matter.snoozedUntil {
-                                Text(T("Back %@", table: "Views", RoutineUI.dayAndTime(until)))
+                                Text(T("Back %@", table: "Views", DeskWords.dayAndTime(until)))
                                     .font(Typo.caption).foregroundStyle(Theme.ink2).monospacedDigit()
                             }
                         }
@@ -213,7 +214,7 @@ struct MorningPageView<Header: View>: View {
     private static func words(_ receipt: MorningDesk.Receipt) -> String {
         switch receipt.kind {
         case .done: T("Done: %@", table: "Today", receipt.title)
-        case .later(let date): T("Back %@: %@", table: "Today", RoutineUI.dayAndTime(date), receipt.title)
+        case .later(let date): T("Back %@: %@", table: "Today", DeskWords.dayAndTime(date), receipt.title)
         case .hidden: T("Dismissed: %@", table: "Today", receipt.title)
         }
     }
@@ -271,15 +272,15 @@ struct MatterActions {
         if matter.kind == .watchedFile {
             main = ask(T("Explain simply", table: "Views"), T("Explain this document in plain words and tell me if I need to do anything.", table: "Views"))
             others = [ask(T("Find deadlines", table: "Views"), T("Find any dates, deadlines, amounts due, or notice periods in this document.", table: "Views")), open]
-        } else if let link = Self.meetingLink(matter, coordinator) {
+        } else if let link = Self.meetingLink(matter) {
             // Anyone can put a link into an invitation: only a service Pippa knows gets the main button.
-            let isKnown = UpcomingMeetingPrepBuilder.isKnownMeetingService(link.host() ?? "")
+            let isKnown = MeetingService.isKnownMeetingService(link.host() ?? "")
             let join = Action(title: isKnown ? T("Join", table: "Today") : T("Open Link", table: "Today"), hint: T("Opens %@", table: "Today", link.host() ?? "")) {
                 NSWorkspace.shared.open(link)
             }
             main = isKnown ? join : open
             others = isKnown ? [open] : [join]
-        } else if coordinator.ownerRoutine(for: matter)?.executionMode == .prepareForChat {
+        } else if matter.matterKey.hasPrefix("question:") {
             main = Action(title: T("Ask Pippa", table: "App")) { coordinator.openInChat(matter, autoSend: canRun, surface: .panel) }
             others = []
         } else {
@@ -288,10 +289,9 @@ struct MatterActions {
         }
     }
 
-    private static func meetingLink(_ matter: ProactiveMatter, _ coordinator: ProactivityCoordinator) -> URL? {
-        guard matter.matterKey.hasPrefix("meeting-prep:") || matter.sourceRef == "routine:meeting-prep"
-                || coordinator.ownerRoutine(for: matter)?.template == .meetingPrep,
-              let url = UpcomingMeetingPrepBuilder.extractJoinLineURL(from: matter.summary),
+    private static func meetingLink(_ matter: ProactiveMatter) -> URL? {
+        guard matter.matterKey.hasPrefix("meeting-prep:"),
+              let url = MeetingService.extractJoinLineURL(from: matter.summary),
               PippaMCPBrowserTool.isAllowedURL(url) else { return nil }
         return url
     }
@@ -322,7 +322,7 @@ private struct MatterCard: View {
         .onTapGesture { if !isInHand { desk.pick(matter.id) } }
         .contextMenu { menu(actions) }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(RoutineUI.kindLabel(matter.kind) + ", " + matter.title)
+        .accessibilityLabel(DeskWords.kindLabel(matter.kind) + ", " + matter.title)
         .accessibilityAction(named: T("Done", table: "Island")) { desk.done(matter) }
         .accessibilityAction(named: T("Later", table: "Island")) { desk.later(matter) }
         .accessibilityAction(named: T("Show details", table: "Today")) { desk.pick(matter.id) }
@@ -330,7 +330,7 @@ private struct MatterCard: View {
 
     private func line(_ actions: MatterActions) -> some View {
         HStack(spacing: Space.ml) {
-            Image(systemName: RoutineUI.kindIcon(matter.kind)).font(Typo.callout.weight(.medium)).foregroundStyle(Theme.ink2).frame(width: 18)
+            Image(systemName: DeskWords.kindIcon(matter.kind)).font(Typo.callout.weight(.medium)).foregroundStyle(Theme.ink2).frame(width: 18)
                 .accessibilityHidden(true)
             // In a narrow window the words need the whole width: the buttons stand below them.
             VStack(alignment: .leading, spacing: Space.s) {
@@ -362,10 +362,10 @@ private struct MatterCard: View {
 
     @ViewBuilder private func open(_ actions: MatterActions) -> some View {
         HStack(spacing: Space.s) {
-            Label(RoutineUI.kindLabel(matter.kind), systemImage: RoutineUI.kindIcon(matter.kind))
+            Label(DeskWords.kindLabel(matter.kind), systemImage: DeskWords.kindIcon(matter.kind))
                 .font(Typo.caption.weight(.semibold)).foregroundStyle(Theme.accent)
             Spacer(minLength: Space.m)
-            Text(RoutineUI.relative(matter.updatedAt)).font(Typo.caption).foregroundStyle(Theme.ink2).monospacedDigit()
+            Text(DeskWords.relative(matter.updatedAt)).font(Typo.caption).foregroundStyle(Theme.ink2).monospacedDigit()
         }
         Text(matter.title).font(Typo.headline).foregroundStyle(Theme.ink).fixedSize(horizontal: false, vertical: true)
         if !matter.summary.isEmpty {
@@ -425,7 +425,7 @@ private struct MatterCard: View {
 
     @ViewBuilder private var laterItems: some View {
         ForEach(desk.laterChoices) { choice in
-            Button("\(choice.title(language: RoutineUI.language)), \(RoutineUI.time(choice.date))") { desk.later(matter, choice) }
+            Button("\(choice.title(language: DeskWords.language)), \(DeskWords.time(choice.date))") { desk.later(matter, choice) }
         }
     }
 

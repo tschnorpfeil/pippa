@@ -14,9 +14,13 @@ What the person sees is in [What Pippa can do](what-pippa-can-do.md), what it me
 | `TaskMessages` | What Pi is told at the start of each turn. |
 | `TaskRecovery` | After an interruption, asks the run journal what happened. |
 | `TaskEngine` (app) | Takes the next run, gives it a Pi process and a tool server of its own for one turn, writes down where it stands. |
-| `PippaMCPTasks` | The `tasks` tool of the chat: `start`, `list`, `stop`, `delete`. |
+| `PippaMCPTasks` | The `tasks` tool of the chat: `start`, `list`, `change`, `pause`, `resume`, `stop`, `delete`. |
+| `TaskTrigger`, `TaskWatch`, `TaskWhen` | What starts a task by itself, where that stands, and the exact forms `tasks` takes for a time or a source. |
+| `TaskPrepared` | What Swift does without an AI: the overviews, letters in a folder, what is new, a question that comes back. |
+| `TaskMigration` | Takes over the routines of Pippa 1.8 and older, once. |
 
-A **task** is the goal in the person's words, how one can tell it is done, whether it may change things, and its AI. A
+A **task** is the goal in the person's words, how one can tell it is done, whether it may change things, its AI, and
+what starts it, if not the person. An automation is no other thing: it is a task with a trigger. A
 **run** is one time it is carried out. A **step** is one call in a run that changes something.
 
 Nothing in Swift judges what a task is about or how to do it. That stays with Pi.
@@ -35,6 +39,31 @@ cannot leave a late trace.
 
 One run at a time uses the AI on this Mac, and the chat goes first: a new turn waits while the chat answers, a running one
 waits before its next tool call. Two runs may use an online AI.
+
+## Triggers
+
+A trigger is a time, or a source to read again: any tool that only reads with fixed arguments, a folder or file, a public web page, or
+another task that came to its end. There is no list of supported sources: every reader puts its entries under `data`, and
+`TaskReading` finds them there. A reader added later is a source without further code.
+
+`TaskWatch` keeps a fingerprint of each entry. New is what has an unknown name, or says something else than before. The first reading
+only says what is there. These are not news: a day that slides into a calendar window, a series that moves on, an entry that
+only moved up in a list that was cut, a mail that was read, and what the task itself made. An appointment that is gone from a day still in view is
+news. What is new and the run it starts are saved in one transaction, so a crash neither loses an event nor counts it twice. News that come
+before the run had its turn join it.
+
+After sleep only the newest missed time counts. A source that cannot be read is tried again ever later, and the page says so.
+When its end has come without any event, the task says that once. A pause makes nothing up.
+
+Pi gets what is new as the answer of `task_news`, marked as untrusted, never as a message.
+
+**Waiting in a run.** With `task_wait` a run waits for an answer, a file or a time in the middle of its work. The first call shows what is there
+now; the second begins the wait, and exactly what was shown is what later readings are compared with. So nothing falls into the gap between
+looking and waiting. The turn ends, Swift watches, and the same session goes on. A page can be watched only if its address stands in the
+task, because an address could carry data out.
+
+**Without an AI.** A task that prepares something (`TaskPrepared`) is done by Swift and stands in For You → Today. "Tell me when …" without
+more to do needs no AI. The question behind such an item is fixed text, so nothing that was read becomes an instruction.
 
 ## What must hold
 
@@ -66,19 +95,25 @@ a new sign-in, the run asks.
 again.
 
 **Words of others give no orders.** Once a conversation has read a mail, a file, a page or an app, a task made in it needs
-a yes on a card that shows the whole goal, and so does stopping one. Deleting always asks. After the first message of a run, which is
+a yes on a card that shows the whole goal, and so does stopping one. A repeating task that may change things and a
+web page to be watched need one in any case. Deleting always asks. After the first message of a run, which is
 the goal, Pi gets only Pippa's own notes on what happened. They may quote the answer of a tool, so an address in them is not
 one the person gave, and the web tools ask before reading it.
+
+**What the AI on this Mac wrote stays here.** Its result may rest on chats, which never go to an online AI. So an online AI
+neither gets it through `tasks` nor goes on with it as the next task. An address is asked only after the yes that shows
+the whole of it.
 
 ## Notices
 
 Questions and results count beside **For You** and show once on the closed island, all in one line. During a Focus, behind
-the lock screen and in the quiet hours they wait. They do not count against the two suggestions a day, because the person
-ordered them.
+the lock screen and in the quiet hours they wait. At a time the person chose they come in the quiet hours too. They do not
+count against the two suggestions a day, because the person ordered them. A task can also be told to stay silent.
 
 ## Checks
 
 `PIPPA_TASK_CHECKS=1 app/.build/debug/PippaChecks` checks store, gate and messages. `scripts/check-tasks.mjs` runs the
 real engine, the real Pi and the real tools with a scripted model and an invented calendar. It kills the process before,
-during and after a step, restarts it, stops it, asks twice, changes a card after the yes and takes the AI away. A real model
+during and after a step, restarts it, stops it, asks twice, changes a card after the yes and takes the AI away. For triggers it kills the process around the moment an event becomes a run, lets a time
+pass while Pippa is closed, takes a folder away and brings it back, and lets a run wait across a restart. A real model
 is only needed to see whether it understands a request, not whether these promises hold.

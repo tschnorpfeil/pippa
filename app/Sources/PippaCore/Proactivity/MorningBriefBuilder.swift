@@ -40,23 +40,12 @@ public struct MorningBriefContent: Codable, Sendable, Equatable {
     public let openMatterCount: Int
 }
 
-public enum MorningBriefBuildResult: Sendable, Equatable {
-    case prepared(job: DurableJobRecord, matter: ProactiveMatter, dayKey: String)
-    case silent(job: DurableJobRecord, dayKey: String)
-    case alreadyBuilt(job: DurableJobRecord, matter: ProactiveMatter?, dayKey: String)
-}
-
 /// Builds the daily Morning Brief deterministically with 0 model tokens.
-/// Uses `DurableJobStore` (`DurableJobKind.morningBriefing`, `requestKey = "morning-brief-YYYY-MM-DD"`)
-/// for once-per-day idempotence and stays silent on a completely empty day.
+/// Stays silent on a completely empty day.
 public enum MorningBriefBuilder {
     private static let maxListedEvents = 6
     private static let maxListedReminders = 5
     private static let maxListedMatters = 5
-
-    public static func requestKey(for dayKey: String) -> String {
-        "morning-brief-\(dayKey)"
-    }
 
     public static func matterKey(for dayKey: String) -> String {
         "morning-brief:\(dayKey)"
@@ -205,117 +194,9 @@ public enum MorningBriefBuilder {
         )
     }
 
-    /// Runs the idempotent daily Morning Brief build backed by `DurableJobStore` and `ProactiveMatterStore`.
-    /// Creates no proactive matter when the day is empty.
-    public static func build(
-        input: MorningBriefInput,
-        jobStore: DurableJobStore,
-        matterStore: ProactiveMatterStore,
-        now: Date = Date()
-    ) async throws -> MorningBriefBuildResult {
-        let dayKey = ProactiveMatterStore.dayKey(for: input.day, calendar: input.calendar)
-        let reqKey = requestKey(for: dayKey)
-        let matKey = matterKey(for: dayKey)
-
-        if let existingJob = try await jobStore.record(requestKey: reqKey) {
-            switch existingJob.state {
-            case .completed:
-                let existingMatter = try await matterStore.matter(key: matKey)
-                return .alreadyBuilt(job: existingJob, matter: existingMatter, dayKey: dayKey)
-            case .queued:
-                return try await executeQueued(
-                    job: existingJob,
-                    input: input,
-                    dayKey: dayKey,
-                    matterKey: matKey,
-                    jobStore: jobStore,
-                    matterStore: matterStore,
-                    now: now
-                )
-            case .needsAttention, .failed, .cancelled:
-                let retried = try await jobStore.retry(id: existingJob.id, expectedRevision: existingJob.revision)
-                return try await executeQueued(
-                    job: retried,
-                    input: input,
-                    dayKey: dayKey,
-                    matterKey: matKey,
-                    jobStore: jobStore,
-                    matterStore: matterStore,
-                    now: now
-                )
-            case .running:
-                let existingMatter = try await matterStore.matter(key: matKey)
-                return .alreadyBuilt(job: existingJob, matter: existingMatter, dayKey: dayKey)
-            }
-        }
-
-        let isGerman = resolvedLanguage(input.language, calendar: input.calendar) == "de"
-        let jobTitle = isGerman ? "Morgenbrief \(dayKey)" : "Morning Brief \(dayKey)"
-        let payload = Data("{\"dayKey\":\"\(dayKey)\"}".utf8)
-        let createdJob = try await jobStore.create(
-            kind: .morningBriefing,
-            requestKey: reqKey,
-            title: jobTitle,
-            payload: payload
-        )
-        if createdJob.state != .queued {
-            let existingMatter = try await matterStore.matter(key: matKey)
-            return .alreadyBuilt(job: createdJob, matter: existingMatter, dayKey: dayKey)
-        }
-
-        return try await executeQueued(
-            job: createdJob,
-            input: input,
-            dayKey: dayKey,
-            matterKey: matKey,
-            jobStore: jobStore,
-            matterStore: matterStore,
-            now: now
-        )
-    }
-
-    private static func executeQueued(
-        job: DurableJobRecord,
-        input: MorningBriefInput,
-        dayKey: String,
-        matterKey: String,
-        jobStore: DurableJobStore,
-        matterStore: ProactiveMatterStore,
-        now: Date
-    ) async throws -> MorningBriefBuildResult {
-        let run = try await jobStore.start(id: job.id, expectedRevision: job.revision)
-        do {
-            guard let content = format(input) else {
-                let silentData = Data("{\"silent\":true,\"dayKey\":\"\(dayKey)\"}".utf8)
-                let completed = try await jobStore.finish(run: run, state: .completed, resultData: silentData)
-                return .silent(job: completed, dayKey: dayKey)
-            }
-
-            let draft = ProactiveMatterDraft(
-                kind: .morningBrief,
-                matterKey: matterKey,
-                sourceRef: requestKey(for: dayKey),
-                sourceVersion: content.sourceVersion,
-                title: content.title,
-                summary: content.summary,
-                preparedPrompt: content.preparedPrompt,
-                preparedFiles: []
-            )
-            let upsert = try await matterStore.upsertPrepared(draft, now: now)
-            let resultData = try JSONEncoder().encode(content)
-            let completed = try await jobStore.finish(run: run, state: .completed, resultData: resultData)
-
-            if case .keptClosed = upsert {
-                return .silent(job: completed, dayKey: dayKey)
-            }
-            if let matter = upsert.matter {
-                return .prepared(job: completed, matter: matter, dayKey: dayKey)
-            }
-            return .silent(job: completed, dayKey: dayKey)
-        } catch {
-            _ = try? await jobStore.finish(run: run, state: .failed, issue: String(describing: error))
-            throw error
-        }
+    public static func draft(_ input: MorningBriefInput) -> ProactiveMatterDraft? {
+        format(input).map { ProactiveMatterDraft(kind: .morningBrief, matterKey: matterKey(for: $0.dayKey), sourceRef: "morning-brief-" + $0.dayKey, sourceVersion: $0.sourceVersion,
+                                                 title: $0.title, summary: $0.summary, preparedPrompt: $0.preparedPrompt) }
     }
 
     private static func resolvedLanguage(_ explicit: String?, calendar: Calendar) -> String {

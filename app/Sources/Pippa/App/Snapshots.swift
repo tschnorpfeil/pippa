@@ -132,8 +132,8 @@ enum Snapshots {
         chat.review = nil
         SetupModel.shared.showForSnapshot(.ready(adoptedFrom: nil))
         SettingsModel.shared.showForSnapshot(InferenceSettings())
-        // For You off in every scene but the ones made for them: nothing from this Mac's routines shows.
-        ProactivityCoordinator.shared.configureForSnapshot(enabled: false)
+        // For You empty in every scene but the ones made for it: nothing from this Mac shows.
+        ProactivityCoordinator.shared.configureForSnapshot()
         TodayModel.shared.day.show(.off)
         TodayModel.shared.showForSnapshot()
         for item in ArtifactRegistry.shared.items { ArtifactRegistry.shared.remove(item.id) }

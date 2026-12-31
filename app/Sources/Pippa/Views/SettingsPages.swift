@@ -123,14 +123,11 @@ struct GeneralSettings: View {
     }
 }
 
-/// For You (opt-in proactivity): off by default and then one switch; when on, the routines, the quiet hours and the rest folded.
+/// For You: the way to what Pippa does by herself, and when notices may show.
 struct ForYouSettings: View {
     @ObservedObject private var coordinator = ProactivityCoordinator.shared
+    @ObservedObject private var tasks = TaskEngine.shared
     private let editingQuietHoursState = State(initialValue: false)
-    private let detailsExpandedState: State<Bool>
-
-    /// `showsDetails`: pictures cannot click, so the folded rows start open.
-    init(showsDetails: Bool = false) { detailsExpandedState = State(initialValue: showsDetails) }
 
     private var editingQuietHours: Bool {
         get { editingQuietHoursState.wrappedValue }
@@ -140,41 +137,19 @@ struct ForYouSettings: View {
     var body: some View {
         let settings = coordinator.settings
         SettingsScroll(tab: .forYou) {
-            SettingsSection(footer: settings.enabled ? nil : T("Off by default. Everything stays on this Mac.", table: "Settings")) {
-                SettingsRow(title: T("Turn on For You", table: "Settings"),
-                            detail: T("Pippa prepares helpful updates quietly in the background.", table: "Settings")) {
-                    Toggle(T("Turn on For You", table: "Settings"), isOn: Binding(
-                        get: { settings.enabled },
-                        set: { coordinator.setEnabled($0) }))
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                }
-                if settings.enabled {
-                    SettingsDivider()
-                    SettingsRow(title: T("Routines", table: "Views"), detail: routinesSummary) {
-                        Button(T("Open For You…", table: "Settings")) { coordinator.openDesk() }.pippa(.secondary)
-                    }
+            SettingsSection {
+                SettingsRow(title: T("What Pippa does by herself", table: "Tasks"), detail: summary) {
+                    Button(T("Open For You…", table: "Settings")) { tasks.show() }.pippa(.secondary)
                 }
             }
-            if settings.enabled {
-                SettingsSection(title: T("Notices", table: "Settings"),
-                                footer: T("Notices pause during quiet hours, Focus, and while your Mac is locked.", table: "Settings")) {
-                    quietAtNight(settings)
+            SettingsSection(title: T("Notices", table: "Settings"),
+                            footer: T("Notices wait during quiet hours, Focus and while your Mac is locked. What you set to a certain time also comes in quiet hours.", table: "Tasks")) {
+                quietAtNight(settings)
+                SettingsDivider()
+                focusRow
+                if !settings.mutedKinds.isEmpty {
                     SettingsDivider()
-                    SettingsDisclosure(title: T("Schedule, folder & notice limits", table: "Settings"), isExpanded: detailsExpandedState.projectedValue) {
-                        SettingsDivider()
-                        morningOverview(settings)
-                        SettingsDivider()
-                        watchedFolder
-                        SettingsDivider()
-                        dailyLimit(settings)
-                        SettingsDivider()
-                        focusRow
-                        if !settings.mutedKinds.isEmpty {
-                            SettingsDivider()
-                            mutedRow(count: settings.mutedKinds.count)
-                        }
-                    }
+                    mutedRow(count: settings.mutedKinds.count)
                 }
             }
         }
@@ -184,24 +159,9 @@ struct ForYouSettings: View {
         }
     }
 
-    private var routinesSummary: String {
-        let activeCount = coordinator.routines.filter(\.enabled).count
-        let readyCount = coordinator.openMatters.count
-        var parts: [String] = []
-        if activeCount == 1 {
-            parts.append(T("1 active routine", table: "Settings"))
-        } else if activeCount > 1 {
-            parts.append(T("%lld active routines", table: "Settings", activeCount))
-        }
-        if readyCount == 1 {
-            parts.append(T("1 item ready", table: "Settings"))
-        } else if readyCount > 1 {
-            parts.append(T("%lld items ready", table: "Settings", readyCount))
-        }
-        if parts.isEmpty {
-            return T("See what Pippa prepared and choose what she checks regularly.", table: "Settings")
-        }
-        return parts.joined(separator: " · ")
+    private var summary: String {
+        let count = tasks.overviews.count { $0.watch?.paused == false }
+        return count == 0 ? T("Nothing yet. Choose something there, or just tell Pippa in the chat.", table: "Tasks") : T("%lld start by themselves", table: "Tasks", count)
     }
 
     @ViewBuilder private func quietAtNight(_ settings: ProactivitySettings) -> some View {
@@ -237,68 +197,6 @@ struct ForYouSettings: View {
                         set: { coordinator.setQuietHours(enabled: true, startHour: settings.quietStartHour, endHour: $0) }))
                 }
             }
-        }
-    }
-
-    @ViewBuilder private func morningOverview(_ settings: ProactivitySettings) -> some View {
-        SettingsRow(title: T("Morning overview", table: "Settings"),
-                    detail: T("Today’s appointments and reminders from Calendar and Reminders.", table: "Settings")) {
-            Toggle(T("Morning overview", table: "Settings"), isOn: Binding(
-                get: { settings.morningBriefEnabled },
-                set: { coordinator.setMorningBrief(enabled: $0) }))
-                .labelsHidden()
-                .toggleStyle(.switch)
-        }
-        if settings.morningBriefEnabled {
-            SettingsRow(title: T("From", table: "Settings")) {
-                HStack(spacing: Space.l) {
-                    Picker(T("From", table: "Settings"), selection: Binding(
-                        get: {
-                            min(max(settings.morningBriefHour, ProactivityCoordinator.morningBriefHours.lowerBound),
-                                ProactivityCoordinator.morningBriefHours.upperBound)
-                        },
-                        set: { coordinator.setMorningBrief(hour: $0) })) {
-                        ForEach(Array(ProactivityCoordinator.morningBriefHours), id: \.self) { hour in
-                            Text(verbatim: Self.hour(hour)).tag(hour)
-                        }
-                    }
-                    .labelsHidden()
-                    .fixedSize()
-                    Button(T("Preview now", table: "Settings")) { coordinator.previewMorningBriefNow() }
-                        .pippa(.secondary)
-                        .disabled(coordinator.isPreviewing)
-                }
-            }
-            if let preview = coordinator.previewText {
-                SettingsNote(preview).padding(.bottom, Space.ml)
-            }
-        }
-    }
-
-    private var watchedFolder: some View {
-        SettingsRow(title: T("Watched folder", table: "Settings"),
-                    detail: coordinator.watchedFolderName
-                        ?? T("None. Pippa summarizes new files placed in a folder you choose.", table: "Settings")) {
-            HStack(spacing: Space.s) {
-                if coordinator.watchedFolderName != nil {
-                    Button(T("Remove", table: "Settings")) { coordinator.removeFolder() }.pippa(.quiet)
-                }
-                Button(T("Choose…", table: "Settings")) { coordinator.chooseFolder() }.pippa(.secondary)
-            }
-        }
-    }
-
-    private func dailyLimit(_ settings: ProactivitySettings) -> some View {
-        SettingsRow(title: T("Daily Island limit", table: "Settings"),
-                    detail: T("Everything else waits quietly in For You.", table: "Settings")) {
-            Picker(T("Daily Island limit", table: "Settings"), selection: Binding(
-                get: { ProactivitySettings.clampDailyCap(settings.dailyCap) },
-                set: { coordinator.setDailyCap($0) })) {
-                Text(T("1 per day", table: "Settings")).tag(1)
-                Text(T("2 per day", table: "Settings")).tag(2)
-            }
-            .labelsHidden()
-            .fixedSize()
         }
     }
 

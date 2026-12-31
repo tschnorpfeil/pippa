@@ -144,3 +144,11 @@
 "The server on this Mac sent an answer Pippa can’t use." = "Der Server auf diesem Mac hat eine Antwort geschickt, mit der Pippa nichts anfangen kann.";
 "Pippa isn’t getting any further with this." = "Pippa kommt hier nicht weiter.";
 "Tell her what to do differently, or stop the task." = "Sag ihr, was sie anders machen soll, oder stopp den Auftrag.";
+"Nothing new came up in this time." = "In dieser Zeit gab es nichts Neues.";
+"%lld new: %@" = "%lld neu: %@";
+"Help me prepare for my next appointment." = "Hilf mir, mich auf meinen nächsten Termin vorzubereiten.";
+"New entry" = "Neuer Eintrag";
+"Please read the attached files and tell me in short what they are about." = "Bitte lies die angehängten Dateien und sag mir kurz, worum es darin geht.";
+"What is new there? Look at it with me." = "Was ist dort neu? Sieh es dir mit mir an.";
+"No longer there" = "Nicht mehr da";
+"Changed" = "Geändert";

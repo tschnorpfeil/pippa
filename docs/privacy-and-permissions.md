@@ -191,7 +191,7 @@ WhatsApp for Mac keeps your chats on this Mac. With **WhatsApp** turned on, Pipp
 - **Off until you choose.** You turn it on in Settings → Permissions and allow WhatsApp's folder in the macOS dialog.
   When you turn it off, Pippa forgets the folder.
 - **Only on this Mac.** Only the local AI can search your chats. An online AI can't, not even with Mac access, and what was
-  read from them is not offered for sharing, also not a passage you quote from such an answer. Routines can't either.
+  read from them is not offered for sharing, also not a passage you quote from such an answer. A task may use them only with the AI on this Mac.
 - **What you show an online AI yourself.** Text you copy or select in WhatsApp, or WhatsApp in front when you ask an online
   AI with Mac access about the open window, is treated like any other app and goes to that AI.
 - **Read only.** Pippa sends nothing and changes nothing in WhatsApp. Chats you hid, status posts and channels are left out.
@@ -347,6 +347,12 @@ given. Check results, especially for actions you didn't expect.
 - **Never more than in the chat.** Each task shows whether it only reads or may change what can be undone. Sending a mail
   and everything else that asks in the chat asks here too, and your yes counts only for exactly what the card shows. In the
   background Pippa uses neither her browser nor other apps, and opens no permission questions.
+- **What starts by itself.** You decide when, or what Pippa watches. She then reads that one thing again every few minutes,
+  only what macOS already allows, and compares it on your Mac. No AI sees it until something is new. To compare she keeps a
+  fingerprint of each entry, and of your appointments in view their text. A task that may change things
+  again and again is set up only after your click.
+- **A web page she watches** is asked for about every half hour, without cookies or sign-in; the site sees your internet address,
+  as when you open the page. You confirm the address first.
 - **It stays with its AI.** A task keeps the AI it was started with, on your Mac or online. If that AI can't be reached, the
   task waits. An online AI needs **Mac access** for tasks and then receives what the task reads, as in the chat.
 - **Nothing twice.** If Pippa was interrupted and can't tell whether something already happened, she looks or asks you.
@@ -361,7 +367,7 @@ given. Check results, especially for actions you didn't expect.
   message field.
 - **In the message field** `@` lists people, appointments, reminders, mails and Safari tabs from this Mac, only from apps
   macOS already lets Pippa read; choosing one that isn't allowed yet makes macOS ask. `/` lists what Pippa can do.
-- **On the start page** and for routines, see [The start page](#the-start-page).
+- **On the start page** and for what she offers to do regularly, see [The start page](#the-start-page).
 
 ## Answers you save or share
 
@@ -423,7 +429,7 @@ Pippa fills them into a field of a website when you ask her to. The website then
   are due, new documents in folders Pippa watches, and what waits in **For You**. Before you answer her question on that
   page, no title shows and nothing is read. Anyone who sees your screen can read these lines, so one click on the crossed-out
   eye, or **Settings → General → Start page**, hides them again. Pippa asks everybody once, also if you
-  already use For You or routines.
+  already use For You.
 - **Only what macOS already allows.** Pippa never asks macOS for access because of the start page. She reads today and
   tomorrow on this Mac, without an AI and without the internet, keeps the lines in memory only, and forgets them when you
   hide the day.
@@ -433,11 +439,11 @@ Pippa fills them into a field of a website when you ask her to. The website then
   blue button or a better place.
 - **Suggested questions.** “Prepare for ‘Team meeting’ at 14:00” names the event for you. The question that is sent holds
   only the date and time, never words from the event. An online AI without Mac access gets no such suggestions.
-- **Routines she suggests.** If you ask the same thing on three separate days, Pippa offers once to bring the
-  question back at the usual time; one click then asks it. To notice, she keeps a keyed code (HMAC-SHA256) of each question
+- **What she offers to do regularly.** If you ask the same thing on three separate days, Pippa offers once to do it by
+  herself at the usual time. You see the task before it is set up. To notice, she keeps a keyed code (HMAC-SHA256) of each question
   that opens a conversation, with day and time, for four weeks. Questions with a file, or that point at something open
   (“Summarize this”), and Pippa's own suggestions are not counted. The key is random and stays in this Mac's Keychain; the words are never stored.
-  **Suggest routines** in the same place turns this off and deletes the counts at once. Only the codes of questions she already offered stay, without a date, so a no stays a no.
+  **Offer to do it regularly** in the same place turns this off and deletes the counts at once. Only the codes of questions she already offered stay, without a date, so a no stays a no.
 
 ## What she remembers
 

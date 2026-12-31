@@ -136,12 +136,11 @@ public enum ProactivityDecision: Sendable, Equatable {
     }
 
     public enum DropReason: String, Sendable, Equatable {
-        case disabled
         case muted
         case closed
         case stale
-        /// The routine asked for the Desk only: the Island ignores it without spending the daily budget.
-        case deskOnly
+        /// The person asked for no notice about it: it stands in For You.
+        case silent
     }
 
     case deliver
@@ -160,15 +159,9 @@ public enum ProactivityGate {
         isFresh: Bool = true,
         now: Date = Date(),
         calendar: Calendar = .autoupdatingCurrent,
-        routineEnabled: Bool = true,
-        deliveryMode: RoutineDeliveryMode = .islandAndDesk
+        isSilent: Bool = false,
+        atChosenTime: Bool = false
     ) -> ProactivityDecision {
-        guard settings.enabled, routineEnabled else {
-            return .drop(reason: .disabled)
-        }
-        if matter.kind == .morningBrief && !settings.morningBriefEnabled {
-            return .drop(reason: .disabled)
-        }
         if settings.isMuted(matter.kind) {
             return .drop(reason: .muted)
         }
@@ -178,10 +171,7 @@ public enum ProactivityGate {
         if !isFresh {
             return .drop(reason: .stale)
         }
-        // Before any hold: a Desk-only matter never waits for, or counts against, the Island's daily budget.
-        if deliveryMode == .deskOnly {
-            return .drop(reason: .deskOnly)
-        }
+        if isSilent { return .drop(reason: .silent) }
         if matter.state == .snoozed {
             let stillSnoozed = matter.snoozedUntil.map { $0 > now } ?? true
             if stillSnoozed {
@@ -189,7 +179,7 @@ public enum ProactivityGate {
             }
         }
         let effectiveCap = ProactivitySettings.clampDailyCap(settings.dailyCap)
-        if deliveredToday >= effectiveCap {
+        if !matter.isOrdered, deliveredToday >= effectiveCap {
             return .hold(reason: .dailyCapReached)
         }
         if isAnswering {
@@ -198,7 +188,7 @@ public enum ProactivityGate {
         if focusStatus.isFocusActive || focusStatus.isScreenLocked {
             return .hold(reason: .focusActive)
         }
-        if settings.quietHoursEnabled,
+        if settings.quietHoursEnabled, !atChosenTime,
            isInQuietHours(
                now: now,
                startHour: settings.quietStartHour,
@@ -219,8 +209,8 @@ public enum ProactivityGate {
         isFresh: Bool = true,
         now: Date = Date(),
         calendar: Calendar = .autoupdatingCurrent,
-        routineEnabled: Bool = true,
-        deliveryMode: RoutineDeliveryMode = .islandAndDesk
+        isSilent: Bool = false,
+        atChosenTime: Bool = false
     ) -> ProactivityDecision {
         evaluate(
             matter: matter,
@@ -231,8 +221,8 @@ public enum ProactivityGate {
             isFresh: isFresh,
             now: now,
             calendar: calendar,
-            routineEnabled: routineEnabled,
-            deliveryMode: deliveryMode
+            isSilent: isSilent,
+            atChosenTime: atChosenTime
         )
     }
 

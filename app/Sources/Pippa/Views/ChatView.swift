@@ -22,9 +22,9 @@ struct ChatView: View {
     @ObservedObject private var proactivity = ProactivityCoordinator.shared
     /// "For You" instead of the conversation in the middle.
     private let forYouState: State<Bool>
-    /// Stable presenter for the routine editor sheet so `@Environment(\.openRoutineEditor)` stays `Equatable`
+    /// Stable presenter for the routine editor sheet so `@Environment(\.openTaskEditor)` stays `Equatable`
     /// across streaming tokens and never invalidates `MessageView.equatable()`.
-    @StateObject private var editorPresenter = RoutineEditorPresenter()
+    @StateObject private var editorPresenter = TaskEditorPresenter()
     /// Checks count here how often the window draws itself again.
     static var redrawnForCheck: (@MainActor () -> Void)?
 
@@ -125,9 +125,9 @@ struct ChatView: View {
             LocalServerSheet(settings: .shared, setup: setup) { setup.showsLocalServerSetup = false }
         }
         .sheet(item: $editorPresenter.seed) { seed in
-            RoutineEditorSheet(seed: seed) { editorPresenter.dismiss() }
+            TaskEditor(seed: seed) { editorPresenter.dismiss() }
         }
-        .environment(\.openRoutineEditor, RoutineEditorAction(id: editorPresenter.id) { [weak editorPresenter] seed in
+        .environment(\.openTaskEditor, TaskEditorAction(id: editorPresenter.id) { [weak editorPresenter] seed in
             editorPresenter?.open(seed)
         })
         .onReceive(proactivity.$openDeskRequested) { requested in
@@ -158,7 +158,7 @@ struct ChatView: View {
             if palette.isOpen { PaletteView(model: palette).transition(.opacity) }
         }
         .animation(palette.isOpen ? Theme.press : Theme.leave, value: palette.isOpen)
-        .onAppear { [weak editorPresenter] in palette.openRoutine = { editorPresenter?.open($0) } }
+        .onAppear { [weak editorPresenter] in palette.openTask = { editorPresenter?.open($0) } }
     }
 
     private var panelButton: some View {
@@ -277,31 +277,31 @@ private struct SidePanelTabs: View {
 /// Snapshots only: every "Worked for …" row starts open, to check the steps and the thinking.
 private struct ExpandsWorkKey: EnvironmentKey { static let defaultValue = false }
 
-/// Stable presenter backing `RoutineEditorAction` so environment identity never churns during streaming.
+/// Stable presenter backing `TaskEditorAction` so environment identity never churns during streaming.
 @MainActor
-private final class RoutineEditorPresenter: ObservableObject {
-    @Published var seed: RoutineEditorSeed?
+private final class TaskEditorPresenter: ObservableObject {
+    @Published var seed: TaskEditorSeed?
     let id = UUID()
-    func open(_ seed: RoutineEditorSeed) { self.seed = seed }
+    func open(_ seed: TaskEditorSeed) { self.seed = seed }
     func dismiss() { self.seed = nil }
 }
 
-/// Opens the routine editor from anywhere in the chat window: "Save as routine…", "Make routine", the desk.
-struct RoutineEditorAction: Equatable, Sendable {
+/// Opens the task editor from anywhere in the chat window: a message, the palette, For You.
+struct TaskEditorAction: Equatable, Sendable {
     let id: UUID
-    private let open: @MainActor @Sendable (RoutineEditorSeed) -> Void
+    private let open: @MainActor @Sendable (TaskEditorSeed) -> Void
 
-    init(id: UUID = UUID(), open: @escaping @MainActor @Sendable (RoutineEditorSeed) -> Void) {
+    init(id: UUID = UUID(), open: @escaping @MainActor @Sendable (TaskEditorSeed) -> Void) {
         self.id = id
         self.open = open
     }
 
     static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
-    @MainActor func callAsFunction(_ seed: RoutineEditorSeed) { open(seed) }
+    @MainActor func callAsFunction(_ seed: TaskEditorSeed) { open(seed) }
 }
 
-private struct OpenRoutineEditorKey: EnvironmentKey {
-    static let defaultValue = RoutineEditorAction(id: UUID(uuidString: "00000000-0000-0000-0000-000000000000")!) { _ in }
+private struct OpenTaskEditorKey: EnvironmentKey {
+    static let defaultValue = TaskEditorAction(id: UUID(uuidString: "00000000-0000-0000-0000-000000000000")!) { _ in }
 }
 
 extension EnvironmentValues {
@@ -310,9 +310,9 @@ extension EnvironmentValues {
         set { self[ExpandsWorkKey.self] = newValue }
     }
 
-    var openRoutineEditor: RoutineEditorAction {
-        get { self[OpenRoutineEditorKey.self] }
-        set { self[OpenRoutineEditorKey.self] = newValue }
+    var openTaskEditor: TaskEditorAction {
+        get { self[OpenTaskEditorKey.self] }
+        set { self[OpenTaskEditorKey.self] = newValue }
     }
 }
 

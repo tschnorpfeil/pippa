@@ -16,7 +16,7 @@ enum IslandSnapshots {
         let chat = ChatModel.shared, setup = SetupModel.shared, island = Island.shared, approvals = Approvals.shared
         setup.showForSnapshot(.ready(adoptedFrom: nil))
         // For You off: no nudge from this Mac in any scene but the one made for it.
-        ProactivityCoordinator.shared.configureForSnapshot(enabled: false)
+        ProactivityCoordinator.shared.configureForSnapshot()
         // A presenter without a window: the sample question waits in `Approvals` instead of an alert.
         approvals.present("snapshot")
         func status(questions: Int = 0, flash: ChatModel.Unseen? = nil) -> IslandStatus {
@@ -211,14 +211,14 @@ enum IslandSnapshots {
             ("open-idle-quick", true, {
                 chat.showSample([], current: nil, answering: false)
                 chat.frontApp = "Mail"
-                ProactivityCoordinator.shared.configureForSnapshot(enabled: true, activeNudge: nil, openMatters: [sampleNudge, sampleSecond])
+                ProactivityCoordinator.shared.configureForSnapshot(activeNudge: nil, openMatters: [sampleNudge, sampleSecond])
                 island.showForSnapshot(status())
             }),
             // What tasks ended with or ask, in one card.
             ("tasks-news", true, {
                 chat.frontApp = nil
                 chat.showSample([], current: nil, answering: false)
-                ProactivityCoordinator.shared.configureForSnapshot(enabled: false)
+                ProactivityCoordinator.shared.configureForSnapshot()
                 TaskEngine.shared.showSample([], news: Snapshots.sampleTasks().filter { [.needsYou, .done].contains($0.latest?.state) })
                 island.showForSnapshot(status())
             }),
@@ -229,7 +229,7 @@ enum IslandSnapshots {
                 chat.showSample([], current: nil, answering: false)
                 let nudge = sampleNudge
                 TaskEngine.shared.showSample([])
-                ProactivityCoordinator.shared.configureForSnapshot(enabled: true, activeNudge: nudge, openMatters: [nudge, sampleSecond])
+                ProactivityCoordinator.shared.configureForSnapshot(activeNudge: nudge, openMatters: [nudge, sampleSecond])
                 island.showForSnapshot(status())
             }),
         ]
@@ -248,7 +248,7 @@ enum IslandSnapshots {
             }
         }
         DropFeedback.island.targeted = false
-        ProactivityCoordinator.shared.configureForSnapshot(enabled: false)
+        ProactivityCoordinator.shared.configureForSnapshot()
         IslandSelection.shared.show(.nothing)
         IslandActivities.shared.show()
         island.showForSnapshot(status())
@@ -278,7 +278,7 @@ enum IslandSnapshots {
     private static func selectionScenes(_ folder: URL, status: @escaping (ChatModel.Unseen?) -> IslandStatus) -> [(String, Bool, () async -> Void)] {
         let chat = ChatModel.shared, island = Island.shared, model = IslandSelection.shared, activities = IslandActivities.shared
         func clean() {
-            ProactivityCoordinator.shared.configureForSnapshot(enabled: false)
+            ProactivityCoordinator.shared.configureForSnapshot()
             chat.showSample([], current: nil, answering: false)
             chat.frontApp = nil; chat.draft = ""; chat.attachments = []
             model.show(.nothing); activities.show()

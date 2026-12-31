@@ -251,11 +251,9 @@ test("real Pi: a page without a path is kept, and one call brings it to its plac
 	const plain = [["write", { content: "Liebe Anna, danke für den Brief.\n".repeat(50) }], ["edit", { edits: [{ oldText: "1", newText: page("Edit") }] }], ["write", { path: join(theirs, "leer.html") }]];
 	const env = { PIPPA_WORK_DIR: work }, waiting = join(work, "unsaved");
 	try {
-		for (const extra of [{ PIPPA_READ_ONLY: "1" }, { PIPPA_EGRESS: "online", PIPPA_EGRESS_TOOLS: "ask" }]) {
-			const shut = await run(root, work, "read,edit,write,ask", [["write", kept[0][0]]], [], { ...env, ...extra });
-			assert.equal(shut.ended.get("call_0").isError, true);
-			assert.equal(existsSync(waiting), false, "where nothing may be written, nothing is kept");
-		}
+		const shut = await run(root, work, "read,edit,write,ask", [["write", kept[0][0]]], [], { ...env, PIPPA_EGRESS: "online", PIPPA_EGRESS_TOOLS: "ask" });
+		assert.equal(shut.ended.get("call_0").isError, true);
+		assert.equal(existsSync(waiting), false, "where nothing may be written, nothing is kept");
 		const { ended, changes } = await run(root, work, "read,edit,write", [...kept.map(([args]) => ["write", args]), ...plain], [], env);
 		const said = (index) => { const { isError, result } = ended.get(`call_${index}`); assert.equal(isError, true); return result.content.map((part) => part.text).join("\n"); };
 		const moves = kept.map(([, place], index) => {

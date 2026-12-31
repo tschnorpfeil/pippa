@@ -42,8 +42,8 @@ public struct MeetingLink: Sendable, Equatable {
 
     /// One https address on the public internet without a name or password in it.
     static func link(_ raw: String) -> MeetingLink? {
-        guard let (url, host) = UpcomingMeetingPrepBuilder.publicHTTPSURL(raw) else { return nil }
-        let isKnown = UpcomingMeetingPrepBuilder.isKnownMeetingService(host)
+        guard let (url, host) = MeetingService.publicHTTPSURL(raw) else { return nil }
+        let isKnown = MeetingService.isKnownMeetingService(host)
         guard !isKnown || isMeeting(url, at: host) else { return nil }
         return MeetingLink(url: url, host: host, isKnownService: isKnown)
     }

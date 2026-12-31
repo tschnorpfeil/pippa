@@ -40,6 +40,10 @@ public enum CalendarReader {
                 fetch.events.removeAll { $0.id != id || $0.recurring && $0.start < range.start }
                 fetch.total = fetch.events.count
             }
+            if range.kind == .soon {
+                fetch.events.removeAll { $0.start < range.start || $0.allDay }
+                fetch.total = fetch.events.count
+            }
             if let query { fetch = CalendarSearch.matches(fetch, query: query, now: now, wholeWindow: range.kind == .search) }
             DiagnosticsLog.shared.event("kalender-gelesen", ["termine": String(fetch.total), "kalender": String(fetch.calendars.count)])
             return .read(CalendarDigest.make(fetch, range: range, now: now, calendar: calendar))

@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 
+/// The last two are only in files of Pippa 1.8 and older.
 public enum DurableJobKind: String, Codable, Sendable { case filePreparation, morningBriefing, routineRun }
 public enum DurableJobState: String, Codable, Sendable {
     case queued, running, needsAttention, completed, failed, cancelled

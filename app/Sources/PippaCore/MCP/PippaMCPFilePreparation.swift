@@ -41,7 +41,7 @@ public struct PippaMCPFilePreparation: Sendable {
 
     public static func toolList() -> [[String: Any]] {
         [["name": name, "title": "Prepare files",
-          "description": "PDFs/photos→verified PDF; originals kept, no upload. size_limit_mb=goal.",
+          "description": "PDFs/photos→verified PDF. size_limit_mb=goal.",
           "inputSchema": ["type": "object", "required": ["paths"], "properties": [
             "paths": ["type": "array", "items": ["type": "string"]],
             "quality": ["enum": ["original", "balanced", "compact"]],

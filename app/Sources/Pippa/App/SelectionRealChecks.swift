@@ -55,7 +55,7 @@ enum SelectionRealChecks {
         IslandActivities.shared.source = IslandMotionChecks.InventedDay()
         SetupModel.shared.showForSnapshot(.ready(adoptedFrom: nil))
         SettingsModel.shared.showForSnapshot(InferenceSettings())
-        ProactivityCoordinator.shared.configureForSnapshot(enabled: false)
+        ProactivityCoordinator.shared.configureForSnapshot()
         let island = Island.shared, chat = ChatModel.shared, model = IslandSelection.shared
         island.start()
         guard let presenter = island.presenter, presenter.placement != nil else { return notRun("no display for the island.") }

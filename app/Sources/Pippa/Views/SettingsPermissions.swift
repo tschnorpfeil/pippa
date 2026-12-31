@@ -180,7 +180,7 @@ struct PermissionSettings: View {
     @ObservedObject private var proactivity = ProactivityCoordinator.shared
 
     private var showsFocusRow: Bool {
-        proactivity.settings.enabled
+        !TaskEngine.shared.overviews.isEmpty
             || proactivity.focusAuthorization == .denied
             || proactivity.focusAuthorization == .restricted
     }

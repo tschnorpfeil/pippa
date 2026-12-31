@@ -5,7 +5,7 @@ import SwiftUI
 struct LearnedRoutineBar: View {
     @ObservedObject var chat: ChatModel
     @ObservedObject private var today = TodayModel.shared
-    @Environment(\.openRoutineEditor) private var openRoutineEditor
+    @Environment(\.openTaskEditor) private var openTaskEditor
 
     var body: some View {
         let offer = today.offer.flatMap { $0.conversation == chat.currentID && !chat.isAnswering ? $0 : nil }
@@ -21,17 +21,17 @@ struct LearnedRoutineBar: View {
                 .font(Typo.caption.weight(.semibold)).foregroundStyle(Theme.accent)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
-                Text(T("You asked this on three days. Should Pippa bring the question back regularly?", table: "Today"))
+                Text(T("You asked this on three days. Should Pippa do it by herself from now on?", table: "Today"))
                     .font(Typo.footnote).foregroundStyle(Theme.ink)
                     .fixedSize(horizontal: false, vertical: true)
-                Text(ProactiveTrigger.schedule(offer.schedule).humanSummary(language: RoutineUI.language))
+                Text(offer.schedule.humanSummary(language: DeskWords.language))
                     .font(Typo.caption).foregroundStyle(Theme.ink2).monospacedDigit().lineLimit(1)
             }
             Spacer(minLength: Space.s)
             ActionPill(title: T("No Thanks", table: "Today")) { withAnimation(Theme.leave) { today.closeOffer() } }
                 .help(T("Pippa won’t offer this question again", table: "Today"))
-            ActionPill(title: T("Make It a Routine…", table: "Today")) {
-                openRoutineEditor(.learned(offer.question, offer.schedule))
+            ActionPill(title: T("Set Up…", table: "Today")) {
+                openTaskEditor(.new(goal: offer.question, schedule: offer.schedule))
                 today.closeOffer()
             }
         }

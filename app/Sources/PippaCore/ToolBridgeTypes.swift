@@ -11,8 +11,9 @@ public struct CalendarToolRequest: Sendable, Equatable {
     public var start: String?
     public var end: String?
     public var days: Int?
-    public init(period: String, start: String? = nil, end: String? = nil, days: Int? = nil) {
-        self.period = period; self.start = start; self.end = end; self.days = days
+    public var minutes: Int?
+    public init(period: String, start: String? = nil, end: String? = nil, days: Int? = nil, minutes: Int? = nil) {
+        self.period = period; self.start = start; self.end = end; self.days = days; self.minutes = minutes
     }
 }
 

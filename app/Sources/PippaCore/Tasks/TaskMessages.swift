@@ -6,10 +6,17 @@ public enum TaskMessages {
     /// `run` as it was claimed, `steps` after the call the person allowed was made.
     public static func next(_ task: PippaTask, _ run: TaskRun, _ steps: [TaskStep]) -> String {
         guard run.begun else {
-            return [task.goal, task.doneWhen.map { "Done when: " + $0 }, notes(run, steps)].compactMap { $0 }.joined(separator: "\n\n")
+            return [task.goal, task.doneWhen.map { "Done when: " + $0 }, started(task, run), notes(run, steps)].compactMap { $0 }.joined(separator: "\n\n")
         }
         return [notes(run, steps), "Go on with the task: " + task.title + ". When its goal is reached, call task_done with the whole result."]
             .compactMap { $0 }.joined(separator: "\n\n")
+    }
+
+    /// Why it starts now. What is new itself comes from `task_news`: it holds words of others.
+    private static func started(_ task: PippaTask, _ run: TaskRun) -> String? {
+        guard task.trigger != nil else { return nil }
+        guard let count = run.entryCount else { return "This task starts by itself at its time. It is that time now." }
+        return "This task starts by itself when something is new. \(count) new now: call task_news first. Handle only these."
     }
 
     private static func notes(_ run: TaskRun, _ steps: [TaskStep]) -> String? {
@@ -20,6 +27,12 @@ public enum TaskMessages {
                 + (made.isEmpty ? "" : "\nAlready made, never repeat:\n" + made.map(line).joined(separator: "\n"))
                 + (open.isEmpty ? "" : "\nNot clear whether these happened. Look first with a tool that reads; only if it did not happen, make the same call again:\n"
                     + open.map(line).joined(separator: "\n")))
+        }
+        switch run.arrival {
+        case .news?: notes.append("What you waited for may be here: \(run.entryCount ?? 0) new. Call task_news first. If it is something else, wait again.")
+        case .time?: notes.append("The time you waited for has come.")
+        case .nothing?: notes.append("Nothing new came until the end you set for waiting. Go on without it, or finish and say so.")
+        case nil: break
         }
         if let answer = run.answer { notes.append(told(answer, steps)) }
         return notes.isEmpty ? nil : notes.joined(separator: "\n\n")

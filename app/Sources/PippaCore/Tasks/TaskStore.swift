@@ -35,6 +35,7 @@ public actor TaskStore {
                 CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY, task TEXT NOT NULL, event TEXT NOT NULL, state TEXT NOT NULL,
                     created REAL NOT NULL, record TEXT NOT NULL, UNIQUE(task, event));
                 CREATE TABLE IF NOT EXISTS steps(run TEXT NOT NULL, key TEXT NOT NULL, record TEXT NOT NULL, PRIMARY KEY(run, key));
+                CREATE TABLE IF NOT EXISTS watches(task TEXT PRIMARY KEY, record TEXT NOT NULL);
                 PRAGMA user_version=1;
                 """)
         } catch let error as TaskStoreError { throw error } catch { throw TaskStoreError.persistenceFailed }
@@ -44,7 +45,7 @@ public actor TaskStore {
 
     public func overviews() throws -> [TaskOverview] {
         let runs = Dictionary(grouping: try runs("ORDER BY created DESC, rowid DESC"), by: \.taskID)
-        return try tasks("ORDER BY rowid DESC").map { TaskOverview(task: $0, runs: runs[$0.id] ?? []) }
+        return try tasks("ORDER BY rowid DESC").map { TaskOverview(task: $0, runs: runs[$0.id] ?? [], watch: try watch($0.id)) }
     }
     public func task(_ id: UUID) throws -> PippaTask {
         guard let task = try tasks("WHERE id=?", [.text(id.uuidString)]).first else { throw TaskStoreError.unknown }
@@ -61,23 +62,28 @@ public actor TaskStore {
     // MARK: The person
 
     /// Makes the task with its first run. `request` names the call that asked for it, so asking twice makes one task.
+    /// `there`: what the source holds now, which is not news.
     @discardableResult
-    public func add(_ task: PippaTask, request: String, event: String = "start", now: Date = Date()) throws -> TaskOverview {
+    public func add(_ task: PippaTask, request: String, event: String = "start", there: TaskReading? = nil, now: Date = Date()) throws -> TaskOverview {
         var task = task
         task.title = Self.line(task.title, limit: 80)
         task.goal = task.goal.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !task.title.isEmpty, !task.goal.isEmpty, task.goal.utf8.count <= 16_384, (task.doneWhen?.utf8.count ?? 0) <= 4096, !request.isEmpty else {
+        guard task.isComplete, (task.doneWhen?.utf8.count ?? 0) <= 4096, !request.isEmpty else {
             throw TaskStoreError.invalidRequest
         }
         return try transaction {
             if let id = try db.query("SELECT id FROM tasks WHERE request=?", [.text(request)]).first?.first?.string.flatMap(UUID.init) {
-                return TaskOverview(task: try self.task(id), runs: try runs("WHERE task=? ORDER BY created DESC, rowid DESC", [.text(id.uuidString)]))
+                return TaskOverview(task: try self.task(id), runs: try runs("WHERE task=? ORDER BY created DESC, rowid DESC", [.text(id.uuidString)]), watch: try watch(id))
             }
             try db.run("INSERT INTO tasks(id,request,record) VALUES(?,?,?)", [.text(task.id.uuidString), .text(request), .text(try Self.encode(task))])
-            let run = TaskRun(task: task.id, event: event, now: now)
-            try db.run("INSERT INTO runs(id,task,event,state,created,record) VALUES(?,?,?,?,?,?)",
-                       [.text(run.id.uuidString), .text(task.id.uuidString), .text(event), .text(run.state.rawValue), .real(now.timeIntervalSince1970), .text(try Self.encode(run))])
-            return TaskOverview(task: task, runs: [run])
+            guard let trigger = task.trigger else {
+                let run = TaskRun(task: task.id, event: event, now: now)
+                try insert(run)
+                return TaskOverview(task: task, runs: [run])
+            }
+            let watch = try begin(trigger, there: there, now: now)
+            try save(watch, task: task.id)
+            return TaskOverview(task: task, runs: [], watch: watch)
         }
     }
 
@@ -95,6 +101,7 @@ public actor TaskStore {
         try transaction {
             try db.run("DELETE FROM steps WHERE run IN (SELECT id FROM runs WHERE task=?)", [.text(id.uuidString)])
             try db.run("DELETE FROM runs WHERE task=?", [.text(id.uuidString)])
+            try db.run("DELETE FROM watches WHERE task=?", [.text(id.uuidString)])
             try db.run("DELETE FROM tasks WHERE id=?", [.text(id.uuidString)])
         }
     }
@@ -145,12 +152,12 @@ public actor TaskStore {
         for var step in try steps(run) where step.state == .started { step.state = .unclear; try save(step, run: run) }
     }
 
-    /// The oldest run that may go on now and whose AI is free (`allows`). `nil`: none.
-    public func claimNext(now: Date = Date(), except busy: Set<UUID> = [], allows: @Sendable (TaskAI) -> Bool = { _ in true }) throws -> (task: PippaTask, run: TaskRun, claim: TaskClaim)? {
+    /// The oldest run that may go on now and whose AI is free (`allows`). `nil`: none. `chats`: the AI on this Mac may read them.
+    public func claimNext(now: Date = Date(), except busy: Set<UUID> = [], chats: Bool = false, allows: @Sendable (PippaTask) -> Bool = { _ in true }) throws -> (task: PippaTask, run: TaskRun, claim: TaskClaim)? {
         var found: (PippaTask, TaskRun)?
-        for run in try openRuns() where !busy.contains(run.id) && (run.state == .queued || run.state == .waiting && (run.wake ?? .distantFuture) <= now) {
+        for run in try openRuns() where !busy.contains(run.id) && (run.state == .queued || run.state == .waiting && run.wait != .event && (run.wake ?? .distantFuture) <= now) {
             let task = try task(run.taskID)
-            if allows(task.ai) { found = (task, run); break }
+            if allows(task) { found = (task, run); break }
         }
         guard let (task, next) = found else { return nil }
         let token = UUID()
@@ -158,15 +165,224 @@ public actor TaskStore {
             guard run.state == next.state else { throw TaskStoreError.stale }
             run.state = .working; run.wait = nil; run.wake = nil
             run.token = token; run.process = self.process
+            if chats, task.ai == .thisMac, task.prepares == nil { run.chats = true }
         }
         return (task, run, TaskClaim(run: run.id, token: token))
     }
 
     /// When the next waiting run is due.
-    public func nextWake() throws -> Date? { try openRuns().filter { $0.state == .waiting }.compactMap(\.wake).min() }
+    public func nextWake() throws -> Date? {
+        var dates = try openRuns().filter { $0.state == .waiting }.compactMap(\.wake)
+        for task in try tasks("") {
+            guard let trigger = task.trigger, let watch = try watch(task.id) else { continue }
+            if let until = trigger.until { dates.append(until) }
+            if !watch.paused, let next = watch.next, try !isBusy(task) { dates.append(next) }
+        }
+        return dates.min()
+    }
+
+    /// Kept beside the tables, as the file's own number.
+    func hasTakenOverRoutines() throws -> Bool { try db.query("PRAGMA application_id").first?.first?.int ?? 0 != 0 }
+    func noteTakenOverRoutines() throws { try db.exec("PRAGMA application_id=1") }
+
+    // MARK: Triggers
+
+    /// While its run works, the source is left alone: what the run is changing there is not news.
+    private func isBusy(_ task: PippaTask) throws -> Bool {
+        try task.trigger?.isWatch == true && !runs("WHERE task=? AND state='working'", [.text(task.id.uuidString)]).isEmpty
+    }
+
+    /// The tasks whose source is to be read, or whose time has come, now.
+    public func due(now: Date = Date()) throws -> [PippaTask] {
+        try tasks("ORDER BY rowid").filter { task in
+            guard let watch = try watch(task.id), !watch.paused, let next = watch.next else { return false }
+            return try next <= now && (task.trigger?.until ?? .distantFuture) > now && !isBusy(task)
+        }
+    }
+
+    public func mark(_ id: UUID) throws -> UUID? { try watch(id)?.mark }
+
+    /// A reading of the source. What is new in it, where the trigger stands now and the run it starts are one transaction:
+    /// killed before it, the same news are found again; after it, they are not new any more. `nil`: it could not be read.
+    /// `mark`: where the trigger stood when the source was asked. The person may have changed or paused the task meanwhile, or
+    /// something newer was read: then this reading counts for nothing.
+    /// `own`: what each run of the task made or changed; that does not start it again, what others change there later does.
+    @discardableResult
+    public func observe(_ id: UUID, _ reading: TaskReading?, mark: UUID? = nil, own: [UUID: Set<String>] = [:], now: Date = Date()) throws -> Bool {
+        try transaction {
+            let task = try task(id)
+            guard let trigger = task.trigger, var watch = try watch(id), !watch.paused, mark == nil || mark == watch.mark else { return false }
+            watch.mark = UUID()
+            guard let reading else {
+                watch.failures += 1
+                watch.next = now.addingTimeInterval(Double(min(trigger.every * (1 << min(watch.failures, 6)), 24 * 60)) * 60)
+                try save(watch, task: id)
+                return false
+            }
+            watch.failures = 0
+            watch.next = now.addingTimeInterval(Double(trigger.every) * 60)
+            let known = watch.seen ?? [:], last = watch.read ?? .distantPast
+            let since = try runs("WHERE task=?", [.text(id.uuidString)]).filter { ($0.ended ?? now) >= last }.map(\.id)
+            let made = own.values.reduce(into: Set()) { $0.formUnion($1) }, changed = since.reduce(into: Set()) { $0.formUnion(own[$1] ?? []) }
+            watch.read = now
+            let news = watch.take(reading, changes: trigger.changes).compactMap { entry -> TaskEntry? in
+                guard known[entry.id] == nil ? !made.contains(entry.id) : !changed.contains(entry.id) else { return nil }
+                return known[entry.id] == nil || entry.alone || watch.seen?[entry.id] == nil ? entry : entry.marked("changed")
+            }
+            guard !news.isEmpty else { try save(watch, task: id); return false }
+            try start(task, &watch, event: "new:" + TaskStep.digest(news.map { $0.id + " " + $0.digest }.joined(separator: "\n") + " \(now.timeIntervalSince1970)"),
+                      entries: news.map(\.content), now: now)
+            return true
+        }
+    }
+
+    /// The time has come. After sleep or a closed Pippa only the newest missed time counts, and none older than half a day,
+    /// except for the one time of a task that has only one.
+    @discardableResult
+    public func ring(_ id: UUID, now: Date = Date(), calendar: Calendar = .autoupdatingCurrent) throws -> Bool {
+        try transaction {
+            let task = try task(id)
+            guard case .time(let schedule)? = task.trigger?.source, var watch = try watch(id), !watch.paused, let slot = watch.next, slot <= now else { return false }
+            if case .once = schedule {
+                try start(task, &watch, event: "time", entries: nil, now: now)
+                return true
+            }
+            watch.next = ProactiveScheduleCalculator.nextFireDate(for: schedule, after: now, calendar: calendar)
+            let due = ProactiveScheduleCalculator.evaluateDue(schedule: schedule, lastSlotKey: nil, lastRunAt: slot.addingTimeInterval(-1), createdAt: slot, now: now, calendar: calendar)
+            var key = due?.slotKey
+            if case .interval = schedule { key = ProactiveScheduleCalculator.intervalSlotKey(for: slot) }
+            guard let key else { try save(watch, task: id); return false }
+            try start(task, &watch, event: "time:" + key, entries: nil, now: now)
+            return true
+        }
+    }
+
+    /// Triggers whose end has come. One that never started anything says so, once: the person was waiting for it.
+    public func expire(now: Date = Date()) throws {
+        try transaction {
+            for task in try tasks("") {
+                guard let until = task.trigger?.until, until <= now, try watch(task.id) != nil else { continue }
+                try end(task.id)
+                guard try runs("WHERE task=?", [.text(task.id.uuidString)]).isEmpty else { continue }
+                var run = TaskRun(task: task.id, event: "end", state: .done, result: L("Nothing new came up in this time.", table: "Core"), now: now)
+                run.seen = false
+                try insert(run)
+            }
+        }
+    }
+
+    public func pause(_ id: UUID, _ paused: Bool, now: Date = Date(), calendar: Calendar = .autoupdatingCurrent) throws {
+        try transaction {
+            guard var watch = try watch(id), watch.paused != paused, let trigger = try task(id).trigger else { return }
+            // What came up meanwhile is not made up for: a source is looked at afresh, a time is the next one.
+            if !paused { watch = TaskWatch(); watch.next = try Self.first(trigger, now: now, calendar: calendar) }
+            watch.paused = paused; watch.mark = UUID()
+            try save(watch, task: id)
+        }
+    }
+
+    /// The person does not want to wait: the source is read now, or the task starts now besides its times.
+    public func now(_ id: UUID, now: Date = Date()) throws {
+        try transaction {
+            guard let trigger = try task(id).trigger, var watch = try watch(id) else { throw TaskStoreError.stale }
+            if trigger.isWatch, !watch.paused { watch.next = now; watch.failures = 0; try save(watch, task: id); return }
+            guard try runs("WHERE task=? AND state NOT IN ('done','stopped')", [.text(id.uuidString)]).isEmpty else { return }
+            try insert(TaskRun(task: id, event: "now:" + UUID().uuidString, now: now))
+        }
+    }
+
+    /// Changes what a task is to do or what starts it. A run that has begun goes on as it was asked for.
+    public func change(_ id: UUID, there: TaskReading? = nil, now: Date = Date(), _ body: @Sendable (inout PippaTask) throws -> Void) throws -> PippaTask {
+        try transaction {
+            var task = try task(id)
+            let before = task
+            try body(&task)
+            guard task != before else { return task }
+            guard task.isComplete else { throw TaskStoreError.invalidRequest }
+            task.updated = now
+            try db.run("UPDATE tasks SET record=? WHERE id=?", [.text(try Self.encode(task)), .text(id.uuidString)])
+            if task.trigger != before.trigger {
+                try end(id)
+                if let trigger = task.trigger {
+                    try save(try begin(trigger, there: there, now: now), task: id)
+                }
+            }
+            return task
+        }
+    }
+
+    private func begin(_ trigger: TaskTrigger, there: TaskReading?, now: Date) throws -> TaskWatch {
+        var watch = TaskWatch()
+        watch.next = try Self.first(trigger, now: now)
+        if trigger.isWatch, let there {
+            _ = watch.take(there, changes: trigger.changes)
+            watch.read = now; watch.next = now.addingTimeInterval(Double(trigger.every) * 60)
+        }
+        return watch
+    }
+
+    /// The trigger is over; what it started goes on.
+    public func end(_ id: UUID) throws { try db.run("DELETE FROM watches WHERE task=?", [.text(id.uuidString)]) }
+
+    /// Runs of a repeating task that are over and seen, beyond the newest ones: their ids, for what else belongs to them.
+    public func prune(keep: Int = 20) throws -> [UUID] {
+        try transaction {
+            var gone: [UUID] = []
+            for (_, runs) in Dictionary(grouping: try runs("ORDER BY created DESC, rowid DESC"), by: \.taskID) {
+                gone += runs.dropFirst(keep).filter { $0.state.isFinal && $0.seen }.map(\.id)
+            }
+            for id in gone {
+                try db.run("DELETE FROM steps WHERE run=?", [.text(id.uuidString)])
+                try db.run("DELETE FROM runs WHERE id=?", [.text(id.uuidString)])
+            }
+            return gone
+        }
+    }
+
+    /// One event starts one run (`UNIQUE(task, event)`). News that come while an earlier run still waits for its turn join it.
+    private func start(_ task: PippaTask, _ watch: inout TaskWatch, event: String, entries: [String]?, now: Date) throws {
+        if let entries, var waiting = try runs("WHERE task=? AND state='queued'", [.text(task.id.uuidString)]).first(where: { !$0.begun && $0.entries != nil }) {
+            waiting.entryCount = (waiting.entryCount ?? 0) + entries.count
+            waiting.entries = task.prepares == .letters ? (waiting.entries ?? []) + entries : Self.fitting((waiting.entries ?? []) + entries)
+            try db.run("UPDATE runs SET record=? WHERE id=?", [.text(try Self.encode(waiting)), .text(waiting.id.uuidString)])
+        } else if try db.query("SELECT 1 FROM runs WHERE task=? AND event=?", [.text(task.id.uuidString), .text(event)]).isEmpty {
+            var run = TaskRun(task: task.id, event: event, now: now)
+            // Letters are looked through by Swift, every one of them.
+            run.entries = task.prepares == .letters ? entries : entries.map { Self.fitting($0) }; run.entryCount = entries?.count
+            try insert(run)
+        }
+        if task.trigger?.repeats == true { try save(watch, task: task.id) } else { try end(task.id) }
+    }
+    static func fitting(_ entries: [String], room: Int = 24_000) -> [String] {
+        var room = room
+        return Array(entries.prefix(40).prefix { room -= $0.utf8.count; return room >= 0 })
+    }
+    private static func first(_ trigger: TaskTrigger, now: Date, calendar: Calendar = .autoupdatingCurrent) throws -> Date? {
+        guard (trigger.until ?? .distantFuture) > now else { throw TaskStoreError.invalidRequest }
+        switch trigger.source {
+        case .time(let schedule):
+            guard let next = ProactiveScheduleCalculator.nextFireDate(for: schedule, after: now, calendar: calendar) else { throw TaskStoreError.invalidRequest }
+            return next
+        case .task: return nil
+        case .tool, .path, .page: return now
+        }
+    }
+    private func insert(_ new: TaskRun) throws {
+        var run = new
+        if try task(run.taskID).readsChats { run.chats = true }
+        try db.run("INSERT INTO runs(id,task,event,state,created,record) VALUES(?,?,?,?,?,?)",
+                   [.text(run.id.uuidString), .text(run.taskID.uuidString), .text(run.event), .text(run.state.rawValue), .real(run.created.timeIntervalSince1970), .text(try Self.encode(run))])
+    }
+    private func watch(_ task: UUID) throws -> TaskWatch? {
+        let found: [TaskWatch] = try records("SELECT record FROM watches WHERE task=?", [.text(task.uuidString)])
+        return found.first
+    }
+    private func save(_ watch: TaskWatch, task: UUID) throws {
+        try db.run("INSERT INTO watches(task,record) VALUES(?,?) ON CONFLICT(task) DO UPDATE SET record=excluded.record", [.text(task.uuidString), .text(try Self.encode(watch))])
+    }
 
     /// Pi has the message of this turn: the answer and the note about the interruption are told.
-    public func told(_ claim: TaskClaim) throws { try owned(claim) { $0.begun = true; $0.answer = nil; $0.interrupted = false; $0.failures = 0 } }
+    public func told(_ claim: TaskClaim) throws { try owned(claim) { $0.begun = true; $0.answer = nil; $0.arrival = nil; $0.interrupted = false; $0.failures = 0 } }
 
     public func ask(_ claim: TaskClaim, _ question: TaskQuestion) throws {
         try owned(claim) { run in run.question = question; run.state = .needsYou; run.stalls = 0 }
@@ -174,12 +390,64 @@ public actor TaskStore {
     public func wait(_ claim: TaskClaim, _ wait: TaskRun.Wait, until wake: Date) throws {
         try owned(claim) { run in run.wait = wait; run.wake = wake; run.state = .waiting; run.failures += 1 }
     }
-    /// The person does not want to wait: the run tries again now.
+    /// The run goes on when `trigger` brings something that was not `there`, or when its end has come.
+    func wait(_ claim: TaskClaim, for trigger: TaskTrigger, there: TaskReading?, now: Date = Date()) throws {
+        try owned(claim) { run in
+            run.turns += 1
+            guard run.turns < Self.maxTurns else { run.stalls = Self.maxStalls; self.stall(&run, now: now); return }
+            var watch = TaskWatch()
+            if let there { _ = watch.take(there, changes: trigger.changes) }
+            run.awaits = trigger; run.awaited = watch; run.wait = .event; run.state = .waiting; run.stalls = 0
+            run.wake = try Self.look(trigger, now: now, first: true)
+        }
+    }
+    private static func look(_ trigger: TaskTrigger, now: Date, failures: Int = 0, first: Bool = false) throws -> Date? {
+        let next = trigger.isWatch ? now.addingTimeInterval(Double(min(trigger.every * (1 << min(failures, 6)), 24 * 60)) * 60) : try self.first(trigger, now: now)
+        return [next, trigger.until].compactMap { $0 }.min()
+    }
+    /// The runs that wait for something and are to be looked after now.
+    public func awaiting(now: Date = Date()) throws -> [TaskRun] {
+        try openRuns().filter { $0.state == .waiting && $0.wait == .event && ($0.wake ?? .distantPast) <= now }
+    }
+    /// What is there now of what the run waits for. `nil`: it could not be read. `true`: the run goes on.
+    @discardableResult
+    public func observe(run id: UUID, _ reading: TaskReading?, now: Date = Date()) throws -> Bool {
+        try change(id) { run in
+            guard run.state == .waiting, run.wait == .event, let trigger = run.awaits, var watch = run.awaited else { return }
+            var arrival: TaskRun.Arrival?
+            if !trigger.isWatch { arrival = .time } else if let reading {
+                watch.failures = 0
+                let news = watch.take(reading, changes: trigger.changes)
+                if !news.isEmpty { arrival = .news; run.entries = Self.fitting(news.map(\.content)); run.entryCount = news.count }
+            } else { watch.failures += 1 }
+            if arrival == nil, let until = trigger.until, until <= now { arrival = .nothing }
+            guard let arrival else { run.awaited = watch; run.wake = try Self.look(trigger, now: now, failures: watch.failures); return }
+            run.arrival = arrival; run.awaits = nil; run.awaited = nil; run.wait = nil; run.wake = nil; run.state = .queued
+        }.state == .queued
+    }
+    /// There was nothing to do: the run leaves no trace.
+    public func drop(_ claim: TaskClaim) throws {
+        try transaction {
+            try check(claim)
+            try db.run("DELETE FROM steps WHERE run=?", [.text(claim.run.uuidString)])
+            try db.run("DELETE FROM runs WHERE id=?", [.text(claim.run.uuidString)])
+        }
+    }
+    /// The person does not want to wait: the run tries again or looks now.
     public func hurry(_ id: UUID) throws { try change(id) { run in if run.state == .waiting { run.wake = .distantPast } } }
-    public func finish(_ claim: TaskClaim, result: String, now: Date = Date()) throws {
+    /// `quietly`: nothing the person has to hear about. It counts as seen and sets off nothing else.
+    public func finish(_ claim: TaskClaim, result: String, quietly: Bool = false, now: Date = Date()) throws {
         let text = result.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, text.utf8.count <= 262_144 else { throw TaskStoreError.invalidRequest }
-        try owned(claim) { run in run.result = text; run.state = .done; run.ended = now }
+        try transaction {
+            let run = try owned(claim) { run in run.result = text; run.state = .done; run.ended = now }
+            if quietly { try change(run.id) { $0.seen = true }; return }
+            let from = try self.task(run.taskID)
+            for task in try tasks("") where task.trigger?.source == .task(run.taskID) && !((from.resultStaysHere || run.chats == true) && task.isOnline) {
+                guard var watch = try watch(task.id), !watch.paused, (task.trigger?.until ?? .distantFuture) >= now else { continue }
+                try start(task, &watch, event: "task:" + run.id.uuidString, entries: [TaskStep.canonical(["task": from.title, "result": String(text.prefix(20_000))])], now: now)
+            }
+        }
     }
     /// The turn ended without a result. It goes on by itself unless that has happened too often without progress.
     /// `said`: Pippa's last words, for the person if they are asked.
@@ -316,7 +584,7 @@ public actor TaskStore {
         }
     }
     private var inTransaction = false
-    private func transaction<T>(_ body: () throws -> T) throws -> T {
+    func transaction<T>(_ body: () throws -> T) throws -> T {
         if inTransaction { return try body() }
         do {
             try db.exec("BEGIN IMMEDIATE")

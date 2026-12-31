@@ -14,10 +14,10 @@ struct StartPageSettings: View {
                     .labelsHidden().toggleStyle(.switch)
             }
             SettingsDivider()
-            SettingsRow(title: T("Suggest routines", table: "Today"),
+            SettingsRow(title: T("Offer to do it regularly", table: "Today"),
                         detail: T("Offers a question again that you ask on three days.", table: "Today"),
                         info: T("To notice, Pippa keeps a scrambled code of each question with day and time on this Mac for four weeks, never your words. Turning this off deletes that record; only which offers you have seen stays, so none comes twice.", table: "Today")) {
-                Toggle(T("Suggest routines", table: "Today"), isOn: Binding(get: { today.settings.learnsRoutines }, set: { today.setLearnsRoutines($0) }))
+                Toggle(T("Offer to do it regularly", table: "Today"), isOn: Binding(get: { today.settings.learnsRoutines }, set: { today.setLearnsRoutines($0) }))
                     .labelsHidden().toggleStyle(.switch)
             }
         }

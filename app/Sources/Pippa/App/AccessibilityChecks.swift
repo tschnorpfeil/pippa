@@ -23,7 +23,7 @@ enum AccessibilityChecks {
         "settings-updates", "settings-ai-mac", "settings-ai-local-server", "local-server-sheet", "providers", "provider-login",
         "share-review", "vault-offer",
         // Start page and For You.
-        "welcome", "setup", "today-full", "today-offer", "today-settings", "for-you-paused-routines", "routine-editor",
+        "welcome", "setup", "today-full", "today-offer", "today-settings", "tasks", "task-editor",
     ]
 
     struct Element {

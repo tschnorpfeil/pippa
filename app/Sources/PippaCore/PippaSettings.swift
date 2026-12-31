@@ -12,15 +12,12 @@ public struct PippaSettings: Codable, Sendable, Equatable {
     public var downloadConsent: String?
     /// The stronger model the person put off ("Not Now"): the start page no longer offers it, Settings still does.
     public var postponedModel: String?
-    /// Opt-in settings for calm proactivity (`nil` = completely off by default).
+    /// When notices may show (`nil` = as Pippa comes).
     public var proactivity: ProactivitySettings?
     /// The day on the start page and learned routines (`nil` = nothing chosen yet).
     public var today: TodaySettings?
 
-    /// Resolved proactivity settings; defaults to disabled when unset.
-    public var effectiveProactivity: ProactivitySettings {
-        proactivity ?? .defaultDisabled
-    }
+    public var effectiveProactivity: ProactivitySettings { proactivity ?? ProactivitySettings() }
 
     enum CodingKeys: String, CodingKey {
         case serverPort = "llamaPort", piInlineShortText, downloadConsent, postponedModel, proactivity, today
@@ -57,6 +54,16 @@ public struct PippaSettings: Codable, Sendable, Equatable {
 
     public func save(to base: URL) throws {
         try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
-        try JSONEncoder().encode(self).write(to: base.appendingPathComponent("settings.json"), options: .atomic)
+        let file = base.appendingPathComponent("settings.json")
+        var data = try JSONEncoder().encode(self)
+        // What older versions kept about routines stays until it is taken over (`TaskMigration`).
+        // A file that cannot be read right now is not written over.
+        if FileManager.default.fileExists(atPath: file.path), case let kept = try Data(contentsOf: file),
+           let old = ((try? JSONSerialization.jsonObject(with: kept)) as? [String: Any])?["proactivity"] as? [String: Any],
+           var new = try JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            new["proactivity"] = old.merging(new["proactivity"] as? [String: Any] ?? [:]) { $1 }
+            data = try JSONSerialization.data(withJSONObject: new)
+        }
+        try data.write(to: file, options: .atomic)
     }
 }

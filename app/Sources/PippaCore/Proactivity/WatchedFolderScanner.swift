@@ -156,6 +156,8 @@ public struct WatchedFolderScanner: Sendable {
     private let reflexTimeout: Duration
     private let maxFileSizeBytes: Int64
     private let enableImageOCR: Bool
+    /// The task that looks into the folder.
+    private let task: UUID?
 
     public init(
         store: ProactiveMatterStore,
@@ -163,8 +165,10 @@ public struct WatchedFolderScanner: Sendable {
         language: String = "de",
         reflexTimeout: Duration = .seconds(4),
         maxFileSizeBytes: Int64 = WatchedFolderScanner.maxFileSizeBytes,
-        enableImageOCR: Bool = true
+        enableImageOCR: Bool = true,
+        task: UUID? = nil
     ) {
+        self.task = task
         self.store = store
         self.reflex = reflex
         self.language = language
@@ -173,8 +177,8 @@ public struct WatchedFolderScanner: Sendable {
         self.enableImageOCR = enableImageOCR
     }
 
-    /// Scans exactly one directory level of `folderURL`.
-    public func scan(folderURL: URL, now: Date = Date()) async throws -> WatchedFolderScanReport {
+    /// Scans exactly one directory level of `folderURL`; `only`: these file names.
+    public func scan(folderURL: URL, only: Set<String>? = nil, now: Date = Date()) async throws -> WatchedFolderScanReport {
         let accessed = folderURL.startAccessingSecurityScopedResource()
         defer { if accessed { folderURL.stopAccessingSecurityScopedResource() } }
 
@@ -191,7 +195,7 @@ public struct WatchedFolderScanner: Sendable {
             at: resolvedFolder,
             includingPropertiesForKeys: resourceKeys,
             options: []
-        ).sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+        ).filter { only?.contains($0.lastPathComponent) ?? true }.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
 
         var scannedFiles = 0
         var skippedUnchanged = 0
@@ -258,7 +262,8 @@ public struct WatchedFolderScanner: Sendable {
                         fileURL: candidateURL,
                         identity: identity,
                         verdict: verdict,
-                        language: language
+                        language: language,
+                        task: task
                     )
                     let upsert = try await store.upsertPrepared(draft, now: now)
                     // Mark watched_files ONLY after upsertPrepared succeeded so transient store errors never lose a file.
@@ -363,7 +368,8 @@ public struct WatchedFolderScanner: Sendable {
         fileURL: URL,
         identity: DurableFileIdentity,
         verdict: LocalReflexTriageResult,
-        language: String
+        language: String,
+        task: UUID?
     ) -> ProactiveMatterDraft {
         let isGerman = language.lowercased().hasPrefix("de")
         let safeFileName = sanitizeFilename(fileURL.lastPathComponent)
@@ -393,7 +399,7 @@ public struct WatchedFolderScanner: Sendable {
         return ProactiveMatterDraft(
             kind: .watchedFile,
             matterKey: "watched-file:\(pathDigest)",
-            sourceRef: fileURL.path,
+            sourceRef: task.map { "task:" + $0.uuidString } ?? fileURL.path,
             sourceVersion: identity.sha256,
             title: title,
             summary: summary,

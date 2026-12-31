@@ -127,8 +127,8 @@ to Pippa; `InferenceSettings.whatsAppFolder` keeps the bookmark, and no folder m
 creates nothing there (`readonly_shm`, or `immutable` when WhatsApp left no log). Tables and columns are checked first: a
 changed schema is the status `changed`, no access is `needs_access`, and neither may be told as "no such message". Results rank
 by how many of the words are in a message, because a message seldom names what it is (a recipe is ingredients). Only the route to the AI on this Mac
-sets `Capabilities.whatsApp`; `PIPPA_WHATSAPP` and `requiredTools` follow it. An online AI, with or without Mac access, and a
-routine never get the tool, and `SharingSource.chats` is always `.localOnly`, so an excerpt is not offered for sharing either.
+sets `Capabilities.whatsApp`; `PIPPA_WHATSAPP` and `requiredTools` follow it. An online AI, with or without Mac access,
+never gets the tool, and `SharingSource.chats` is always `.localOnly`, so an excerpt is not offered for sharing either.
 The folder is in `ProtectedPaths`, so the shell and the file tools stay out. `PIPPA_WHATSAPP_CHECKS=1` runs its checks on an invented database.
 
 **Other apps (`app_use`).** Off by default (`InferenceSettings.appUse`). The app sets `PippaMCPHost.appUse` only for a Pi
@@ -315,7 +315,7 @@ You's item in hand, its keys and Undo (`ProactiveMatterStore.applyUndoable` and 
 - Locked PDFs (`DocumentPasswords`): no tool takes a password. `read_document` and `prepare_files` find the lock, the app
   asks on its own card (`PiUIRequest` method `password`, answered with `PiUIResponse.secret`, which is never written to
   Pi) and the result only says `password_needed` when the card was closed. Saved entries: Keychain service
-  `de.pippa.document-passwords`. Pi's `read` hands a locked PDF to `read_document`. Background routines never open one.
+  `de.pippa.document-passwords`. Pi's `read` hands a locked PDF to `read_document`. Tasks in the background never open one.
 - `pippa-tools.ts`: `search_files` (`search.mjs`; content, file name and folder search in the home folder and iCloud
   Drive, newest first; an empty result never proves absence and says to search once more with other words), `ask`
   (`ask.ts`; one question with 2-4 choices shown as direct selectable rows plus an inline free-text field in the chat

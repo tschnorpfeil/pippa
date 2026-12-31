@@ -29,8 +29,7 @@ enum TodayPageChecks {
         await narrow(check)
         await desk(check, folder)
         await notices(check, folder)
-        await pausing(check, folder)
-        await pausedPage(check)
+        await preparing(check, folder)
         await offer(check, folder)
         await onlineAI(check, folder)
         Snapshots.reset()
@@ -254,7 +253,7 @@ enum TodayPageChecks {
         let coordinator = ProactivityCoordinator.shared, file = "/nowhere/Bill.pdf"
         var bill = matter("New document: Bill.pdf", .watchedFile)
         bill.preparedFiles = [file]
-        coordinator.configureForSnapshot(enabled: true, openMatters: [bill])
+        coordinator.configureForSnapshot(openMatters: [bill])
         let day = Day.make(DayFacts(events: .items([]), reminders: .items([]), readAt: Date()), matters: [bill], now: Date(), calendar: .current, language: "en")
         TodayModel.shared.day.show(.on, day: day)
         let open = coordinator.openURL
@@ -277,7 +276,7 @@ enum TodayPageChecks {
         let words = "An invoice from Stadtwerke for October, 84.20 €, due on 30 November."
         var bills = ["One", "Two"].map { matter($0, .watchedFile) }
         for index in bills.indices { bills[index].summary = words }
-        ProactivityCoordinator.shared.configureForSnapshot(enabled: true, openMatters: bills)
+        ProactivityCoordinator.shared.configureForSnapshot(openMatters: bills)
         let window = window(ChatView(chat: .shared, setup: .shared, showingForYou: true), NSSize(width: 640, height: 860))
         defer { window.orderOut(nil); window.contentView = nil; Snapshots.reset() }
         _ = await holds { elements(in: window).filter { $0.label == words }.count == 2 }
@@ -298,7 +297,7 @@ enum TodayPageChecks {
     /// Real key events through the real page.
     private static func keys(_ check: Check) async {
         let coordinator = ProactivityCoordinator.shared
-        coordinator.configureForSnapshot(enabled: true, openMatters: [matter("Brief", .morningBrief, 1), matter("Bill", .watchedFile, 2), matter("Moved", .calendarChange, 3)])
+        coordinator.configureForSnapshot(openMatters: [matter("Brief", .morningBrief, 1), matter("Bill", .watchedFile, 2), matter("Moved", .calendarChange, 3)])
         let window = window(ChatView(chat: .shared, setup: .shared, showingForYou: true), NSSize(width: 1240, height: 860))
         defer { window.orderOut(nil); window.contentView = nil }
         guard await holds({ views(KeyCatcher.Catcher.self, in: window.contentView).first?.handle != nil }),
@@ -336,7 +335,7 @@ enum TodayPageChecks {
                 (0..<table.numberOfRows).compactMap { table.delegate?.tableView?(table, rowActionsForRow: $0, edge: edge).map(\.title) }.filter { !$0.isEmpty }
             }
         }
-        let later = LaterChoice.choices(now: Date(), calendar: .autoupdatingCurrent).map { $0.title(language: RoutineUI.language) }
+        let later = LaterChoice.choices(now: Date(), calendar: .autoupdatingCurrent).map { $0.title(language: DeskWords.language) }
         // The list catches up with the keys above first.
         let settled = await holds { swipes(.leading) == [[T("Done", table: "Island")], [T("Done", table: "Island")]] }
         let trailing = swipes(.trailing)
@@ -350,9 +349,7 @@ enum TodayPageChecks {
         do {
             try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
             var settings = PippaSettings.load(from: base)
-            var calm = settings.effectiveProactivity
-            calm.enabled = true
-            settings.proactivity = calm
+            settings.proactivity = settings.effectiveProactivity
             try settings.save(to: base)
             let store = try ProactiveMatterStore(baseDirectory: base)
             func prepare(_ title: String) async throws {
@@ -412,7 +409,7 @@ enum TodayPageChecks {
         do {
             try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
             var settings = PippaSettings.load(from: base)
-            settings.proactivity = ProactivitySettings(enabled: true, quietHoursEnabled: false)
+            settings.proactivity = ProactivitySettings(quietHoursEnabled: false)
             try settings.save(to: base)
             let store = try ProactiveMatterStore(baseDirectory: base), now = Date()
             func prepare(_ title: String) async throws -> ProactiveMatter? {
@@ -423,78 +420,42 @@ enum TodayPageChecks {
             _ = try await store.recordDelivery(matterID: first.id, kind: first.kind, dayKey: ProactiveMatterStore.dayKey(for: now), cap: 2)
             let coordinator = ProactivityCoordinator(directory: base)
             coordinator.focusReader = StubFocusStatusReader()
-            await coordinator.evaluateIslandDelivery(matterStore: store, now: now)
+            await coordinator.refreshPublishedState()
+            await coordinator.deliverNext(now: now)
             check(coordinator.activeNudge?.id == first.id, "a notice nobody has seen is back after a restart")
             coordinator.noticeSeen(first.id)
-            await coordinator.evaluateIslandDelivery(matterStore: store, now: now)
+            await coordinator.deliverNext(now: now)
             await coordinator.refreshPublishedState()
             let state = try await store.matter(id: first.id)?.state
             check(coordinator.activeNudge == nil && coordinator.openMatters.map(\.id) == [first.id] && state == .offered, "a seen notice does not come back and stays open in For You")
             let second = try await prepare("Letter")
-            await coordinator.evaluateIslandDelivery(matterStore: store, now: now)
+            await coordinator.deliverNext(now: now)
             check(second != nil && coordinator.activeNudge?.id == second?.id, "and the next notice can come")
-            coordinator.update { $0.enabled = false }
-            coordinator.update { $0.enabled = true }
-            await coordinator.evaluateIslandDelivery(matterStore: store, now: now)
-            check(second != nil && coordinator.activeNudge?.id == second?.id, "a notice nobody has seen is back after a pause, not the seen one")
-            coordinator.update { $0.enabled = false }
+            await coordinator.shutdown()
         } catch { check(false, "notices with a store: \(error)") }
     }
 
-    /// Pausing takes nothing away: what is prepared and the routines stay in view, also after a restart, and can be
-    /// answered and changed. Nothing new comes and no notice shows.
-    private static func pausing(_ check: Check, _ folder: URL) async {
-        let base = folder.appendingPathComponent("paused", isDirectory: true), never = folder.appendingPathComponent("never", isDirectory: true)
+    /// Who never had Pippa prepare anything has no store on disk; what a task prepares stands there and names its task.
+    private static func preparing(_ check: Check, _ folder: URL) async {
+        let base = folder.appendingPathComponent("prepares", isDirectory: true)
         do {
-            for place in [base, never] { try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true) }
-            var settings = PippaSettings.load(from: base)
-            settings.proactivity = settings.effectiveProactivity
-            settings.proactivity?.enabled = true
-            try settings.save(to: base)
-            let matters = try ProactiveMatterStore(baseDirectory: base), routines = try ProactiveRoutineStore(baseDirectory: base)
-            for title in ["Bill", "Letter"] {
-                _ = try await matters.upsertPrepared(ProactiveMatterDraft(kind: .watchedFile, matterKey: title, sourceRef: "check", sourceVersion: "1", title: title, summary: "",
-                                                                          preparedPrompt: "Look."), now: Date().addingTimeInterval(-60))
-            }
-            let routine = ProactiveRoutine(title: "Unread invoices", instruction: "Check my unread mail for invoices.", template: .customCheck,
-                                           trigger: .schedule(.daily(hour: 8, minute: 30)), executionMode: .prepareForChat, deliveryMode: .deskOnly, createdAt: Date())
-            try await routines.upsert(routine)
-            func isThere(_ coordinator: ProactivityCoordinator) -> Bool { coordinator.openMatters.count == 2 && coordinator.routines.map(\.title) == [routine.title] }
-
-            let running = ProactivityCoordinator(directory: base)
-            running.readAgain()
-            guard await holds({ isThere(running) }) else { return check(false, "For You reads what is prepared and the routines") }
-            let named = running.menuNotice != nil
-            running.setEnabled(false)
-            try await Task.sleep(for: .milliseconds(50))
-            check(isThere(running) && running.isPaused, "pausing For You leaves what is prepared and the routines in view")
-            check(named && running.menuNotice == nil && running.activeNudge == nil && running.nextScheduledSummary == nil, "while it is paused nothing is announced")
-
-            let restarted = ProactivityCoordinator(directory: base), desk = MorningDesk(coordinator: restarted)
-            restarted.start()
-            check(await holds { isThere(restarted) } && restarted.isPaused, "after a restart it is still paused, with everything there")
-            guard let first = desk.current else { return check(false, "an item is in hand while For You is paused") }
-            desk.done(first)
-            check(await holdsAsync { try await matters.matter(id: first.id)?.state == .resolved } && restarted.openMatters.count == 1, "an item can be answered while For You is paused")
-            restarted.toggleRoutine(routine.id, enabled: false)
-            check(await holdsAsync { try await routines.routine(id: routine.id)?.enabled == false } && restarted.isPaused, "and a routine switched off, which resumes nothing")
-
-            let new = ProactivityCoordinator(directory: never)
-            new.start()
+            try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+            let coordinator = ProactivityCoordinator(directory: base)
+            coordinator.focusReader = StubFocusStatusReader()
+            coordinator.update { $0 = ProactivitySettings(quietHoursEnabled: true, quietStartHour: 0, quietEndHour: 23) }
+            coordinator.readAgain()
             try await Task.sleep(for: .milliseconds(100))
-            check(!new.isPaused && !FileManager.default.fileExists(atPath: never.appendingPathComponent("Proactivity").path), "who never switched For You on has no store on disk")
-        } catch { check(false, "For You while paused: \(error)") }
-    }
-
-    private static func pausedPage(_ check: Check) async {
-        ProactivityCoordinator.shared.configureForSnapshot(enabled: false, openMatters: [matter("Bill", .watchedFile), matter("Moved", .calendarChange)],
-                                                           routines: [ProactiveRoutine(title: "Unread invoices", instruction: "", template: .customCheck, trigger: .schedule(.daily(hour: 8, minute: 30)), createdAt: Date())])
-        let window = window(ChatView(chat: .shared, setup: .shared, showingForYou: true), NSSize(width: 1240, height: 860))
-        defer { window.orderOut(nil); window.contentView = nil; Snapshots.reset() }
-        _ = await holds { elements(in: window).contains { $0.label.contains("Moved") } }
-        let labels = elements(in: window).map(\.label)
-        check(labels.contains(T("Paused. Your routines wait until you resume.", table: "Today")) && ["Bill", "Moved"].allSatisfy { title in labels.contains { $0.hasSuffix(title) } }
-              && labels.contains(T("Resume", table: "Views")), "the page says that it is paused, shows the items and offers to resume")
+            check(!FileManager.default.fileExists(atPath: base.appendingPathComponent("Proactivity").path), "without a task that prepares something there is no store on disk")
+            var task = PippaTask(title: "Water", goal: "Is the water on?", mayChange: false, ai: .thisMac, prepares: .question, trigger: TaskTrigger(source: .path("/tmp"), repeats: true))
+            coordinator.task = { $0 == task.id ? task : nil }
+            let noon = Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: Date()) ?? Date()
+            let words = try await coordinator.prepare(task, TaskRun(task: task.id, event: "a"), now: noon)
+            check(words == "Water" && coordinator.openMatters.map(\.task) == [task.id] && coordinator.activeNudge == nil, "what a task prepares stands in For You, and is quiet in the quiet hours")
+            task.trigger = TaskTrigger(source: .time(.daily(hour: 12, minute: 0)), repeats: true)
+            await coordinator.deliverNext(now: noon)
+            check(coordinator.activeNudge != nil, "a time the person chose also counts in the quiet hours")
+            await coordinator.shutdown()
+        } catch { check(false, "preparing: \(error)") }
     }
 
     private static func holdsAsync(_ condition: () async throws -> Bool) async -> Bool {
@@ -574,17 +535,16 @@ enum TodayPageChecks {
         check(asked.count == 3 && !FileManager.default.fileExists(atPath: file.path) && today.offer == nil, "Pippa's own suggestions are no habit (\(asked.count) asked)")
         try? FileManager.default.removeItem(at: file)
 
-        // None of these is a habit: a file, a later message, a question For You prepared, a routine in the person's own words.
+        // None of these is a habit: a file, a later message, a question For You prepared.
         chat.suggest("What changes for my Friday?")
         chat.composer = ShareComposer()
         for index in 0..<4 {
             await ask("Explain the numbers in here", on: index, files: true)
             await ask("And the day after that", on: index, opens: false)
             await ask("What changes for my Friday?", on: index)
-            await ask("Every morning at 8 check my unread mail", on: index)
             await ask(T("Summarize the web page I have open in Safari.", table: "Island"), on: index)
         }
-        check(!FileManager.default.fileExists(atPath: file.path) && today.offer == nil, "files, later messages, prepared questions and routines are not counted")
+        check(!FileManager.default.fileExists(atPath: file.path) && today.offer == nil, "files, later messages and prepared questions are not counted")
 
         for index in 0..<2 { await ask(question, on: index) }
         check(today.offer == nil && FileManager.default.fileExists(atPath: file.path), "two days are no habit")
@@ -605,18 +565,8 @@ enum TodayPageChecks {
         check(await holds { today.offer != nil }, "the third day offers in the conversation it was asked in")
         check(today.offer?.question == question && today.offer?.schedule == .weekdays(hour: 8, minute: 15), "with the usual time filled in")
         if let offer = today.offer {
-            let form = RoutineForm(seed: .learned(offer.question, offer.schedule))
-            check(form.trigger == .schedule(offer.schedule) && form.instruction == question && form.canSave, "and the editor opens ready to save")
-            // This routine only brings the question back, so neither the bar nor the editor may promise an answer.
-            TodayModel.shared.showForSnapshot(offer: offer)
-            let bar = window(LearnedRoutineBar(chat: chat), NSSize(width: 700, height: 80))
-            let words = elements(in: bar).map(\.label).joined(separator: "\n")
-            bar.orderOut(nil); bar.contentView = nil
-            var quiet = form
-            quiet.executionMode = .localAIReadOnly
-            check(form.routine(language: "en").executionMode == .prepareForChat && words.contains("bring the question back") && !words.contains("ready for you")
-                  && form.outcome.contains("your question waits") && quiet.outcome.contains("without the web"),
-                  "the offer and the editor say what the routine does: it brings the question back, and the AI on this Mac has no web")
+            let form = TaskForm(.new(goal: offer.question, schedule: offer.schedule))
+            check(form.trigger?.source == .time(offer.schedule) && form.goal == question && form.isReady && !form.made(ai: .thisMac).mayChange, "and the editor opens ready to save, for a task that only reads")
             TodayModel.shared.showForSnapshot()
         }
         await ask("Thanks, and on Sunday", on: 2, opens: false)

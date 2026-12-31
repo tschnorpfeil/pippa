@@ -54,14 +54,28 @@ public struct PippaTask: Codable, Sendable, Equatable, Identifiable {
     /// `false`: reading only. `true`: also what can be undone, as in the chat. What leaves the Mac or is final asks either way.
     public var mayChange: Bool
     public var ai: TaskAI
+    /// Done by Swift instead of an AI. `nil`: Pi works on `goal`.
+    public var prepares: TaskPrepared?
+    /// What starts it instead of the person. `nil`: it was started once, when it was made.
+    public var trigger: TaskTrigger?
+    /// No notice when it is done; it stands in For You.
+    public var isSilent: Bool?
     /// The conversation it was asked for in.
     public var conversation: String?
     public let created: Date
     public var updated: Date
+    /// The person chose when it starts, so what it brings may also come in the quiet hours.
+    public var startsAtChosenTime: Bool { if case .time? = trigger?.source { true } else { false } }
+    var isComplete: Bool { !title.isEmpty && goal.utf8.count <= 16_384 && (goal.contains { !$0.isWhitespace } || prepares != nil && prepares != .question) }
 
-    public init(id: UUID = UUID(), title: String, goal: String, doneWhen: String? = nil, mayChange: Bool, ai: TaskAI,
-                conversation: String? = nil, created: Date = Date()) {
-        self.id = id; self.title = title; self.goal = goal; self.doneWhen = doneWhen; self.mayChange = mayChange; self.ai = ai
+    var readsChats: Bool { if case .tool(PippaMCPWhatsAppTool.name, _)? = trigger?.source { true } else { false } }
+    /// What the AI on this Mac wrote may rest on anything it may read here (`TaskRun.chats`: on chats for certain or possibly). No online AI gets it.
+    var resultStaysHere: Bool { ai == .thisMac && (prepares == nil || readsChats) }
+    var isOnline: Bool { ai != .thisMac && prepares == nil }
+
+    public init(id: UUID = UUID(), title: String, goal: String, doneWhen: String? = nil, mayChange: Bool, ai: TaskAI, prepares: TaskPrepared? = nil,
+                trigger: TaskTrigger? = nil, conversation: String? = nil, created: Date = Date()) {
+        self.id = id; self.title = title; self.goal = goal; self.doneWhen = doneWhen; self.mayChange = mayChange; self.ai = ai; self.prepares = prepares; self.trigger = trigger
         self.conversation = conversation; self.created = created; self.updated = created
     }
 }
@@ -77,16 +91,28 @@ public struct TaskRun: Codable, Sendable, Equatable, Identifiable {
         public var isFinal: Bool { self == .done || self == .stopped }
     }
     /// Why a waiting run waits.
-    public enum Wait: String, Codable, Sendable { case ai }
+    public enum Wait: String, Codable, Sendable { case ai, event }
+    /// How a wait for something ended.
+    public enum Arrival: String, Codable, Sendable { case news, time, nothing }
 
     /// Also the id under which the run journal keeps its changes, and the name of its Pi session.
     public let id: UUID
     public let taskID: UUID
     /// What started it. A task runs once per event.
     public let event: String
+    /// The new entries that set it off (`TaskEntry.content`), as many as fit, and how many there were.
+    public internal(set) var entries: [String]?
+    public internal(set) var entryCount: Int?
+    /// It could read WhatsApp chats, so nothing of it ever goes to an online AI, whatever becomes of the task or the setting.
+    public internal(set) var chats: Bool?
     public internal(set) var state: State
     public internal(set) var wait: Wait?
     public internal(set) var wake: Date?
+    /// What it waits for in the middle of its work (`task_wait`), and where that stands.
+    public internal(set) var awaits: TaskTrigger?
+    var awaited: TaskWatch?
+    /// For Pi's next message. Cleared when a turn has taken it.
+    public internal(set) var arrival: Arrival?
     public internal(set) var question: TaskQuestion?
     /// What the person answered, for Pi's next message. Cleared when a turn has taken it.
     public internal(set) var answer: TaskAnswer?
@@ -110,8 +136,9 @@ public struct TaskRun: Codable, Sendable, Equatable, Identifiable {
     var process: UUID?
 
     /// `state` and the rest: only for a sample window; a real run starts queued.
-    public init(task: UUID, event: String, state: State = .queued, wait: Wait? = nil, wake: Date? = nil, question: TaskQuestion? = nil,
-                result: String? = nil, now: Date = Date()) {
+    public init(task: UUID, event: String, state: State = .queued, wait: Wait? = nil, wake: Date? = nil, question: TaskQuestion? = nil, awaits: TaskTrigger? = nil,
+                result: String? = nil, entries: [String]? = nil, now: Date = Date()) {
+        self.awaits = awaits; self.entries = entries; entryCount = entries?.count
         id = UUID(); taskID = task; self.event = event; self.state = state; self.wait = wait; self.wake = wake; self.question = question; self.result = result
         seen = true; stalls = 0; turns = 0; failures = 0; interrupted = false; begun = false
         created = now; updated = now; ended = state.isFinal ? now : nil
@@ -212,7 +239,9 @@ public struct TaskOverview: Sendable, Equatable, Identifiable {
     public var task: PippaTask
     /// Newest first.
     public var runs: [TaskRun]
+    /// Where its trigger stands. `nil`: it has none, or its trigger is over.
+    public var watch: TaskWatch?
     public var id: UUID { task.id }
     public var latest: TaskRun? { runs.first }
-    public init(task: PippaTask, runs: [TaskRun]) { self.task = task; self.runs = runs }
+    public init(task: PippaTask, runs: [TaskRun], watch: TaskWatch? = nil) { self.task = task; self.runs = runs; self.watch = watch }
 }
