@@ -83,7 +83,8 @@ final class FileCalendar: HostWriting, @unchecked Sendable {
         let lines = ((try? String(contentsOf: file, encoding: .utf8)) ?? "").split(separator: "\n").compactMap { try? JSONDecoder().decode(Line.self, from: Data($0.utf8)) }
         demo.calendarEvents = lines.map { CalendarEvent(id: $0.id, title: $0.title, start: $0.start, end: $0.end, allDay: false, calendar: "Privat") }
     }
-    private func die(_ moment: String) { if end == moment { kill(getpid(), SIGKILL) } }
+    /// Nothing after this moment happens, also when the signal takes a while on a busy Mac.
+    private func die(_ moment: String) { if end == moment { kill(getpid(), SIGKILL); sleep(60) } }
     private func append(_ data: Data, to file: URL) {
         let handle = open(file.path, O_WRONLY | O_APPEND | O_CREAT, 0o600)
         (data + Data("\n".utf8)).withUnsafeBytes { _ = write(handle, $0.baseAddress, $0.count) }
