@@ -358,9 +358,8 @@ extension TaskEngine {
         do {
             if old != nil {
                 let new = task
-                _ = try await store.change(task.id) { $0.title = new.title; $0.goal = new.goal; $0.mayChange = new.mayChange; $0.isSilent = new.isSilent; $0.trigger = new.trigger }
-            } else { try await store.add(task, request: UUID().uuidString) }
-            if let there { try await store.observe(task.id, there) }
+                _ = try await store.change(task.id, there: there) { $0.title = new.title; $0.goal = new.goal; $0.mayChange = new.mayChange; $0.isSilent = new.isSilent; $0.trigger = new.trigger }
+            } else { try await store.add(task, request: UUID().uuidString, there: there) }
         } catch { return T("That couldn’t be saved. Please try again.", table: "Tasks") }
         if task.trigger != nil { ProactivityCoordinator.shared.askForFocus() }
         look()

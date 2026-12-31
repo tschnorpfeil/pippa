@@ -193,6 +193,8 @@
 "Change" = "Change";
 "Not Now" = "Not Now";
 "Let this task start by itself again?" = "Let this task start by itself again?";
+"Pause this task?" = "Pause this task?";
+"Pause" = "Pause";
 "Resume" = "Resume";
 "When something is new in %@" = "When something is new in %@";
 "When another task is done" = "When another task is done";

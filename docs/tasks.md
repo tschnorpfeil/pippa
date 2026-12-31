@@ -100,6 +100,10 @@ web page to be watched need one in any case. Deleting always asks. After the fir
 the goal, Pi gets only Pippa's own notes on what happened. They may quote the answer of a tool, so an address in them is not
 one the person gave, and the web tools ask before reading it.
 
+**What the AI on this Mac wrote stays here.** Its result may rest on chats, which never go to an online AI. So an online AI
+neither gets it through `tasks` nor goes on with it as the next task. An address is asked only after the yes that shows
+the whole of it.
+
 ## Notices
 
 Questions and results count beside **For You** and show once on the closed island, all in one line. During a Focus, behind

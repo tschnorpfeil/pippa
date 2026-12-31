@@ -21,7 +21,8 @@ public enum TaskMigration {
     /// What was set up, as tasks, and which of them were switched off. Throws when it cannot be read: tried again next time.
     /// `language`: for the titles of the routines that came with Pippa.
     static func read(_ directory: URL, language: String) throws -> [(task: PippaTask, paused: Bool)] {
-        let settings = (try? Data(contentsOf: directory.appendingPathComponent("settings.json"))).flatMap { try? JSONDecoder().decode(OldSettings.self, from: $0) }?.proactivity
+        let about = directory.appendingPathComponent("settings.json")
+        let settings = FileManager.default.fileExists(atPath: about.path) ? try JSONDecoder().decode(OldSettings.self, from: Data(contentsOf: about)).proactivity : nil
         let file = directory.appendingPathComponent("Proactivity/routines.sqlite")
         guard FileManager.default.fileExists(atPath: file.path) else {
             // Switched on, but never started since: only the morning overview was on from the beginning.
@@ -74,7 +75,7 @@ public enum TaskMigration {
         let changes = if case .calendarChange = routine.trigger { true } else { false }
         var task = PippaTask(id: routine.id, title: routine.title, goal: goal, mayChange: false, ai: .thisMac, prepares: prepares, trigger: TaskTrigger(source: source, changes: changes, repeats: true))
         if routine.deliveryMode == "deskOnly" { task.isSilent = true }
-        return task
+        return task.isComplete ? task : nil
     }
 
     /// Where the folder is now, also when it was renamed.

@@ -153,7 +153,7 @@ private struct AutomaticRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            Toggle(item.task.title, isOn: Binding(get: { !isPaused }, set: { on in Task { await engine.pause(item.id, !on) } }))
+            Toggle(item.task.title, isOn: Binding(get: { !isPaused }, set: { on in Task { if await !engine.pause(item.id, !on), on { edit() } } }))
                 .labelsHidden().toggleStyle(.switch).controlSize(.small)
         }
         .padding(.horizontal, Space.card).padding(.vertical, Space.ml)

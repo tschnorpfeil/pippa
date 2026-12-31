@@ -19,7 +19,7 @@ public enum TaskNews {
         let entries = (run.entries ?? []).compactMap { (try? JSONSerialization.jsonObject(with: Data($0.utf8))) as? [String: Any] }
         guard !entries.isEmpty, let source = task.trigger?.source else { return nil }
         let shown = entries.prefix(12).map(line), total = max(run.entryCount ?? 0, entries.count)
-        let files = entries.compactMap { $0["path"] as? String }.prefix(8)
+        let files = entries.compactMap { $0["path"] as? String }.filter { $0.hasPrefix("/") }.prefix(8)
         var lines = shown.map { "• " + [$0.title, $0.detail].filter { !$0.isEmpty }.joined(separator: " · ") }
         if shown.count == 1, let one = shown.first { lines = one.detail.isEmpty ? [] : [one.detail] }
         if total > shown.count { lines.append(L("… and %lld more", table: "Core", total - shown.count)) }

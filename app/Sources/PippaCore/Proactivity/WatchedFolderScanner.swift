@@ -177,8 +177,8 @@ public struct WatchedFolderScanner: Sendable {
         self.enableImageOCR = enableImageOCR
     }
 
-    /// Scans exactly one directory level of `folderURL`.
-    public func scan(folderURL: URL, now: Date = Date()) async throws -> WatchedFolderScanReport {
+    /// Scans exactly one directory level of `folderURL`; `only`: these file names.
+    public func scan(folderURL: URL, only: Set<String>? = nil, now: Date = Date()) async throws -> WatchedFolderScanReport {
         let accessed = folderURL.startAccessingSecurityScopedResource()
         defer { if accessed { folderURL.stopAccessingSecurityScopedResource() } }
 
@@ -195,7 +195,7 @@ public struct WatchedFolderScanner: Sendable {
             at: resolvedFolder,
             includingPropertiesForKeys: resourceKeys,
             options: []
-        ).sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+        ).filter { only?.contains($0.lastPathComponent) ?? true }.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
 
         var scannedFiles = 0
         var skippedUnchanged = 0

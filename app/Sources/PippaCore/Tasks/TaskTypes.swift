@@ -68,6 +68,11 @@ public struct PippaTask: Codable, Sendable, Equatable, Identifiable {
     public var startsAtChosenTime: Bool { if case .time? = trigger?.source { true } else { false } }
     var isComplete: Bool { !title.isEmpty && goal.utf8.count <= 16_384 && (!goal.isEmpty || prepares != nil && prepares != .question) }
 
+    var readsChats: Bool { if case .tool(PippaMCPWhatsAppTool.name, _)? = trigger?.source { true } else { false } }
+    /// What the AI on this Mac wrote may rest on anything it may read here, chats too. No online AI gets it.
+    var resultStaysHere: Bool { ai == .thisMac && (prepares == nil || readsChats) }
+    var isOnline: Bool { ai != .thisMac && prepares == nil }
+
     public init(id: UUID = UUID(), title: String, goal: String, doneWhen: String? = nil, mayChange: Bool, ai: TaskAI, prepares: TaskPrepared? = nil,
                 trigger: TaskTrigger? = nil, conversation: String? = nil, created: Date = Date()) {
         self.id = id; self.title = title; self.goal = goal; self.doneWhen = doneWhen; self.mayChange = mayChange; self.ai = ai; self.prepares = prepares; self.trigger = trigger

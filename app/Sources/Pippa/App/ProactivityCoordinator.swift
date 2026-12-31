@@ -167,7 +167,10 @@ final class ProactivityCoordinator: ObservableObject {
         case .letters:
             guard case .path(let path)? = task.trigger?.source else { return nil }
             let url = try ProtectedPaths.app().authorizedURL(URL(fileURLWithPath: path)), scanner = WatchedFolderScanner(store: store, language: DeskWords.language, task: task.id)
-            titles = try await Task.detached(priority: .utility) { try await scanner.scan(folderURL: url, now: now).actionableMatters.map(\.title) }.value
+            // Only what is new: what lay there before is not what the person asked to hear about.
+            let entries = (run.entries ?? []).compactMap { ((try? JSONSerialization.jsonObject(with: Data($0.utf8))) as? [String: Any])?["path"] as? String }
+            let new: Set<String>? = entries.isEmpty || entries.count < run.entryCount ?? 0 ? nil : Set(entries.map { ($0 as NSString).lastPathComponent })
+            titles = try await Task.detached(priority: .utility) { try await scanner.scan(folderURL: url, only: new, now: now).actionableMatters.map(\.title) }.value
             draft = nil
         }
         if let draft, case let kept = try await store.upsertPrepared(draft.ordered(by: task), now: now), let matter = kept.matter {

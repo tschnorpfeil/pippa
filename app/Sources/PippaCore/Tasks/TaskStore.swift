@@ -62,8 +62,9 @@ public actor TaskStore {
     // MARK: The person
 
     /// Makes the task with its first run. `request` names the call that asked for it, so asking twice makes one task.
+    /// `there`: what the source holds now, which is not news.
     @discardableResult
-    public func add(_ task: PippaTask, request: String, event: String = "start", now: Date = Date()) throws -> TaskOverview {
+    public func add(_ task: PippaTask, request: String, event: String = "start", there: TaskReading? = nil, now: Date = Date()) throws -> TaskOverview {
         var task = task
         task.title = Self.line(task.title, limit: 80)
         task.goal = task.goal.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -80,8 +81,7 @@ public actor TaskStore {
                 try insert(run)
                 return TaskOverview(task: task, runs: [run])
             }
-            var watch = TaskWatch()
-            watch.next = try Self.first(trigger, now: now)
+            let watch = try begin(trigger, there: there, now: now)
             try save(watch, task: task.id)
             return TaskOverview(task: task, runs: [], watch: watch)
         }
@@ -201,12 +201,15 @@ public actor TaskStore {
 
     /// A reading of the source. What is new in it, where the trigger stands now and the run it starts are one transaction:
     /// killed before it, the same news are found again; after it, they are not new any more. `nil`: it could not be read.
+    /// `source`, `asked`: what was read and when it was asked. The person may have changed the task meanwhile, or something
+    /// newer was read: then this reading counts for nothing.
     /// `own`: what each run of the task made or changed; that does not start it again, what others change there later does.
     @discardableResult
-    public func observe(_ id: UUID, _ reading: TaskReading?, own: [UUID: Set<String>] = [:], now: Date = Date()) throws -> Bool {
+    public func observe(_ id: UUID, _ reading: TaskReading?, of source: TaskTrigger.Source? = nil, asked: Date? = nil, own: [UUID: Set<String>] = [:], now: Date = Date()) throws -> Bool {
         try transaction {
             let task = try task(id)
-            guard let trigger = task.trigger, var watch = try watch(id), !watch.paused else { return false }
+            guard let trigger = task.trigger, var watch = try watch(id), !watch.paused, source == nil || source == trigger.source,
+                  (watch.read ?? .distantPast) <= asked ?? .distantFuture else { return false }
             guard let reading else {
                 watch.failures += 1
                 watch.next = now.addingTimeInterval(Double(min(trigger.every * (1 << min(watch.failures, 6)), 24 * 60)) * 60)
@@ -268,9 +271,9 @@ public actor TaskStore {
     public func pause(_ id: UUID, _ paused: Bool, now: Date = Date(), calendar: Calendar = .autoupdatingCurrent) throws {
         try transaction {
             guard var watch = try watch(id), watch.paused != paused, let trigger = try task(id).trigger else { return }
-            watch.paused = paused
             // What came up meanwhile is not made up for: a source is looked at afresh, a time is the next one.
-            if !paused { watch.next = try Self.first(trigger, now: now, calendar: calendar); watch.seen = nil; watch.order = []; watch.read = nil; watch.horizon = nil }
+            if !paused { watch = TaskWatch(); watch.next = try Self.first(trigger, now: now, calendar: calendar) }
+            watch.paused = paused
             try save(watch, task: id)
         }
     }
@@ -286,7 +289,7 @@ public actor TaskStore {
     }
 
     /// Changes what a task is to do or what starts it. A run that has begun goes on as it was asked for.
-    public func change(_ id: UUID, now: Date = Date(), _ body: @Sendable (inout PippaTask) throws -> Void) throws -> PippaTask {
+    public func change(_ id: UUID, there: TaskReading? = nil, now: Date = Date(), _ body: @Sendable (inout PippaTask) throws -> Void) throws -> PippaTask {
         try transaction {
             var task = try task(id)
             let before = task
@@ -298,13 +301,21 @@ public actor TaskStore {
             if task.trigger != before.trigger {
                 try end(id)
                 if let trigger = task.trigger {
-                    var watch = TaskWatch()
-                    watch.next = try Self.first(trigger, now: now)
-                    try save(watch, task: id)
+                    try save(try begin(trigger, there: there, now: now), task: id)
                 }
             }
             return task
         }
+    }
+
+    private func begin(_ trigger: TaskTrigger, there: TaskReading?, now: Date) throws -> TaskWatch {
+        var watch = TaskWatch()
+        watch.next = try Self.first(trigger, now: now)
+        if trigger.isWatch, let there {
+            _ = watch.take(there, changes: trigger.changes)
+            watch.read = now; watch.next = now.addingTimeInterval(Double(trigger.every) * 60)
+        }
+        return watch
     }
 
     /// The trigger is over; what it started goes on.
@@ -422,9 +433,10 @@ public actor TaskStore {
         try transaction {
             let run = try owned(claim) { run in run.result = text; run.state = .done; run.ended = now }
             if quietly { try change(run.id) { $0.seen = true }; return }
-            for task in try tasks("") where task.trigger?.source == .task(run.taskID) {
+            let from = try self.task(run.taskID)
+            for task in try tasks("") where task.trigger?.source == .task(run.taskID) && !(from.resultStaysHere && task.isOnline) {
                 guard var watch = try watch(task.id), !watch.paused, (task.trigger?.until ?? .distantFuture) >= now else { continue }
-                try start(task, &watch, event: "task:" + run.id.uuidString, entries: [TaskStep.canonical(["task": try self.task(run.taskID).title, "result": String(text.prefix(20_000))])], now: now)
+                try start(task, &watch, event: "task:" + run.id.uuidString, entries: [TaskStep.canonical(["task": from.title, "result": String(text.prefix(20_000))])], now: now)
             }
         }
     }

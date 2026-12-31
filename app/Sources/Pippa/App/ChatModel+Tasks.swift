@@ -10,6 +10,8 @@ extension ChatModel {
             let online: String? = if case .online(let destination, _, _) = task.ai { destination.label } else { nil }
             var answer = ChatMessage(role: .assistant, text: run.result ?? "", destination: online)
             answer.readOthers = true
+            // The run may have read chats, and those never go to an online AI.
+            if online == nil, InferenceSettings.load(from: PiSession.settingsDirectory).whatsAppFolder != nil { answer.provenance = SharingSource.allCases + [.chats] }
             answer.run = RunSummary(run: run.id)
             conversations.insert(Conversation(id: id, title: task.title, updated: Date(),
                                               messages: [ChatMessage(role: .user, text: task.goal, destination: online), answer]), at: 0)

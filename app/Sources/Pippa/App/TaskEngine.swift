@@ -173,7 +173,13 @@ final class TaskEngine: ObservableObject {
 
     /// Reads a task's source now, or starts it now besides its times.
     func now(_ task: UUID) async { try? await store?.now(task); look() }
-    func pause(_ task: UUID, _ paused: Bool) async { try? await store?.pause(task, paused); look() }
+    /// `false`: it cannot go on, because its time is over.
+    @discardableResult
+    func pause(_ task: UUID, _ paused: Bool) async -> Bool {
+        let done = (try? await store?.pause(task, paused)) != nil
+        look()
+        return done
+    }
 
     func hurry(_ run: UUID) async { try? await store?.hurry(run); look() }
 
@@ -222,7 +228,8 @@ final class TaskEngine: ObservableObject {
             for task in try await store.due() where !quitting {
                 guard let trigger = task.trigger else { continue }
                 if case .time = trigger.source { try await store.ring(task.id); continue }
-                try await store.observe(task.id, await read(trigger.source), own: await ownWork(task.id, store))
+                let asked = Date()
+                try await store.observe(task.id, await read(trigger.source), of: trigger.source, asked: asked, own: await ownWork(task.id, store))
             }
             // Runs that wait in the middle of their work.
             for run in try await store.awaiting() where !quitting { try await store.observe(run: run.id, await read(run.awaits?.source ?? .path(""))) }

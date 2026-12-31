@@ -71,7 +71,9 @@ enum TaskWhen {
 extension TaskTrigger {
     public var isWatch: Bool { switch source { case .tool, .path, .page: true; case .time, .task: false } }
 
-    var asksAPage: Bool { if case .page = source { true } else { false } }
+    var asksAPage: Bool { address != nil }
+    /// The whole address of a page: what stands in it goes to whoever runs it.
+    var address: String? { if case .page(let page) = source { page } else { nil } }
 
     /// What starts the task, for a card, the page and Pi.
     public var words: String {
@@ -87,7 +89,9 @@ extension TaskTrigger {
             // Words the person said, such as a sender; a fixed choice of the reader ("next_days") means nothing to them.
             let schema = PippaMCPTools.toolList().first { $0["name"] as? String == tool }?["inputSchema"] as? [String: Any]
             let choices = (schema?["properties"] as? [String: [String: Any]] ?? [:]).filter { $0.value["enum"] != nil }
-            let filter = values.keys.filter { choices[$0] == nil }.sorted().compactMap { values[$0] as? String }.filter { !$0.isEmpty }.joined(separator: ", ")
+            let filter = values.keys.filter { choices[$0] == nil && $0 != "path" }.sorted().compactMap { values[$0] as? String }.filter { !$0.isEmpty }
+            let days = filter.compactMap { DayDate(iso: $0) }.sorted().map { $0.localNoon.formatted(date: .abbreviated, time: .omitted) }.joined(separator: " – ")
+            let said = (filter.filter { DayDate(iso: $0) == nil } + [days]).filter { !$0.isEmpty }.joined(separator: ", ")
             let place = switch tool {
             case let name where name.hasPrefix("mail"): "Mail"
             case let name where name.hasPrefix("calendar"): L("Calendar", table: "MCP")
@@ -96,11 +100,15 @@ extension TaskTrigger {
             case let name where name.hasPrefix("contacts"): L("Contacts", table: "MCP")
             case let name where name.hasPrefix("photos"): L("Photos", table: "MCP")
             case PippaMCPWhatsAppTool.name: "WhatsApp"
-            default: tool
+            default: (values["path"] as? String).map { ($0 as NSString).lastPathComponent } ?? tool
             }
-            text = L("When something is new in %@", table: "MCP", place) + (filter.isEmpty ? "" : " (" + filter + ")")
+            text = L("When something is new in %@", table: "MCP", place) + (said.isEmpty ? "" : " (" + said + ")")
         }
-        if let until { text += " · " + L("until %@", table: "MCP", until.formatted(date: .abbreviated, time: .shortened)) }
+        if let until {
+            // A day counts to its end, so midnight is said as the day before.
+            let midnight = Calendar.current.startOfDay(for: until) == until
+            text += " · " + L("until %@", table: "MCP", (midnight ? until.addingTimeInterval(-1) : until).formatted(date: .abbreviated, time: midnight ? .omitted : .shortened))
+        }
         return text
     }
 }

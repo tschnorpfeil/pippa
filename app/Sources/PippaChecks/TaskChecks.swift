@@ -225,10 +225,40 @@ func runTaskChecks() async {
         guard let next = await read() else { return false }
         return watch.take(early, changes: true).isEmpty && watch.take(due, changes: true).count == 1 && watch.take(due, changes: true).isEmpty && watch.take(next, changes: true).count == 1
     }
+    check("Trigger: a series whose days differ is told once, and an appointment later today that was called off is told") {
+        func read(_ events: String) -> TaskReading {
+            TaskReading(answer: #"{"data":{"range":{"start":"2027-03-04T10:00:00+01:00","end":"2027-03-18T00:00:00+01:00"},"days":["# + events + "]}}") ?? []
+        }
+        func day(_ date: String, _ time: String, _ id: String, recurring: Bool = false) -> String { #"{"date":"\#(date)","events":[{"id":"\#(id)","time":"\#(time)","title":"A","recurring":\#(recurring)}]}"# }
+        let usual = day("2027-03-05", "09:00", "s", recurring: true), other = day("2027-03-12", "11:00", "s", recurring: true)
+        var series = TaskWatch(), today = TaskWatch()
+        _ = series.take(read(usual + "," + day("2027-03-12", "09:00", "s", recurring: true)), changes: true)
+        let moved = series.take(read(usual + "," + other), changes: true), again = series.take(read(usual + "," + other), changes: true)
+        _ = today.take(read(day("2027-03-04", "09:30", "over") + "," + day("2027-03-04", "15:00", "later")), changes: true)
+        let gone = today.take(read(""), changes: true)
+        return moved.count == 1 && again.isEmpty && gone.map(\.id) == ["later"]
+    }
+    await checkAsync("Trigger: a reading of what the task watched before counts for nothing; what the AI on this Mac wrote starts no online AI") {
+        let store = try TaskStore(baseDirectory: folder.appendingPathComponent("late", isDirectory: true))
+        let id = try await store.add(PippaTask(title: "Post", goal: "Fass zusammen.", mayChange: false, ai: .thisMac, trigger: TaskTrigger(source: .path("/tmp/a"), repeats: true)), request: "a", there: [entry("a")], now: day).id
+        _ = try await store.change(id, there: [entry("b")], now: day + 60) { $0.trigger?.source = .path("/tmp/b") }
+        let late = try await store.observe(id, [entry("a"), entry("c")], of: .path("/tmp/a"), asked: day + 50, now: day + 61)
+        let older = try await store.observe(id, [], of: .path("/tmp/b"), asked: day + 50, now: day + 61), news = try await store.observe(id, [entry("b"), entry("d")], of: .path("/tmp/b"), asked: day + 120, now: day + 120)
+        let online = TaskAI.online(ShareDestination(key: "k", label: "p", provider: "p", recipient: "r"), model: nil, connection: nil)
+        let first = try await store.add(PippaTask(title: "Erst", goal: "Lies.", mayChange: false, ai: .thisMac), request: "b", now: day).id
+        for (name, ai) in [("hier", TaskAI.thisMac), ("dort", online)] {
+            try await store.add(PippaTask(title: name, goal: "Mach weiter.", mayChange: false, ai: ai, trigger: TaskTrigger(source: .task(first), repeats: true)), request: name, now: day)
+        }
+        guard let claimed = try await store.claimNext(now: day + 200, allows: { $0.id == first }) else { return false }
+        try await store.finish(claimed.claim, result: "42", now: day + 200)
+        let runs = Dictionary(uniqueKeysWithValues: try await store.overviews().map { ($0.task.title, $0.runs.count) })
+        return !late && !older && news && runs["hier"] == 1 && runs["dort"] == 0
+    }
     await checkAsync("Takeover: old routines become tasks once, with their times, sources and pauses; their file stays as it was") {
         let base = folder.appendingPathComponent("old", isDirectory: true), proactivity = base.appendingPathComponent("Proactivity", isDirectory: true)
         try FileManager.default.createDirectory(at: proactivity, withIntermediateDirectories: true)
-        try Data(#"{"proactivity":{"enabled":true,"morningBriefEnabled":true}}"#.utf8).write(to: base.appendingPathComponent("settings.json"))
+        let about = base.appendingPathComponent("settings.json")
+        try Data("{".utf8).write(to: about)
         let file = proactivity.appendingPathComponent("routines.sqlite")
         func routine(_ title: String, _ template: String, _ trigger: String, enabled: Bool = true, more: String = "") -> String {
             #"{"id":"\#(UUID().uuidString)","title":"\#(title)","instruction":"Frag nach.","template":"\#(template)","trigger":\#(trigger),"enabled":\#(enabled),"executionMode":"deterministic","deliveryMode":"offer"\#(more)}"#
@@ -242,6 +272,7 @@ func runTaskChecks() async {
             routine("Selbst", "customCheck", #"{"schedule":{"_0":{"interval":{"minutes":120}}}}"#, more: #","x":1"#).replacingOccurrences(of: "deterministic", with: "localAIReadOnly").replacingOccurrences(of: "offer", with: "deskOnly"),
             routine("Frage", "followUp", #"{"schedule":{"_0":{"weekly":{"weekdays":[6],"hour":9,"minute":0}}}}"#),
             "not json",
+            routine("Leer", "customCheck", #"{"reminderDue":{}}"#).replacingOccurrences(of: "Frag nach.", with: ""),
         ]
         var db: OpaquePointer?
         guard sqlite3_open(file.path, &db) == SQLITE_OK else { return false }
@@ -249,6 +280,10 @@ func runTaskChecks() async {
         guard sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK else { return false }
         sqlite3_close(db)
         let before = try Data(contentsOf: file), store = try TaskStore(baseDirectory: base)
+        // While the settings cannot be read nobody knows what was switched on: tried again later. Saving others keeps that part.
+        guard (try? await store.takeOverRoutines(from: base, language: "de")) == nil, try await store.overviews().isEmpty else { return false }
+        try Data(#"{"proactivity":{"enabled":true,"morningBriefEnabled":true}}"#.utf8).write(to: about)
+        try PippaSettings(proactivity: ProactivitySettings(quietStartHour: 21)).save(to: base)
         let taken = try await store.takeOverRoutines(from: base, language: "de")
         let all = try await store.overviews(), by = Dictionary(uniqueKeysWithValues: all.map { ($0.task.title, $0) })
         let untouched = try Data(contentsOf: file) == before
@@ -266,13 +301,13 @@ func runTaskChecks() async {
     await checkAsync("tasks: starts from the person's words, twice the same call is one task, and words of others need a yes that shows it") {
         let store = try TaskStore(baseDirectory: folder.appendingPathComponent("tool", isDirectory: true))
         let others = LockedBox(false), mac = LockedBox(true), cards = LockedBox<[PippaMCPConfirmation]>([])
-        let demo = DemoIntegrations(granted: true)
+        let demo = DemoIntegrations(granted: true), reads = LockedBox<[TaskTrigger.Source]>([])
         var host = PippaMCPHost(integrations: demo, sheets: DemoSheetReader(granted: true), hostData: DemoHostData(integrations: demo), askForAccess: false)
         host.turns = PippaMCPTurns()
         host.confirmAction = { card in cards.mutate { $0.append(card) }; return false }
         host.tasks = TaskDesk(store: store, ai: { mac.value ? .thisMac : nil }, hasReadOthers: { _ in others.value },
                               stop: { task in for run in try await store.openRuns() where run.taskID == task { try await store.stop(run.id) } },
-                              delete: { try await store.delete($0) }, changed: {}, read: { _ in [] })
+                              delete: { try await store.delete($0) }, changed: {}, read: { source in reads.mutate { $0.append(source) }; return [] })
         host.turns.begin(PippaMCPTurn(conversation: "c"))
         let tools = PippaMCPTools(host: host), wish: [String: Any] = ["action": "start", "title": "Rechnungen", "goal": "Liste die offenen Rechnungen in Downloads auf."]
         let first = await context.call(tools, "tasks", wish)
@@ -289,6 +324,11 @@ func runTaskChecks() async {
         others.mutate { $0 = false }
         let still = await context.call(tools, "tasks", ["action": "delete", "id": id])
         guard kept.json["done"] as? Bool == false, still.json["done"] as? Bool == false, cards.value.count == 3, try await store.openRuns().count == 1 else { return false }
+        // A page is not asked before the yes, and the card shows its whole address.
+        mac.mutate { $0 = true }
+        _ = await context.call(tools, "tasks", ["action": "start", "goal": "Sag, was neu ist.", "watch": "https://example.com/a?b=c"])
+        guard reads.value.isEmpty, cards.value.last?.objects.contains("https://example.com/a?b=c") == true else { return false }
+        mac.mutate { $0 = false }
         let stopped = await context.call(tools, "tasks", ["action": "stop", "id": id])
         let state = try await store.overviews().first?.latest?.state
         return restricted.json["done"] as? Bool == false && stopped.json["done"] as? Bool == true && !task.task.mayChange

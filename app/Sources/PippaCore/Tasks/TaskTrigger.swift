@@ -51,6 +51,8 @@ public struct TaskEntry: Codable, Sendable, Equatable {
     var alone = false
     /// The day it is on, if it has one.
     var day: String?
+    /// The same with its time, if it has one.
+    var at: String?
     var repeats = false
 
     public init(id: String, digest: String, content: String) { self.id = id; self.digest = digest; self.content = content }
@@ -71,8 +73,9 @@ public struct TaskEntry: Codable, Sendable, Equatable {
         }
         func day(_ key: String) -> String? { ((data["range"] as? [String: Any])?[key] as? String).map { String($0.prefix(10)) } }
         let cut = value["truncated"] as? Bool == true || data["truncated"] as? Bool == true
-        // A range that begins in the middle of a day does not tell about that day ("~" sorts after it).
-        let begins = ((data["range"] as? [String: Any])?["start"] as? String)?.hasSuffix("T00:00") == true ? day("start") : day("start").map { $0 + "~" }
+        // A range that begins in the middle of a day tells only about what begins later that day.
+        let start = ((data["range"] as? [String: Any])?["start"] as? String).map { String($0.prefix(16)) }
+        let begins = start?.hasSuffix("T00:00") == true ? day("start") : start
         return TaskReading(lists.flatMap(entries), cut: cut, horizon: day("end"), start: begins)
     }
 
@@ -103,7 +106,9 @@ public struct TaskEntry: Codable, Sendable, Equatable {
         said = said.filter { !handled.contains($0.key) }
         let id = name(object) ?? TaskStep.digest(TaskStep.canonical(said))
         var entry = TaskEntry(id: id, digest: TaskStep.digest(TaskStep.canonical(said)), content: TaskStep.canonical(object))
-        entry.day = object["date"] as? String; entry.repeats = object["recurring"] as? Bool == true
+        entry.day = object["date"] as? String
+        if let day = entry.day, let time = object["time"] as? String, let clock = time.firstMatch(of: /^\d\d:\d\d/) { entry.at = day + "T" + String(clock.output) }
+        entry.repeats = object["recurring"] as? Bool == true
         return entry
     }
 
@@ -141,7 +146,7 @@ public struct TaskReading: Sendable, Equatable, ExpressibleByArrayLiteral {
 
 /// Where a trigger stands. Saved together with the run it starts, so that no event is lost between the two or counted twice.
 public struct TaskWatch: Codable, Sendable, Equatable {
-    /// What each entry said when it was last seen. `nil`: the source was not read yet; its first reading starts nothing.
+    /// What each entry said when it was last seen; of a series, whose days may differ, everything a day of it ever said. `nil`: the source was not read yet; its first reading starts nothing.
     public internal(set) var seen: [String: String]?
     /// The order entries came in, so that the oldest are forgotten first.
     var order: [String] = []
@@ -173,18 +178,19 @@ public struct TaskWatch: Codable, Sendable, Equatable {
         var known = seen ?? [:]
         let lastKnown = entries.lastIndex { known[$0.id] != nil } ?? entries.count
         let news = entries.enumerated().filter { index, entry in
-            guard let digest = known[entry.id] else {
-                let cameIntoView = if let before, let day = entry.day { day >= before } else { false }
-                return (!reading.cut || index < lastKnown) && !cameIntoView
-            }
-            return (changes || entry.alone) && digest != entry.digest
+            let cameIntoView = if let before, let day = entry.day { day >= before } else { false }
+            guard let said = known[entry.id] else { return (!reading.cut || index < lastKnown) && !cameIntoView }
+            if entry.repeats { return changes && !said.contains(entry.digest) && !cameIntoView }
+            return (changes || entry.alone) && said != entry.digest
         }.map { _, entry in
             // An appointment that was moved also says where it stood.
             guard known[entry.id] != nil, let was = dated?.first(where: { $0.id == entry.id }), let old = try? JSONSerialization.jsonObject(with: Data(was.content.utf8)) else { return entry }
             return entry.marked("was", old)
         }
         for entry in entries {
-            if known.updateValue(entry.digest, forKey: entry.id) == nil { order.append(entry.id) }
+            let said = known[entry.id]
+            if said == nil { order.append(entry.id) }
+            known[entry.id] = if entry.repeats, let said { said.contains(entry.digest) ? said : said + " " + entry.digest } else { entry.digest }
         }
         if order.count > Self.kept {
             // Never one that is there right now: it would be new again next time.
@@ -195,7 +201,7 @@ public struct TaskWatch: Codable, Sendable, Equatable {
         var gone: [TaskEntry] = []
         if let start = reading.start, let end = reading.horizon {
             let present = Set(entries.map(\.id))
-            if changes, !reading.cut { gone = (dated ?? []).filter { !present.contains($0.id) && ($0.day ?? "") >= start && ($0.day ?? "") < end } }
+            if changes, !reading.cut { gone = (dated ?? []).filter { !present.contains($0.id) && ($0.at ?? $0.day ?? "") >= start && ($0.day ?? "") < end } }
             for entry in gone { known[entry.id] = nil }
             order.removeAll { known[$0] == nil }
             // Of a series only the nearest days are listed, so one of them that is gone may just have passed.

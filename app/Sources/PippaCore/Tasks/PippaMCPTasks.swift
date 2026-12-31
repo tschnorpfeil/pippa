@@ -58,8 +58,9 @@ public struct PippaMCPTasks {
             case "change": return try await change(arguments, others: others)
             case let action? where action == "pause" || action == "resume":
                 guard let task = try await find(arguments["id"] as? String), task.trigger != nil else { return invalid("Unknown id, or this task does not start by itself. Use list first.") }
-                // Going on again is a change like any other: words of others need the person's yes.
-                if action == "resume", others, let refused = await ask(L("Let this task start by itself again?", table: "MCP"), task, confirm: L("Resume", table: "MCP")) { return refused }
+                // Both are changes like any other: words of others need the person's yes.
+                if others, let refused = action == "resume" ? await ask(L("Let this task start by itself again?", table: "MCP"), task, confirm: L("Resume", table: "MCP"))
+                    : await ask(L("Pause this task?", table: "MCP"), task, confirm: L("Pause", table: "MCP")) { return refused }
                 try await desk.store.pause(task.id, action == "pause")
                 desk.changed()
                 return done(["task": task.title, "action": action], next: "Say in one short sentence that it is done.")
@@ -79,6 +80,7 @@ public struct PippaMCPTasks {
             default: return invalid("action must be start, list, change, pause, resume, stop or delete.")
             }
         } catch let wrong as TaskWhen.Wrong { return invalid(wrong.why)
+        } catch TaskStoreError.invalidRequest { return invalid("This does not fit together, or its time is over. Nothing changed; name a coming time or a shorter goal.")
         } catch { return PippaMCPTools.notDispatched("unavailable", error: "Pippa's task list could not be read or saved. Nothing changed.") }
     }
 
@@ -91,19 +93,21 @@ public struct PippaMCPTasks {
         }
         let task = PippaTask(title: (arguments["title"] as? String) ?? (goal.isEmpty ? trigger?.words ?? "" : goal), goal: goal, doneWhen: arguments["done_when"] as? String,
                              mayChange: arguments["may_change"] as? Bool ?? false, ai: ai, prepares: prepares, trigger: trigger, conversation: conversation)
-        guard !Self.sharesChats(task) else { return invalid(Self.chatsStay) }
+        try await staysHere(task)
+        // An address says something to whoever runs the page, so it is asked only after the yes that shows it.
+        let page = trigger?.asksAPage == true, kind = trigger == nil ? L("Start this task?", table: "MCP") : L("Set up this task?", table: "MCP")
+        let confirm = trigger == nil ? L("Start", table: "MCP") : L("Set Up", table: "MCP")
+        if page, let refused = await ask(kind, task, confirm: confirm) { return refused }
         // The first reading is what is there now; only what comes later is new. It also shows at once whether the source can be read.
         var there: TaskReading?
         if let trigger, trigger.isWatch {
             there = await desk.read(trigger.source)
             guard there != nil else { return invalid("The source could not be read with these arguments. Call it yourself first and use the arguments that work.") }
         }
-        // A change that keeps happening by itself, and an address asked again and again, need one yes, whoever worded it.
-        if others || trigger?.asksAPage == true || trigger?.repeats == true && task.mayChange,
-           let refused = await ask(trigger == nil ? L("Start this task?", table: "MCP") : L("Set up this task?", table: "MCP"), task, confirm: trigger == nil ? L("Start", table: "MCP") : L("Set Up", table: "MCP")) { return refused }
+        // A change that keeps happening by itself needs one yes, whoever worded it.
+        if !page, others || trigger?.repeats == true && task.mayChange, let refused = await ask(kind, task, confirm: confirm) { return refused }
         let request = [context.turn?.id.uuidString ?? UUID().uuidString, TaskStep.canonical(arguments)].joined(separator: "|")
-        let made = try await desk.store.add(task, request: TaskStep.digest(request))
-        if let there { try await desk.store.observe(made.task.id, there) }
+        let made = try await desk.store.add(task, request: TaskStep.digest(request), there: there)
         desk.changed()
         if let trigger {
             var data: [String: Any] = ["id": Self.short(made.task.id), "title": made.task.title, "may_change": made.task.mayChange, "starts": trigger.words, "once": !trigger.repeats]
@@ -132,35 +136,40 @@ public struct PippaMCPTasks {
         if let change = arguments["may_change"] as? Bool { task.mayChange = change }
         task.trigger = trigger
         guard task != old else { return invalid("Nothing to change: name what should be different.") }
-        guard !Self.sharesChats(task) else { return invalid(Self.chatsStay) }
+        try await staysHere(task)
         guard old.trigger != nil || trigger != nil else { return invalid("This task was started once. Start a new one instead.") }
+        let page = trigger != old.trigger && trigger?.asksAPage == true
+        if page, let refused = await ask(L("Change this task?", table: "MCP"), task, confirm: L("Change", table: "MCP")) { return refused }
         var there: TaskReading?
         if let trigger, trigger != old.trigger, trigger.isWatch {
             there = await desk.read(trigger.source)
             guard there != nil else { return invalid("The source could not be read with these arguments. Nothing changed.") }
         }
-        if others || trigger != old.trigger && trigger?.asksAPage == true || trigger?.repeats == true && task.mayChange,
+        if !page, others || trigger?.repeats == true && task.mayChange,
            let refused = await ask(L("Change this task?", table: "MCP"), task, confirm: L("Change", table: "MCP")) { return refused }
         let new = task
-        let made = try await desk.store.change(old.id) { $0.title = new.title; $0.goal = new.goal; $0.doneWhen = new.doneWhen; $0.mayChange = new.mayChange; $0.trigger = new.trigger }
-        if let there { try await desk.store.observe(old.id, there) }
+        let made = try await desk.store.change(old.id, there: there) {
+            $0.title = new.title; $0.goal = new.goal; $0.doneWhen = new.doneWhen; $0.mayChange = new.mayChange; $0.trigger = new.trigger; $0.prepares = new.prepares; $0.ai = new.ai
+        }
         desk.changed()
         var data: [String: Any] = ["id": Self.short(made.id), "title": made.title, "may_change": made.mayChange]
         data["starts"] = made.trigger?.words
         return done(data, next: "Say in one short sentence what is different now.")
     }
 
-    /// Chats never go to an online AI, not as news either.
-    private static func sharesChats(_ task: PippaTask) -> Bool {
-        guard case .tool(PippaMCPWhatsAppTool.name, _)? = task.trigger?.source else { return false }
-        return task.prepares == nil && task.ai != .thisMac
+    /// Chats never go to an online AI, not as news and not in what the AI on this Mac wrote about them.
+    private func staysHere(_ task: PippaTask) async throws {
+        guard task.isOnline else { return }
+        if task.readsChats { throw TaskWhen.Wrong(why: "WhatsApp chats stay on this Mac, so an online AI cannot work on them. Without goal Pippa herself says what is new there.") }
+        if case .task(let id)? = task.trigger?.source, try await desk.store.task(id).resultStaysHere {
+            throw TaskWhen.Wrong(why: "The AI on this Mac works on that task, and its result stays on this Mac. An online AI cannot go on with it.")
+        }
     }
-    private static let chatsStay = "WhatsApp chats stay on this Mac, so an online AI cannot work on them. Without goal Pippa herself says what is new there."
 
     /// The whole task on a card: its name, what starts it, what it may do, and its goal.
     private func ask(_ title: String, _ task: PippaTask, confirm: String) async -> PippaMCPToolResult? {
         let rights = task.mayChange ? L("It may change what Pippa can undo. Sending always asks.", table: "MCP") : L("It only reads.", table: "MCP")
-        let card = PippaMCPConfirmation(tool: Self.name, actionClass: .external, title: title, objects: [task.title, task.trigger?.words, rights].compactMap { $0 },
+        let card = PippaMCPConfirmation(tool: Self.name, actionClass: .external, title: title, objects: [task.title, task.trigger?.words, task.trigger?.address, rights].compactMap { $0 },
                                         content: [task.goal, task.doneWhen].compactMap { $0 }.joined(separator: "\n\n"),
                                         confirmLabel: confirm, declineLabel: L("Not Now", table: "MCP"))
         return await PippaMCPTools(host: host).gate(Self.name, .external, card: card, context: context)
@@ -194,6 +203,10 @@ public struct PippaMCPTasks {
             guard let task = try await find(id), let overview = all.first(where: { $0.id == task.id }) else { return invalid("Unknown id. Use list without id first.") }
             var value: [String: Any] = ["id": Self.short(task.id), "title": task.title, "goal": task.goal, "state": Self.state(overview)]
             let run = overview.latest
+            guard await desk.ai() == .thisMac || !task.resultStaysHere else {
+                value["result"] = "Made by the AI on this Mac, so it stays there. The person sees it in For You, Tasks."
+                return PippaMCPToolResult(text: PippaMCPTools.json(["data": value]), isError: false)
+            }
             value["question"] = run?.question.map { [$0.title, $0.message].filter { !$0.isEmpty }.joined(separator: "\n") }
             value["starts"] = task.trigger?.words
             value["result"] = run?.result.map { String($0.prefix(8000)) }

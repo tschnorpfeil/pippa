@@ -54,6 +54,14 @@ public struct PippaSettings: Codable, Sendable, Equatable {
 
     public func save(to base: URL) throws {
         try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
-        try JSONEncoder().encode(self).write(to: base.appendingPathComponent("settings.json"), options: .atomic)
+        let file = base.appendingPathComponent("settings.json")
+        var data = try JSONEncoder().encode(self)
+        // What older versions kept about routines stays until it is taken over (`TaskMigration`).
+        if let old = (try? JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])?["proactivity"] as? [String: Any],
+           var new = try JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            new["proactivity"] = old.merging(new["proactivity"] as? [String: Any] ?? [:]) { $1 }
+            data = try JSONSerialization.data(withJSONObject: new)
+        }
+        try data.write(to: file, options: .atomic)
     }
 }

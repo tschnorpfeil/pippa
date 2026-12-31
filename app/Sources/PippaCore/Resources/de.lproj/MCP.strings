@@ -193,6 +193,8 @@
 "Change" = "Ändern";
 "Not Now" = "Nicht jetzt";
 "Let this task start by itself again?" = "Diesen Auftrag wieder von selbst starten lassen?";
+"Pause this task?" = "Diesen Auftrag anhalten?";
+"Pause" = "Anhalten";
 "Resume" = "Fortsetzen";
 "When something is new in %@" = "Bei Neuem in %@";
 "When another task is done" = "Wenn ein anderer Auftrag fertig ist";
