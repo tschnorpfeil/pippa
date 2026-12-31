@@ -348,6 +348,8 @@ func runTaskChecks() async {
         let gate = TaskGate(store: store, claim: claimed.claim, mayChange: false, onHold: { _ in })
         guard await gate.readsChats() else { return false }
         try await store.finish(claimed.claim, result: "Zimmer 12")
+        let list = await context.call(tools, "tasks", ["action": "list"])
+        guard list.json["rests_on_chats"] == nil, !String(describing: list.json).contains("Mama"), String(describing: list.json).contains("Rechnungen") else { return false }
         let here = await context.call(tools, "tasks", ["action": "list", "id": String(plain.id.uuidString.lowercased().prefix(8))])
         local.mutate { $0 = false }
         let all = await context.call(tools, "tasks", ["action": "list"]), one = await context.call(tools, "tasks", ["action": "list", "id": String(first.id.uuidString.lowercased().prefix(8))])

@@ -66,7 +66,7 @@ public struct PippaMCPTasks {
                     : await ask(L("Pause this task?", table: "MCP"), task, confirm: L("Pause", table: "MCP")) { return refused }
                 try await desk.store.pause(task.id, action == "pause")
                 desk.changed()
-                return done(["task": task.title, "action": action], next: "Say in one short sentence that it is done.")
+                return done(["task": await title(task), "action": action], next: "Say in one short sentence that it is done.")
             case let action? where action == "stop" || action == "delete":
                 guard let task = try await find(arguments["id"] as? String) else { return invalid("Unknown id. Use list first.") }
                 // Deleting is final. Stopping is what the person said, unless others had a say in this conversation.
@@ -79,7 +79,7 @@ public struct PippaMCPTasks {
                 }
                 if action == "stop" { try await desk.stop(task.id) } else { try await desk.delete(task.id) }
                 desk.changed()
-                return done(["task": task.title, "action": action], next: "Say in one short sentence that it is done.")
+                return done(["task": await title(task), "action": action], next: "Say in one short sentence that it is done.")
             default: return invalid("action must be start, list, change, pause, resume, stop or delete.")
             }
         } catch let wrong as TaskWhen.Wrong { return invalid(wrong.why)
@@ -164,7 +164,7 @@ public struct PippaMCPTasks {
             $0.title = new.title; $0.goal = new.goal; $0.doneWhen = new.doneWhen; $0.mayChange = new.mayChange; $0.trigger = new.trigger; $0.prepares = new.prepares; $0.chats = new.chats; $0.without = new.without
         }
         desk.changed()
-        var data: [String: Any] = ["id": Self.short(made.id), "title": made.title, "may_change": made.mayChange]
+        var data: [String: Any] = ["id": Self.short(made.id), "title": await title(made), "may_change": made.mayChange]
         data["starts"] = made.trigger?.words
         return done(data, next: "Say in one short sentence what is different now.")
     }
@@ -238,14 +238,18 @@ public struct PippaMCPTasks {
             }
             return PippaMCPToolResult(text: PippaMCPTools.json(answer), isError: false)
         }
-        let tasks = all.prefix(20).map { ["id": Self.short($0.id), "title": $0.task.title, "state": Self.state($0)] }
+        var tasks: [[String: String]] = []
+        for item in all.prefix(20) { tasks.append(["id": Self.short(item.id), "title": await title(item.task), "state": Self.state(item)]) }
         var answer: [String: Any] = ["data": ["tasks": tasks]]
-        if all.prefix(20).contains(where: { $0.task.chats == true }) {
-            guard await host.readsChats(context.turn?.writes.conversation) else { return Self.stoppedAnswer }
-            answer["rests_on_chats"] = true
-        }
         if all.count < known.count { answer["next"] = "\(known.count - all.count) more rest on WhatsApp chats, which stay on this Mac. The person sees them in For You, Tasks." }
         return PippaMCPToolResult(text: PippaMCPTools.json(answer), isError: false)
+    }
+
+    /// A title that may hold something from a chat is said only where chats were read already. So looking at the list or
+    /// stopping a task leaves an ordinary conversation what it was.
+    private func title(_ task: PippaTask) async -> String {
+        guard task.chats == true, await !desk.origin(context.turn?.writes.conversation).chats else { return task.title }
+        return "(from a conversation with WhatsApp chats; list with id shows it)"
     }
 
     /// An online AI does not see a task that holds something from WhatsApp chats, not even its title.
