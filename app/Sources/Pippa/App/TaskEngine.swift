@@ -99,6 +99,10 @@ final class TaskEngine: ObservableObject {
     func start() {
         guard !started, let store else { return }
         started = true
+        WKBrowserSession.shared.onTaskHandoffDone = { [weak self] key in
+            guard let self, let run = overviews.lazy.compactMap(\.latest).first(where: { Self.conversation($0.id) == key }), let question = run.question, case .page = question.kind else { return }
+            Task { await self.answer(run.id, question.id, .yes) }
+        }
         // After an answer in the chat the AI on this Mac is free again.
         ChatModel.shared.$isAnswering.removeDuplicates().filter { !$0 }.sink { [weak self] _ in Task { self?.look() } }.store(in: &watching)
         NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification).sink { [weak self] _ in Task { @MainActor in self?.look() } }.store(in: &watching)
@@ -144,16 +148,39 @@ final class TaskEngine: ObservableObject {
     /// the task stays, for the next time.
     func stop(_ task: UUID, thisRun: Bool = false) async throws {
         guard let store else { throw TaskStoreError.unreadable }
+        // Before anything is waited for: from here on its page neither loads nor clicks.
+        for turn in active.values where turn.task.id == task { halt(turn.run.id) }
         for run in try await store.openRuns() where run.taskID == task {
             let turn = active[run.id]
-            turn?.turns.active?.cancelWrites()
+            halt(run.id)
             try await store.stop(run.id)
             await turn?.session.stop()
         }
         // Nothing starts it again either.
         if !thisRun { try await store.end(task) }
+        try? await store.browserIsFree()
+        look()
         await refresh()
     }
+    private func halt(_ run: UUID) {
+        active[run]?.turns.active?.cancelWrites()
+        WKBrowserSession.shared.stopTask(Self.conversation(run))
+    }
+    /// Stop on the line under the task's page.
+    func stop(tab key: String) {
+        guard let item = overviews.first(where: { $0.runs.contains { Self.conversation($0.id) == key } }), let run = item.runs.first(where: { Self.conversation($0.id) == key }) else { return }
+        halt(run.id)
+        Task { try? await stop(item.id) }
+    }
+
+    /// The page a waiting run asks about, in the browser panel. The person asked to see it, so the window opens.
+    func showPage(_ run: TaskRun) async {
+        let key = Self.conversation(run.id), browser = WKBrowserSession.shared
+        guard let question = run.question else { return }
+        if browser.taskTabs[key] == nil { browser.openTask(key, turns: PippaMCPTurns(), approvals: PippaMCPBrowserApprovals()) }
+        await browser.showTask(key, page: (question.page ?? run.page).flatMap(URL.init), handoff: question.kind == .page(.signIn) ? Self.handoffText : nil)
+    }
+    private static var handoffText: String { T("Please sign in or finish the check here. Pippa never sees your password. Click Done, and the task goes on.", table: "Tasks") }
 
     func delete(_ task: UUID) async throws {
         guard let store else { throw TaskStoreError.unreadable }
@@ -317,35 +344,50 @@ final class TaskEngine: ObservableObject {
     private func begin(_ task: PippaTask, _ run: TaskRun, _ claim: TaskClaim) {
         guard let store else { return }
         let turn = Turn(task: task, run: run, claim: claim)
-        turn.gate = TaskGate(store: store, claim: claim, mayChange: task.mayChange, goal: task.goal, isLocal: task.ai == .thisMac, news: run.entries ?? [], newsCount: run.entryCount ?? 0,
+        turn.gate = TaskGate(store: store, claim: claim, mayChange: task.mayChange, goal: task.goal, isLocal: task.ai == .thisMac, browses: task.browses, sites: task.sites ?? [], news: run.entries ?? [], newsCount: run.entryCount ?? 0,
                              read: { [weak self] in await self?.read($0) }) { [weak self] atOnce in
             Task { @MainActor in await self?.end(run.id, atOnce: atOnce) }
         }
-        turn.host = Self.host(turn.gate, turns: turn.turns, local: task.ai == .thisMac)
+        turn.host = Self.host(turn.gate, turns: turn.turns, local: task.ai == .thisMac, tab: task.browses ? Self.conversation(run.id) : nil)
         let host = turn.host!, gate = turn.gate!, answer = run.answer
-        turn.session = PiSession(lane: PippaMCPLane { host }, job: .init(run: run.id, ai: task.ai, rights: task.mayChange ? .changes : .reads,
+        turn.session = PiSession(lane: PippaMCPLane { host }, job: .init(run: run.id, ai: task.ai, rights: task.mayChange ? .changes : .reads, browses: task.browses,
                                                                        turns: turn.turns, ask: { await Self.ask($0, gate, answer) }))
         active[run.id] = turn
         if awake == nil { awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated], reason: "Pippa is working on a task") }
         turn.work = Task {
             await carry(turn)
             active[run.id] = nil
+            if task.browses { await rest(run.id) }
             doing[run.id] = nil
             if active.isEmpty, let awake { ProcessInfo.processInfo.endActivity(awake); self.awake = nil }
             look()
         }
     }
 
-    /// The chat's tools and classes, for nobody at the screen: no permission prompt, no card, no browser. What needs a yes
-    /// becomes a question of the task (`TaskGate.confirm`).
-    private static func host(_ gate: TaskGate, turns: PippaMCPTurns, local: Bool) -> PippaMCPHost {
+    /// After a turn: a run that is over gives its page back, one that waits keeps it.
+    private func rest(_ run: UUID) async {
+        let key = Self.conversation(run)
+        guard let store, (try? await store.run(run))?.state.isFinal != false else { return WKBrowserSession.shared.restTask(key) }
+        WKBrowserSession.shared.leaveTask(key)
+        try? await store.browserIsFree()
+    }
+
+    /// The chat's tools and classes, for nobody at the screen: no permission prompt, no card. What needs a yes becomes a
+    /// question of the task (`TaskGate.confirm`, TaskGate+Browser.swift). `tab`: its own in the browser; without one it has none.
+    private static func host(_ gate: TaskGate, turns: PippaMCPTurns, local: Bool, tab: String?) -> PippaMCPHost {
         var host = PippaMCPService.currentHost
         host.task = gate
         host.turns = turns
         host.askForAccess = false
         host.explainAccess = nil
         host.onRead = nil; host.onWrite = nil
-        host.browser = nil; host.onBrowserHandoff = nil; host.confirmBrowser = nil; host.confirmBrowserClicks = nil
+        host.onBrowserHandoff = nil; host.confirmBrowser = nil; host.confirmBrowserClicks = nil
+        host.browserApprovals = PippaMCPBrowserApprovals()
+        if tab == nil { host.browser = nil }
+        if let tab, let browser = host.browser as? WKBrowserSession {
+            host.browser = browser.openTask(tab, turns: turns, approvals: host.browserApprovals)
+            host.onBrowserHandoff = { _, _ in Task { @MainActor in if let open = browser.tabs[tab], browser.isTask(open) { browser.showHandoff(handoffText, conversation: tab) } } }
+        }
         host.confirmAppUse = nil
         host.askDocumentPassword = nil
         host.shownFront = { nil }
@@ -396,7 +438,7 @@ final class TaskEngine: ObservableObject {
             if let step = try await store.allowedStep(id) {
                 let native = PippaMCPTurn(id: id, conversation: conversation)
                 turn.turns.begin(native)
-                _ = await PippaMCPTools(host: turn.host).run(step.tool, json: step.arguments)
+                await PippaMCPTools(host: turn.host).carryOut(step)
                 turn.turns.end(native)
             }
             if await owns(turn), !quitting {

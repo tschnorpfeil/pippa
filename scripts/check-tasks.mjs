@@ -90,6 +90,7 @@ class Run {
 	is(state) { return this.until(`state ${state}`, () => this.state.state === state); }
 	async kill() { this.child.kill("SIGKILL"); await this.ended; this.state = {}; }
 	get events() { return lines(join(this.home, "calendar.jsonl")); }
+	get pages() { return lines(join(this.home, "browser.jsonl")); }
 	get sent() { return lines(join(this.home, "sent.jsonl")); }
 	async close() {
 		if (this.child?.exitCode === null && this.child.signalCode === null) { this.child.kill("SIGKILL"); await this.ended; }
@@ -109,12 +110,55 @@ const careful = ({ prompt, results }) => {
 };
 const goal = { add: "Trag den Zahnarzt am 4. März 2027 um 10 Uhr ein." };
 
+const site = "https://www.example.org/formular", browse = (args) => ({ tool: pippa("browse"), args });
+/** Opens the page, presses its button and finishes when that was made. */
+const presses = ({ prompt, results }) => {
+	if (prompt.includes("Pippa made this call:")) return done("Abgeschickt.");
+	const last = results.at(-1);
+	if (last === undefined) return browse({ action: "open", url: site });
+	return last.includes('"refs"') ? browse({ action: "click", ref: "@e1" }) : { text: "?" };
+};
+const form = { add: "Schick das Formular ab.", sites: ["www.example.org"] };
+
 const scenarios = {
+	/** The browser: nothing before the yes, killed while the question is open, then the page again and one press. */
+	async browser(run) {
+		run.answer = presses;
+		run.start(); run.say(form); await run.is("needsYou");
+		run.check("the page, and nothing pressed", JSON.stringify(run.pages) === JSON.stringify([`open ${site}`]), JSON.stringify(run.pages));
+		run.check("the card of the chat", /example\.org/.test(run.state.message) && run.state.message.includes("Senden"), run.state.message);
+		await run.kill(); run.start(); await run.is("needsYou");
+		run.say({ answer: "yes" }); await run.is("done");
+		run.check("loaded again, pressed once", JSON.stringify(run.pages) === JSON.stringify([`open ${site}`, `open ${site}`, "press"]), JSON.stringify(run.pages));
+	},
+	/** Killed right before and right after the press: never pressed again without the person. */
+	async "browser-killed"(run) {
+		run.answer = (seen) => seen.prompt.includes("does not want it made again") ? done("Bitte sieh nach.") : presses(seen);
+		run.start(); run.say(form); await run.is("needsYou"); await run.kill();
+		run.start({ PIPPA_CHECK_KILL: "pressed" }); await run.is("needsYou"); run.say({ answer: "yes" }); await run.ended; run.state = {};
+		run.start(); await run.until("asks whether to do it again", () => run.state.state === "needsYou" && /again|Noch einmal/.test(run.state.question));
+		run.check("pressed once", run.pages.filter((line) => line === "press").length === 1, JSON.stringify(run.pages));
+		run.say({ answer: "no" }); await run.is("done");
+		run.check("still once", run.pages.filter((line) => line === "press").length === 1, JSON.stringify(run.pages));
+	},
+	/** A sign-in is the person's; after Done the task goes on. */
+	async "browser-login"(run) {
+		run.answer = ({ prompt, results }) => prompt.includes("done with the page") ? (results.length ? done(results[0].includes("Angemeldet") ? "Angemeldet." : "Nicht angemeldet.") : browse({ action: "snapshot" }))
+			: browse({ action: "open", url: "https://www.example.org/konto" });
+		run.start(); run.say({ ...form, change: false }); await run.is("needsYou");
+		await writeFile(join(run.home, "signed-in"), ""); run.say({ answer: "yes" }); await run.is("done");
+		run.check("sees the page signed in", run.state.result === "Angemeldet.", run.state.result);
+	},
+	/** What starts by itself has no browser. */
+	async "browser-trigger"(run) {
+		run.start(); run.say({ ...form, add: goal.add, at: 1 }); await run.is("done");
+		run.check("no browser", run.seen.length > 0 && run.seen.every((seen) => !seen.tools.includes(pippa("browse"))));
+	},
 	async plain(run) {
 		run.start(); run.say(goal); await run.is("done");
 		run.check("one event", run.events.length === 1, String(run.events.length));
 		const tools = run.seen[0].tools;
-		run.check("no tool that needs the screen, the memory or another task", !["remember", pippa("browse"), pippa("app_use"), pippa("tasks")].some((t) => tools.includes(t)), tools.join(" "));
+		run.check("no tool that needs the screen, the memory or another task", !["remember", pippa("app_use"), pippa("tasks")].some((t) => tools.includes(t)), tools.join(" "));
 	},
 	/** The whole way: a sentence in the chat, the task it makes, and its result, while the chat is free again. */
 	async chat(run) {

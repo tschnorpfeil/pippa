@@ -16,7 +16,7 @@ enum BrowserChecks {
         let waves: [[(String, (BrowserLab, URL) async -> [(Bool, String)])]] = [
             [("held", held), ("sending", sending), ("guards", guards), ("later", later)], [("lasting", lasting), ("covered", covered)],
             [("hanging", hanging), ("everyday", everyday), ("hands", hands), ("person", person), ("stored", stored), ("files", files), ("panel", panel)],
-            [("vault", vault)], [("conversations", conversations)],
+            [("vault", vault)], [("tasks", tasks)], [("conversations", conversations)],
         ]
         for wave in waves {
             let running = wave.map { name, group in

@@ -14,6 +14,8 @@ final class PiSession {
         let run: UUID
         let ai: TaskAI
         let rights: PippaPiLaunch.TaskRights
+        /// `PippaTask.browses`
+        var browses = false
         /// The run's own, so its writes and the chat's never cancel each other.
         let turns: PippaMCPTurns
         let ask: PiUIHandler
@@ -600,6 +602,7 @@ final class PiSession {
         func running(_ job: Job) -> Self {
             var route = self
             route.capabilities.task = job.rights
+            route.capabilities.taskBrowses = job.browses
             route.key += "|" + route.capabilities.key
             return route
         }

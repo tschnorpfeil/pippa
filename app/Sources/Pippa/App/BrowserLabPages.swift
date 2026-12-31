@@ -22,6 +22,11 @@ enum BrowserLabPages {
         case "/file/bild": return .file("", "erfunden", disposition: "attachment; filename*=UTF-8''..%2F..%2FBild%E2%80%AE.app")
         case "/article": return .html(article, title: "Der lange Weg | Zeitung")
         case "/opener": return .html("<h1>Hauptseite</h1><button onclick=\"window.open('/form', 'w')\">Fenster öffnen</button>", title: "Hauptseite")
+        case "/popout": return .html("<h1>Hauptseite</h1><button onclick=\"window.open('http://other.example.net/fenster', 'w')\">Fenster öffnen</button>", title: "Hauptseite")
+        case "/ticks": return .html("<h1>Uhr</h1><script>setInterval(() => fetch('/tick'), 100)</script>", title: "Uhr")
+        case "/login":
+            if request.method == "GET" { return .html("<h1>Anmelden</h1><form method=post><label>Passwort <input type=password name=p value=erfunden></label><button>Anmelden</button></form>", title: "Anmelden") }
+            return BrowserLab.Reply(status: 302, headers: ["Location": "http://shop.example.org/account", "Set-Cookie": "js=1; Path=/; Max-Age=86400"])
         case "/late": return .html("<main id=m>Lädt</main><script>setTimeout(() => { m.innerHTML = '<h1>Fertig</h1><button>Weiter</button>' }, 300)</script>", title: "Spät")
         case "/badge": return .html("<h1>Kontakt</h1><button>Öffnungszeiten</button><div class=grecaptcha-badge style='position:fixed;right:0;bottom:0;width:256px;height:60px'><iframe src='/recaptcha/anchor?size=invisible' width=256 height=60></iframe></div><div class=g-recaptcha style='display:none'></div>")
         case "/robot": return .html("<h1>Prüfung</h1><div class=g-recaptcha><iframe src='/recaptcha/anchor' width=304 height=78></iframe></div><button>Weiter</button>")

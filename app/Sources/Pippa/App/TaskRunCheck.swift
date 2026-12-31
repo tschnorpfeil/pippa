@@ -17,6 +17,8 @@ enum TaskRunCheck {
             host.writer = calendar
             host.reminderJournal = journal
             host.requiresReminderJournal = true
+            host.browser = FileBrowser(folder: home)
+            host.resolveHostIsPrivate = { _ in false }
             // Stands for everything that leaves the Mac: its card shows the text, and it writes one line per time it runs.
             host.extraTools = [PippaMCPHostTool(name: "send_note", actionClass: .external, describe: { arguments in
                 PippaMCPConfirmation(tool: "send_note", actionClass: .external, title: "Send this note?", content: calendar.wording(arguments["text"] as? String ?? ""),
@@ -72,7 +74,7 @@ enum TaskRunCheck {
         }
         if let goal = value["add"] as? String {
             let task = PippaTask(title: String(goal.prefix(40)), goal: goal, mayChange: value["news"] == nil && value["change"] as? Bool ?? true, ai: .thisMac,
-                                 prepares: value["news"] == nil ? nil : .news, trigger: trigger(value, after: engine.overviews.first?.id))
+                                 prepares: value["news"] == nil ? nil : .news, trigger: trigger(value, after: engine.overviews.first?.id), sites: value["sites"] as? [String])
             _ = try? await engine.store?.add(task, request: value["request"] as? String ?? UUID().uuidString)
             engine.look()
         }
@@ -104,6 +106,36 @@ extension TaskRunCheck {
             else if let path = value["path"] as? String { .path(path) }
             else if value["after"] != nil, let task { .task(task) } else { nil }
         return source.map { TaskTrigger(source: $0, repeats: value["once"] == nil, until: soon("until")) }
+    }
+}
+
+/// Invented pages whose steps outlive the process: one line in a file for each address loaded and each button pressed. It ends
+/// the process before or after a press (`PIPPA_CHECK_KILL=press`, `pressed`). `/konto` wants a sign-in until the file `signed-in` is there.
+final class FileBrowser: BrowserOperating, @unchecked Sendable {
+    private let demo: DemoBrowserOperator, log: URL
+    private let end = ProcessInfo.processInfo.environment["PIPPA_CHECK_KILL"]
+    init(folder: URL) {
+        log = folder.appendingPathComponent("browser.jsonl")
+        demo = DemoBrowserOperator { url, id in
+            let isOpen = FileManager.default.fileExists(atPath: folder.appendingPathComponent("signed-in").path)
+            return BrowserSnapshot(snapshotId: id, url: url.absoluteString, title: "Konto", text: isOpen ? "Angemeldet" : "Bitte anmelden", refs: [BrowserElementRef(ref: "@e1", role: "button", name: "Senden")],
+                                   loginDetected: url.path == "/konto" && !isOpen)
+        }
+    }
+    private func note(_ line: String) {
+        let handle = open(log.path, O_WRONLY | O_APPEND | O_CREAT, 0o600)
+        (((try? JSONEncoder().encode(line)) ?? Data()) + Data("\n".utf8)).withUnsafeBytes { _ = write(handle, $0.baseAddress, $0.count) }
+        fsync(handle); close(handle)
+    }
+    private func die(_ moment: String) { if end == moment { kill(getpid(), SIGKILL); sleep(60) } }
+    func currentSnapshot() async -> BrowserSnapshot? { await demo.currentSnapshot() }
+    func currentSnapshot(conversation: String?) async -> BrowserSnapshot? { await demo.currentSnapshot(conversation: conversation) }
+    func perform(_ action: BrowserAction) async throws -> BrowserSnapshot? { try await perform(action, conversation: nil) }
+    func perform(_ action: BrowserAction, conversation: String?) async throws -> BrowserSnapshot? {
+        if case .open(let url) = action { note("open " + url.absoluteString) }
+        guard case .click = action else { return try await demo.perform(action, conversation: conversation) }
+        die("press"); note("press"); die("pressed")
+        return try await demo.perform(action, conversation: conversation)
     }
 }
 
