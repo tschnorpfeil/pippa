@@ -367,7 +367,10 @@ public actor TaskStore {
         try db.run("INSERT INTO runs(id,task,event,state,created,record) VALUES(?,?,?,?,?,?)",
                    [.text(run.id.uuidString), .text(run.taskID.uuidString), .text(run.event), .text(run.state.rawValue), .real(run.created.timeIntervalSince1970), .text(try Self.encode(run))])
     }
-    private func watch(_ task: UUID) throws -> TaskWatch? { try records("SELECT record FROM watches WHERE task=?", [.text(task.uuidString)]).first }
+    private func watch(_ task: UUID) throws -> TaskWatch? {
+        let found: [TaskWatch] = try records("SELECT record FROM watches WHERE task=?", [.text(task.uuidString)])
+        return found.first
+    }
     private func save(_ watch: TaskWatch, task: UUID) throws {
         try db.run("INSERT INTO watches(task,record) VALUES(?,?) ON CONFLICT(task) DO UPDATE SET record=excluded.record", [.text(task.uuidString), .text(try Self.encode(watch))])
     }
