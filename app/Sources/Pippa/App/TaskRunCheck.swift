@@ -147,10 +147,17 @@ final class FileCalendar: HostWriting, @unchecked Sendable {
     }
     func readBack(_ item: CreatedItem) async -> CreatedItemReadBack {
         let found = await demo.readBack(item)
+        if item.integration == .reminders, case .found(let title, _, _, _, let fingerprint) = found {
+            return .found(title: title, start: nil, end: nil, container: "list", fingerprint: fingerprint)
+        }
         // Right after the journal has the result, before the task has it.
         if end == "journaled" { Thread.detachNewThread { usleep(1500); kill(getpid(), SIGKILL) } }
         return found
     }
     func addReminder(_ reminder: NewReminder) async throws -> HostWrite { try await demo.addReminder(reminder) }
+    func reminderTarget(for reminder: NewReminder) async throws -> NativeReminderTarget { NativeReminderTarget(identifier: "list", title: "List") }
+    func addReminder(_ reminder: NewReminder, target: NativeReminderTarget, marker: URL) async throws -> HostWrite {
+        HostWrite(item: try await demo.addReminder(reminder).item, container: target.title, containerMatched: true, containerIdentifier: target.identifier)
+    }
 }
 #endif
