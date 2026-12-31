@@ -72,7 +72,7 @@ public struct CalendarDigest: Sendable, Equatable {
         public var recurring: Bool
         /// Multi-day: "bis Fr., 10. Okt." (until) / "seit Sa., 11. Okt." (since)
         public var span: String?
-        /// When it is over, if that is worth knowing: today, and with `span`, which also has a beginning elsewhere.
+        /// When it is over. An all-day appointment has it only with `span`.
         public var ends: Date?
         /// Different time zone than this Mac: "15:00 in New York".
         public var otherZone: String?
@@ -130,9 +130,7 @@ public struct CalendarDigest: Sendable, Equatable {
                               recurring: event.recurring, span: nil, otherZone: nil,
                               location: event.location.map { String($0.replacingOccurrences(of: "\n", with: " ").prefix(80)) }.flatMap { $0.isEmpty ? nil : $0 },
                               start: event.start, color: event.color, eventID: event.id)
-            // Today is read from now on: with its end one can tell an appointment that is over from one that was called off.
-            if day == firstDay, range.start > firstDay, !event.allDay { entry.ends = event.end }
-            if lastDay > startDay { entry.ends = event.end }
+            if !event.allDay || lastDay > startDay { entry.ends = event.end }
             entry.organizer = Self.oneLine(event.organizer, max: 80)
             entry.selfStatus = event.selfStatus ?? (event.declined ? .declined : nil)
             let attendees = event.attendees.compactMap { a in

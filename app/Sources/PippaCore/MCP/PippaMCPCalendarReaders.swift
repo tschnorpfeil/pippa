@@ -37,6 +37,14 @@ extension PippaMCPTools {
                     if input.period == nil { digest["series"] = "nearest"; next += " Of a repeating appointment (recurring) only the last date and the next two are here: never count them." }
                 }
             }
+            // With its end a trigger can tell an appointment that is over from one that was called off; Pi has it in `time`.
+            if !host.readOnly {
+                digest["days"] = (digest["days"] as? [[String: Any]] ?? []).map { day in
+                    var day = day
+                    day["events"] = (day["events"] as? [[String: Any]] ?? []).map { event in event["span"] == nil ? event.filter { $0.key != "ends" } : event }
+                    return day
+                }
+            }
             if period == CalendarRange.soon {
                 // Each day of a series is an appointment of its own here, and what has begun is not about to begin.
                 digest["range"] = nil

@@ -51,7 +51,7 @@ public struct TaskEntry: Codable, Sendable, Equatable {
     var alone = false
     /// The day it is on, if it has one.
     var day: String?
-    /// When it is over, if that is on the day the reading begins in the middle of.
+    /// When it is over.
     var ends: String?
 
     public init(id: String, digest: String, content: String) { self.id = id; self.digest = digest; self.content = content }
@@ -212,7 +212,7 @@ public struct TaskWatch: Codable, Sendable, Equatable {
         var gone: [TaskEntry] = []
         if let start = reading.start, let end = reading.horizon {
             let present = Set(entries.map(\.id))
-            if changes, !reading.cut { gone = (dated ?? []).filter { !present.contains($0.id) && ($0.ends ?? $0.day ?? "") >= start && ($0.day ?? "") < end } }
+            if changes, !reading.cut { gone = (dated ?? []).filter { !present.contains($0.id) && ($0.ends.map { $0 > start } ?? (($0.day ?? "") >= start)) && ($0.day ?? "") < end } }
             for entry in gone { known[entry.id] = nil }
             order.removeAll { known[$0] == nil }
             dated = entries.filter { $0.day != nil }

@@ -249,6 +249,18 @@ func runTaskChecks() async {
         let moved = series.take(read(usual + "," + other), changes: true), again = series.take(read(usual + "," + other), changes: true)
         _ = today.take(read(day("2027-03-04", "9:30 AM", "over", ends: "09:45") + "," + day("2027-03-04", "3:00 PM", "later", ends: "16:00")), changes: true)
         let gone = today.take(read(""), changes: true)
+        // The real reader: over in this very minute is over, and called off in the night is told in the morning.
+        func real(_ now: Date, _ events: [(String, Double)]) -> TaskReading {
+            let list = events.map { CalendarEvent(id: $0.0, title: $0.0, start: day0 + $0.1 * 3600, end: day0 + ($0.1 + 1) * 3600, allDay: false, calendar: "Privat") }
+            let range = CalendarRange(kind: .days, start: now, end: day0 + 10 * 86_400)
+            let digest = CalendarDigest.make(CalendarFetch(events: list, total: list.count, calendars: ["Privat"]), range: range, now: now, calendar: .current)
+            return TaskReading(answer: TaskStep.canonical(["data": digest.toolPayload()])) ?? []
+        }
+        let day0 = Calendar.current.startOfDay(for: Date(timeIntervalSince1970: 1_804_500_000))
+        var night = TaskWatch()
+        _ = night.take(real(day0 + 8 * 3600, [("ends", 9), ("tomorrow", 39)]), changes: true)
+        let over = night.take(real(day0 + 10 * 3600 + 20, [("tomorrow", 39)]), changes: true), off = night.take(real(day0 + 32.5 * 3600, []), changes: true)
+        guard over.isEmpty, off.map(\.id) == ["tomorrow"] else { return false }
         return moved.count == 1 && again.isEmpty && gone.map(\.id) == ["later"]
     }
     await checkAsync("Trigger: a reading of what the task watched before counts for nothing; what the AI on this Mac wrote starts no online AI") {
