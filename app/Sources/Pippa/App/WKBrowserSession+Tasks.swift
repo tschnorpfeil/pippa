@@ -48,6 +48,7 @@ extension WKBrowserSession {
     static let maxTaskTabs = 2
 
     func isTask(_ tab: Tab) -> Bool { taskTabs[tab.key] != nil }
+    func isInSight(_ tab: Tab) -> Bool { isOpen && displayedKey == tab.key }
 
     func hasRoom(for key: String) -> Bool {
         taskTabs.keys.count { $0 != key && tabs[$0]?.hasContent == true } < Self.maxTaskTabs
@@ -60,7 +61,7 @@ extension WKBrowserSession {
         let task = TaskTab(key: key, turns: turns, approvals: approvals, session: self)
         taskTabs[key] = task
         tabs[key]?.handoffMessage = nil
-        tabs[key]?.isSetOff = false
+        tabs[key]?.setOff = []
         publish()
         return task
     }

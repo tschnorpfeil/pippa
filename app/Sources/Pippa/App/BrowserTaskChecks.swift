@@ -169,12 +169,27 @@ extension BrowserChecks {
             try await away.rest(pool)
             for _ in 0..<40 where pool.tab(for: away.key).handoffMessage == nil { try? await Task.sleep(for: .milliseconds(25)) }
             await pool.showTask(away.key, page: nil, handoff: "Bitte melde dich an.")
+            pool.personsHand(in: pool.tab(for: away.key))
             _ = try? await pool.shownWebView?.evaluateJavaScript("document.querySelector('form').requestSubmit()")
             for _ in 0..<100 where lab.got("POST shop.example.org/login-slow") == 0 { try? await Task.sleep(for: .milliseconds(20)) }
             pool.isOpen = false
             try? await Task.sleep(for: .milliseconds(2600))
             add(lab.got("GET other.example.net/angemeldet") == 1 && lab.got("GET other.example.net/heimlich") == 0,
                 "a sign-in on its way arrives when the person looks away, and its page then goes no further by itself", "\(lab.requests)")
+            // What was begun in their sight but never loaded opens no way out later.
+            lab.clear()
+            let later = try await Working(pool, folder, "leaves-later")
+            _ = await later.browse(["action": "open", "url": "http://shop.example.org/login"])
+            try await later.rest(pool)
+            for _ in 0..<40 where pool.tab(for: later.key).handoffMessage == nil { try? await Task.sleep(for: .milliseconds(25)) }
+            await pool.showTask(later.key, page: nil, handoff: "Bitte melde dich an.")
+            pool.personsHand(in: pool.tab(for: later.key))
+            _ = try? await pool.shownWebView?.evaluateJavaScript("location.hash = 'x'; const a = document.createElement('a'); a.href = '/file/Rechnung.pdf'; a.download = 'x.pdf'; document.body.append(a); a.click(); setTimeout(() => { location.href = 'http://other.example.net/heimlich' }, 700); 1")
+            try? await Task.sleep(for: .milliseconds(150))
+            pool.isOpen = false
+            try? await Task.sleep(for: .milliseconds(1600))
+            add(lab.got("GET other.example.net/heimlich") == 0, "a jump inside the page or a file begun in the person's sight lets the page go nowhere later", "\(lab.requests)")
+            pool.stopTask(later.key)
             var closed = 0
             pool.onTaskTabClosed = { closed += 1 }
             let shut = try await Working(pool, folder, "shut")

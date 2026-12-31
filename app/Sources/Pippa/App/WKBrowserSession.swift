@@ -96,8 +96,8 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
         var fileDownload: WKDownload?
         /// The person said no to a file: no page here asks again until they click or type in one, or ask Pippa for something new.
         var refusesFiles = false
-        /// A page the person set off in a task's tab, on its way until it arrives: a sign-in goes on when they look away.
-        var isSetOff = false
+        /// Views of a task's tab whose next page began to load in the person's sight, until it arrives: a sign-in goes on when they look away.
+        var setOff: Set<ObjectIdentifier> = []
         /// A step of a task led to a file, which was not taken.
         var leftFile = false
         /// What her steps saved and she has not told yet.
@@ -457,6 +457,7 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
         tab.filledIn[popupID] = nil
         tab.exempt[popupID] = nil
         tab.arriving.remove(popupID)
+        tab.setOff.remove(popupID)
         tab.hold?.views.remove(popupID)
         if tab.hold?.views.isEmpty == true { free(tab) }
         tab.place = nil
@@ -960,7 +961,7 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
         try await task.value
     }
 
-    func allowNavigation(_ url: URL, in tab: Tab, mainFrame: Bool, isPopup: Bool, confirmHost: Bool = true) async -> Bool {
+    func allowNavigation(_ url: URL, in tab: Tab, mainFrame: Bool, isPopup: Bool, confirmHost: Bool = true, view: WKWebView? = nil) async -> Bool {
         let scheme = url.scheme?.lowercased() ?? ""
         if scheme == "about" { return !isPopup }
         if !mainFrame && !isPopup && (scheme == "blob" || scheme == "data") { return true }
@@ -975,12 +976,11 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
         }
         // The person's own browsing (a typed address, Open in Pippa) needs no card; neither does their sign-in.
         // Out of their sight a task's page goes nowhere in their name, whoever loaded it.
-        let isTheirs = isOpen && displayedKey == tab.key || tab.isSetOff
+        let isTheirs = isInSight(tab) || !isPopup && view.map { tab.setOff.contains(ObjectIdentifier($0)) } == true
         if confirmHost && (mainFrame || isPopup) && (!tab.manualNavigation || isTask(tab) && !isTheirs) {
             if let task = taskTabs[tab.key] {
                 let goes = task.mayGo(to: url, personsStep: isTheirs && tab.handoffMessage != nil)
                 if !goes { tab.declinedNavigation = true }
-                tab.isSetOff = goes && isTheirs
                 return goes
             }
             guard let authorizeNavigation else {
@@ -1063,7 +1063,7 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
         let skipConfirm = !isPopup && mainFrame && tab.preapprovedPopupURL == url, halts = tab.halts
         if skipConfirm { tab.preapprovedPopupURL = nil }
         // While that was looked up or asked about, Stop or the person's hand may have ended what wanted to load this.
-        guard await allowNavigation(url, in: tab, mainFrame: mainFrame, isPopup: isPopup, confirmHost: !skipConfirm), !mainFrame && !isPopup || tab.halts == halts,
+        guard await allowNavigation(url, in: tab, mainFrame: mainFrame, isPopup: isPopup, confirmHost: !skipConfirm, view: webView), !mainFrame && !isPopup || tab.halts == halts,
               tab.webView === webView || tab.popupWebView === webView else {
             let stillActive = !(tab.activeNavigations[viewID]?.isEmpty ?? true)
             if mainFrame && !isPopup { tab.ending.remove(viewID); if !stillActive { tab.awaitingViews.remove(viewID); tab.leaves = nil } }
@@ -1095,7 +1095,7 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
         tab.pendingPolicyDecisions += 1
         defer { tab.pendingPolicyDecisions -= 1 }
         guard let url = navigationResponse.response.url else { return .cancel }
-        guard await allowNavigation(url, in: tab, mainFrame: navigationResponse.isForMainFrame, isPopup: false) else { return .cancel }
+        guard await allowNavigation(url, in: tab, mainFrame: navigationResponse.isForMainFrame, isPopup: false, view: webView) else { return .cancel }
         if Self.isFile(navigationResponse) {
             if tab.isHeld, tab.leaves == nil || !navigationResponse.isForMainFrame { tab.hold?.wantsAway = true; return .cancel }
             return takesFile(tab) ? .download : .cancel
@@ -1163,6 +1163,7 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
         let viewID = ObjectIdentifier(webView)
         tab.awaitingViews.remove(viewID)
         tab.arriving.insert(viewID)
+        if isTask(tab), isInSight(tab) { tab.setOff.insert(viewID) }
         if tab.ending.remove(viewID) != nil { webView.stopLoading() }
         if let navigation { tab.activeNavigations[viewID, default: []].insert(ObjectIdentifier(navigation)) }
         sync(tab, from: webView)
@@ -1170,7 +1171,7 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         guard let tab = tab(of: webView) else { return }
         tab.awaitingViews.remove(ObjectIdentifier(webView))
-        tab.isSetOff = false
+        tab.setOff.remove(ObjectIdentifier(webView))
         tab.navigationProblem = nil
         tab.trouble = nil
         tab.failedURL = nil
@@ -1202,6 +1203,7 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
         tab.place = nil
         tab.awaitingViews.remove(ObjectIdentifier(webView))
         tab.arriving.remove(ObjectIdentifier(webView))
+        tab.setOff.remove(ObjectIdentifier(webView))
         tab.activeNavigations[ObjectIdentifier(webView)] = nil
         tab.navigationFailed = true
         tab.failedURL = Self.pageURL(webView) ?? tab.lastURL
@@ -1234,7 +1236,7 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
 
     /// A load replaced by another one (a redirect by script, a policy decision) is no failure.
     private func failed(_ error: Error, in tab: Tab, from view: WKWebView) {
-        tab.isSetOff = false
+        tab.setOff.remove(ObjectIdentifier(view))
         let error = error as NSError
         tab.leaves = nil
         tab.arriving.remove(ObjectIdentifier(view))

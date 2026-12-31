@@ -224,12 +224,14 @@ final class TaskEngine: ObservableObject {
         guard claiming == nil else { again = true; return }
         claiming = Task {
             await watch(store)
+            var now = Date()
             repeat {
                 again = false
+                now = Date()
                 let local = !usesLocalServer && !Self.chatUsesThisMac
                 let online = active.values.filter { $0.task.ai != .thisMac }.count < Self.onlineAtOnce
                 do {
-                    if let next = try await store.claimNext(except: Set(active.keys), allows: { $0.prepares != nil || ($0.ai == .thisMac ? local : online) }) {
+                    if let next = try await store.claimNext(now: now, except: Set(active.keys), allows: { $0.prepares != nil || ($0.ai == .thisMac ? local : online) }) {
                         if quitting { try await store.release(next.claim) }
                         else if next.task.prepares != nil { await prepare(next.task, next.run, next.claim, store); again = true }
                         else { begin(next.task, next.run, next.claim); again = true }
@@ -238,7 +240,8 @@ final class TaskEngine: ObservableObject {
             } while again && !quitting
             claiming = nil
             await refresh()
-            setClock(try? await store.nextWake())
+            // As of the last look: what came due since then still gets its clock.
+            setClock(try? await store.nextWake(now: now))
         }
     }
 
