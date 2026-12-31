@@ -57,13 +57,16 @@ extension TaskTrigger {
     public var words: String {
         var text: String
         switch source {
-        case .time(let schedule): text = schedule.humanSummary(language: Locale.preferredLanguages.first ?? "en")
+        case .time(let schedule): text = schedule.humanSummary(language: Bundle.module.preferredLocalizations.first ?? "en")
         case .path(let path): text = L("When something is new in %@", table: "MCP", (path as NSString).lastPathComponent)
         case .task: text = L("When another task is done", table: "MCP")
         case .tool where source.minutesBefore != nil: text = L("%lld minutes before appointments", table: "MCP", source.minutesBefore ?? 0)
         case .tool(let tool, let arguments):
             let values = (try? JSONSerialization.jsonObject(with: Data(arguments.utf8))) as? [String: Any] ?? [:]
-            let filter = values.keys.sorted().compactMap { values[$0] as? String }.filter { !$0.isEmpty }.joined(separator: ", ")
+            // Words the person said, such as a sender; a fixed choice of the reader ("next_days") means nothing to them.
+            let schema = PippaMCPTools.toolList().first { $0["name"] as? String == tool }?["inputSchema"] as? [String: Any]
+            let choices = (schema?["properties"] as? [String: [String: Any]] ?? [:]).filter { $0.value["enum"] != nil }
+            let filter = values.keys.filter { choices[$0] == nil }.sorted().compactMap { values[$0] as? String }.filter { !$0.isEmpty }.joined(separator: ", ")
             let place = switch tool {
             case let name where name.hasPrefix("mail"): "Mail"
             case let name where name.hasPrefix("calendar"): L("Calendar", table: "MCP")

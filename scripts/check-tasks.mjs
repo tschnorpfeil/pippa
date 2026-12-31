@@ -7,6 +7,7 @@
 //   node scripts/check-tasks.mjs [name …]
 import { execFileSync, spawn } from "node:child_process";
 import { createServer } from "node:http";
+import { DatabaseSync } from "node:sqlite";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -330,6 +331,30 @@ const scenarios = {
 		await rename(folder, `${folder}-weg`); run.say({ look: 1 }); await run.until("it cannot be read", () => run.state.unread === 1);
 		await rename(`${folder}-weg`, folder); await writeFile(join(folder, "neu.txt"), "neu"); await sleep(5200);
 		run.say({ look: 1 }); await run.is("done"); run.check("one run", run.state.runs === 1 && run.state.unread === 0, JSON.stringify(run.state));
+	},
+	/** Only telling what is new needs no AI, and none is asked for it, even if there is none. */
+	async news(run) {
+		run.down = true; run.start(); run.say({ add: "Neues im Kalender", news: 1, calendar: 1 }); await run.until("it waits", () => run.state.waits === "waits");
+		run.say({ event: "Elternabend" }); run.say({ look: 1 }); await run.until("it stands in For You", () => run.state.prepared.length === 1 && run.state.state === "done");
+		run.check("with its name", run.state.prepared[0].startsWith("Elternabend"), run.state.prepared[0]);
+		await run.kill(); run.start(); await run.until("it is back", () => run.state.prepared?.length === 1); run.say({ look: 1 }); await sleep(1500);
+		run.check("once, without the AI", run.state.runs === 1 && run.state.prepared.length === 1 && run.seen.length === 0, JSON.stringify(run.state));
+	},
+	/** A routine of Pippa 1.8 goes on as a task after the update, is not doubled by a restart, and stays deleted. */
+	async takeover(run) {
+		const post = join(run.home, "Documents/Post"); await mkdir(post, { recursive: true }); await mkdir(join(run.support, "Proactivity"));
+		await writeFile(join(run.support, "settings.json"), JSON.stringify({ proactivity: { enabled: true } }));
+		const old = new DatabaseSync(join(run.support, "Proactivity/routines.sqlite"));
+		old.exec("CREATE TABLE routines(id TEXT PRIMARY KEY, built_in_key TEXT, record_json TEXT, enabled INTEGER, updated_at REAL)");
+		old.prepare("INSERT INTO routines VALUES('a', NULL, ?, 1, 0)").run(JSON.stringify({ id: "5C0B6C1E-6B1B-4C1B-9A57-0D1F8E4C7A11", title: "Briefe", instruction: "", template: "folderWatch",
+			trigger: { folder: { path: post } }, enabled: true, executionMode: "deterministic", deliveryMode: "offer" }));
+		old.close();
+		run.start(); await run.until("the routine is a task that waits", () => run.count === 1 && run.state.title === "Briefe" && run.state.waits === "waits");
+		await writeFile(join(post, "Stadtwerke.txt"), "Letzte Mahnung\nBitte überweisen Sie 84,20 € bis zur Zahlungsfrist 01.03.2027."); await sleep(5200);
+		run.say({ look: 1 }); await run.until("the letter stands in For You", () => run.state.prepared.length === 1);
+		await run.kill(); run.start(); await run.until("it is back", () => run.state.title); await sleep(500); run.check("one task", run.count === 1, String(run.count));
+		run.say({ delete: 1 }); await run.until("it is gone", () => run.count === 0); await run.kill(); run.count = undefined;
+		run.start(); await run.until("it stays deleted", () => run.count === 0); run.check("no AI", run.seen.length === 0);
 	},
 	/** One task starts when another is done, with its result as data. */
 	async chain(run) {

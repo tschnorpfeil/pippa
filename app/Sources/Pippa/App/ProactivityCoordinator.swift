@@ -263,7 +263,7 @@ final class ProactivityCoordinator: ObservableObject {
     func ensureMatterStore(creating: Bool = false) async -> ProactiveMatterStore? {
         guard !isSnapshotMode else { return nil }
         if let matterStore { return matterStore }
-        guard creating || FileManager.default.fileExists(atPath: directory.appendingPathComponent("Proactivity/proactivity.sqlite").path) else { return nil }
+        guard creating || FileManager.default.fileExists(atPath: directory.appendingPathComponent("Proactivity").path) else { return nil }
         let base = directory
         let opened = await Task.detached(priority: .utility) { try? ProactiveMatterStore(baseDirectory: base) }.value
         if matterStore == nil { matterStore = opened }

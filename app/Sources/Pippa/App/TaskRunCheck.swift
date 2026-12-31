@@ -29,12 +29,14 @@ enum TaskRunCheck {
         }
         let engine = TaskEngine.shared
         engine.start()
+        ProactivityCoordinator.shared.start()
         Task.detached { while let line = readLine() { await command(line, calendar) } }
         var last = "", told: UUID?
         while true {
             let state = engine.overviews.map { task -> [String: Any] in
                 let run = task.latest
                 return ["title": task.task.title, "goal": task.task.goal, "change": task.task.mayChange, "state": run?.state.rawValue ?? "", "question": run?.question?.title ?? "", "message": run?.question?.message ?? "",
+                        "prepared": ProactivityCoordinator.shared.openMatters.map { $0.title + "\n" + $0.summary },
                         "result": run?.result ?? "", "failures": run?.failures ?? 0, "runs": task.runs.count,
                         "waits": task.watch.map { $0.paused ? "paused" : $0.seen == nil && task.task.trigger?.isWatch == true ? "unread" : "waits" } ?? "over", "unread": task.watch?.failures ?? 0]
             }
@@ -59,7 +61,8 @@ enum TaskRunCheck {
             chat.submit(ShareComposer(text: words))
         }
         if let goal = value["add"] as? String {
-            let task = PippaTask(title: String(goal.prefix(40)), goal: goal, mayChange: value["change"] as? Bool ?? true, ai: .thisMac, trigger: trigger(value, after: engine.overviews.first?.id))
+            let task = PippaTask(title: String(goal.prefix(40)), goal: goal, mayChange: value["news"] == nil && value["change"] as? Bool ?? true, ai: .thisMac,
+                                 prepares: value["news"] == nil ? nil : .news, trigger: trigger(value, after: engine.overviews.first?.id))
             _ = try? await engine.store?.add(task, request: value["request"] as? String ?? UUID().uuidString)
             engine.look()
         }
