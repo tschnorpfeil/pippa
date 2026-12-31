@@ -163,6 +163,25 @@ extension BrowserChecks {
             add(held.status == "waiting_for_person" && quietly.handoffMessage != nil && quietly.file == nil && !lab.requests.contains { $0.host == "other.example.net" },
                 "while a sign-in waits and nobody looks, its page goes nowhere and brings no file", "\(held.text) \(String(describing: quietly.file)) \(lab.requests)")
             pool.stopTask(leaves.key)
+            lab.clear()
+            let away = try await Working(pool, folder, "looks-away")
+            _ = await away.browse(["action": "open", "url": "http://shop.example.org/login-slow"])
+            try await away.rest(pool)
+            for _ in 0..<40 where pool.tab(for: away.key).handoffMessage == nil { try? await Task.sleep(for: .milliseconds(25)) }
+            await pool.showTask(away.key, page: nil, handoff: "Bitte melde dich an.")
+            _ = try? await pool.shownWebView?.evaluateJavaScript("document.querySelector('form').requestSubmit()")
+            for _ in 0..<100 where lab.got("POST shop.example.org/login-slow") == 0 { try? await Task.sleep(for: .milliseconds(20)) }
+            pool.isOpen = false
+            try? await Task.sleep(for: .milliseconds(2600))
+            add(lab.got("GET other.example.net/angemeldet") == 1 && lab.got("GET other.example.net/heimlich") == 0,
+                "a sign-in on its way arrives when the person looks away, and its page then goes no further by itself", "\(lab.requests)")
+            var closed = 0
+            pool.onTaskTabClosed = { closed += 1 }
+            let shut = try await Working(pool, folder, "shut")
+            _ = await shut.browse(["action": "open", "url": "http://shop.example.org/list"]); _ = await shut.browse(["action": "close"])
+            add(closed == 1, "a task that closes its own page makes room for another")
+            pool.onTaskTabClosed = nil
+            pool.stopTask(away.key); pool.stopTask(shut.key)
             login = try await Working(pool, folder, "login")
             let local = await login.browse(["action": "open", "url": "http://intranet.example.org/"]), file = await login.browse(["action": "open", "url": "http://shop.example.org/file/Rechnung.pdf"])
             add(local.status == "blocked" && file.status == "blocked" && ((try? FileManager.default.contentsOfDirectory(atPath: w.files.path)) ?? []).allSatisfy { $0.hasPrefix("journal") },

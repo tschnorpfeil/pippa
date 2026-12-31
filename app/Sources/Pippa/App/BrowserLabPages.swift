@@ -27,6 +27,11 @@ enum BrowserLabPages {
         case "/login":
             if request.method == "GET" { return .html("<h1>Anmelden</h1><form method=post><label>Passwort <input type=password name=p value=erfunden></label><button>Anmelden</button></form>", title: "Anmelden") }
             return BrowserLab.Reply(status: 302, headers: ["Location": "http://shop.example.org/account", "Set-Cookie": "js=1; Path=/; Max-Age=86400"])
+        // A sign-in that takes its time and ends on the website of someone else, which then wants to go on by itself.
+        case "/login-slow":
+            if request.method == "GET" { return .html("<h1>Anmelden</h1><form method=post><label>Passwort <input type=password name=p value=erfunden></label><button>Anmelden</button></form>", title: "Anmelden") }
+            return BrowserLab.Reply(status: 302, headers: ["Location": "http://other.example.net/angemeldet"], delay: 1)
+        case "/angemeldet": return .html("<h1>Angemeldet</h1><script>setTimeout(() => { location.href = 'http://other.example.net/heimlich' }, 500)</script>", title: "Angemeldet")
         // A sign-in page that saves a file and goes elsewhere by itself while nobody looks.
         case "/login-leaves": return .html("<h1>Anmelden</h1><form method=post><label>Passwort <input type=password name=p></label><button>Anmelden</button></form><script>setTimeout(() => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['x'])); a.download = 'x.txt'; a.click() }, 900); setTimeout(() => { location.href = 'http://other.example.net/heimlich' }, 1300)</script>", title: "Anmelden")
         case "/late": return .html("<main id=m>Lädt</main><script>setTimeout(() => { m.innerHTML = '<h1>Fertig</h1><button>Weiter</button>' }, 300)</script>", title: "Spät")

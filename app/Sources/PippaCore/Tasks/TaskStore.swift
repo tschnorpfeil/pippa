@@ -171,9 +171,10 @@ public actor TaskStore {
         return (task, run, TaskClaim(run: run.id, token: token))
     }
 
-    /// When the next waiting run is due.
-    public func nextWake() throws -> Date? {
-        var dates = try openRuns().filter { $0.state == .waiting }.compactMap(\.wake)
+    /// When the next waiting run is due. One that is due already and only lacks a free AI needs no clock, like one in the
+    /// queue: the end of an answer or a turn takes it.
+    public func nextWake(now: Date = Date()) throws -> Date? {
+        var dates = try openRuns().filter { $0.state == .waiting && ($0.wait == .event || ($0.wake ?? .distantPast) > now) }.compactMap(\.wake)
         for task in try tasks("") {
             guard let trigger = task.trigger, let watch = try watch(task.id) else { continue }
             if let until = trigger.until { dates.append(until) }

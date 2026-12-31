@@ -60,6 +60,7 @@ extension WKBrowserSession {
         let task = TaskTab(key: key, turns: turns, approvals: approvals, session: self)
         taskTabs[key] = task
         tabs[key]?.handoffMessage = nil
+        tabs[key]?.isSetOff = false
         publish()
         return task
     }

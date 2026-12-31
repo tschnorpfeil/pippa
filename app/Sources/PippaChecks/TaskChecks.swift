@@ -545,6 +545,8 @@ private func runTaskBrowserChecks(_ folder: URL) async {
             let waits = try await second.store.run(second.run.id)
             guard full.actions.value == 0, waits.wait == .browser, try await second.store.allowedStep(waits.id) != nil else { return false }
             try await second.store.browserIsFree()
+            // Due, but the AI may be busy: a clock for the past would never stand still.
+            guard try await second.store.nextWake() == nil else { return false }
             let third = try await start(name, site)
             try await carryOut(third)
             guard opens(third.browser) == [address] else { return false }
