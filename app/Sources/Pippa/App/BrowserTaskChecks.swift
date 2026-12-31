@@ -153,6 +153,17 @@ extension BrowserChecks {
             let inside = await login.browse(["action": "snapshot"])
             add(needs.status == "waiting_for_person" && sign?.kind == .page(.signIn) && hidden && shown && done == login.key && (inside.data["text"] as? String)?.contains("Angemeldet") == true,
                 "a sign-in waits for the person, the button shows this task's page, and the task goes on signed in", "\(needs.text) \(hidden) \(shown) \(done ?? "nil") \(inside.text)")
+            pool.stopTask(login.key)
+            lab.clear()
+            let leaves = try await Working(pool, folder, "leaves")
+            let held = await leaves.browse(["action": "open", "url": "http://shop.example.org/login-leaves"])
+            try await leaves.rest(pool)
+            try? await Task.sleep(for: .milliseconds(1800))
+            let quietly = pool.tab(for: leaves.key)
+            add(held.status == "waiting_for_person" && quietly.handoffMessage != nil && quietly.file == nil && !lab.requests.contains { $0.host == "other.example.net" },
+                "while a sign-in waits and nobody looks, its page goes nowhere and brings no file", "\(held.text) \(String(describing: quietly.file)) \(lab.requests)")
+            pool.stopTask(leaves.key)
+            login = try await Working(pool, folder, "login")
             let local = await login.browse(["action": "open", "url": "http://intranet.example.org/"]), file = await login.browse(["action": "open", "url": "http://shop.example.org/file/Rechnung.pdf"])
             add(local.status == "blocked" && file.status == "blocked" && ((try? FileManager.default.contentsOfDirectory(atPath: w.files.path)) ?? []).allSatisfy { $0.hasPrefix("journal") },
                 "the local network stays closed, and no file is saved", local.text + file.text)

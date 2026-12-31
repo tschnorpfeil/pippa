@@ -422,6 +422,13 @@ private func runTaskBrowserChecks(_ folder: URL) async {
             }
         }
     }
+    /// Other tasks have their pages open.
+    final class FullBrowser: BrowserOperating {
+        let actions = LockedBox(0)
+        func currentSnapshot() async -> BrowserSnapshot? { nil }
+        func perform(_ action: BrowserAction) async throws -> BrowserSnapshot? { actions.mutate { $0 += 1 }; throw BrowserError.noRoom }
+        func hasRoom(conversation: String?) async -> Bool { false }
+    }
     struct Start { var store: TaskStore, run: TaskRun, claim: TaskClaim, tools: PippaMCPTools, browser: DemoBrowserOperator }
     @Sendable func host(_ browser: DemoBrowserOperator) -> PippaMCPHost {
         let demo = DemoIntegrations(granted: true)
@@ -430,7 +437,7 @@ private func runTaskBrowserChecks(_ folder: URL) async {
         return host
     }
     /// One start of Pippa: the store lives on, the tab does not, unless `browser` is given.
-    func start(_ name: String, _ site: Site, changes: Bool = true, trigger: TaskTrigger? = nil, browser: DemoBrowserOperator? = nil) async throws -> Start {
+    func start(_ name: String, _ site: Site, changes: Bool = true, trigger: TaskTrigger? = nil, browser: DemoBrowserOperator? = nil, in full: FullBrowser? = nil) async throws -> Start {
         let store = try TaskStore(baseDirectory: folder.appendingPathComponent("browser-" + name, isDirectory: true), process: UUID())
         if try await store.overviews().isEmpty {
             let task = try await store.add(PippaTask(title: "Kontakt", goal: "Schick das Formular ab.", mayChange: changes, ai: .thisMac, trigger: trigger, sites: ["www.example.org"]), request: "r")
@@ -440,6 +447,7 @@ private func runTaskBrowserChecks(_ folder: URL) async {
         guard let next = try await store.claimNext() else { throw PippaError.notAvailable }
         let browser = browser ?? site.browser()
         var host = host(browser)
+        if let full { host.browser = full }
         host.requireActiveWriteTurn = true
         host.task = TaskGate(store: store, claim: next.claim, mayChange: changes, browses: next.task.browses, sites: next.task.sites ?? [], onHold: { _ in })
         host.turns.begin(PippaMCPTurn(id: next.run.id, conversation: next.run.id.uuidString))
@@ -524,6 +532,34 @@ private func runTaskBrowserChecks(_ folder: URL) async {
         let second = try await start("acts", site)
         try await carryOut(second); try await carryOut(second)
         return question.title == chat.title && question.message == chat.message && opens(second.browser) == [leave]
+    }
+    await checkAsync("Task browser: a yes to an address waits for room in the browser and is worth no less after it") {
+        let site = Site(), leave = "https://www.example.org/konto/logout", other = "https://partner.example.net/logout"
+        for (name, address) in [("room-acts", leave), ("room-new", other)] {
+            let first = try await start(name, site)
+            _ = await context.call(first.tools, "browse", ["action": "open", "url": address])
+            guard let question = try await first.store.run(first.run.id).question else { return false }
+            try await first.store.answer(first.run.id, question: question.id, .yes)
+            let full = FullBrowser(), second = try await start(name, site, in: full)
+            try await carryOut(second)
+            let waits = try await second.store.run(second.run.id)
+            guard full.actions.value == 0, waits.wait == .browser, try await second.store.allowedStep(waits.id) != nil else { return false }
+            try await second.store.browserIsFree()
+            let third = try await start(name, site)
+            try await carryOut(third)
+            guard opens(third.browser) == [address] else { return false }
+        }
+        return true
+    }
+    await checkAsync("Task browser: a form that sends to another website asks about that website once, then about the form") {
+        let site = Site()
+        site.elements.mutate { $0[1].formAction = "https://partner.example.net/senden" }
+        let first = try await start("partner-form", site), website = try await asks(first)
+        try await first.store.answer(first.run.id, question: website.id, .yes)
+        let second = try await start("partner-form", site)
+        try await carryOut(second)
+        let form = try await asks(second)
+        return website.message.contains("https://partner.example.net/senden") && form.title != website.title && clicks(second.browser) == 0
     }
     let changes: [(String, @Sendable (inout [BrowserElementRef]) -> Void)] = [
         ("leads elsewhere", { $0[1].formAction = "https://www.example.org/loeschen" }), ("has another name", { $0[1].name = "Kaufen" }),

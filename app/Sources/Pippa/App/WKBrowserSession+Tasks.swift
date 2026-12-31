@@ -37,6 +37,7 @@ final class TaskTab: BrowserOperating {
     }
     func perform(_ action: BrowserAction, conversation: String?) async throws -> BrowserSnapshot? { try await perform(action) }
     func hand(conversation: String?, answered: Bool) async -> BrowserHand { await session?.hand(conversation: key, answered: answered) ?? .pippas }
+    func hasRoom(conversation: String?) async -> Bool { session?.hasRoom(for: key) ?? true }
     nonisolated func halt(conversation: String?) {
         if Thread.isMainThread { MainActor.assumeIsolated { session?.halt(conversation: key) } } else { Task { @MainActor in session?.halt(conversation: key) } }
     }

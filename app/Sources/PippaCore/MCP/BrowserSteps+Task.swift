@@ -48,6 +48,7 @@ extension PippaMCPBrowserTool {
             guard let url = URL(string: raw), let name = Self.normalizedHost(url) else { await task.lapse(step); return unavailable() }
             if plan.action == "allow" {
                 if await task.allow(name), await task.begins(step) {
+                    host.browserApprovals.approve(name, turn: turn)
                     try? await task.store.endStep(task.claim.run, key: step.key, result: #"{"done":true,"next":"Only the website is allowed now, nothing was sent. Take a snapshot and do the step again: the person is asked about it."}"#)
                 }
                 return Self.done([:], source: nil, next: "")

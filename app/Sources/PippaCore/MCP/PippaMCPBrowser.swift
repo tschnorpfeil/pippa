@@ -209,6 +209,8 @@ public protocol BrowserOperating: Sendable {
     /// Whether the person has the page, or had it since Pippa looked last. `answered`: they just said yes on a card, which
     /// gives it back.
     func hand(conversation: String?, answered: Bool) async -> BrowserHand
+    /// Whether a page can be opened now. Only a task may have to wait (`BrowserError.noRoom`).
+    func hasRoom(conversation: String?) async -> Bool
     /// Stop: the step that is running ends where it is, like when the person takes the page.
     func halt(conversation: String?)
     /// What a step saved that ended without a page to tell it with. Each file is told once.
@@ -222,6 +224,7 @@ extension BrowserOperating {
     public func asks(about action: BrowserAction?, conversation: String?) async {}
     public func refused(conversation: String?) async {}
     public func hand(conversation: String?, answered: Bool) async -> BrowserHand { .pippas }
+    public func hasRoom(conversation: String?) async -> Bool { true }
     public func halt(conversation: String?) {}
     public func savedFiles(conversation: String?) async -> [BrowserFile] { [] }
 }
@@ -683,6 +686,8 @@ public struct PippaMCPBrowserTool: Sendable {
                     guard let yes, plan.fits(yes, prompt) else {
                         return (await ask(task, plan, prompt, at: await browser.currentSnapshot(conversation: conversation)?.url, insteadOf: yes), detail)
                     }
+                    // Before anything of the yes is used up: it waits with the run.
+                    guard await browser.hasRoom(conversation: conversation) else { return (await task.waitForBrowser(), detail) }
                     allowed = yes
                     // An address that acts is a step like a click: whether it was reached must not get lost.
                     if acts { mutating = true }

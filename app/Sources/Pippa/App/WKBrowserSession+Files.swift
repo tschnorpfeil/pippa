@@ -62,8 +62,11 @@ extension WKBrowserSession: WKDownloadDelegate {
 
     /// Whether this page may ask about a file now.
     func takesFile(_ tab: Tab) -> Bool {
-        // Nobody is there to say yes to its name while the task's step runs.
-        if isTask(tab), tab.modelActions > 0 || tab.isWorking && tab.hand != .persons { tab.leftFile = true; return false }
+        // A task's page brings none, also while the task waits: a question nobody sees would hold its next step for good.
+        if isTask(tab) {
+            if tab.modelActions > 0 || tab.isWorking && tab.hand != .persons { tab.leftFile = true }
+            return false
+        }
         return !isOnline && !tab.refusesFiles && tab.file?.isOnItsWay != true
     }
 

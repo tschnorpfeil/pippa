@@ -971,9 +971,11 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
             return false
         }
         // The person's own browsing (a typed address, Open in Pippa) needs no card; neither does their sign-in.
-        if confirmHost && (mainFrame || isPopup) && !tab.manualNavigation {
+        // Out of their sight a task's page goes nowhere in their name, whoever loaded it.
+        let isTheirs = isOpen && displayedKey == tab.key
+        if confirmHost && (mainFrame || isPopup) && (!tab.manualNavigation || isTask(tab) && !isTheirs) {
             if let task = taskTabs[tab.key] {
-                let goes = task.mayGo(to: url, personsStep: tab.handoffMessage != nil)
+                let goes = task.mayGo(to: url, personsStep: isTheirs && tab.handoffMessage != nil)
                 if !goes { tab.declinedNavigation = true }
                 return goes
             }
