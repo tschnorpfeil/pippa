@@ -65,6 +65,12 @@ enum TaskRunCheck {
         if let reply = value["answer"] as? String, let latest, let question = latest.question {
             await engine.answer(latest.id, question.id, reply == "yes" ? .yes : reply == "no" ? .no : .text(reply))
         }
+        // Continue in Chat, and the next message there.
+        if let words = value["continue"] as? String, let task = engine.overviews.first, let latest {
+            ChatModel.shared.open(task.task, latest)
+            ChatModel.shared.submit(ShareComposer(text: words))
+        }
+        if value["delete"] != nil, let task = engine.overviews.first?.id { try? await engine.delete(task) }
         if value["stop"] != nil, let task = engine.overviews.first?.id { try? await engine.stop(task) }
         if value["hurry"] != nil, let latest { await engine.hurry(latest.id) }
         if value["quit"] != nil { await engine.shutdown(); exit(0) }

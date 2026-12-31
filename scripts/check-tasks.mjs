@@ -125,6 +125,29 @@ const scenarios = {
 		run.check("one task, one event", run.count === 1 && run.events.length === 1, `${run.count} ${run.events.length}`);
 		run.check("what the person said", run.state.goal === goal.add && run.state.change === true, JSON.stringify(run.state));
 	},
+	/** The chat answers while a task works, and goes first: the task makes no call to the AI of this Mac meanwhile. */
+	async beside(run) {
+		let answering = false, crossed = false;
+		run.answer = async (seen) => {
+			if (seen.tools.includes(pippa("task_done"))) { crossed ||= answering; await sleep(600); return seen.results.length < 4 ? { ...look, args: { ...look.args, end: `2027-03-0${4 + seen.results.length}` } } : done("Fertig."); }
+			answering = true; await sleep(3000); answering = false; return { text: "391" };
+		};
+		run.start(); run.say(goal); await run.until("it works", () => run.seen.length >= 2);
+		run.say({ say: "Was ist 17 mal 23?" });
+		await run.until("the chat answers", () => run.chat); run.check("the answer", run.chat.chat.includes("391"), JSON.stringify(run.chat));
+		run.check("the task was still at work", run.state.state !== "done"); await run.is("done");
+		run.check("the task waited for the chat", !crossed);
+	},
+	async "continue-and-delete"(run) {
+		run.answer = (seen) => seen.tools.includes(pippa("task_done")) ? careful(seen) : { text: seen.messages.some((m) => m.text.includes(goal.add)) ? "Ich kenne den Auftrag." : "Welcher Auftrag?" };
+		run.start(); run.say(goal); await run.is("done");
+		run.say({ continue: "Worum ging es?" }); await run.until("the chat answers", () => run.chat);
+		run.check("the chat knows the task", run.chat.chat.includes("Ich kenne"), JSON.stringify(run.chat));
+		const sessions = () => readdirSync(join(run.support, "pi-sessions"), { recursive: true }).filter((name) => name.endsWith(".jsonl"));
+		run.check("one session", sessions().length === 1, sessions().join(" "));
+		run.say({ delete: 1 }); await run.until("the task is gone", () => run.count === 0);
+		await sleep(500); run.check("with its session", sessions().length === 0, sessions().join(" "));
+	},
 	...Object.fromEntries(["before", "after", "journaled"].map((moment) => [`killed-${moment}`, async (run) => {
 		run.start({ PIPPA_CHECK_KILL: moment }); run.say(goal);
 		run.check("it was killed", await run.ended === "SIGKILL");
