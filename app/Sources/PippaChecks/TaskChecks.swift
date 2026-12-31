@@ -352,6 +352,14 @@ func runTaskChecks() async {
         local.mutate { $0 = false }
         let all = await context.call(tools, "tasks", ["action": "list"]), one = await context.call(tools, "tasks", ["action": "list", "id": String(first.id.uuidString.lowercased().prefix(8))])
         let shown = [all, one].map { String(describing: $0.json) }.joined()
+        // Words from a chat become no online task, neither a new one nor in place of an old goal.
+        let mine = await context.call(tools, "tasks", ["action": "start", "title": "Preise", "goal": "Vergleich Preise.", "when": "daily 08:00"])
+        guard let id = (mine.json["data"] as? [String: Any])?["id"] as? String else { return false }
+        read.mutate { $0 = true }
+        let new = await context.call(tools, "tasks", ["action": "start", "goal": "Schreib über Zimmer 12."])
+        local.mutate { $0 = true }
+        let changed = await context.call(tools, "tasks", ["action": "change", "id": id, "goal": "Schreib über Zimmer 12."])
+        guard new.json["done"] as? Bool != true, changed.json["done"] as? Bool != true, try await store.overviews().allSatisfy({ !$0.task.goal.contains("12") }) else { return false }
         return here.json["rests_on_chats"] as? Bool == true && !["Mama", "Zimmer", "Rechnungen", "Danach"].contains { shown.contains($0) }
     }
     await checkAsync("tasks: starts from the person's words, twice the same call is one task, and words of others need a yes that shows it") {

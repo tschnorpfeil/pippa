@@ -553,7 +553,7 @@ final class PiSession {
         // An existing session must start in the folder it was created in, or Pi doesn't find it.
         let cwd = PiSessionFiles.pinnedWorkingDirectory(id: PippaPiLaunch.piSessionID(session), in: Self.sessionDirectory) ?? work
         var mcp: (endpoint: PippaPiLaunch.MCPEndpoint, extension: URL)
-        do { mcp = try await lane.endpoint(extensions: extensions, egress: route.egress, capabilities: route.capabilities) }
+        do { mcp = try await lane.endpoint(extensions: extensions, egress: route.egress, capabilities: route.capabilities, ai: route.ai) }
         catch { throw Failure.nativeTools(String(describing: error)) }
         mcp.endpoint.exposure = route.mcpExposure
         let language = Bundle.module.preferredLocalizations.first ?? "en"
@@ -585,6 +585,8 @@ final class PiSession {
         /// The person's own model server on this Mac (LM Studio, Ollama, …); `nil` on every other route.
         var localServer: LocalServerConnection?
         var capabilities = PippaPiLaunch.Capabilities.all
+        /// The AI of this route, for the tasks it makes.
+        var ai: TaskAI?
         /// The online AI that receives what is sent; `nil` for the AI on this Mac.
         var destination: ShareDestination?
         /// The app MCP server's limits for this Pi process (online only).
@@ -670,6 +672,7 @@ final class PiSession {
         } else if TaskEngine.shared.runs, route.egress == nil {
             // Only where they are carried out, and never for a restricted online AI.
             route.capabilities.tasks = true
+            route.ai = TaskAI(settings)
             route.key += "|tasks"
         }
         route.admission = admission

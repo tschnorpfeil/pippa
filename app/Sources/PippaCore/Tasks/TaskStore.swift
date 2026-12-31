@@ -400,7 +400,6 @@ public actor TaskStore {
             guard run.turns < Self.maxTurns else { run.stalls = Self.maxStalls; self.stall(&run, now: now); return }
             var watch = TaskWatch()
             if let there { _ = watch.take(there, changes: trigger.changes) }
-            if case .tool(PippaMCPWhatsAppTool.name, _) = trigger.source { run.chats = true }
             run.awaits = trigger; run.awaited = watch; run.wait = .event; run.state = .waiting; run.stalls = 0
             run.wake = try Self.look(trigger, now: now, first: true)
         }
@@ -447,9 +446,9 @@ public actor TaskStore {
             let run = try owned(claim) { run in run.result = text; run.state = .done; run.ended = now }
             if quietly { try change(run.id) { $0.seen = true }; return }
             let from = try self.task(run.taskID)
-            for task in try tasks("") where task.trigger?.source == .task(run.taskID) && !((from.resultStaysHere || run.chats == true) && task.isOnline) {
+            for task in try tasks("") where task.trigger?.source == .task(run.taskID) && !((from.resultStaysHere || run.chats == true || from.restsOnChats) && task.isOnline) {
                 guard var watch = try watch(task.id), !watch.paused, (task.trigger?.until ?? .distantFuture) >= now else { continue }
-                try start(task, &watch, event: "task:" + run.id.uuidString, entries: [TaskStep.canonical(["task": from.title, "result": String(text.prefix(20_000))])], chats: run.chats == true, now: now)
+                try start(task, &watch, event: "task:" + run.id.uuidString, entries: [TaskStep.canonical(["task": from.title, "result": String(text.prefix(20_000))])], chats: run.chats == true || from.restsOnChats, now: now)
             }
         }
     }

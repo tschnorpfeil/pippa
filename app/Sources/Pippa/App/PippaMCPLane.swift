@@ -25,12 +25,12 @@ final class PippaMCPLane {
     /// `egress`: set for an online AI's Pi. The endpoint is new per Pi process (`invalidateEndpoint`), so its limits hold
     /// for exactly that process and never carry over to the AI on this Mac or back.
     /// `capabilities`: whether this Pi's server lists `app_use`, `whatsapp_search` and `tasks`.
-    func endpoint(extensions: URL, egress: PippaMCPEgress? = nil, capabilities: PippaPiLaunch.Capabilities) async throws -> (endpoint: PippaPiLaunch.MCPEndpoint, extension: URL) {
+    func endpoint(extensions: URL, egress: PippaMCPEgress? = nil, capabilities: PippaPiLaunch.Capabilities, ai: TaskAI? = nil) async throws -> (endpoint: PippaPiLaunch.MCPEndpoint, extension: URL) {
         let file = ProcessInfo.processInfo.environment["PIPPA_PI_MCP"] ?? extensions.appendingPathComponent("pippa-mcp.ts").path
         try Task.checkCancellation()
         guard FileManager.default.fileExists(atPath: file) else { throw EndpointFailure.extensionMissing }
-        if server != nil, serverEgress != egress || serverCapabilities != capabilities { invalidateEndpoint() }
-        let running = try await started(egress: egress, capabilities: capabilities)
+        if server != nil, serverEgress != egress || serverCapabilities != capabilities || serverAI != ai { invalidateEndpoint() }
+        let running = try await started(egress: egress, capabilities: capabilities, ai: ai)
         return (.init(url: running.url, token: running.token), URL(fileURLWithPath: file))
     }
 
@@ -48,6 +48,8 @@ final class PippaMCPLane {
     /// The limits the running server was started with.
     private var serverEgress: PippaMCPEgress?
     private var serverCapabilities: PippaPiLaunch.Capabilities?
+    /// Whose tasks it makes and shows.
+    private var serverAI: TaskAI?
 
     private func onlineHost(_ host: PippaMCPHost, egress: PippaMCPEgress) -> PippaMCPHost {
         var host = host
@@ -77,14 +79,14 @@ final class PippaMCPLane {
         return host
     }
 
-    private func started(egress: PippaMCPEgress?, capabilities: PippaPiLaunch.Capabilities) async throws -> PippaMCPServer {
-        if let server, serverEgress == egress, serverCapabilities == capabilities { return server }
+    private func started(egress: PippaMCPEgress?, capabilities: PippaPiLaunch.Capabilities, ai: TaskAI?) async throws -> PippaMCPServer {
+        if let server, serverEgress == egress, serverCapabilities == capabilities, serverAI == ai { return server }
         let generation = self.generation
         var host = host()
         host.egress = nil
         if let egress { host = onlineHost(host, egress: egress) }
         host.appUse = capabilities.apps ? AppUseWiring.operating() : nil
-        host.tasks = capabilities.tasks && egress == nil ? TaskEngine.shared.desk : nil
+        host.tasks = capabilities.tasks && egress == nil ? TaskEngine.shared.desk(for: ai) : nil
         host.whatsApp = capabilities.whatsApp && egress == nil ? InferenceSettings.load(from: PiSession.settingsDirectory).whatsAppFolder.map(WhatsAppChats.init(bookmark:)) : nil
         host.whatsAppAllowed = { [folder = PiSession.settingsDirectory] in InferenceSettings.load(from: folder).whatsAppFolder != nil }
         do {
@@ -104,7 +106,7 @@ final class PippaMCPLane {
                 }
             } onCancel: { fresh.revoke() }
             guard generation == self.generation, !Task.isCancelled else { fresh.revoke(); throw CancellationError() }
-            server = fresh; serverEgress = host.egress; serverCapabilities = capabilities
+            server = fresh; serverEgress = host.egress; serverCapabilities = capabilities; serverAI = ai
             return fresh
         } catch {
             if Task.isCancelled || generation != self.generation { throw CancellationError() }

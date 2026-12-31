@@ -130,9 +130,10 @@ final class TaskEngine: ObservableObject {
 
     // MARK: The person
 
-    var desk: TaskDesk? {
+    /// `ai`: the one that answers here, fixed when its Pi was started. The settings may say another one by now.
+    func desk(for ai: TaskAI?) -> TaskDesk? {
         guard let store else { return nil }
-        return TaskDesk(store: store, ai: { TaskAI(InferenceSettings.load(from: await PiSession.settingsDirectory)) },
+        return TaskDesk(store: store, ai: { ai },
                         hasReadOthers: { conversation in await ChatModel.shared.hasReadOthersBeforeTasks(conversation) },
                         origin: { conversation in await ChatModel.shared.taskOrigin(conversation) },
                         stop: { try await self.stop($0) }, delete: { try await self.delete($0) },

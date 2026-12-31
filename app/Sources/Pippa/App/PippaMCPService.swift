@@ -161,6 +161,7 @@ enum PippaMCPService {
         var fresh = base
         fresh.onRead = { note in if let id = note.turnID { readNotes.append(note, turnID: id) } }
         fresh.onWrite = { receipt in writeNotes.append(receipt, turnID: receipt.turnID) }
+        fresh.readsChats = { conversation in await ChatModel.shared.noteChats(conversation) }
         fresh.requireActiveWriteTurn = true
         fresh.askForAccess = asksForAccess
         if asksForAccess { fresh.explainAccess = { subject, sentence in await explain(subject, sentence) } }

@@ -342,6 +342,15 @@ final class ChatModel: ObservableObject {
         taskCalls -= 1
         return hasReadOthers(id)
     }
+    /// The conversation gets something from WhatsApp chats now. Kept with it, whatever becomes of the answer: Pi's session
+    /// has it from here on, also after Stop or a crash. One that is not in the list has nothing to keep.
+    func noteChats(_ id: String?) async -> Bool {
+        guard let index = conversations.firstIndex(where: { $0.id == id }) else { return true }
+        guard conversations[index].retriedSources?.contains(.chats) != true else { return true }
+        conversations[index].retriedSources = Set(conversations[index].retriedSources ?? []).union([.chats]).sorted()
+        return await store.saveNow(replaced.map { $0.old.id == id ? $0.undone(conversations[index]) : conversations[index] } ?? conversations[index])
+    }
+
     /// What a task takes along from its conversation. One that is not known counts as having read chats.
     func taskOrigin(_ id: String?) -> (chats: Bool, without: [String]?) {
         guard let conversation = conversations.first(where: { $0.id == id }) else { return (true, nil) }
@@ -1186,10 +1195,6 @@ final class ChatModel: ObservableObject {
         case .toolNotes(let call, let path):
             pendingNotes[call] = path
         case .toolEnded(let call, let name, let isError, let result, let outcome, _, _):
-            // A task's result, or its title, may hold what it read in WhatsApp chats.
-            if SourceLog.bareToolName(name) == PippaMCPTasks.name, result.contains("\"rests_on_chats\":true") {
-                updateLast(in: id) { $0.provenance = Array(Set($0.provenance ?? []).union([.chats])).sorted() }
-            }
             if name == "search_files", !isError, let card = FileSearchCard(result: result) { searchResults[call] = card }
             // A failed Pi tool leaves a line; Pippa's MCP tools log themselves in the server (`mcp-werkzeug`). Only the
             // kind goes in, never the result text.

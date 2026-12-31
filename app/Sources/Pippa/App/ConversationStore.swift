@@ -44,6 +44,11 @@ final class ConversationStore: Sendable {
         }
     }
 
+    /// `true`: it is on disk now.
+    func saveNow(_ conversation: Conversation) async -> Bool {
+        await withCheckedContinuation { done in queue.async { [self] in done.resume(returning: write(conversation)) } }
+    }
+
     func save(_ conversation: Conversation) {
         queue.async { [self] in write(conversation) }
     }

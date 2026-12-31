@@ -111,7 +111,7 @@ export function apply(facts: string[], params: { add?: string; forget?: string }
 	const forgotten = facts.filter((_, i) => gone.has(i));
 	const next = facts.filter((_, i) => !gone.has(i));
 	if (add && !next.some((fact) => fact.toLowerCase() === add.toLowerCase())) {
-		if (next.length >= MAX_LINES) {
+		if (next.length >= MAX_LINES && !forgotten.length) {
 			return { facts, forgotten: [], error: `Not saved: all ${MAX_LINES} places in Pippa's notes are taken. Nothing changed. Tell the person, and ask what you may forget for it; they see all of them in Settings.` };
 		}
 		next.push(add);

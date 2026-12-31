@@ -143,8 +143,10 @@ public struct PippaMCPTasks {
         if let doneWhen = arguments["done_when"] as? String { task.doneWhen = doneWhen }
         if let change = arguments["may_change"] as? Bool { task.mayChange = change }
         task.trigger = trigger
-        if task != old, await desk.origin(context.turn?.writes.conversation).chats { task.chats = true }
         guard task != old else { return invalid("Nothing to change: name what should be different.") }
+        let origin = await desk.origin(context.turn?.writes.conversation)
+        if origin.chats { task.chats = true }
+        if let more = origin.without { task.without = Set(task.without ?? []).union(more).sorted() }
         try await staysHere(task)
         guard old.trigger != nil || trigger != nil else { return invalid("This task was started once. Start a new one instead.") }
         let page = trigger != old.trigger && trigger?.asksAPage == true
@@ -159,7 +161,7 @@ public struct PippaMCPTasks {
         guard !stopped else { return Self.stoppedAnswer }
         let new = task
         let made = try await desk.store.change(old.id, there: there) {
-            $0.title = new.title; $0.goal = new.goal; $0.doneWhen = new.doneWhen; $0.mayChange = new.mayChange; $0.trigger = new.trigger; $0.prepares = new.prepares; $0.chats = new.chats
+            $0.title = new.title; $0.goal = new.goal; $0.doneWhen = new.doneWhen; $0.mayChange = new.mayChange; $0.trigger = new.trigger; $0.prepares = new.prepares; $0.chats = new.chats; $0.without = new.without
         }
         desk.changed()
         var data: [String: Any] = ["id": Self.short(made.id), "title": made.title, "may_change": made.mayChange]
@@ -175,6 +177,9 @@ public struct PippaMCPTasks {
 
     /// Chats never go to an online AI, not as news and not in what the AI on this Mac wrote about them.
     private func staysHere(_ task: PippaTask) async throws {
+        if task.chats == true, task.isOnline || task.prepares == .question {
+            throw TaskWhen.Wrong(why: "This conversation has read WhatsApp chats, which stay on this Mac, and this task may go to an online AI. The person can ask for it in a new conversation.")
+        }
         guard task.isOnline else { return }
         if task.readsChats { throw TaskWhen.Wrong(why: "WhatsApp chats stay on this Mac, so an online AI cannot work on them. Without goal Pippa herself says what is new there.") }
         if case .task(let id)? = task.trigger?.source, try await desk.store.task(id).resultStaysHere {
@@ -227,12 +232,18 @@ public struct PippaMCPTasks {
             value["starts"] = task.trigger?.words
             value["result"] = run?.result.map { String($0.prefix(8000)) }
             var answer: [String: Any] = ["data": value, "untrusted": true]
-            if task.restsOnChats || run?.chats == true { answer["rests_on_chats"] = true }
+            if task.chats == true || run?.chats == true {
+                guard await host.readsChats(context.turn?.writes.conversation) else { return Self.stoppedAnswer }
+                answer["rests_on_chats"] = true
+            }
             return PippaMCPToolResult(text: PippaMCPTools.json(answer), isError: false)
         }
         let tasks = all.prefix(20).map { ["id": Self.short($0.id), "title": $0.task.title, "state": Self.state($0)] }
         var answer: [String: Any] = ["data": ["tasks": tasks]]
-        if all.prefix(20).contains(where: \.task.restsOnChats) { answer["rests_on_chats"] = true }
+        if all.prefix(20).contains(where: { $0.task.chats == true }) {
+            guard await host.readsChats(context.turn?.writes.conversation) else { return Self.stoppedAnswer }
+            answer["rests_on_chats"] = true
+        }
         if all.count < known.count { answer["next"] = "\(known.count - all.count) more rest on WhatsApp chats, which stay on this Mac. The person sees them in For You, Tasks." }
         return PippaMCPToolResult(text: PippaMCPTools.json(answer), isError: false)
     }
