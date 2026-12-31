@@ -43,6 +43,7 @@ and belongs to that provider, model and account. See [privacy and permissions](p
 - **Tasks in the background.** Say "do this in the background" and keep using the chat. **For You → Tasks** shows what is
   running, what needs your answer and what is done, with each step. A task goes on after a restart. The Mac has to be
   awake and Pippa open.
+  A task you start once can also use websites: you sign in, she does the rest there and asks before each step.
 - **Things that start by themselves.** Say when: "every Friday at four", "20 minutes before each appointment", "when the
   school writes", "when a new PDF lands in Downloads", "until the end of February". Pippa looks at the source now and then
   without an AI and starts only when something is new. It can be anything she can read, a folder or a public web page.

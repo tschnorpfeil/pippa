@@ -11,6 +11,7 @@ What the person sees is in [What Pippa can do](what-pippa-can-do.md), what it me
 |---|---|
 | `TaskTypes`, `TaskStore` (`PippaCore/Tasks`) | The one truth: `Tasks/tasks.sqlite` holds tasks, runs and steps. The page, the island and Pi's `tasks` tool read and change the same records. |
 | `TaskGate` | Stands before every tool that changes something, only in a run. |
+| `TaskGate+Browser`, `BrowserSteps+Task` | The browser in a run: a step on a page that waits for its yes, and how it is done after it. |
 | `TaskMessages` | What Pi is told at the start of each turn. |
 | `TaskRecovery` | After an interruption, asks the run journal what happened. |
 | `TaskEngine` (app) | Takes the next run, gives it a Pi process and a tool server of its own for one turn, writes down where it stands. |
@@ -68,7 +69,7 @@ more to do needs no AI. The question behind such an item is fixed text, so nothi
 ## What must hold
 
 **Never more than the chat.** The action classes and cards are the chat's (`PippaActionClasses`). A run has fewer tools:
-no browser, no other apps, no writing to the memory, no tasks of its own. A task that only reads does not get the tools that change
+no other apps, the browser only in work the person started once, no writing to the memory, no tasks of its own. A task that only reads does not get the tools that change
 something. No run opens a macOS permission prompt.
 
 **A yes counts for what was shown.** A call that needs a yes becomes a question of the run, and the turn ends. The store
@@ -76,6 +77,17 @@ keeps the call's arguments and a digest of its card. After the yes Pippa makes e
 If the card would now say something else, for example because the draft was changed, the old yes is worth nothing and the
 new card is shown. The shell and the web ask through Pi, with the chat's cards and the chat's scope: a yes to one command is
 worth one command, a yes to searching holds for this task.
+
+**A page is read again after the yes.** A step in the browser is kept as what its card named: the address, and each
+element with its role, name, target and form, never a ref (`BrowserPlan`). After the yes Pippa takes the page as it is, or
+loads its address again if the tab is gone, and does the step only if all of it is there exactly once and the other fields
+hold what they held. Otherwise the yes is over and the AI has to ask anew. Each yes is worth one step; the same step later
+asks again. An address that acts is never loaded again by itself. What a page wants to open elsewhere, by a redirect or in a window, is stopped and
+asked about.
+
+**Each task has its own tab** (`TaskTab`) in the chat's pool, with its own turns and yeses. It stays while the task runs or
+waits, at most two at a time; a third waits for room. It never opens the panel by itself. Stop closes it at once. A task's
+pages save no files, fill in nothing from the Vault and know no yes for a whole site.
 
 **Nothing twice.** Each changing call of Pippa's own tools is written down before it runs and after it ended. The same tool with the same
 arguments is made once per run. If Pippa ended in between, the step is unclear. Then, in this order:
