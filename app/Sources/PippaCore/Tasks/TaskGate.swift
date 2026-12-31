@@ -133,7 +133,7 @@ public final class TaskGate: Sendable {
     /// A question of one of Pi's extensions during a run (`ask`, the shell's yes for going online, a web search). `true`
     /// and `false`: the person has answered exactly this one. `nil`: it is put to them and the turn ends.
     public func piQuestion(method: String, title: String, message: String, options: [String], lasting: String? = nil, answered: TaskAnswer?) async -> TaskAnswer.Reply? {
-        let key = TaskStep.digest([method, title, message, options.joined(separator: "\n")].joined(separator: "\n\n"))
+        let key = TaskStep.digest([method, title, message, options.joined(separator: "\n"), lasting ?? ""].joined(separator: "\n\n"))
         await heard()
         if let answered, case .pi(let asked, _) = answered.question.kind, asked == key {
             guard answered.reply == .yes else { return answered.reply }

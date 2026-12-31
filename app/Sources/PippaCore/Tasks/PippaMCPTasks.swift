@@ -7,7 +7,7 @@ public struct TaskDesk: Sendable {
     /// The AI that answers this conversation, which the task keeps. `nil`: it may not work on its own.
     public var ai: @Sendable () async -> TaskAI?
     /// Something in this conversation was read from a mail, a file, a page or an app. Then a task needs a yes on a card
-    /// that shows it: such text may cause a task, never word one by itself.
+    /// that shows it: such text may cause a task, never word one by itself. Asked once per call of `tasks`.
     public var hasReadOthers: @Sendable (_ conversation: String?) async -> Bool
     /// Through the engine, which also ends what is running.
     public var stop: @Sendable (_ task: UUID) async throws -> Void
@@ -47,14 +47,14 @@ public struct PippaMCPTasks {
     func call(_ arguments: [String: Any]) async -> PippaMCPToolResult {
         let unknown = arguments.keys.filter { !["action", "id", "title", "goal", "done_when", "may_change"].contains($0) }.sorted()
         guard unknown.isEmpty else { return invalid("Unknown arguments: \(unknown.joined(separator: ", ")).") }
+        let others = await desk.hasReadOthers(context.turn?.writes.conversation)
         do {
             switch arguments["action"] as? String {
-            case "start": return try await start(arguments)
+            case "start": return try await start(arguments, others: others)
             case "list": return try await list(arguments["id"] as? String)
             case let action? where action == "stop" || action == "delete":
                 guard let task = try await find(arguments["id"] as? String) else { return invalid("Unknown id. Use list first.") }
                 // Deleting is final. Stopping is what the person said, unless others had a say in this conversation.
-                let others = await desk.hasReadOthers(context.turn?.writes.conversation)
                 if action == "delete" || others {
                     let stop = action == "stop"
                     let card = PippaMCPConfirmation(tool: Self.name, actionClass: .external,
@@ -70,7 +70,7 @@ public struct PippaMCPTasks {
         } catch { return PippaMCPTools.notDispatched("unavailable", error: "Pippa's task list could not be read or saved. Nothing changed.") }
     }
 
-    private func start(_ arguments: [String: Any]) async throws -> PippaMCPToolResult {
+    private func start(_ arguments: [String: Any], others: Bool) async throws -> PippaMCPToolResult {
         guard let goal = (arguments["goal"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !goal.isEmpty else { return invalid("goal is required.") }
         guard let ai = await desk.ai() else {
             return PippaMCPTools.notDispatched("unavailable", error: "This AI has no Mac access, so it cannot work on a task by itself. The person can allow it in Settings, AI.")
@@ -78,7 +78,7 @@ public struct PippaMCPTasks {
         let conversation = context.turn?.writes.conversation
         let task = PippaTask(title: (arguments["title"] as? String) ?? goal, goal: goal, doneWhen: arguments["done_when"] as? String,
                              mayChange: arguments["may_change"] as? Bool ?? false, ai: ai, conversation: conversation)
-        if await desk.hasReadOthers(conversation) {
+        if others {
             let rights = task.mayChange ? L("It may change what Pippa can undo. Sending always asks.", table: "MCP") : L("It only reads.", table: "MCP")
             let card = PippaMCPConfirmation(tool: Self.name, actionClass: .external, title: L("Start this task?", table: "MCP"), objects: [task.title, rights],
                                             content: [task.goal, task.doneWhen].compactMap { $0 }.joined(separator: "\n\n"),

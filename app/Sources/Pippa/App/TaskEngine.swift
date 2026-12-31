@@ -121,7 +121,7 @@ final class TaskEngine: ObservableObject {
     var desk: TaskDesk? {
         guard let store else { return nil }
         return TaskDesk(store: store, ai: { TaskAI(InferenceSettings.load(from: await PiSession.settingsDirectory)) },
-                        hasReadOthers: { conversation in await ChatModel.shared.hasReadOthers(conversation) },
+                        hasReadOthers: { conversation in await ChatModel.shared.hasReadOthersBeforeTasks(conversation) },
                         stop: { try await self.stop($0) }, delete: { try await self.delete($0) },
                         changed: { Task { @MainActor in self.look() } })
     }

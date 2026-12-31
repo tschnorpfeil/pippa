@@ -122,6 +122,7 @@ const scenarios = {
 		run.start(); run.say({ say: `${goal.add} Mach das im Hintergrund.` });
 		await run.until("the chat answers", () => run.chat); run.check("without an error", !run.chat.error, run.chat.error);
 		await run.is("done");
+		run.check("no card for the person's own words", run.seen.some((seen) => !seen.tools.includes(pippa("task_done")) && seen.results.at(-1)?.includes("in the background now")));
 		run.check("one task, one event", run.count === 1 && run.events.length === 1, `${run.count} ${run.events.length}`);
 		run.check("what the person said", run.state.goal === goal.add && run.state.change === true, JSON.stringify(run.state));
 	},
