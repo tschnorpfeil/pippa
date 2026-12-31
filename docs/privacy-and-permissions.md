@@ -191,7 +191,8 @@ WhatsApp for Mac keeps your chats on this Mac. With **WhatsApp** turned on, Pipp
 - **Off until you choose.** You turn it on in Settings → Permissions and allow WhatsApp's folder in the macOS dialog.
   When you turn it off, Pippa forgets the folder.
 - **Only on this Mac.** Only the local AI can search your chats. An online AI can't, not even with Mac access, and what was
-  read from them is not offered for sharing, also not a passage you quote from such an answer. A task may use them only with the AI on this Mac.
+  read from them is not offered for sharing, also not a passage you quote from such an answer. A task may use them only with the AI on this Mac,
+  and an online AI does not even see its title. A conversation that has read chats saves no new fact about you.
 - **What you show an online AI yourself.** Text you copy or select in WhatsApp, or WhatsApp in front when you ask an online
   AI with Mac access about the open window, is treated like any other app and goes to that AI.
 - **Read only.** Pippa sends nothing and changes nothing in WhatsApp. Chats you hid, status posts and channels are left out.
@@ -448,9 +449,9 @@ Pippa fills them into a field of a website when you ask her to. The website then
 ## What she remembers
 
 - **Facts you can check.** She keeps the facts you tell her about yourself in `memory.md` in her folder; ask her to
-  forget one, or edit the file. She keeps at most 30, and refuses account, card, ID, tax and phone numbers and passwords.
+  forget one, or edit the file. She keeps at most 30; when they are full, she asks what may go. She refuses account, card, ID, tax and phone numbers and passwords.
   For a number she offers to open the [Vault](#the-vault) instead.
-  Only the AI on this Mac uses them; an online AI gets them only with **Mac access**.
+  Only the AI on this Mac uses them; an online AI gets them only with **Mac access**. A fact you left out of a conversation stays out of its tasks too.
 - **Stored on your Mac.** Facts, conversations and task records are stored on your Mac.
 - **A log without contents.** The log in `~/Library/Logs/Pippa` records the version and events (such as AI error classes and HTTP status codes), never file or conversation contents.
 

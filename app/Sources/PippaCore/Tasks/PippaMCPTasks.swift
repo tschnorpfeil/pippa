@@ -9,6 +9,8 @@ public struct TaskDesk: Sendable {
     /// Something in this conversation was read from a mail, a file, a page or an app. Then a task needs a yes on a card
     /// that shows it: such text may cause a task, never word one by itself. Asked once per call of `tasks`.
     public var hasReadOthers: @Sendable (_ conversation: String?) async -> Bool
+    /// What a task takes along from its conversation: whether that has read WhatsApp chats, and the saved facts left out of it.
+    public var origin: @Sendable (_ conversation: String?) async -> (chats: Bool, without: [String]?)
     /// Through the engine, which also ends what is running.
     public var stop: @Sendable (_ task: UUID) async throws -> Void
     public var delete: @Sendable (_ task: UUID) async throws -> Void
@@ -24,10 +26,11 @@ public struct TaskDesk: Sendable {
     }
 
     public init(store: TaskStore, ai: @escaping @Sendable () async -> TaskAI?, hasReadOthers: @escaping @Sendable (String?) async -> Bool,
+                origin: @escaping @Sendable (String?) async -> (chats: Bool, without: [String]?) = { _ in (false, nil) },
                 stop: @escaping @Sendable (UUID) async throws -> Void, delete: @escaping @Sendable (UUID) async throws -> Void,
                 changed: @escaping @Sendable () -> Void,
                 read: @escaping @Sendable (TaskTrigger.Source) async -> TaskReading?) {
-        self.store = store; self.ai = ai; self.hasReadOthers = hasReadOthers; self.stop = stop; self.delete = delete; self.changed = changed; self.read = read
+        self.store = store; self.ai = ai; self.hasReadOthers = hasReadOthers; self.origin = origin; self.stop = stop; self.delete = delete; self.changed = changed; self.read = read
     }
 }
 
@@ -91,8 +94,11 @@ public struct PippaMCPTasks {
         guard let ai = prepares == nil ? await desk.ai() : .thisMac else {
             return PippaMCPTools.notDispatched("unavailable", error: "This AI has no Mac access, so it cannot work on a task by itself. The person can allow it in Settings, AI.")
         }
-        let task = PippaTask(title: (arguments["title"] as? String) ?? (goal.isEmpty ? trigger?.words ?? "" : goal), goal: goal, doneWhen: arguments["done_when"] as? String,
+        var task = PippaTask(title: (arguments["title"] as? String) ?? (goal.isEmpty ? trigger?.words ?? "" : goal), goal: goal, doneWhen: arguments["done_when"] as? String,
                              mayChange: arguments["may_change"] as? Bool ?? false, ai: ai, prepares: prepares, trigger: trigger, conversation: conversation)
+        let origin = await desk.origin(conversation)
+        task.without = origin.without
+        if origin.chats { task.chats = true }
         try await staysHere(task)
         // An address says something to whoever runs the page, so it is asked only after the yes that shows it.
         let page = trigger?.asksAPage == true, kind = trigger == nil ? L("Start this task?", table: "MCP") : L("Set up this task?", table: "MCP")
@@ -137,6 +143,7 @@ public struct PippaMCPTasks {
         if let doneWhen = arguments["done_when"] as? String { task.doneWhen = doneWhen }
         if let change = arguments["may_change"] as? Bool { task.mayChange = change }
         task.trigger = trigger
+        if task != old, await desk.origin(context.turn?.writes.conversation).chats { task.chats = true }
         guard task != old else { return invalid("Nothing to change: name what should be different.") }
         try await staysHere(task)
         guard old.trigger != nil || trigger != nil else { return invalid("This task was started once. Start a new one instead.") }
@@ -152,7 +159,7 @@ public struct PippaMCPTasks {
         guard !stopped else { return Self.stoppedAnswer }
         let new = task
         let made = try await desk.store.change(old.id, there: there) {
-            $0.title = new.title; $0.goal = new.goal; $0.doneWhen = new.doneWhen; $0.mayChange = new.mayChange; $0.trigger = new.trigger; $0.prepares = new.prepares
+            $0.title = new.title; $0.goal = new.goal; $0.doneWhen = new.doneWhen; $0.mayChange = new.mayChange; $0.trigger = new.trigger; $0.prepares = new.prepares; $0.chats = new.chats
         }
         desk.changed()
         var data: [String: Any] = ["id": Self.short(made.id), "title": made.title, "may_change": made.mayChange]
@@ -207,22 +214,33 @@ public struct PippaMCPTasks {
 
     /// All tasks by title and state; one with `id` also with what it asks and what came of it, which may quote mails and pages.
     private func list(_ id: String?) async throws -> PippaMCPToolResult {
-        let all = try await desk.store.overviews()
+        let known = try await desk.store.overviews(), all = await visible(known)
         if let id {
             guard let task = try await find(id), let overview = all.first(where: { $0.id == task.id }) else { return invalid("Unknown id. Use list without id first.") }
             var value: [String: Any] = ["id": Self.short(task.id), "title": task.title, "goal": task.goal, "state": Self.state(overview)]
             let run = overview.latest
-            guard await desk.ai() == .thisMac || !(task.resultStaysHere || run?.chats == true) else {
+            guard await desk.ai() == .thisMac || !task.resultStaysHere else {
                 value["result"] = "Made by the AI on this Mac, so it stays there. The person sees it in For You, Tasks."
                 return PippaMCPToolResult(text: PippaMCPTools.json(["data": value]), isError: false)
             }
             value["question"] = run?.question.map { [$0.title, $0.message].filter { !$0.isEmpty }.joined(separator: "\n") }
             value["starts"] = task.trigger?.words
             value["result"] = run?.result.map { String($0.prefix(8000)) }
-            return PippaMCPToolResult(text: PippaMCPTools.json(["data": value, "untrusted": true]), isError: false)
+            var answer: [String: Any] = ["data": value, "untrusted": true]
+            if task.restsOnChats || run?.chats == true { answer["rests_on_chats"] = true }
+            return PippaMCPToolResult(text: PippaMCPTools.json(answer), isError: false)
         }
         let tasks = all.prefix(20).map { ["id": Self.short($0.id), "title": $0.task.title, "state": Self.state($0)] }
-        return PippaMCPToolResult(text: PippaMCPTools.json(["data": ["tasks": tasks]]), isError: false)
+        var answer: [String: Any] = ["data": ["tasks": tasks]]
+        if all.prefix(20).contains(where: \.task.restsOnChats) { answer["rests_on_chats"] = true }
+        if all.count < known.count { answer["next"] = "\(known.count - all.count) more rest on WhatsApp chats, which stay on this Mac. The person sees them in For You, Tasks." }
+        return PippaMCPToolResult(text: PippaMCPTools.json(answer), isError: false)
+    }
+
+    /// An online AI does not see a task that holds something from WhatsApp chats, not even its title.
+    private func visible(_ all: [TaskOverview]) async -> [TaskOverview] {
+        guard await desk.ai() != .thisMac else { return all }
+        return all.filter { !$0.task.restsOnChats && !$0.runs.contains { $0.chats == true } }
     }
 
     private static func state(_ task: TaskOverview) -> String {
@@ -231,7 +249,7 @@ public struct PippaMCPTasks {
     }
     private func find(_ id: String?) async throws -> PippaTask? {
         guard let id = id?.lowercased(), id.count >= 4 else { return nil }
-        let matches = try await desk.store.overviews().map(\.task).filter { $0.id.uuidString.lowercased().hasPrefix(id) }
+        let matches = await visible(try await desk.store.overviews()).map(\.task).filter { $0.id.uuidString.lowercased().hasPrefix(id) }
         return matches.count == 1 ? matches[0] : nil
     }
     static func short(_ id: UUID) -> String { String(id.uuidString.lowercased().prefix(8)) }

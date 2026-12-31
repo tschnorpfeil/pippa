@@ -134,6 +134,7 @@ final class TaskEngine: ObservableObject {
         guard let store else { return nil }
         return TaskDesk(store: store, ai: { TaskAI(InferenceSettings.load(from: await PiSession.settingsDirectory)) },
                         hasReadOthers: { conversation in await ChatModel.shared.hasReadOthersBeforeTasks(conversation) },
+                        origin: { conversation in await ChatModel.shared.taskOrigin(conversation) },
                         stop: { try await self.stop($0) }, delete: { try await self.delete($0) },
                         changed: { Task { @MainActor in self.look() } }, read: { await self.read($0) })
     }
@@ -197,7 +198,7 @@ final class TaskEngine: ObservableObject {
                 let local = !usesLocalServer && !Self.chatUsesThisMac
                 let online = active.values.filter { $0.task.ai != .thisMac }.count < Self.onlineAtOnce
                 do {
-                    if let next = try await store.claimNext(except: Set(active.keys), chats: InferenceSettings.load(from: PiSession.settingsDirectory).whatsAppFolder != nil, allows: { $0.prepares != nil || ($0.ai == .thisMac ? local : online) }) {
+                    if let next = try await store.claimNext(except: Set(active.keys), allows: { $0.prepares != nil || ($0.ai == .thisMac ? local : online) }) {
                         if quitting { try await store.release(next.claim) }
                         else if next.task.prepares != nil { await prepare(next.task, next.run, next.claim, store); again = true }
                         else { begin(next.task, next.run, next.claim); again = true }
@@ -400,7 +401,7 @@ final class TaskEngine: ObservableObject {
             if await owns(turn), !quitting {
                 let text = TaskMessages.next(turn.task, turn.run, try await store.steps(id))
                 turn.gate.sending()
-                try await turn.session.ask(.local(text), conversation: conversation, onEvent: { event in self.follow(event, turn) })
+                try await turn.session.ask(.local(text), conversation: conversation, without: turn.task.without ?? [], onEvent: { event in self.follow(event, turn) })
             }
         } catch { failure = error }
         await turn.session.shutdown()

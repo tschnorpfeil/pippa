@@ -28,6 +28,9 @@ public final class TaskGate: Sendable {
         self.goal = goal; self.isLocal = isLocal; self.read = read
     }
 
+    /// From now on nothing of this run goes to an online AI. `false`: the run is over.
+    public func readsChats() async -> Bool { (try? await store.readsChats(claim)) != nil }
+
     /// Whether Pi was shown exactly these entries of the source the last time it asked; from now on it was.
     func showed(_ reading: TaskReading, of source: TaskTrigger.Source) -> Bool {
         let now = "\(source)\n" + reading.entries.map { $0.id + $0.digest }.joined(separator: "\n")
