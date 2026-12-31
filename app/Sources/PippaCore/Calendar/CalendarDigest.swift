@@ -72,6 +72,8 @@ public struct CalendarDigest: Sendable, Equatable {
         public var recurring: Bool
         /// Multi-day: "bis Fr., 10. Okt." (until) / "seit Sa., 11. Okt." (since)
         public var span: String?
+        /// When it is over, if that is worth knowing: today, and with `span`, which also has a beginning elsewhere.
+        public var ends: Date?
         /// Different time zone than this Mac: "15:00 in New York".
         public var otherZone: String?
         public var location: String?
@@ -128,6 +130,9 @@ public struct CalendarDigest: Sendable, Equatable {
                               recurring: event.recurring, span: nil, otherZone: nil,
                               location: event.location.map { String($0.replacingOccurrences(of: "\n", with: " ").prefix(80)) }.flatMap { $0.isEmpty ? nil : $0 },
                               start: event.start, color: event.color, eventID: event.id)
+            // Today is read from now on: with its end one can tell an appointment that is over from one that was called off.
+            if day == firstDay, range.start > firstDay, !event.allDay { entry.ends = event.end }
+            if lastDay > startDay { entry.ends = event.end }
             entry.organizer = Self.oneLine(event.organizer, max: 80)
             entry.selfStatus = event.selfStatus ?? (event.declined ? .declined : nil)
             let attendees = event.attendees.compactMap { a in
@@ -266,7 +271,8 @@ public struct CalendarDigest: Sendable, Equatable {
                 ["date": day.date.iso, "label": day.label, "events": day.entries.map { entry -> [String: Any] in
                     var value: [String: Any] = ["id": entry.eventID, "time": entry.time, "title": entry.title, "calendar": entry.calendar, "state": entry.state.rawValue,
                                                 "allDay": entry.allDay, "recurring": entry.recurring]
-                    if let span = entry.span { value["span"] = span }
+                    if let span = entry.span { value["span"] = span; value["starts"] = iso.string(from: entry.start) }
+                    if let ends = entry.ends { value["ends"] = iso.string(from: ends) }
                     if let zone = entry.otherZone { value["otherZone"] = zone }
                     if let location = entry.location { value["location"] = location }
                     if let organizer = entry.organizer { value["organizer"] = organizer }

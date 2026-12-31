@@ -191,12 +191,12 @@ func runTaskChecks() async {
 
     check("Trigger: a day that comes into view, a series that moves on and an answer without a reading are nothing new; a new appointment on a known day is") {
         func read(_ end: String, _ days: [(String, String)]) -> TaskReading? {
-            TaskReading(answer: "{\"data\":{\"range\":{\"start\":\"2027-03-04T00:00\",\"end\":\"\(end)\"},\"days\":[" + days.map { "{\"date\":\"\($0.0)\",\"events\":[\($0.1)]}" }.joined(separator: ",") + "]}}")
+            TaskReading(answer: "{\"data\":{\"range\":{\"start\":\"\(days[0].0)T00:00\",\"end\":\"\(end)\"},\"days\":[" + days.map { "{\"date\":\"\($0.0)\",\"events\":[\($0.1)]}" }.joined(separator: ",") + "]}}")
         }
         var watch = TaskWatch()
         let old = #"{"id":"a","title":"A"}"#, series = #"{"id":"s","title":"S","recurring":true}"#, far = #"{"id":"f","title":"F"}"#, new = #"{"id":"n","title":"N"}"#
-        guard let one = read("2027-03-06", [("2027-03-04", series), ("2027-03-05", old)]), let two = read("2027-03-07", [("2027-03-05", old + "," + series), ("2027-03-06", far)]),
-              let three = read("2027-03-07", [("2027-03-05", old + "," + new), ("2027-03-06", far)]) else { return false }
+        guard let one = read("2027-03-06", [("2027-03-04", series), ("2027-03-05", old + "," + series)]), let two = read("2027-03-07", [("2027-03-05", old + "," + series), ("2027-03-06", far + "," + series)]),
+              let three = read("2027-03-07", [("2027-03-05", old + "," + new + "," + series), ("2027-03-06", far + "," + series)]) else { return false }
         _ = watch.take(one, changes: true)
         guard let four = read("2027-03-07", [("2027-03-05", new)]) else { return false }
         return watch.take(two, changes: true).isEmpty && watch.take(three, changes: true).map(\.id) == ["n"]
@@ -225,25 +225,41 @@ func runTaskChecks() async {
         guard let next = await read() else { return false }
         return watch.take(early, changes: true).isEmpty && watch.take(due, changes: true).count == 1 && watch.take(due, changes: true).isEmpty && watch.take(next, changes: true).count == 1
     }
+    check("Trigger: a trip that begins and a series without a period are nothing new, a trip that ends later is") {
+        func read(_ data: String) -> TaskReading { TaskReading(answer: "{\"data\":{\(data)}}") ?? [] }
+        func trip(_ date: String, _ time: String, _ ends: String) -> TaskReading {
+            read(#""range":{"start":"\#(date)T10:00","end":"2027-03-18T00:00"},"days":[{"date":"\#(date)","events":[{"id":"t","time":"\#(time)","span":"\#(time)","starts":"2027-03-05T08:00","ends":"\#(ends)"}]}]"#)
+        }
+        func series(_ days: [String]) -> TaskReading {
+            read(#""series":"nearest","days":["# + days.map { #"{"date":"\#($0)","events":[{"id":"s","title":"S","recurring":true}]}"# }.joined(separator: ",") + "]")
+        }
+        var away = TaskWatch(), weekly = TaskWatch()
+        _ = away.take(trip("2027-03-04", "from 8", "2027-03-08T18:00"), changes: true); _ = weekly.take(series(["2027-03-04", "2027-03-11"]), changes: true)
+        let begun = away.take(trip("2027-03-06", "all day long", "2027-03-08T18:00"), changes: true), longer = away.take(trip("2027-03-06", "all day long", "2027-03-09T18:00"), changes: true)
+        return begun.isEmpty && longer.count == 1 && weekly.take(series(["2027-03-11", "2027-03-18"]), changes: true).isEmpty
+    }
     check("Trigger: a series whose days differ is told once, and an appointment later today that was called off is told") {
         func read(_ events: String) -> TaskReading {
             TaskReading(answer: #"{"data":{"range":{"start":"2027-03-04T10:00:00+01:00","end":"2027-03-18T00:00:00+01:00"},"days":["# + events + "]}}") ?? []
         }
-        func day(_ date: String, _ time: String, _ id: String, recurring: Bool = false) -> String { #"{"date":"\#(date)","events":[{"id":"\#(id)","time":"\#(time)","title":"A","recurring":\#(recurring)}]}"# }
+        func day(_ date: String, _ time: String, _ id: String, recurring: Bool = false, ends: String = "") -> String { #"{"date":"\#(date)","events":[{"id":"\#(id)","time":"\#(time)","title":"A","recurring":\#(recurring)\#(ends.isEmpty ? "" : #","ends":"2027-03-04T\#(ends)""#)}]}"# }
         let usual = day("2027-03-05", "09:00", "s", recurring: true), other = day("2027-03-12", "11:00", "s", recurring: true)
         var series = TaskWatch(), today = TaskWatch()
         _ = series.take(read(usual + "," + day("2027-03-12", "09:00", "s", recurring: true)), changes: true)
         let moved = series.take(read(usual + "," + other), changes: true), again = series.take(read(usual + "," + other), changes: true)
-        _ = today.take(read(day("2027-03-04", "09:30", "over") + "," + day("2027-03-04", "15:00", "later")), changes: true)
+        _ = today.take(read(day("2027-03-04", "9:30 AM", "over", ends: "09:45") + "," + day("2027-03-04", "3:00 PM", "later", ends: "16:00")), changes: true)
         let gone = today.take(read(""), changes: true)
         return moved.count == 1 && again.isEmpty && gone.map(\.id) == ["later"]
     }
     await checkAsync("Trigger: a reading of what the task watched before counts for nothing; what the AI on this Mac wrote starts no online AI") {
         let store = try TaskStore(baseDirectory: folder.appendingPathComponent("late", isDirectory: true))
         let id = try await store.add(PippaTask(title: "Post", goal: "Fass zusammen.", mayChange: false, ai: .thisMac, trigger: TaskTrigger(source: .path("/tmp/a"), repeats: true)), request: "a", there: [entry("a")], now: day).id
+        let before = try await store.mark(id)
         _ = try await store.change(id, there: [entry("b")], now: day + 60) { $0.trigger?.source = .path("/tmp/b") }
-        let late = try await store.observe(id, [entry("a"), entry("c")], of: .path("/tmp/a"), asked: day + 50, now: day + 61)
-        let older = try await store.observe(id, [], of: .path("/tmp/b"), asked: day + 50, now: day + 61), news = try await store.observe(id, [entry("b"), entry("d")], of: .path("/tmp/b"), asked: day + 120, now: day + 120)
+        let late = try await store.observe(id, [entry("a"), entry("c")], mark: before, now: day + 61)
+        // The clock was set back: that changes nothing.
+        let now = try await store.mark(id), news = try await store.observe(id, [entry("b"), entry("d")], mark: now, now: day - 3600)
+        let older = try await store.observe(id, [entry("e")], mark: now, now: day + 130)
         let online = TaskAI.online(ShareDestination(key: "k", label: "p", provider: "p", recipient: "r"), model: nil, connection: nil)
         let first = try await store.add(PippaTask(title: "Erst", goal: "Lies.", mayChange: false, ai: .thisMac), request: "b", now: day).id
         for (name, ai) in [("hier", TaskAI.thisMac), ("dort", online)] {
@@ -280,8 +296,10 @@ func runTaskChecks() async {
         guard sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK else { return false }
         sqlite3_close(db)
         let before = try Data(contentsOf: file), store = try TaskStore(baseDirectory: base)
-        // While the settings cannot be read nobody knows what was switched on: tried again later. Saving others keeps that part.
-        guard (try? await store.takeOverRoutines(from: base, language: "de")) == nil, try await store.overviews().isEmpty else { return false }
+        // While the settings cannot be read nobody knows what was switched on: tried again later, and nothing writes over them.
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: about.path)
+        guard (try? await store.takeOverRoutines(from: base, language: "de")) == nil, (try? PippaSettings().save(to: base)) == nil, try await store.overviews().isEmpty else { return false }
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: about.path)
         try Data(#"{"proactivity":{"enabled":true,"morningBriefEnabled":true}}"#.utf8).write(to: about)
         try PippaSettings(proactivity: ProactivitySettings(quietStartHour: 21)).save(to: base)
         let taken = try await store.takeOverRoutines(from: base, language: "de")

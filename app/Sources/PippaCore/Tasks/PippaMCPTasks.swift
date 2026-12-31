@@ -102,10 +102,11 @@ public struct PippaMCPTasks {
         var there: TaskReading?
         if let trigger, trigger.isWatch {
             there = await desk.read(trigger.source)
-            guard there != nil else { return invalid("The source could not be read with these arguments. Call it yourself first and use the arguments that work.") }
+            guard there != nil else { return page ? Self.noPage : invalid("The source could not be read with these arguments. Call it yourself first and use the arguments that work.") }
         }
         // A change that keeps happening by itself needs one yes, whoever worded it.
         if !page, others || trigger?.repeats == true && task.mayChange, let refused = await ask(kind, task, confirm: confirm) { return refused }
+        guard !stopped else { return Self.stoppedAnswer }
         let request = [context.turn?.id.uuidString ?? UUID().uuidString, TaskStep.canonical(arguments)].joined(separator: "|")
         let made = try await desk.store.add(task, request: TaskStep.digest(request), there: there)
         desk.changed()
@@ -128,8 +129,9 @@ public struct PippaMCPTasks {
             task.goal = goal
             // What Pippa did without an AI becomes work for the one that answers here.
             if task.prepares != nil, task.prepares != .question {
-                guard let ai = await desk.ai() else { return invalid("This AI has no Mac access, so it cannot work on a task by itself.") }
-                task.prepares = nil; task.ai = ai
+                // Which AI works on a task is settled when it is made; an online one gets no task that never left the Mac.
+                guard await desk.ai() == .thisMac else { return invalid("Pippa does this task without an AI. Start a new task with this goal, and delete this one if the person no longer wants it.") }
+                task.prepares = nil
             }
         }
         if let doneWhen = arguments["done_when"] as? String { task.doneWhen = doneWhen }
@@ -143,19 +145,26 @@ public struct PippaMCPTasks {
         var there: TaskReading?
         if let trigger, trigger != old.trigger, trigger.isWatch {
             there = await desk.read(trigger.source)
-            guard there != nil else { return invalid("The source could not be read with these arguments. Nothing changed.") }
+            guard there != nil else { return page ? Self.noPage : invalid("The source could not be read with these arguments. Nothing changed.") }
         }
         if !page, others || trigger?.repeats == true && task.mayChange,
            let refused = await ask(L("Change this task?", table: "MCP"), task, confirm: L("Change", table: "MCP")) { return refused }
+        guard !stopped else { return Self.stoppedAnswer }
         let new = task
         let made = try await desk.store.change(old.id, there: there) {
-            $0.title = new.title; $0.goal = new.goal; $0.doneWhen = new.doneWhen; $0.mayChange = new.mayChange; $0.trigger = new.trigger; $0.prepares = new.prepares; $0.ai = new.ai
+            $0.title = new.title; $0.goal = new.goal; $0.doneWhen = new.doneWhen; $0.mayChange = new.mayChange; $0.trigger = new.trigger; $0.prepares = new.prepares
         }
         desk.changed()
         var data: [String: Any] = ["id": Self.short(made.id), "title": made.title, "may_change": made.mayChange]
         data["starts"] = made.trigger?.words
         return done(data, next: "Say in one short sentence what is different now.")
     }
+
+    /// The person pressed Stop while a source was read or a card stood open.
+    private var stopped: Bool { context.writes.snapshot.cancelled }
+    private static let stoppedAnswer = PippaMCPTools.notDispatched("cancelled", tell: PippaMCPWriteTools.stoppedText)
+    private static let noPage = PippaMCPTools.notDispatched("unavailable", error: "This page could not be read, or it shows nothing without a browser. Nothing was set up or changed.",
+                                                            next: "Tell the person so. Do not try again in this answer.")
 
     /// Chats never go to an online AI, not as news and not in what the AI on this Mac wrote about them.
     private func staysHere(_ task: PippaTask) async throws {
@@ -203,7 +212,7 @@ public struct PippaMCPTasks {
             guard let task = try await find(id), let overview = all.first(where: { $0.id == task.id }) else { return invalid("Unknown id. Use list without id first.") }
             var value: [String: Any] = ["id": Self.short(task.id), "title": task.title, "goal": task.goal, "state": Self.state(overview)]
             let run = overview.latest
-            guard await desk.ai() == .thisMac || !task.resultStaysHere else {
+            guard await desk.ai() == .thisMac || !(task.resultStaysHere || run?.chats == true) else {
                 value["result"] = "Made by the AI on this Mac, so it stays there. The person sees it in For You, Tasks."
                 return PippaMCPToolResult(text: PippaMCPTools.json(["data": value]), isError: false)
             }

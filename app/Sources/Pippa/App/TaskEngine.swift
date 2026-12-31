@@ -197,7 +197,7 @@ final class TaskEngine: ObservableObject {
                 let local = !usesLocalServer && !Self.chatUsesThisMac
                 let online = active.values.filter { $0.task.ai != .thisMac }.count < Self.onlineAtOnce
                 do {
-                    if let next = try await store.claimNext(except: Set(active.keys), allows: { $0.prepares != nil || ($0.ai == .thisMac ? local : online) }) {
+                    if let next = try await store.claimNext(except: Set(active.keys), chats: InferenceSettings.load(from: PiSession.settingsDirectory).whatsAppFolder != nil, allows: { $0.prepares != nil || ($0.ai == .thisMac ? local : online) }) {
                         if quitting { try await store.release(next.claim) }
                         else if next.task.prepares != nil { await prepare(next.task, next.run, next.claim, store); again = true }
                         else { begin(next.task, next.run, next.claim); again = true }
@@ -228,8 +228,10 @@ final class TaskEngine: ObservableObject {
             for task in try await store.due() where !quitting {
                 guard let trigger = task.trigger else { continue }
                 if case .time = trigger.source { try await store.ring(task.id); continue }
-                let asked = Date()
-                try await store.observe(task.id, await read(trigger.source), of: trigger.source, asked: asked, own: await ownWork(task.id, store))
+                let mark = try await store.mark(task.id)
+                // Changed since the list was made: its new source has its turn in the next round.
+                guard try await store.task(task.id).trigger == trigger else { continue }
+                try await store.observe(task.id, await read(trigger.source), mark: mark, own: await ownWork(task.id, store))
             }
             // Runs that wait in the middle of their work.
             for run in try await store.awaiting() where !quitting { try await store.observe(run: run.id, await read(run.awaits?.source ?? .path(""))) }

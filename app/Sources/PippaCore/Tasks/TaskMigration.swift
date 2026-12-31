@@ -22,7 +22,9 @@ public enum TaskMigration {
     /// `language`: for the titles of the routines that came with Pippa.
     static func read(_ directory: URL, language: String) throws -> [(task: PippaTask, paused: Bool)] {
         let about = directory.appendingPathComponent("settings.json")
-        let settings = FileManager.default.fileExists(atPath: about.path) ? try JSONDecoder().decode(OldSettings.self, from: Data(contentsOf: about)).proactivity : nil
+        // A file that says nothing any more leaves the routines paused, so none starts that was switched off.
+        let saved = FileManager.default.fileExists(atPath: about.path) ? try Data(contentsOf: about) : Data()
+        let settings = (try? JSONDecoder().decode(OldSettings.self, from: saved))?.proactivity
         let file = directory.appendingPathComponent("Proactivity/routines.sqlite")
         guard FileManager.default.fileExists(atPath: file.path) else {
             // Switched on, but never started since: only the morning overview was on from the beginning.
@@ -94,7 +96,8 @@ extension TaskStore {
         let old = try TaskMigration.read(directory, language: language)
         try transaction {
             for (task, paused) in old {
-                try add(task, request: "routine:" + task.id.uuidString, now: now)
+                // One that does not fit does not keep the others back.
+                do { try add(task, request: "routine:" + task.id.uuidString, now: now) } catch TaskStoreError.invalidRequest { continue }
                 if paused { try pause(task.id, true, now: now) }
             }
             try noteTakenOverRoutines()

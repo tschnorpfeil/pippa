@@ -66,10 +66,10 @@ public struct PippaTask: Codable, Sendable, Equatable, Identifiable {
     public var updated: Date
     /// The person chose when it starts, so what it brings may also come in the quiet hours.
     public var startsAtChosenTime: Bool { if case .time? = trigger?.source { true } else { false } }
-    var isComplete: Bool { !title.isEmpty && goal.utf8.count <= 16_384 && (!goal.isEmpty || prepares != nil && prepares != .question) }
+    var isComplete: Bool { !title.isEmpty && goal.utf8.count <= 16_384 && (goal.contains { !$0.isWhitespace } || prepares != nil && prepares != .question) }
 
     var readsChats: Bool { if case .tool(PippaMCPWhatsAppTool.name, _)? = trigger?.source { true } else { false } }
-    /// What the AI on this Mac wrote may rest on anything it may read here, chats too. No online AI gets it.
+    /// What the AI on this Mac wrote may rest on anything it may read here (`TaskRun.chats`: on chats for certain or possibly). No online AI gets it.
     var resultStaysHere: Bool { ai == .thisMac && (prepares == nil || readsChats) }
     var isOnline: Bool { ai != .thisMac && prepares == nil }
 
@@ -103,6 +103,8 @@ public struct TaskRun: Codable, Sendable, Equatable, Identifiable {
     /// The new entries that set it off (`TaskEntry.content`), as many as fit, and how many there were.
     public internal(set) var entries: [String]?
     public internal(set) var entryCount: Int?
+    /// It could read WhatsApp chats, so nothing of it ever goes to an online AI, whatever becomes of the task or the setting.
+    public internal(set) var chats: Bool?
     public internal(set) var state: State
     public internal(set) var wait: Wait?
     public internal(set) var wake: Date?

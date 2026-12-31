@@ -57,7 +57,9 @@ public struct PippaSettings: Codable, Sendable, Equatable {
         let file = base.appendingPathComponent("settings.json")
         var data = try JSONEncoder().encode(self)
         // What older versions kept about routines stays until it is taken over (`TaskMigration`).
-        if let old = (try? JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])?["proactivity"] as? [String: Any],
+        // A file that cannot be read right now is not written over.
+        if FileManager.default.fileExists(atPath: file.path), case let kept = try Data(contentsOf: file),
+           let old = ((try? JSONSerialization.jsonObject(with: kept)) as? [String: Any])?["proactivity"] as? [String: Any],
            var new = try JSONSerialization.jsonObject(with: data) as? [String: Any] {
             new["proactivity"] = old.merging(new["proactivity"] as? [String: Any] ?? [:]) { $1 }
             data = try JSONSerialization.data(withJSONObject: new)

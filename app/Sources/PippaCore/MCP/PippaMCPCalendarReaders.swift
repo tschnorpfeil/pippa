@@ -34,7 +34,7 @@ extension PippaMCPTools {
                     next = "No appointment in range has these words in its title, place, notes or people. Say so with the range. If the person may have called it something else, try one other word; for another time pass period dates with it."
                 } else {
                     next = "These are the appointments in range with these words in title, place, notes or people. The person sees them as a card under your answer: do not list them again; answer in one or two sentences. Copy any day, time or state exactly; do not compute them."
-                    if input.period == nil { next += " Of a repeating appointment (recurring) only the last date and the next two are here: never count them." }
+                    if input.period == nil { digest["series"] = "nearest"; next += " Of a repeating appointment (recurring) only the last date and the next two are here: never count them." }
                 }
             }
             if period == CalendarRange.soon {
