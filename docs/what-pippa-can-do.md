@@ -36,17 +36,21 @@ and belongs to that provider, model and account. See [privacy and permissions](p
   **Settings → General**.
 - **Selected text in another app.** Select it, press ⌥ Space and choose **Rewrite**, **Shorten**, **Explain**,
   **Translate** or **Reply**. **Replace** puts the new text back in place of the selection, only when you press it.
-- **The keyboard.** ⌘K finds conversations, actions, routines, settings and recent files. In the message field, `@` adds a
+- **The keyboard.** ⌘K finds conversations, actions, settings and recent files. In the message field, `@` adds a
   person, appointment, reminder, mail, Safari tab or file, and `/` shows what Pippa can do.
 - **Your voice.** Click the microphone and talk. Your Mac turns it into text itself; nothing is sent until you press
   **Send**.
 - **Tasks in the background.** Say "do this in the background" and keep using the chat. **For You → Tasks** shows what is
   running, what needs your answer and what is done, with each step. A task goes on after a restart. The Mac has to be
   awake and Pippa open.
-- **For You** holds what Pippa prepared. Add routines there, such as an evening preview or a watched folder. They only
-  read; nothing is sent or changed by itself. When something waits, the closed Pippa Island says "Something for you"
-  until you have opened it. **Pause** keeps everything there until you resume. If you ask the same thing on three days,
-  she offers to bring it back.
+- **Things that start by themselves.** Say when: "every Friday at four", "20 minutes before each appointment", "when the
+  school writes", "when a new PDF lands in Downloads", "until the end of February". Pippa looks at the source now and then
+  without an AI and starts only when something is new. It can be anything she can read, a folder or a public web page.
+  A task can also wait in the middle: "Ask Paul about Saturday, and when he says yes, put it in the calendar."
+- **For You → Tasks** lists all of it. Switch one off, change it, or turn on one of the ready-made ones, such as a morning
+  overview or letters with a deadline. **Today** holds what Pippa prepared. When something waits, the closed Pippa Island
+  says "Something for you" until you have opened it. If you ask the same thing on three days, she offers to do it by
+  herself.
 
 ## Everyday jobs
 
@@ -144,7 +148,7 @@ A few more things she can do when you ask:
 - **Local AI can miss details.** Answer quality and speed depend on your Mac and the task. Check important names,
   amounts and dates against the original.
 - **Spotlight finds what it has indexed.** When it finds nothing, Pippa looks at the file names in Documents,
-  Desktop and Downloads herself, though not in a routine that runs in the background. What a file elsewhere says, or a cloud file that isn't downloaded, can still be missing.
+  Desktop and Downloads herself, though not in a task that runs in the background. What a file elsewhere says, or a cloud file that isn't downloaded, can still be missing.
 - **macOS asks first.** The first time Pippa needs your Documents folder, Calendar, Reminders, Photos or Mail, macOS
   asks you. In Pippa's Settings, the Permissions page shows what is allowed and opens the right place in System
   Settings if you want to change it. More in [Privacy and permissions](privacy-and-permissions.md).

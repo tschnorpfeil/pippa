@@ -224,6 +224,8 @@ final class TaskEngine: ObservableObject {
                 if case .time = trigger.source { try await store.ring(task.id); continue }
                 try await store.observe(task.id, await read(trigger.source), own: await ownWork(task.id, store))
             }
+            // Runs that wait in the middle of their work.
+            for run in try await store.awaiting() where !quitting { try await store.observe(run: run.id, await read(run.awaits?.source ?? .path(""))) }
             try await store.expire()
             for run in try await store.prune() { await dropSession(run) }
         } catch { UserMessage.record(error, context: "tasks-watch") }
@@ -246,6 +248,7 @@ final class TaskEngine: ObservableObject {
         case .path(let path):
             guard let url = try? ProtectedPaths.app().authorizedURL(URL(fileURLWithPath: path)) else { return nil }
             return await Task.detached { TaskReading(path: url.path) }.value
+        case .page(let page): return await TaskPage.read(page)
         case .time, .task: return []
         }
     }
@@ -303,7 +306,8 @@ final class TaskEngine: ObservableObject {
     private func begin(_ task: PippaTask, _ run: TaskRun, _ claim: TaskClaim) {
         guard let store else { return }
         let turn = Turn(task: task, run: run, claim: claim)
-        turn.gate = TaskGate(store: store, claim: claim, mayChange: task.mayChange, news: run.entries ?? [], newsCount: run.entryCount ?? 0) { [weak self] atOnce in
+        turn.gate = TaskGate(store: store, claim: claim, mayChange: task.mayChange, goal: task.goal, isLocal: task.ai == .thisMac, news: run.entries ?? [], newsCount: run.entryCount ?? 0,
+                             read: { [weak self] in await self?.read($0) }) { [weak self] atOnce in
             Task { @MainActor in await self?.end(run.id, atOnce: atOnce) }
         }
         turn.host = Self.host(turn.gate, turns: turn.turns, local: task.ai == .thisMac)

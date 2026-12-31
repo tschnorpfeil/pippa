@@ -7,7 +7,7 @@ enum TaskWhen {
     private static let forms = "Use daily 08:00, weekdays 08:00, mon,thu 18:00, monthly 1 09:00, every 60 (minutes), before 30 (minutes before each appointment) or 2027-01-05 08:00."
     private static let days = ["sun": 1, "mon": 2, "tue": 3, "wed": 4, "thu": 5, "fri": 6, "sat": 7]
 
-    static func schedule(_ text: String, calendar: Calendar) throws -> ProactiveSchedule {
+    static func schedule(_ text: String, now: Date, calendar: Calendar) throws -> ProactiveSchedule {
         let words = text.lowercased().replacingOccurrences(of: "([0-9])t([0-9])", with: "$1 $2", options: .regularExpression)
             .split(whereSeparator: \.isWhitespace).map(String.init)
         guard let first = words.first, let last = words.last, words.count >= 2 else { throw Wrong(why: "when is not clear. " + forms) }
@@ -23,7 +23,10 @@ enum TaskWhen {
         case ("weekdays", 2): return .weekdays(hour: hour, minute: minute)
         case ("monthly", 3): if let day = Int(words[1]), (1...31).contains(day) { return .monthly(day: day, hour: hour, minute: minute) }
         case (_, 2):
-            if let day = DayDate(iso: first), let date = calendar.date(from: DateComponents(year: day.year, month: day.month, day: day.day, hour: hour, minute: minute)) { return .once(at: date) }
+            if let day = DayDate(iso: first), let date = calendar.date(from: DateComponents(year: day.year, month: day.month, day: day.day, hour: hour, minute: minute)) {
+                guard date > now else { throw Wrong(why: "That moment is over. It is \(DayDate(now, calendar: calendar).iso) today.") }
+                return .once(at: date)
+            }
             let named = first.split(separator: ",").map { days[String($0.prefix(3))] }
             if !named.isEmpty, !named.contains(nil) { return .weekly(weekdays: named.compactMap { $0 }, hour: hour, minute: minute) }
         default: break
@@ -35,6 +38,21 @@ enum TaskWhen {
     static func before(_ text: String) -> Int? {
         let words = text.lowercased().split(whereSeparator: \.isWhitespace)
         return words.count >= 2 && words[0] == "before" ? Int(words[1]) : nil
+    }
+
+    /// What can be watched: a path, a page or any tool that only reads.
+    static func source(_ watch: String, with: [String: Any]?) throws -> TaskTrigger.Source {
+        if watch.hasPrefix("/") || watch.hasPrefix("~") { return .path((watch as NSString).expandingTildeInPath) }
+        if watch.lowercased().hasPrefix("http") {
+            guard TaskPage.address(watch) != nil else { throw Wrong(why: "Only public addresses that begin with https:// can be watched.") }
+            return .page(watch)
+        }
+        let tool = watch.replacingOccurrences(of: "mcp__pippa__", with: "")
+        // What is on the screen or asked of Pippa herself is no source.
+        guard PippaActionClasses.of(tool) == .read, PippaMCPTools.toolNames.contains(tool) || tool == PippaMCPWhatsAppTool.name, !["front_read", "compute"].contains(tool) else {
+            throw Wrong(why: "watch is a tool that only reads, such as mail_search or calendar_read, a path or an https address.")
+        }
+        return .tool(tool, arguments: TaskStep.canonical(with ?? [:]))
     }
 
     /// A day counts to its end.
@@ -51,7 +69,9 @@ enum TaskWhen {
 }
 
 extension TaskTrigger {
-    public var isWatch: Bool { switch source { case .tool, .path: true; case .time, .task: false } }
+    public var isWatch: Bool { switch source { case .tool, .path, .page: true; case .time, .task: false } }
+
+    var asksAPage: Bool { if case .page = source { true } else { false } }
 
     /// What starts the task, for a card, the page and Pi.
     public var words: String {
@@ -59,6 +79,7 @@ extension TaskTrigger {
         switch source {
         case .time(let schedule): text = schedule.humanSummary(language: Bundle.module.preferredLocalizations.first ?? "en")
         case .path(let path): text = L("When something is new in %@", table: "MCP", (path as NSString).lastPathComponent)
+        case .page(let page): text = L("When something is new at %@", table: "MCP", URL(string: page)?.host() ?? page)
         case .task: text = L("When another task is done", table: "MCP")
         case .tool where source.minutesBefore != nil: text = L("%lld minutes before appointments", table: "MCP", source.minutesBefore ?? 0)
         case .tool(let tool, let arguments):
@@ -79,7 +100,6 @@ extension TaskTrigger {
             }
             text = L("When something is new in %@", table: "MCP", place) + (filter.isEmpty ? "" : " (" + filter + ")")
         }
-        if changes { text += " · " + L("also changes", table: "MCP") }
         if let until { text += " · " + L("until %@", table: "MCP", until.formatted(date: .abbreviated, time: .shortened)) }
         return text
     }

@@ -41,14 +41,14 @@ public struct PippaMCPTasks {
     public static func toolList() -> [[String: Any]] {
         let text: [String: Any] = ["type": "string"]
         return [["name": name, "title": "Tasks",
-          "description": "Background work, now or later. start: goal=everything it needs (none: tell news only), may_change unless only reading; when=daily 08:00 | mon,thu 18:00 | monthly 1 09:00 | every 60 | date time | before 30 (appointments), or watch=read tool (with=arguments), path or task id. list+id: result.",
+          "description": "Background work, now or later. start: goal=everything it needs (none: tell news only), may_change unless it only reads; when=daily 08:00 | mon,thu 18:00 | monthly 1 09:00 | every 60 | before 30 (min, each appointment) | date time, or watch=read tool (with=arguments), path, https page or task id. list+id: result.",
           "inputSchema": ["type": "object", "properties": ["action": ["enum": ["start", "list", "change", "pause", "resume", "stop", "delete"]], "id": text,
-                                                           "title": text, "goal": text, "may_change": ["type": "boolean"], "when": text, "watch": text, "with": ["type": "object"], "changes": ["type": "boolean"], "once": ["type": "boolean"], "until": text], "required": ["action"]],
+                                                           "title": text, "goal": text, "may_change": ["type": "boolean"], "when": text, "watch": text, "with": ["type": "object"], "once": ["type": "boolean"], "until": text], "required": ["action"]],
           "annotations": PippaActionClasses.annotations(name)]]
     }
 
     func call(_ arguments: [String: Any]) async -> PippaMCPToolResult {
-        let unknown = arguments.keys.filter { !["action", "id", "title", "goal", "done_when", "may_change", "when", "watch", "with", "changes", "once", "until"].contains($0) }.sorted()
+        let unknown = arguments.keys.filter { !["action", "id", "title", "goal", "done_when", "may_change", "when", "watch", "with", "once", "until"].contains($0) }.sorted()
         guard unknown.isEmpty else { return invalid("Unknown arguments: \(unknown.joined(separator: ", ")).") }
         let others = await desk.hasReadOthers(context.turn?.writes.conversation)
         do {
@@ -84,7 +84,7 @@ public struct PippaMCPTasks {
 
     private func start(_ arguments: [String: Any], others: Bool) async throws -> PippaMCPToolResult {
         let goal = (arguments["goal"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines), conversation = context.turn?.writes.conversation
-        let trigger = try await trigger(arguments), prepares: TaskPrepared? = goal.isEmpty && trigger?.isWatch == true ? .news : nil
+        let trigger = try await trigger(arguments, goal: goal), prepares: TaskPrepared? = goal.isEmpty && trigger?.isWatch == true ? .news : nil
         guard !goal.isEmpty || prepares != nil else { return invalid("goal is required.") }
         guard let ai = prepares == nil ? await desk.ai() : .thisMac else {
             return PippaMCPTools.notDispatched("unavailable", error: "This AI has no Mac access, so it cannot work on a task by itself. The person can allow it in Settings, AI.")
@@ -98,8 +98,8 @@ public struct PippaMCPTasks {
             there = await desk.read(trigger.source)
             guard there != nil else { return invalid("The source could not be read with these arguments. Call it yourself first and use the arguments that work.") }
         }
-        // A change that keeps happening by itself needs one yes, whoever worded it.
-        if others || trigger?.repeats == true && task.mayChange,
+        // A change that keeps happening by itself, and an address asked again and again, need one yes, whoever worded it.
+        if others || trigger?.asksAPage == true || trigger?.repeats == true && task.mayChange,
            let refused = await ask(trigger == nil ? L("Start this task?", table: "MCP") : L("Set up this task?", table: "MCP"), task, confirm: trigger == nil ? L("Start", table: "MCP") : L("Set Up", table: "MCP")) { return refused }
         let request = [context.turn?.id.uuidString ?? UUID().uuidString, TaskStep.canonical(arguments)].joined(separator: "|")
         let made = try await desk.store.add(task, request: TaskStep.digest(request))
@@ -117,7 +117,7 @@ public struct PippaMCPTasks {
     /// Only what is named changes. A run that has begun goes on as it was asked for.
     private func change(_ arguments: [String: Any], others: Bool) async throws -> PippaMCPToolResult {
         guard let old = try await find(arguments["id"] as? String) else { return invalid("Unknown id. Use list first.") }
-        let trigger = try await trigger(arguments, from: old.trigger)
+        let trigger = try await trigger(arguments, goal: arguments["goal"] as? String ?? old.goal, from: old.trigger)
         var task = old
         if let title = arguments["title"] as? String { task.title = title }
         if let goal = arguments["goal"] as? String {
@@ -139,7 +139,7 @@ public struct PippaMCPTasks {
             there = await desk.read(trigger.source)
             guard there != nil else { return invalid("The source could not be read with these arguments. Nothing changed.") }
         }
-        if others || trigger?.repeats == true && task.mayChange,
+        if others || trigger != old.trigger && trigger?.asksAPage == true || trigger?.repeats == true && task.mayChange,
            let refused = await ask(L("Change this task?", table: "MCP"), task, confirm: L("Change", table: "MCP")) { return refused }
         let new = task
         let made = try await desk.store.change(old.id) { $0.title = new.title; $0.goal = new.goal; $0.doneWhen = new.doneWhen; $0.mayChange = new.mayChange; $0.trigger = new.trigger }
@@ -166,24 +166,14 @@ public struct PippaMCPTasks {
         return await PippaMCPTools(host: host).gate(Self.name, .external, card: card, context: context)
     }
 
-    private func trigger(_ arguments: [String: Any], from old: TaskTrigger? = nil) async throws -> TaskTrigger? {
+    private func trigger(_ arguments: [String: Any], goal: String, from old: TaskTrigger? = nil) async throws -> TaskTrigger? {
         let when = arguments["when"] as? String, watch = arguments["watch"] as? String
         guard when == nil || watch == nil else { throw TaskWhen.Wrong(why: "Use when or watch, not both.") }
         var source = old?.source
         if let when, let minutes = TaskWhen.before(when) { source = .before(minutes: minutes)
-        } else if let when { source = .time(try TaskWhen.schedule(when, calendar: host.calendar)) }
+        } else if let when { source = .time(try TaskWhen.schedule(when, now: host.now(), calendar: host.calendar)) }
         if let watch {
-            if watch.hasPrefix("/") || watch.hasPrefix("~") {
-                source = .path((watch as NSString).expandingTildeInPath)
-            } else if let task = try await find(watch) { source = .task(task.id)
-            } else {
-                let tool = watch.replacingOccurrences(of: "mcp__pippa__", with: "")
-                // What is on the screen or asked of Pippa herself is no source.
-                guard PippaActionClasses.of(tool) == .read, PippaMCPTools.toolNames.contains(tool) || tool == PippaMCPWhatsAppTool.name, !["front_read", "compute"].contains(tool) else {
-                    throw TaskWhen.Wrong(why: "watch is a tool that only reads, such as mail_search or calendar_read, a path, or a task id.")
-                }
-                source = .tool(tool, arguments: TaskStep.canonical(arguments["with"] as? [String: Any] ?? [:]))
-            }
+            if let task = try await find(watch) { source = .task(task.id) } else { source = try TaskWhen.source(watch, with: arguments["with"] as? [String: Any]) }
         } else if let with = arguments["with"] as? [String: Any], case .tool(let tool, _)? = source { source = .tool(tool, arguments: TaskStep.canonical(with)) }
         guard let source else {
             guard arguments["until"] == nil else { throw TaskWhen.Wrong(why: "until needs when or watch.") }
@@ -191,9 +181,9 @@ public struct PippaMCPTasks {
         }
         var until = old?.until
         if let text = arguments["until"] as? String { until = try TaskWhen.end(text, now: host.now(), calendar: host.calendar) }
-        var changes = arguments["changes"] as? Bool ?? old?.changes ?? false
-        // One file has no new entries, only another content.
-        if case .path(let path) = source { var folder: ObjCBool = false; if FileManager.default.fileExists(atPath: path, isDirectory: &folder), !folder.boolValue { changes = true } }
+        // Also what says something else than before, marked as such; only a folder that Pippa merely tells about is about new files.
+        var changes = true, folder: ObjCBool = false
+        if case .path(let path) = source, goal.isEmpty, FileManager.default.fileExists(atPath: path, isDirectory: &folder) { changes = !folder.boolValue }
         return TaskTrigger(source: source, changes: changes, repeats: (arguments["once"] as? Bool).map { !$0 } ?? old?.repeats ?? true, until: until)
     }
 

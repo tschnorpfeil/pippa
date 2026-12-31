@@ -49,7 +49,7 @@ export const CHAT_TOOLS = ["whatsapp_search"];
 export const TASKS_TOOLS = ["tasks"];
 
 /** Ends a task's own run, and says what started it (`PIPPA_TASK=reads` or `changes`, docs/tasks.md); nowhere else. */
-export const TASK_DONE_TOOLS = ["task_done", "task_news"];
+export const TASK_DONE_TOOLS = ["task_done", "task_news", "task_wait"];
 
 /** Entry as in `mcp.json`, or `undefined` if the environment does not fit (then no server, no error). */
 export function serverConfig(env: Record<string, string | undefined>) {

@@ -28,6 +28,11 @@ enum TaskRunCheck {
             return host
         }
         let engine = TaskEngine.shared
+        // A card in the chat is said and answered with yes; any other question gets no answer.
+        Approvals.shared.fallback = { request in
+            say(["asks": request.title + "\n" + (request.message ?? "")])
+            return request.method == "confirm" ? .confirmed(true) : .cancelled
+        }
         engine.start()
         ProactivityCoordinator.shared.start()
         Task.detached { while let line = readLine() { await command(line, calendar) } }
@@ -35,20 +40,25 @@ enum TaskRunCheck {
         while true {
             let state = engine.overviews.map { task -> [String: Any] in
                 let run = task.latest
-                return ["title": task.task.title, "goal": task.task.goal, "change": task.task.mayChange, "state": run?.state.rawValue ?? "", "question": run?.question?.title ?? "", "message": run?.question?.message ?? "",
+                return ["title": task.task.title, "goal": task.task.goal, "trigger": task.task.trigger?.words ?? "", "source": task.task.trigger.map { "\($0.source)" } ?? "", "once": task.task.trigger?.repeats == false,
+                        "prepares": task.task.prepares?.rawValue ?? "", "change": task.task.mayChange, "state": run?.state.rawValue ?? "", "question": run?.question?.title ?? "", "message": run?.question?.message ?? "",
                         "prepared": ProactivityCoordinator.shared.openMatters.map { $0.title + "\n" + $0.summary },
                         "result": run?.result ?? "", "failures": run?.failures ?? 0, "runs": task.runs.count,
                         "waits": task.watch.map { $0.paused ? "paused" : $0.seen == nil && task.task.trigger?.isWatch == true ? "unread" : "waits" } ?? "over", "unread": task.watch?.failures ?? 0]
             }
             if !ChatModel.shared.isAnswering, let answer = ChatModel.shared.current?.messages.last, answer.id != told, answer.role != .user {
                 told = answer.id
-                print(String(decoding: (try? JSONSerialization.data(withJSONObject: ["chat": answer.text, "error": answer.error ?? ""])) ?? Data(), as: UTF8.self))
-                fflush(stdout)
+                say(["chat": answer.text, "error": answer.error ?? ""])
             }
             let line = String(decoding: (try? JSONSerialization.data(withJSONObject: state, options: .sortedKeys)) ?? Data(), as: UTF8.self)
             if line != last { print(line); fflush(stdout); last = line }
             try? await Task.sleep(for: .milliseconds(50))
         }
+    }
+
+    private static func say(_ value: [String: String]) {
+        print(String(decoding: (try? JSONSerialization.data(withJSONObject: value)) ?? Data(), as: UTF8.self))
+        fflush(stdout)
     }
 
     private static func command(_ line: String, _ calendar: FileCalendar) async {

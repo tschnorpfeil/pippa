@@ -219,7 +219,7 @@ public enum PippaPiLaunch {
         guard let online = capabilities.online else {
             if let task = capabilities.task {
                 return (task == .reads ? PiNativeReadiness.readOnlyTools : PiNativeReadiness.tools.filter { $0 != PiNativeReadiness.screenTool })
-                    + [PiNativeReadiness.taskDoneTool, PiNativeReadiness.taskNewsTool] + (capabilities.whatsApp ? [PiNativeReadiness.whatsAppTool] : [])
+                    + [PiNativeReadiness.taskDoneTool, PiNativeReadiness.taskNewsTool, PiNativeReadiness.taskWaitTool] + (capabilities.whatsApp ? [PiNativeReadiness.whatsAppTool] : [])
             }
             return PiNativeReadiness.tools + (capabilities.tasks ? [PiNativeReadiness.tasksTool] : []) + (capabilities.apps ? [PiNativeReadiness.appTool] : []) + (capabilities.whatsApp ? [PiNativeReadiness.whatsAppTool] : [])
         }
@@ -268,18 +268,23 @@ public enum PippaPiLaunch {
         if let task = capabilities.task {
             return (de ? german : english) + chats + "\n" + (de ? germanTask : englishTask) + (task == .reads ? (de ? germanReads : englishReads) : "")
         }
-        return (de ? german : english) + chats + "\n" + (de ? germanPictures : englishPictures)
+        // What is to happen later is set up, not done now.
+        let later = !capabilities.tasks ? "" : de ? "\nWas später, wiederholt, bei einem Ereignis oder im Hintergrund geschehen soll, erledigst du nicht jetzt, sondern richtest es mit tasks ein; dann hast du dort alle Werkzeuge."
+            : "\nWhat is to happen later, again and again, on an event or in the background you do not do now: set it up with tasks; you will have all tools there then."
+        return (de ? german : english) + chats + later + "\n" + (de ? germanPictures : englishPictures)
     }
 
     /// A run has nobody in front of it and ends only with `task_done` (docs/tasks.md).
     static let germanTask = """
     Du arbeitest jetzt allein an einem Auftrag im Hintergrund. Niemand liest mit, was du zwischendurch schreibst. Arbeite, bis das Ziel erreicht ist, und prüf das Ergebnis selbst.
     Schließ jeden Auftrag mit task_done ab, erst wenn alles erledigt ist oder feststeht, dass es nicht geht. Darin steht das ganze Ergebnis für die Person, mit Fundstellen.
+    Geht es erst weiter, wenn etwas geschieht, etwa eine Antwort kommt, warte mit task_wait statt aufzuhören.
     Wurdest du unterbrochen, sieh erst nach, was schon geschehen ist, bevor du etwas wiederholst.
     """
     static let englishTask = """
     You are working on a task in the background, on your own. Nobody reads what you write in between. Work until the goal is reached and check the result yourself.
     End every task with task_done, only when everything is done or it is certain that it cannot be done. It holds the whole result for the person, with where you found things.
+    If you can only go on when something happens, such as an answer arriving, wait with task_wait instead of finishing.
     If you were interrupted, first look what has already happened before you repeat anything.
     """
     static let germanReads = "\nDieser Auftrag darf nur lesen, nichts ändern."

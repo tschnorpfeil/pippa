@@ -30,12 +30,12 @@ Every n8n workflow composes four node pillars: **Triggers**, **Core Logic / Tran
 | n8n Node / Pattern | Job in n8n | Pippa Native Mac Equivalent | Token & Privacy Cost |
 |---|---|---|---|
 | `Schedule Trigger` (Cron / interval) | Time-based execution | `ProactiveSchedule` + `ProactiveScheduleCalculator` + exact timer | **0 tokens**, DST-safe, 100% local |
-| `Local File Trigger` | Watch folder for new files | `DispatchSourceFileSystemObject` + security-scoped bookmarks (`ProactivityCoordinator`) | **0 tokens**, no Full Disk Access, multi-folder |
+| `Local File Trigger` | Watch folder for new files | a [task](tasks.md) that watches a path | **0 tokens**, no Full Disk Access, multi-folder |
 | `Extract from File` (PDF/DOCX/Image/XLSX) | Binary document → text | `TextReader.read` (PDFKit + Vision OCR + DOCX/RTF + `XLSXReader`) | **0 tokens**, on-device Vision OCR |
-| `Remove Duplicates` + state diff | Suppress repeated alerts | `watched_files` SHA-256 (`ProactiveMatterStore`) + `routine_snapshots` | **0 tokens**, silent when unchanged |
-| `Google / Outlook Calendar Trigger` | Upcoming meetings & schedule changes | `EKEventStoreChanged` observer + `CalendarRadarBuilder` + `UpcomingMeetingPrepBuilder` | **0 tokens**, native EventKit |
+| `Remove Duplicates` + state diff | Suppress repeated alerts | `TaskWatch` (one fingerprint per entry), `watched_files` SHA-256 | **0 tokens**, silent when unchanged |
+| `Google / Outlook Calendar Trigger` | Upcoming meetings & schedule changes | a task that watches `calendar_read` (`TaskNews`) | **0 tokens**, native EventKit |
 | `Information Extractor` + `Text Classifier` | Turn messy bills/mail into structured fields & buckets | `LocalReflexModel.triage` (Apple Foundation Models, plain text) + deterministic DE/EN fallback | **0 extra RAM**, ~0.5 s, offline fallback |
-| `AI Agent` + `Summarization Chain` | Read multiple sources and synthesize | `RoutineAIRunner` (isolated local oMLX, read-only MCP, 45 s timeout) + `digest.ts` | Local only, strictly read-only, never goes online |
+| `AI Agent` + `Summarization Chain` | Read multiple sources and synthesize | a task that only reads + `digest.ts` | Its own AI, read-only |
 | `Merge` / `Aggregate` | Combine calendar + tasks + open items | `MorningBriefBuilder`, `EveningPreviewBuilder`, `WeeklyReviewBuilder` | **0 tokens**, pure Swift |
 | `Apple Shortcuts + Webhook` (Voice Note) | Dictate messy thoughts → tasks & dates | On-device `AppleDictationTranscriber` (`VoiceInputModel`) + journaled Calendar/Reminders writers | On-device speech + 1-click Undo (`RunJournal`) |
 | `Telegram / Slack / Email` delivery | Notify the person | `For You` desk + `Pippa Island` notch card gated by `ProactivityGate` (`<= 2`/day, Focus, quiet hours) | Zero external servers, human-closed permanence |
@@ -61,7 +61,7 @@ Across n8n's workflow library, six everyday personal workflows drive most non-de
    - *User need:* Calm Morning Brief, Evening Preview, and Sunday Weekly Reset showing schedule clashes, overdue
      reminders, and open bills/letters.
    - *Pippa translation:* Zero-token `MorningBriefBuilder`, `EveningPreviewBuilder`, and `WeeklyReviewBuilder` presented
-     as 1-click cards in **For You → Routines**.
+     as 1-click cards in **For You → Tasks**.
 4. **Smart Email Triage (`Email/IMAP Trigger` → `Text Classifier` → priority summary + reply draft)**
    - *User need:* Know which emails actually need a reply while ignoring newsletters and noise.
    - *Pippa translation:* Ask Pippa directly (*Check my emails*), or configure a quiet read-only check on this Mac that

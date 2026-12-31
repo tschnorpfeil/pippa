@@ -85,7 +85,7 @@ extension PippaMCPTools {
             let allowed = Self.allowed[tool] ?? []
             unknown = raw.keys.filter { key in
                 guard allowed.contains(key) else { return true }
-                if key == "days" || key == "limit" { return int(key) == nil }
+                if key == "days" || key == "limit" || key == "minutes" { return int(key) == nil }
                 if key == "unread" || key == "tabs" { return bool(key) == nil }
                 // Optional means omitted, not null, a boolean, an array, or another scalar type.
                 return !(raw[key] is String)

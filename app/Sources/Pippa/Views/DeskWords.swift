@@ -22,6 +22,7 @@ enum DeskWords {
             switch task.trigger?.source {
             case .time?: "clock"
             case .path?: "folder"
+            case .page?: "globe"
             case .task?: "arrow.right.circle"
             case .tool(let tool, _)?: tool.hasPrefix("mail") ? "envelope" : tool.hasPrefix("calendar") ? "calendar" : tool.hasPrefix("reminders") ? "checklist" : "bell"
             case nil: "sparkles"

@@ -45,7 +45,8 @@ public enum TaskNews {
         let file = text("path").map { ($0 as NSString).lastPathComponent }
         let title = ["title", "subject", "name", "chat"].lazy.compactMap(text).first ?? file ?? text("text") ?? L("New entry", table: "Core")
         let day = text("label") ?? text("date")
-        let detail = [text("from"), day, text("time"), text("due"), text("location"), text("list"), title == text("text") ? nil : text("text")]
+        let what = entry["no_longer_there"] != nil ? L("No longer there", table: "Core") : entry["changed"] != nil ? L("Changed", table: "Core") : nil
+        let detail = [what, text("from"), day, text("time"), text("due"), text("location"), text("list"), title == text("text") ? nil : text("text")]
         return (title, detail.compactMap { $0 }.filter { $0 != title }.joined(separator: " · "))
     }
 }

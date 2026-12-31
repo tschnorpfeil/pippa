@@ -86,7 +86,9 @@ public struct TaskRun: Codable, Sendable, Equatable, Identifiable {
         public var isFinal: Bool { self == .done || self == .stopped }
     }
     /// Why a waiting run waits.
-    public enum Wait: String, Codable, Sendable { case ai }
+    public enum Wait: String, Codable, Sendable { case ai, event }
+    /// How a wait for something ended.
+    public enum Arrival: String, Codable, Sendable { case news, time, nothing }
 
     /// Also the id under which the run journal keeps its changes, and the name of its Pi session.
     public let id: UUID
@@ -99,6 +101,11 @@ public struct TaskRun: Codable, Sendable, Equatable, Identifiable {
     public internal(set) var state: State
     public internal(set) var wait: Wait?
     public internal(set) var wake: Date?
+    /// What it waits for in the middle of its work (`task_wait`), and where that stands.
+    public internal(set) var awaits: TaskTrigger?
+    var awaited: TaskWatch?
+    /// For Pi's next message. Cleared when a turn has taken it.
+    public internal(set) var arrival: Arrival?
     public internal(set) var question: TaskQuestion?
     /// What the person answered, for Pi's next message. Cleared when a turn has taken it.
     public internal(set) var answer: TaskAnswer?
@@ -122,9 +129,9 @@ public struct TaskRun: Codable, Sendable, Equatable, Identifiable {
     var process: UUID?
 
     /// `state` and the rest: only for a sample window; a real run starts queued.
-    public init(task: UUID, event: String, state: State = .queued, wait: Wait? = nil, wake: Date? = nil, question: TaskQuestion? = nil,
+    public init(task: UUID, event: String, state: State = .queued, wait: Wait? = nil, wake: Date? = nil, question: TaskQuestion? = nil, awaits: TaskTrigger? = nil,
                 result: String? = nil, entries: [String]? = nil, now: Date = Date()) {
-        self.entries = entries; entryCount = entries?.count
+        self.awaits = awaits; self.entries = entries; entryCount = entries?.count
         id = UUID(); taskID = task; self.event = event; self.state = state; self.wait = wait; self.wake = wake; self.question = question; self.result = result
         seen = true; stalls = 0; turns = 0; failures = 0; interrupted = false; begun = false
         created = now; updated = now; ended = state.isFinal ? now : nil

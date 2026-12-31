@@ -16,7 +16,7 @@ public enum PiNativeReadiness {
     /// Only while the person's switch is on (`PippaPiLaunch.Capabilities.apps`); then as required as the others.
     public static let appTool = "mcp__pippa__app_use"
     /// Sets up tasks from the chat (`Capabilities.tasks`), and what ends a task's own run (`Capabilities.task`).
-    public static let tasksTool = "mcp__pippa__tasks", taskDoneTool = "mcp__pippa__task_done", taskNewsTool = "mcp__pippa__task_news"
+    public static let tasksTool = "mcp__pippa__tasks", taskDoneTool = "mcp__pippa__task_done", taskNewsTool = "mcp__pippa__task_news", taskWaitTool = "mcp__pippa__task_wait"
     /// Needs the person at the screen, so no run has it.
     static let screenTool = "mcp__pippa__browse"
     /// Only after the person chose WhatsApp's folder, and only for the AI on this Mac (`Capabilities.whatsApp`).

@@ -91,14 +91,15 @@ Pippa may speak first only under a contract the person can read and switch off. 
 
 - **Zero-token watchers.** Plain Swift code watches for changes (new mail from a person on a list, a calendar entry
   moved, a folder that received a file). Watching costs no model tokens. The model runs only when something changed.
-- **Morning Brief.** One short overview a day, built as a durable job (`DurableJobKind.morningBriefing`), on Pippa Island,
+- **Morning Brief.** One short overview a day, built without an AI, on Pippa Island,
   at a time the person sets.
-- **Strict cap.** At most one or two nudges a day in total, Brief included. When the cap is spent, the rest wait.
+- **Strict cap.** What nobody ordered: at most two nudges a day. What the person ordered as a [task](tasks.md) comes when it
+  is there, bundled into one line.
 - **Focus-aware.** No nudge while a Focus is on. It waits for the Focus to end.
 - **Human-closed tasks.** Pippa opens a task ("reply to the landlord") and only the person closes it. She does not
   decide that a thing is done. Work she was asked to do herself is something else: a [task](tasks.md)
   ends with her result.
-- **One-click mute.** Every nudge carries a mute for its kind, and one switch turns all of them off.
+- **One-click mute.** Every nudge carries a mute for its kind, and each task has a switch.
 - **Idle dreaming is 2.0.** Using idle time to organise notes and prepare drafts needs more memory and trust than 1.2
   has earned. It is not part of 1.2.
 

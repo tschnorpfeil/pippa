@@ -356,6 +356,29 @@ const scenarios = {
 		run.say({ delete: 1 }); await run.until("it is gone", () => run.count === 0); await run.kill(); run.count = undefined;
 		run.start(); await run.until("it stays deleted", () => run.count === 0); run.check("no AI", run.seen.length === 0);
 	},
+	/** A run waits for something in the middle of its work: shown first what is there, killed while waiting, it goes on once
+	 * in the same session with only what is new, and waiting costs no call to the AI. */
+	async wait(run) {
+		const wait = { tool: pippa("task_wait"), args: { watch: "calendar_read", with: { period: "dates", start: "2027-03-01", end: "2027-03-31" } } };
+		run.answer = ({ prompt, results }) => {
+			if (prompt.includes("What you waited for")) return results.length ? done(results[0].includes("Antwort") && !results[0].includes("Zahnarzt") ? "Da ist sie." : "?") : { tool: pippa("task_news"), args: {} };
+			return results.length === 0 ? add : results.length < 3 ? wait : { text: "" };
+		};
+		run.start(); run.say(goal); await run.until("it waits", () => run.state.state === "waiting");
+		run.check("what was there came first", run.seen.some((s) => s.results.at(-1)?.includes("not_waiting_yet") && s.results.at(-1).includes("Zahnarzt")));
+		await sleep(1200); const calls = run.seen.length; await run.kill(); run.start(); await run.is("waiting");
+		run.say({ hurry: 1 }); await sleep(1500); run.check("nothing new, no call to the AI", run.seen.length === calls && run.state.state === "waiting", `${calls} ${run.seen.length}`);
+		run.say({ event: "Antwort" }); await sleep(100); run.say({ hurry: 1 }); await run.is("done");
+		run.check("only what is new", run.state.result === "Da ist sie.", run.state.result);
+		run.check("one session, one appointment", run.events.filter((e) => e.title === "Zahnarzt").length === 1 && run.state.runs === 1);
+	},
+	/** The end of a wait comes without anything; and Stop while waiting is final. */
+	async "wait-ends"(run) {
+		run.answer = ({ prompt }) => prompt.includes("Nothing new came") ? done("Es kam nichts.") : { tool: pippa("task_wait"), args: { when: new Date(Date.now() + 3600_000).toLocaleString("sv").slice(0, 16) } };
+		run.start(); run.say(goal); await run.is("waiting"); await sleep(1000);
+		run.say({ stop: 1 }); await run.is("stopped"); const calls = run.seen.length; await run.kill(); run.start(); await sleep(2500);
+		run.check("stopped for good", run.state.state === "stopped" && run.seen.length === calls);
+	},
 	/** One task starts when another is done, with its result as data. */
 	async chain(run) {
 		run.answer = async (seen) => seen.prompt.includes("Fass zusammen") ? seen.results.length ? done(seen.results[0].includes("steht im Kalender") ? "Ergebnis gelesen." : "?") : { tool: pippa("task_news"), args: {} }

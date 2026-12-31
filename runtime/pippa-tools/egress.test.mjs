@@ -68,7 +68,7 @@ test("readiness online: exactly the allowed Pippa tools, and any other one regis
 	assert.deepEqual(requiredTools({}).required, REQUIRED_TOOLS);
 	const expected = requiredTools(online);
 	assert.deepEqual(expected.required, ["mcp__pippa__calendar_add"]);
-	assert.equal(expected.forbidden.length, REQUIRED_TOOLS.length + 4);
+	assert.equal(expected.forbidden.length, REQUIRED_TOOLS.length + 5);
 	assert.ok(expected.forbidden.includes("mcp__pippa__app_use") && expected.forbidden.includes("mcp__pippa__whatsapp_search"));
 	const config = serverConfig({ PIPPA_MCP_URL: "http://127.0.0.1:1/mcp", PIPPA_MCP_TOKEN: "ab".repeat(32) });
 	const fake = (names) => ({
@@ -83,7 +83,7 @@ test("readiness online: exactly the allowed Pippa tools, and any other one regis
 test("a task's run has task_done, no browser, no way to make more tasks, and only readers unless it may change things", () => {
 	const name = (tool) => `mcp__pippa__${tool}`;
 	const reads = requiredTools({ PIPPA_TASK: "reads", PIPPA_TASKS: "1", PIPPA_APP_USE: "1" }), changes = requiredTools({ PIPPA_TASK: "changes" });
-	assert.deepEqual(reads.required, [...READ_ONLY_TOOLS, name("task_done"), name("task_news")]);
+	assert.deepEqual(reads.required, [...READ_ONLY_TOOLS, name("task_done"), name("task_news"), name("task_wait")]);
 	for (const tool of ["calendar_add", "mail_send", "browse", "tasks", "app_use"]) assert.ok(reads.forbidden.includes(name(tool)), tool);
 	assert.ok(changes.required.includes(name("mail_send")) && changes.required.includes(name("task_done")));
 	for (const tool of ["browse", "tasks", "app_use"]) assert.ok(changes.forbidden.includes(name(tool)), tool);

@@ -8,17 +8,30 @@ public final class TaskGate: Sendable {
     let store: TaskStore
     let claim: TaskClaim
     let mayChange: Bool
+    let goal: String
+    let isLocal: Bool
     /// The entries that set the run off (`TaskRun.entries`).
     let news: [String]
     let newsCount: Int
     /// The run waits for the person or is over: the engine ends its turn. `atOnce`: Pi itself waits for an answer that
     /// does not come in this turn.
     let onHold: @Sendable (_ atOnce: Bool) -> Void
+    /// The entries of a source now, as for a trigger.
+    let read: @Sendable (TaskTrigger.Source) async -> TaskReading?
+    private let shown = OSAllocatedUnfairLock<String?>(initialState: nil)
     private let running = OSAllocatedUnfairLock(initialState: 0)
     private let sent = OSAllocatedUnfairLock(initialState: false)
 
-    public init(store: TaskStore, claim: TaskClaim, mayChange: Bool, news: [String] = [], newsCount: Int = 0, onHold: @escaping @Sendable (_ atOnce: Bool) -> Void) {
+    public init(store: TaskStore, claim: TaskClaim, mayChange: Bool, goal: String = "", isLocal: Bool = true, news: [String] = [], newsCount: Int = 0,
+                read: @escaping @Sendable (TaskTrigger.Source) async -> TaskReading? = { _ in nil }, onHold: @escaping @Sendable (_ atOnce: Bool) -> Void) {
         self.store = store; self.claim = claim; self.mayChange = mayChange; self.news = news; self.newsCount = newsCount; self.onHold = onHold
+        self.goal = goal; self.isLocal = isLocal; self.read = read
+    }
+
+    /// Whether Pi was shown exactly these entries of the source the last time it asked; from now on it was.
+    func showed(_ reading: TaskReading, of source: TaskTrigger.Source) -> Bool {
+        let now = "\(source)\n" + reading.entries.map { $0.id + $0.digest }.joined(separator: "\n")
+        return shown.withLock { last in defer { last = now }; return last == now }
     }
 
     /// The call whose card is asked for now, seen from `PippaMCPHost.confirmAction`.

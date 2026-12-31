@@ -196,7 +196,6 @@
 "Resume" = "Resume";
 "When something is new in %@" = "When something is new in %@";
 "When another task is done" = "When another task is done";
-"also changes" = "also changes";
 "until %@" = "until %@";
 "Calendar" = "Calendar";
 "Reminders" = "Reminders";
@@ -204,3 +203,4 @@
 "Contacts" = "Contacts";
 "Photos" = "Photos";
 "%lld minutes before appointments" = "%lld minutes before appointments";
+"When something is new at %@" = "When something is new at %@";

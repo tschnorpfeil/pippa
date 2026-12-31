@@ -8,8 +8,8 @@ decided on 2026-11-19 and shipped in 1.0.0. Older plans and measurements are in 
 ## Where Pippa stands
 
 The last release is 1.8.0. Pippa is a plain native chat front end for Pi: Pippa Island and one chat window with a
-conversation sidebar, a first-run card offering local or online AI, optional **For You** (Morning Brief and one
-watched folder, off by default), and settings for the AI (on this Mac, or an online
+conversation sidebar, a first-run card offering local or online AI, optional **For You** (what she prepares and does by
+herself, nothing until chosen), and settings for the AI (on this Mac, or an online
 AI with per-source sharing review and optional Mac access), optional abilities, the shortcut, login item, permissions
 and updates. Dropped photos and PDFs become one PDF with a button, without the model.
 
@@ -49,7 +49,7 @@ Why: a local AI miscounts, a program does not. "Do this every month with my bank
 once and then run the same way each time.
 
 What the person gets: they say what should happen again and again, see a trial run, and start the tool afterwards with a
-button or a routine. They change it by saying what should be different and never need to read code.
+button or a task. They change it by saying what should be different and never need to read code.
 
 What must hold:
 

@@ -155,7 +155,7 @@ public actor TaskStore {
     /// The oldest run that may go on now and whose AI is free (`allows`). `nil`: none.
     public func claimNext(now: Date = Date(), except busy: Set<UUID> = [], allows: @Sendable (PippaTask) -> Bool = { _ in true }) throws -> (task: PippaTask, run: TaskRun, claim: TaskClaim)? {
         var found: (PippaTask, TaskRun)?
-        for run in try openRuns() where !busy.contains(run.id) && (run.state == .queued || run.state == .waiting && (run.wake ?? .distantFuture) <= now) {
+        for run in try openRuns() where !busy.contains(run.id) && (run.state == .queued || run.state == .waiting && run.wait != .event && (run.wake ?? .distantFuture) <= now) {
             let task = try task(run.taskID)
             if allows(task) { found = (task, run); break }
         }
@@ -221,7 +221,7 @@ public actor TaskStore {
             watch.read = now
             let news = watch.take(reading, changes: trigger.changes).compactMap { entry -> TaskEntry? in
                 guard known[entry.id] == nil ? !made.contains(entry.id) : !changed.contains(entry.id) else { return nil }
-                return known[entry.id] == nil || entry.alone ? entry : entry.marked("changed")
+                return known[entry.id] == nil || entry.alone || watch.seen?[entry.id] == nil ? entry : entry.marked("changed")
             }
             guard !news.isEmpty else { try save(watch, task: id); return false }
             try start(task, &watch, event: "new:" + TaskStep.digest(news.map { $0.id + " " + $0.digest }.joined(separator: "\n") + " \(now.timeIntervalSince1970)"),
@@ -333,13 +333,13 @@ public actor TaskStore {
             try db.run("UPDATE runs SET record=? WHERE id=?", [.text(try Self.encode(waiting)), .text(waiting.id.uuidString)])
         } else if try db.query("SELECT 1 FROM runs WHERE task=? AND event=?", [.text(task.id.uuidString), .text(event)]).isEmpty {
             var run = TaskRun(task: task.id, event: event, now: now)
-            run.entries = entries.map(Self.fitting); run.entryCount = entries?.count
+            run.entries = entries.map { Self.fitting($0) }; run.entryCount = entries?.count
             try insert(run)
         }
         if task.trigger?.repeats == true { try save(watch, task: task.id) } else { try end(task.id) }
     }
-    static func fitting(_ entries: [String]) -> [String] {
-        var room = 24_000
+    static func fitting(_ entries: [String], room: Int = 24_000) -> [String] {
+        var room = room
         return Array(entries.prefix(40).prefix { room -= $0.utf8.count; return room >= 0 })
     }
     private static func first(_ trigger: TaskTrigger, now: Date, calendar: Calendar = .autoupdatingCurrent) throws -> Date? {
@@ -349,7 +349,7 @@ public actor TaskStore {
             guard let next = ProactiveScheduleCalculator.nextFireDate(for: schedule, after: now, calendar: calendar) else { throw TaskStoreError.invalidRequest }
             return next
         case .task: return nil
-        case .tool, .path: return now
+        case .tool, .path, .page: return now
         }
     }
     private func insert(_ run: TaskRun) throws {
@@ -362,7 +362,7 @@ public actor TaskStore {
     }
 
     /// Pi has the message of this turn: the answer and the note about the interruption are told.
-    public func told(_ claim: TaskClaim) throws { try owned(claim) { $0.begun = true; $0.answer = nil; $0.interrupted = false; $0.failures = 0 } }
+    public func told(_ claim: TaskClaim) throws { try owned(claim) { $0.begun = true; $0.answer = nil; $0.arrival = nil; $0.interrupted = false; $0.failures = 0 } }
 
     public func ask(_ claim: TaskClaim, _ question: TaskQuestion) throws {
         try owned(claim) { run in run.question = question; run.state = .needsYou; run.stalls = 0 }
@@ -370,7 +370,41 @@ public actor TaskStore {
     public func wait(_ claim: TaskClaim, _ wait: TaskRun.Wait, until wake: Date) throws {
         try owned(claim) { run in run.wait = wait; run.wake = wake; run.state = .waiting; run.failures += 1 }
     }
-    /// The person does not want to wait: the run tries again now.
+    /// The run goes on when `trigger` brings something that was not `there`, or when its end has come.
+    func wait(_ claim: TaskClaim, for trigger: TaskTrigger, there: TaskReading?, now: Date = Date()) throws {
+        try owned(claim) { run in
+            run.turns += 1
+            guard run.turns < Self.maxTurns else { run.stalls = Self.maxStalls; self.stall(&run, now: now); return }
+            var watch = TaskWatch()
+            if let there { _ = watch.take(there, changes: trigger.changes) }
+            run.awaits = trigger; run.awaited = watch; run.wait = .event; run.state = .waiting; run.stalls = 0
+            run.wake = try Self.look(trigger, now: now, first: true)
+        }
+    }
+    private static func look(_ trigger: TaskTrigger, now: Date, failures: Int = 0, first: Bool = false) throws -> Date? {
+        let next = trigger.isWatch ? now.addingTimeInterval(Double(min(trigger.every * (1 << min(failures, 6)), 24 * 60)) * 60) : try self.first(trigger, now: now)
+        return [next, trigger.until].compactMap { $0 }.min()
+    }
+    /// The runs that wait for something and are to be looked after now.
+    public func awaiting(now: Date = Date()) throws -> [TaskRun] {
+        try openRuns().filter { $0.state == .waiting && $0.wait == .event && ($0.wake ?? .distantPast) <= now }
+    }
+    /// What is there now of what the run waits for. `nil`: it could not be read. `true`: the run goes on.
+    @discardableResult
+    public func observe(run id: UUID, _ reading: TaskReading?, now: Date = Date()) throws -> Bool {
+        try change(id) { run in
+            guard run.state == .waiting, run.wait == .event, let trigger = run.awaits, var watch = run.awaited else { return }
+            var arrival: TaskRun.Arrival?
+            if !trigger.isWatch { arrival = .time } else if let reading {
+                watch.failures = 0
+                let news = watch.take(reading, changes: trigger.changes)
+                if !news.isEmpty { arrival = .news; run.entries = Self.fitting(news.map(\.content)); run.entryCount = news.count }
+            } else { watch.failures += 1 }
+            if arrival == nil, let until = trigger.until, until <= now { arrival = .nothing }
+            guard let arrival else { run.awaited = watch; run.wake = try Self.look(trigger, now: now, failures: watch.failures); return }
+            run.arrival = arrival; run.awaits = nil; run.awaited = nil; run.wait = nil; run.wake = nil; run.state = .queued
+        }.state == .queued
+    }
     /// There was nothing to do: the run leaves no trace.
     public func drop(_ claim: TaskClaim) throws {
         try transaction {
@@ -379,6 +413,7 @@ public actor TaskStore {
             try db.run("DELETE FROM runs WHERE id=?", [.text(claim.run.uuidString)])
         }
     }
+    /// The person does not want to wait: the run tries again or looks now.
     public func hurry(_ id: UUID) throws { try change(id) { run in if run.state == .waiting { run.wake = .distantPast } } }
     /// `quietly`: nothing the person has to hear about. It counts as seen and sets off nothing else.
     public func finish(_ claim: TaskClaim, result: String, quietly: Bool = false, now: Date = Date()) throws {

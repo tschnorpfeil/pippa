@@ -191,14 +191,39 @@ func runTaskChecks() async {
 
     check("Trigger: a day that comes into view, a series that moves on and an answer without a reading are nothing new; a new appointment on a known day is") {
         func read(_ end: String, _ days: [(String, String)]) -> TaskReading? {
-            TaskReading(answer: "{\"data\":{\"range\":{\"end\":\"\(end)\"},\"days\":[" + days.map { "{\"date\":\"\($0.0)\",\"events\":[\($0.1)]}" }.joined(separator: ",") + "]}}")
+            TaskReading(answer: "{\"data\":{\"range\":{\"start\":\"2027-03-04T00:00\",\"end\":\"\(end)\"},\"days\":[" + days.map { "{\"date\":\"\($0.0)\",\"events\":[\($0.1)]}" }.joined(separator: ",") + "]}}")
         }
         var watch = TaskWatch()
         let old = #"{"id":"a","title":"A"}"#, series = #"{"id":"s","title":"S","recurring":true}"#, far = #"{"id":"f","title":"F"}"#, new = #"{"id":"n","title":"N"}"#
         guard let one = read("2027-03-06", [("2027-03-04", series), ("2027-03-05", old)]), let two = read("2027-03-07", [("2027-03-05", old + "," + series), ("2027-03-06", far)]),
               let three = read("2027-03-07", [("2027-03-05", old + "," + new), ("2027-03-06", far)]) else { return false }
         _ = watch.take(one, changes: true)
-        return watch.take(two, changes: true).isEmpty && watch.take(three, changes: true).map(\.id) == ["n"] && TaskReading(answer: #"{"error":"no_access"}"#) == nil
+        guard let four = read("2027-03-07", [("2027-03-05", new)]) else { return false }
+        return watch.take(two, changes: true).isEmpty && watch.take(three, changes: true).map(\.id) == ["n"]
+            && watch.take(four, changes: true).map(\.content).allSatisfy { $0.contains("no_longer_there") } && watch.take(four, changes: true).isEmpty && TaskReading(answer: #"{"error":"no_access"}"#) == nil
+    }
+    await checkAsync("Trigger: so many minutes before an appointment it is news, each day of a series anew; an empty calendar is read too") {
+        let demo = DemoIntegrations(granted: true), now = LockedBox(day)
+        var host = PippaMCPHost(integrations: demo, sheets: DemoSheetReader(granted: true), hostData: DemoHostData(integrations: demo), askForAccess: false, now: { now.value })
+        host.readOnly = true
+        let tools = PippaMCPTools(host: host)
+        guard case .tool(let tool, let arguments) = TaskTrigger.Source.before(minutes: 20) else { return false }
+        func read() async -> TaskReading? {
+            let answer = await tools.run(tool, json: arguments)
+            if answer.isError { print("  before: \(answer.text)") }
+            return TaskReading(answer: answer.text)
+        }
+        demo.calendarEvents = []
+        var watch = TaskWatch()
+        guard let empty = await read() else { return false }
+        _ = watch.take(empty, changes: true)
+        demo.calendarEvents = (0..<2).map { CalendarEvent(id: "s", title: "Team", start: day + Double($0) * 86_400 + 1800, end: day + Double($0) * 86_400 + 5400, allDay: false, calendar: "Arbeit") }
+        guard let early = await read() else { return false }
+        now.mutate { $0 = day + 900 }
+        guard let due = await read() else { return false }
+        now.mutate { $0 = day + 86_400 + 900 }
+        guard let next = await read() else { return false }
+        return watch.take(early, changes: true).isEmpty && watch.take(due, changes: true).count == 1 && watch.take(due, changes: true).isEmpty && watch.take(next, changes: true).count == 1
     }
     await checkAsync("Takeover: old routines become tasks once, with their times, sources and pauses; their file stays as it was") {
         let base = folder.appendingPathComponent("old", isDirectory: true), proactivity = base.appendingPathComponent("Proactivity", isDirectory: true)

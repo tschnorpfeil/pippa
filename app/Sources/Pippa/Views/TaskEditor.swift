@@ -269,7 +269,7 @@ struct TaskForm: Equatable {
         switch trigger.source {
         case .time(let schedule): take(schedule)
         case .path(let path): folder = path; kind = .folder
-        case .tool, .task:
+        case .tool, .task, .page:
             if let minutes = trigger.source.minutesBefore { lead = minutes; kind = .before } else { kind = .kept }
         }
     }
@@ -295,7 +295,7 @@ struct TaskForm: Equatable {
         return (task == nil ? [.now] : []) + (task?.trigger.map { TaskForm.isKept($0) } == true ? [.kept] : []) + times + [.before, .folder]
     }
     private static func isKept(_ trigger: TaskTrigger) -> Bool {
-        switch trigger.source { case .tool: trigger.source.minutesBefore == nil; case .task: true; case .time, .path: false }
+        switch trigger.source { case .tool: trigger.source.minutesBefore == nil; case .task, .page: true; case .time, .path: false }
     }
 
     var isReady: Bool {

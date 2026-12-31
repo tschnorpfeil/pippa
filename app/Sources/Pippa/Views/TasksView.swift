@@ -263,6 +263,7 @@ private struct TaskCard: View {
         switch run.state {
         case .working: doing ?? T("Working…", table: "Tasks")
         case .queued: T("Starts as soon as the AI is free", table: "Tasks")
+        case .waiting where run.wait == .event: T("Waiting: %@", table: "Tasks", run.awaits?.words ?? "")
         case .waiting: run.wake.map { T("Its AI can’t be reached. Next try at %@", table: "Tasks", $0.formatted(date: .omitted, time: .shortened)) } ?? ""
         case .needsYou: T("Waits for your answer", table: "Tasks")
         case .done: T("Done · %@", table: "Tasks", DeskWords.relative(run.ended ?? run.updated))
@@ -282,7 +283,7 @@ private struct TaskCard: View {
 
     @ViewBuilder private var buttons: some View {
         HStack(spacing: Space.s) {
-            if run.state == .waiting { ActionPill(title: T("Try Now", table: "Tasks")) { Task { await engine.hurry(run.id) } } }
+            if run.state == .waiting, run.awaits?.isWatch != false { ActionPill(title: run.wait == .event ? T("Look Now", table: "Tasks") : T("Try Now", table: "Tasks")) { Task { await engine.hurry(run.id) } } }
             if run.state == .done { ActionPill(title: T("Continue in Chat", table: "Tasks")) { chat.open(task, run) } }
             if !run.state.isFinal { ActionPill(title: T("Stop", table: "Tasks")) { Task { try? await engine.stop(task.id, thisRun: startsAgain) } } }
             Menu { menu } label: { Image(systemName: "ellipsis").font(Typo.caption.weight(.semibold)).frame(width: 22, height: 22).contentShape(Rectangle()) }

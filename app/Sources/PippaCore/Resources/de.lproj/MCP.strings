@@ -196,7 +196,6 @@
 "Resume" = "Fortsetzen";
 "When something is new in %@" = "Bei Neuem in %@";
 "When another task is done" = "Wenn ein anderer Auftrag fertig ist";
-"also changes" = "auch bei Änderungen";
 "until %@" = "bis %@";
 "Calendar" = "Kalender";
 "Reminders" = "Erinnerungen";
@@ -204,3 +203,4 @@
 "Contacts" = "Kontakte";
 "Photos" = "Fotos";
 "%lld minutes before appointments" = "%lld Minuten vor Terminen";
+"When something is new at %@" = "Bei Neuem auf %@";

@@ -28,6 +28,12 @@ public enum TaskMessages {
                 + (open.isEmpty ? "" : "\nNot clear whether these happened. Look first with a tool that reads; only if it did not happen, make the same call again:\n"
                     + open.map(line).joined(separator: "\n")))
         }
+        switch run.arrival {
+        case .news?: notes.append("What you waited for may be here: \(run.entryCount ?? 0) new. Call task_news first. If it is something else, wait again.")
+        case .time?: notes.append("The time you waited for has come.")
+        case .nothing?: notes.append("Nothing new came until the end you set for waiting. Go on without it, or finish and say so.")
+        case nil: break
+        }
         if let answer = run.answer { notes.append(told(answer, steps)) }
         return notes.isEmpty ? nil : notes.joined(separator: "\n\n")
     }

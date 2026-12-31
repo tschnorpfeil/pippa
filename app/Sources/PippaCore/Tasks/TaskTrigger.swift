@@ -10,6 +10,8 @@ public struct TaskTrigger: Codable, Sendable, Equatable {
         case tool(String, arguments: String)
         /// A folder, or one file.
         case path(String)
+        /// A public web page (`TaskPage`).
+        case page(String)
         /// Another task came to its end.
         case task(UUID)
 
@@ -31,7 +33,7 @@ public struct TaskTrigger: Codable, Sendable, Equatable {
     /// Nothing starts after this moment.
     public var until: Date?
     /// Minutes between two looks at the source.
-    public var every: Int { switch source { case .path: 1; case .tool(let tool, _): tool.hasPrefix("mail") ? 15 : 5; case .time, .task: 15 } }
+    public var every: Int { switch source { case .path: 1; case .page: 30; case .tool(let tool, _): tool.hasPrefix("mail") ? 15 : 5; case .time, .task: 15 } }
 
     public init(source: Source, changes: Bool = false, repeats: Bool, until: Date? = nil) {
         self.source = source; self.changes = changes; self.until = until
@@ -49,6 +51,7 @@ public struct TaskEntry: Codable, Sendable, Equatable {
     var alone = false
     /// The day it is on, if it has one.
     var day: String?
+    var repeats = false
 
     public init(id: String, digest: String, content: String) { self.id = id; self.digest = digest; self.content = content }
 
@@ -66,13 +69,16 @@ public struct TaskEntry: Codable, Sendable, Equatable {
             entry.alone = true
             return TaskReading([entry])
         }
+        func day(_ key: String) -> String? { ((data["range"] as? [String: Any])?[key] as? String).map { String($0.prefix(10)) } }
         let cut = value["truncated"] as? Bool == true || data["truncated"] as? Bool == true
-        return TaskReading(lists.flatMap(entries), cut: cut, horizon: ((data["range"] as? [String: Any])?["end"] as? String).map { String($0.prefix(10)) })
+        // A range that begins in the middle of a day does not tell about that day ("~" sorts after it).
+        let begins = ((data["range"] as? [String: Any])?["start"] as? String)?.hasSuffix("T00:00") == true ? day("start") : day("start").map { $0 + "~" }
+        return TaskReading(lists.flatMap(entries), cut: cut, horizon: day("end"), start: begins)
     }
 
-    func marked(_ what: String) -> TaskEntry {
+    func marked(_ what: String, _ with: Any = true) -> TaskEntry {
         guard var value = (try? JSONSerialization.jsonObject(with: Data(content.utf8))) as? [String: Any] else { return self }
-        value[what] = true
+        value[what] = with
         var entry = self
         entry.content = TaskStep.canonical(value)
         return entry
@@ -94,9 +100,10 @@ public struct TaskEntry: Codable, Sendable, Equatable {
         var said = object.filter { !passing.contains($0.key) }
         // A series moves on by itself, and a longer appointment is listed on the first day that is asked for.
         if said["recurring"] as? Bool == true || said["span"] != nil { said["date"] = nil }
-        let id = name(object) ?? TaskStep.digest(TaskStep.canonical(said.filter { !handled.contains($0.key) }))
+        said = said.filter { !handled.contains($0.key) }
+        let id = name(object) ?? TaskStep.digest(TaskStep.canonical(said))
         var entry = TaskEntry(id: id, digest: TaskStep.digest(TaskStep.canonical(said)), content: TaskStep.canonical(object))
-        entry.day = object["date"] as? String
+        entry.day = object["date"] as? String; entry.repeats = object["recurring"] as? Bool == true
         return entry
     }
 
@@ -121,8 +128,10 @@ public struct TaskReading: Sendable, Equatable, ExpressibleByArrayLiteral {
     var cut = false
     /// The first day the answer no longer covers. A day that only now came into view brings nothing new with it.
     var horizon: String?
+    /// The first day it covers from its beginning.
+    var start: String?
 
-    init(_ entries: [TaskEntry], cut: Bool = false, horizon: String? = nil) { self.entries = entries; self.cut = cut; self.horizon = horizon }
+    init(_ entries: [TaskEntry], cut: Bool = false, horizon: String? = nil, start: String? = nil) { self.entries = entries; self.cut = cut; self.horizon = horizon; self.start = start }
     public init(arrayLiteral elements: TaskEntry...) { self.init(elements) }
     /// A reader's answer: the objects in the lists under `data`, or `data` itself if it is one thing. `nil`: it did not
     /// read, so nothing can be said about what is new.
@@ -138,6 +147,8 @@ public struct TaskWatch: Codable, Sendable, Equatable {
     var order: [String] = []
     /// How far the last reading looked (`TaskReading.horizon`).
     var horizon: String?
+    /// What the last reading of a calendar held, by day: an appointment that is gone from a day still in view was called off.
+    var dated: [TaskEntry]?
     /// The last reading that worked.
     public internal(set) var read: Date?
     /// The next look, or the next time.
@@ -167,7 +178,11 @@ public struct TaskWatch: Codable, Sendable, Equatable {
                 return (!reading.cut || index < lastKnown) && !cameIntoView
             }
             return (changes || entry.alone) && digest != entry.digest
-        }.map(\.element)
+        }.map { _, entry in
+            // An appointment that was moved also says where it stood.
+            guard known[entry.id] != nil, let was = dated?.first(where: { $0.id == entry.id }), let old = try? JSONSerialization.jsonObject(with: Data(was.content.utf8)) else { return entry }
+            return entry.marked("was", old)
+        }
         for entry in entries {
             if known.updateValue(entry.digest, forKey: entry.id) == nil { order.append(entry.id) }
         }
@@ -177,8 +192,17 @@ public struct TaskWatch: Codable, Sendable, Equatable {
             order.removeAll { drop.contains($0) }
             for id in drop { known[id] = nil }
         }
+        var gone: [TaskEntry] = []
+        if let start = reading.start, let end = reading.horizon {
+            let present = Set(entries.map(\.id))
+            if changes, !reading.cut { gone = (dated ?? []).filter { !present.contains($0.id) && ($0.day ?? "") >= start && ($0.day ?? "") < end } }
+            for entry in gone { known[entry.id] = nil }
+            order.removeAll { known[$0] == nil }
+            // Of a series only the nearest days are listed, so one of them that is gone may just have passed.
+            dated = entries.filter { $0.day != nil && !$0.repeats }
+        }
         seen = known
         if let end = reading.horizon { horizon = end }
-        return first ? [] : news
+        return first ? [] : news + gone.map { $0.marked("no_longer_there") }
     }
 }
