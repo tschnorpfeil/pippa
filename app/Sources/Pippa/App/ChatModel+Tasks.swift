@@ -11,10 +11,11 @@ extension ChatModel {
             var answer = ChatMessage(role: .assistant, text: run.result ?? "", destination: online)
             answer.readOthers = true
             // Chats never go to an online AI.
-            if run.chats == true { answer.provenance = SharingSource.allCases + [.chats] }
+            if run.chats == true || task.restsOnChats { answer.provenance = SharingSource.allCases + [.chats] }
             answer.run = RunSummary(run: run.id)
             conversations.insert(Conversation(id: id, title: task.title, updated: Date(),
                                               messages: [ChatMessage(role: .user, text: task.goal, destination: online), answer]), at: 0)
+            conversations[0].withoutFacts = task.without
             save(id)
             Task {
                 guard let summary = await PippaMCPService.runSummary(run.id) else { return }

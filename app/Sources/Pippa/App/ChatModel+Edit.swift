@@ -21,7 +21,10 @@ extension ChatModel {
         func undone(_ conversation: Conversation) -> Conversation {
             var conversation = conversation
             conversation.messages = Array(conversation.messages.prefix(index)) + turn
+            // What the answer to the new question read is in Pi's session all the same.
+            let read = conversation.retriedSources?.contains(.chats) == true
             (conversation.retriedSources, conversation.madeBefore) = (old.retriedSources, old.madeBefore)
+            if read { conversation.retriedSources = Set(old.retriedSources ?? []).union([.chats]).sorted() }
             return conversation
         }
     }

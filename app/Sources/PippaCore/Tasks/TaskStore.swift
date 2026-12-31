@@ -152,8 +152,8 @@ public actor TaskStore {
         for var step in try steps(run) where step.state == .started { step.state = .unclear; try save(step, run: run) }
     }
 
-    /// The oldest run that may go on now and whose AI is free (`allows`). `nil`: none. `chats`: the AI on this Mac may read them.
-    public func claimNext(now: Date = Date(), except busy: Set<UUID> = [], chats: Bool = false, allows: @Sendable (PippaTask) -> Bool = { _ in true }) throws -> (task: PippaTask, run: TaskRun, claim: TaskClaim)? {
+    /// The oldest run that may go on now and whose AI is free (`allows`). `nil`: none.
+    public func claimNext(now: Date = Date(), except busy: Set<UUID> = [], allows: @Sendable (PippaTask) -> Bool = { _ in true }) throws -> (task: PippaTask, run: TaskRun, claim: TaskClaim)? {
         var found: (PippaTask, TaskRun)?
         for run in try openRuns() where !busy.contains(run.id) && (run.state == .queued || run.state == .waiting && run.wait != .event && (run.wake ?? .distantFuture) <= now) {
             let task = try task(run.taskID)
@@ -165,7 +165,6 @@ public actor TaskStore {
             guard run.state == next.state else { throw TaskStoreError.stale }
             run.state = .working; run.wait = nil; run.wake = nil
             run.token = token; run.process = self.process
-            if chats, task.ai == .thisMac, task.prepares == nil { run.chats = true }
         }
         return (task, run, TaskClaim(run: run.id, token: token))
     }
@@ -340,15 +339,17 @@ public actor TaskStore {
     }
 
     /// One event starts one run (`UNIQUE(task, event)`). News that come while an earlier run still waits for its turn join it.
-    private func start(_ task: PippaTask, _ watch: inout TaskWatch, event: String, entries: [String]?, now: Date) throws {
+    private func start(_ task: PippaTask, _ watch: inout TaskWatch, event: String, entries: [String]?, chats: Bool = false, now: Date) throws {
         if let entries, var waiting = try runs("WHERE task=? AND state='queued'", [.text(task.id.uuidString)]).first(where: { !$0.begun && $0.entries != nil }) {
             waiting.entryCount = (waiting.entryCount ?? 0) + entries.count
+            if chats || task.restsOnChats { waiting.chats = true }
             waiting.entries = task.prepares == .letters ? (waiting.entries ?? []) + entries : Self.fitting((waiting.entries ?? []) + entries)
             try db.run("UPDATE runs SET record=? WHERE id=?", [.text(try Self.encode(waiting)), .text(waiting.id.uuidString)])
         } else if try db.query("SELECT 1 FROM runs WHERE task=? AND event=?", [.text(task.id.uuidString), .text(event)]).isEmpty {
             var run = TaskRun(task: task.id, event: event, now: now)
             // Letters are looked through by Swift, every one of them.
             run.entries = task.prepares == .letters ? entries : entries.map { Self.fitting($0) }; run.entryCount = entries?.count
+            if chats { run.chats = true }
             try insert(run)
         }
         if task.trigger?.repeats == true { try save(watch, task: task.id) } else { try end(task.id) }
@@ -369,7 +370,7 @@ public actor TaskStore {
     }
     private func insert(_ new: TaskRun) throws {
         var run = new
-        if try task(run.taskID).readsChats { run.chats = true }
+        if try task(run.taskID).restsOnChats { run.chats = true }
         try db.run("INSERT INTO runs(id,task,event,state,created,record) VALUES(?,?,?,?,?,?)",
                    [.text(run.id.uuidString), .text(run.taskID.uuidString), .text(run.event), .text(run.state.rawValue), .real(run.created.timeIntervalSince1970), .text(try Self.encode(run))])
     }
@@ -383,6 +384,8 @@ public actor TaskStore {
 
     /// Pi has the message of this turn: the answer and the note about the interruption are told.
     public func told(_ claim: TaskClaim) throws { try owned(claim) { $0.begun = true; $0.answer = nil; $0.arrival = nil; $0.interrupted = false; $0.failures = 0 } }
+
+    func readsChats(_ claim: TaskClaim) throws { try owned(claim) { $0.chats = true } }
 
     public func ask(_ claim: TaskClaim, _ question: TaskQuestion) throws {
         try owned(claim) { run in run.question = question; run.state = .needsYou; run.stalls = 0 }
@@ -443,9 +446,9 @@ public actor TaskStore {
             let run = try owned(claim) { run in run.result = text; run.state = .done; run.ended = now }
             if quietly { try change(run.id) { $0.seen = true }; return }
             let from = try self.task(run.taskID)
-            for task in try tasks("") where task.trigger?.source == .task(run.taskID) && !((from.resultStaysHere || run.chats == true) && task.isOnline) {
+            for task in try tasks("") where task.trigger?.source == .task(run.taskID) && !((from.resultStaysHere || run.chats == true || from.restsOnChats) && task.isOnline) {
                 guard var watch = try watch(task.id), !watch.paused, (task.trigger?.until ?? .distantFuture) >= now else { continue }
-                try start(task, &watch, event: "task:" + run.id.uuidString, entries: [TaskStep.canonical(["task": from.title, "result": String(text.prefix(20_000))])], now: now)
+                try start(task, &watch, event: "task:" + run.id.uuidString, entries: [TaskStep.canonical(["task": from.title, "result": String(text.prefix(20_000))])], chats: run.chats == true || from.restsOnChats, now: now)
             }
         }
     }

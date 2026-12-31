@@ -258,6 +258,9 @@ public struct PippaMCPTools: Sendable {
             return Self.toolResult(id: id, outcome)
         }
         if name == PippaMCPWhatsAppTool.name, let chats = host.whatsApp {
+            // On disk before a word of a chat is in the run.
+            let noted = if let task = host.task { await task.readsChats() } else { await host.readsChats(context.turn?.writes.conversation) }
+            guard noted else { return Self.toolResult(id: id, Self.notDispatched("cancelled", tell: PippaMCPWriteTools.stoppedText)) }
             let outcome = host.whatsAppAllowed()
                 ? await PippaMCPWhatsAppTool(chats: chats, calendar: host.calendar).call(arguments) : PippaMCPWhatsAppTool.turnedOff()
             var note = Self.readNote(name, ToolInput(name, [:]), outcome, calendar: host.calendar)

@@ -109,6 +109,9 @@ public struct PippaMCPHost: Sendable {
     public var readOnly: Bool = false
     /// Set for an answer in the chat of an AI that may work on its own: `tasks` is listed. `nil`: it is not.
     public var tasks: TaskDesk?
+    /// Notes that this conversation holds something from WhatsApp chats, before a word of them is in it. `false`: that could
+    /// not be written down, so nothing is read.
+    public var readsChats: @Sendable (_ conversation: String?) async -> Bool = { _ in true }
     /// Set for a task's run: every call that changes something goes through it, `task_done` ends the run, and what needs
     /// the screen (`browse`, `app_use`) is not listed.
     public var task: TaskGate?

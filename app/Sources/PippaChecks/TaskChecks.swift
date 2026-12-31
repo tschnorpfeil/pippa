@@ -328,6 +328,42 @@ func runTaskChecks() async {
             && untouched
     }
 
+    await checkAsync("tasks: what rests on WhatsApp chats stays unseen by an online AI, title and all, also through the next task") {
+        let store = try TaskStore(baseDirectory: folder.appendingPathComponent("chats", isDirectory: true)), local = LockedBox(true), read = LockedBox(true)
+        let demo = DemoIntegrations(granted: true)
+        var host = PippaMCPHost(integrations: demo, sheets: DemoSheetReader(granted: true), hostData: DemoHostData(integrations: demo), askForAccess: false)
+        host.turns = PippaMCPTurns()
+        let online = TaskAI.online(ShareDestination(key: "k", label: "p", provider: "p", recipient: "r"), model: nil, connection: nil)
+        host.tasks = TaskDesk(store: store, ai: { local.value ? .thisMac : online }, hasReadOthers: { _ in false }, origin: { _ in (read.value, ["f"]) }, stop: { _ in }, delete: { _ in }, changed: {}, read: { _ in [] })
+        host.turns.begin(PippaMCPTurn(conversation: "c"))
+        let tools = PippaMCPTools(host: host)
+        _ = await context.call(tools, "tasks", ["action": "start", "title": "Mama besuchen", "goal": "Such die Zimmernummer."])
+        read.mutate { $0 = false }
+        _ = await context.call(tools, "tasks", ["action": "start", "title": "Rechnungen", "goal": "Liste sie auf."])
+        guard let plain = try await store.overviews().first(where: { $0.task.title == "Rechnungen" }), let first = try await store.overviews().first(where: { $0.task.title == "Mama besuchen" }),
+              plain.task.without == ["f"], first.latest?.chats == true, plain.latest?.chats == nil else { return false }
+        // The second one reads a chat only while it works, and a third goes on with its result.
+        _ = try await store.add(PippaTask(title: "Danach", goal: "Mach weiter.", mayChange: false, ai: .thisMac, trigger: TaskTrigger(source: .task(plain.id), repeats: true)), request: "n")
+        guard let claimed = try await store.claimNext(allows: { $0.id == plain.id }) else { return false }
+        let gate = TaskGate(store: store, claim: claimed.claim, mayChange: false, onHold: { _ in })
+        guard await gate.readsChats() else { return false }
+        try await store.finish(claimed.claim, result: "Zimmer 12")
+        let list = await context.call(tools, "tasks", ["action": "list"])
+        guard list.json["rests_on_chats"] == nil, !String(describing: list.json).contains("Mama"), String(describing: list.json).contains("Rechnungen") else { return false }
+        let here = await context.call(tools, "tasks", ["action": "list", "id": String(plain.id.uuidString.lowercased().prefix(8))])
+        local.mutate { $0 = false }
+        let all = await context.call(tools, "tasks", ["action": "list"]), one = await context.call(tools, "tasks", ["action": "list", "id": String(first.id.uuidString.lowercased().prefix(8))])
+        let shown = [all, one].map { String(describing: $0.json) }.joined()
+        // Words from a chat become no online task, neither a new one nor in place of an old goal.
+        let mine = await context.call(tools, "tasks", ["action": "start", "title": "Preise", "goal": "Vergleich Preise.", "when": "daily 08:00"])
+        guard let id = (mine.json["data"] as? [String: Any])?["id"] as? String else { return false }
+        read.mutate { $0 = true }
+        let new = await context.call(tools, "tasks", ["action": "start", "goal": "Schreib über Zimmer 12."])
+        local.mutate { $0 = true }
+        let changed = await context.call(tools, "tasks", ["action": "change", "id": id, "goal": "Schreib über Zimmer 12."])
+        guard new.json["done"] as? Bool != true, changed.json["done"] as? Bool != true, try await store.overviews().allSatisfy({ !$0.task.goal.contains("12") }) else { return false }
+        return here.json["rests_on_chats"] as? Bool == true && !["Mama", "Zimmer", "Rechnungen", "Danach"].contains { shown.contains($0) }
+    }
     await checkAsync("tasks: starts from the person's words, twice the same call is one task, and words of others need a yes that shows it") {
         let store = try TaskStore(baseDirectory: folder.appendingPathComponent("tool", isDirectory: true))
         let others = LockedBox(false), mac = LockedBox(true), cards = LockedBox<[PippaMCPConfirmation]>([])

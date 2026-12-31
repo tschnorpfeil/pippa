@@ -23,7 +23,7 @@ function standIn() {
 	};
 }
 
-test("remember: add, change, forget, no duplicates, oldest go when full", () => {
+test("remember: add, change, forget, no duplicates, nothing is lost when full", () => {
 	let change = memory.apply([], { add: "Landlord: Mr Berger" });
 	assert.deepEqual(change.facts, ["Landlord: Mr Berger"]);
 	change = memory.apply(change.facts, { add: "landlord: mr berger" });
@@ -38,9 +38,10 @@ test("remember: add, change, forget, no duplicates, oldest go when full", () => 
 	assert.deepEqual(memory.apply(["a1", "b2"], { forget: "*" }).facts, []);
 	const full = Array.from({ length: memory.MAX_LINES }, (_, i) => `Fact ${i}`);
 	change = memory.apply(full, { add: "Newest" });
-	assert.equal(change.facts.length, memory.MAX_LINES);
-	assert.deepEqual(change.dropped, ["Fact 0"]);
-	assert.equal(change.facts.at(-1), "Newest");
+	assert.match(change.error, /places in Pippa's notes are taken/);
+	assert.deepEqual(change.facts, full);
+	assert.deepEqual(memory.apply(full, { add: "Newest", forget: "Fact 29" }).facts.at(-1), "Newest", "in place of another one");
+	assert.equal(memory.apply(full, { add: "fact 0" }).error, undefined, "known already");
 	assert.match(memory.apply([], {}).error, /Nothing to do/);
 	assert.match(memory.apply([], { add: "x".repeat(memory.MAX_LINE + 1) }).error, /Too long/);
 });
@@ -107,7 +108,7 @@ test("extension: section read once per session and unchanged after remember; too
 	delete process.env.PIPPA_MEMORY_FILE;
 });
 
-test("an answer that read WhatsApp keeps no new fact; forgetting works, and so does the next question", async () => {
+test("a conversation that read WhatsApp, itself or through a task, keeps no new fact; forgetting works", async () => {
 	delete process.env.PIPPA_MEMORY_FILE;
 	const pi = standIn();
 	memory.default(pi);
@@ -118,7 +119,19 @@ test("an answer that read WhatsApp keeps no new fact; forgetting works, and so d
 	await pi.emit("before_agent_start", { messageType: "custom" }, {});
 	await assert.rejects(pi.tools.remember.execute("t5", { add: "Mum is in hospital" }), /WhatsApp/, "the same answer goes on");
 	await pi.emit("before_agent_start", {}, {});
-	assert.match((await pi.tools.remember.execute("t4", { add: "Mum likes tulips" })).content[0].text, /Remembered/);
+	await assert.rejects(pi.tools.remember.execute("t4", { add: "Mum likes tulips" }), /new conversation/, "the chat still stands there");
+	for (const [text, rests] of [['{"data":{"result":"42"}}', false], ['{"data":{"result":"42"},"rests_on_chats":true}', true]]) {
+		const other = standIn();
+		memory.default(other);
+		await other.emit("tool_execution_end", { toolName: "mcp__pippa__tasks", result: { content: [{ type: "text", text }] } }, {});
+		const asked = other.tools.remember.execute("t6", { add: "Mum is in hospital" });
+		await (rests ? assert.rejects(asked, /WhatsApp/) : asked);
+	}
+	process.env.PIPPA_CHATS_READ = "1";
+	const later = standIn();
+	memory.default(later);
+	delete process.env.PIPPA_CHATS_READ;
+	await assert.rejects(later.tools.remember.execute("t7", { add: "Mum is in hospital" }), /WhatsApp/, "Pi was started again");
 });
 
 test("extension without PIPPA_MEMORY_FILE (trial runs): facts stay in the process, no file is touched", async () => {

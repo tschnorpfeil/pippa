@@ -283,10 +283,12 @@ final class ChatModel: ObservableObject {
         var handoff = false
         /// Saved facts the person left out, by digest.
         var without: [String] = []
+        /// WhatsApp chats were read in it: then no new fact is saved.
+        var chats = false
     }
     /// Hands one question to Pi and reports what happens until it settles. Checks put a stand-in here.
     var piSender: @MainActor (Question, _ onStarting: @escaping (Bool) -> Void, _ onEvent: @escaping (PiRPCEvent) -> Void) async throws -> Void = {
-        try await PiSession.shared.ask($0.outgoing, conversation: $0.conversation, handoff: $0.handoff, without: $0.without, onStarting: $1, onEvent: $2)
+        try await PiSession.shared.ask($0.outgoing, conversation: $0.conversation, handoff: $0.handoff, without: $0.without, chats: $0.chats, onStarting: $1, onEvent: $2)
     }
     /// Checks capture the actual question here so no test message reaches Pi.
     var startForCheck: (@MainActor (_ id: String, _ text: String, PiSession.Outgoing) -> Void)?
@@ -339,6 +341,21 @@ final class ChatModel: ObservableObject {
         guard taskCalls > 0 else { return true }
         taskCalls -= 1
         return hasReadOthers(id)
+    }
+    /// The conversation gets something from WhatsApp chats now. Kept with it, whatever becomes of the answer: Pi's session
+    /// has it from here on, also after Stop or a crash. One that is not in the list has nothing to keep.
+    func noteChats(_ id: String?) async -> Bool {
+        guard let index = conversations.firstIndex(where: { $0.id == id }) else { return true }
+        guard conversations[index].retriedSources?.contains(.chats) != true else { return true }
+        conversations[index].retriedSources = Set(conversations[index].retriedSources ?? []).union([.chats]).sorted()
+        return await store.saveNow(replaced.map { $0.old.id == id ? $0.undone(conversations[index]) : conversations[index] } ?? conversations[index])
+    }
+
+    /// What a task takes along from its conversation. One that is not known counts as having read chats.
+    func taskOrigin(_ id: String?) -> (chats: Bool, without: [String]?) {
+        guard let conversation = conversations.first(where: { $0.id == id }) else { return (true, nil) }
+        let read = Self.localHistorySources(in: conversation.messages[...]).union(conversation.retriedSources ?? [])
+        return (read.contains(.chats), conversation.withoutFacts)
     }
     /// Whether words of others are in this conversation: read by a tool, attached or quoted. Then they could be behind what
     /// Pi asks for, and a task needs a yes. An unknown conversation counts.
@@ -764,7 +781,7 @@ final class ChatModel: ObservableObject {
                 }) {
                     hears = turn
                     defer { if hears == turn { hears = nil } }
-                    try await piSender(Question(outgoing: outgoing, conversation: id, handoff: handoff, without: conversations.first { $0.id == id }?.withoutFacts ?? []),
+                    try await piSender(Question(outgoing: outgoing, conversation: id, handoff: handoff, without: conversations.first { $0.id == id }?.withoutFacts ?? [], chats: taskOrigin(id).chats),
                                        { self.starting($0) }) { if self.hears == turn { self.apply($0, in: id) } }
                 }
             } catch is CancellationError {

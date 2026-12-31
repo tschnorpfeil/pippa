@@ -101,8 +101,8 @@ the goal, Pi gets only Pippa's own notes on what happened. They may quote the an
 one the person gave, and the web tools ask before reading it.
 
 **What the AI on this Mac wrote stays here.** Its result may rest on chats, which never go to an online AI. So an online AI
-neither gets it through `tasks` nor goes on with it as the next task. An address is asked only after the yes that shows
-the whole of it.
+neither gets it through `tasks` nor goes on with it as the next task, and a task that holds something from a chat it does
+not see at all (`PippaTask.chats`, `TaskRun.chats`). An address is asked only after the yes that shows the whole of it.
 
 ## Notices
 

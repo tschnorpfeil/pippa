@@ -10,7 +10,7 @@
  * - One tool, `remember`: add a lasting fact, forget one, or both (a change). When to use it stands in its description,
  *   not in Pippa's system prompt.
  * - Hard limits live here, not in the prompt: no account, card, ID or tax numbers, no passwords or PINs; at most
- *   `MAX_LINES` lines of `MAX_LINE` characters, the oldest go first. No extra model call per answer: a local model has
+ *   `MAX_LINES` lines of `MAX_LINE` characters; when they are full, nothing is saved until the person lets one go. No extra model call per answer: a local model has
  *   one slot, and every side call would make each answer slower.
  *
  * The file stays plain text (`- fact` per line), so Pippa's settings can show it and the person can delete it. Without
@@ -95,25 +95,28 @@ export function matches(facts: string[], forget: string): number[] {
 	return facts.flatMap((fact, i) => (words.every((word) => fact.toLowerCase().includes(word)) ? [i] : []));
 }
 
-export interface Change { facts: string[]; added?: string; forgotten: string[]; dropped: string[]; error?: string }
+export interface Change { facts: string[]; added?: string; forgotten: string[]; error?: string }
 
 /** Applies one `remember` call: forget first, then add (so one call can replace a fact). */
 export function apply(facts: string[], params: { add?: string; forget?: string }): Change {
 	const add = String(params?.add ?? "").replace(/\s+/g, " ").trim();
 	const forget = String(params?.forget ?? "").trim();
-	if (!add && !forget) return { facts, forgotten: [], dropped: [], error: "Nothing to do: give `add`, `forget` or both." };
+	if (!add && !forget) return { facts, forgotten: [], error: "Nothing to do: give `add`, `forget` or both." };
 	if (add) {
 		const reason = refusal(add);
-		if (reason) return { facts, forgotten: [], dropped: [], error: reason };
-		if (add.length > MAX_LINE) return { facts, forgotten: [], dropped: [], error: `Too long: keep a fact under ${MAX_LINE} characters, one fact per call.` };
+		if (reason) return { facts, forgotten: [], error: reason };
+		if (add.length > MAX_LINE) return { facts, forgotten: [], error: `Too long: keep a fact under ${MAX_LINE} characters, one fact per call.` };
 	}
 	const gone = new Set(forget ? matches(facts, forget) : []);
 	const forgotten = facts.filter((_, i) => gone.has(i));
-	let next = facts.filter((_, i) => !gone.has(i));
-	if (add && !next.some((fact) => fact.toLowerCase() === add.toLowerCase())) next.push(add);
-	const dropped = next.length > MAX_LINES ? next.slice(0, next.length - MAX_LINES) : [];
-	next = next.slice(dropped.length);
-	return { facts: next, added: add || undefined, forgotten, dropped };
+	const next = facts.filter((_, i) => !gone.has(i));
+	if (add && !next.some((fact) => fact.toLowerCase() === add.toLowerCase())) {
+		if (next.length >= MAX_LINES && !forgotten.length) {
+			return { facts, forgotten: [], error: `Not saved: all ${MAX_LINES} places in Pippa's notes are taken. Nothing changed. Tell the person, and ask what you may forget for it; they see all of them in Settings.` };
+		}
+		next.push(add);
+	}
+	return { facts: next, added: add || undefined, forgotten };
 }
 
 export async function readFacts(file: string): Promise<string[]> {
@@ -139,13 +142,16 @@ export default function (pi: ExtensionAPI) {
 	let section: string | undefined;
 	let used: string[] = [];
 	let loaded = false;
-	// WhatsApp chats stay with the AI on this Mac; saved facts also go to an online AI with Mac access.
-	let readChats = false;
+	// WhatsApp chats stay with the AI on this Mac; saved facts also go to an online AI with Mac access. What was read stays
+	// in the conversation, so from then on it keeps no fact. The app says what was read before this Pi started.
+	let readChats = process.env.PIPPA_CHATS_READ === "1";
 	pi.on("tool_execution_start", (event: any) => { if (event?.toolName === "mcp__pippa__whatsapp_search") readChats = true; });
+	pi.on("tool_execution_end", (event: any) => {
+		if (event?.toolName === "mcp__pippa__tasks" && (event.result?.content ?? []).some((part: any) => /"rests_on_chats"\s*:\s*true/.test(part?.text ?? ""))) readChats = true;
+	});
 	const without = leftOut();
 	pi.on("session_start", async () => { loaded = false; });
 	pi.on("before_agent_start", async (event: any) => {
-		if (event?.messageType !== "custom") readChats = false; // Pi going on in the same answer is no new question.
 		if (!loaded) {
 			const facts = (await load()).filter((fact) => !without.has(factDigest(fact)));
 			section = memorySection(facts);
@@ -174,19 +180,22 @@ export default function (pi: ExtensionAPI) {
 		executionMode: "sequential",
 		async execute(_id: string, params: any) {
 			if (readChats && String(params?.add ?? "").trim()) {
-				throw new Error("Not saved: nothing from WhatsApp goes into Pippa's notes in the answer that read it. Do not try again. If the person asked for it, say they can tell you the fact in their next message.");
+				throw new Error("Not saved: this conversation has read WhatsApp chats, and nothing from them goes into Pippa's notes. Do not try again. If the person asked for it, say they can tell you the fact in a new conversation.");
 			}
 			const before = await load();
 			const change = apply(before, params ?? {});
 			if (change.error) throw new Error(change.error);
-			const changed = change.forgotten.length > 0 || change.dropped.length > 0 || change.facts.length !== before.length
+			const changed = change.forgotten.length > 0 || change.facts.length !== before.length
 				|| change.facts.some((fact, i) => fact !== before[i]);
 			if (changed) await save(change.facts);
 			const parts: string[] = [];
-			if (change.forgotten.length) parts.push(`Forgotten: ${change.forgotten.join("; ")}.`);
-			else if (params?.forget) parts.push("Nothing matched to forget.");
+			// What the person left out here is not said here either.
+			const said = change.forgotten.filter((fact) => !without.has(factDigest(fact))), unsaid = change.forgotten.length - said.length;
+			if (said.length) parts.push(`Forgotten: ${said.join("; ")}.`);
+			if (unsaid) parts.push(`Forgotten: ${unsaid} left out of this conversation.`);
+			if (!change.forgotten.length && params?.forget) parts.push("Nothing matched to forget.");
 			if (change.added) parts.push(`Remembered: ${change.added.replace(/\.$/, "")}.`);
-			return { content: [{ type: "text", text: parts.join(" ") }], details: { count: change.facts.length, forgotten: change.forgotten.length, dropped: change.dropped.length } };
+			return { content: [{ type: "text", text: parts.join(" ") }], details: { count: change.facts.length, forgotten: change.forgotten.length } };
 		},
 	});
 }

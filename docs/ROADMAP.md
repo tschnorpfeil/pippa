@@ -36,8 +36,8 @@ Decided on 2026-12-30, before her own tools. In three steps, each useful alone:
 1. **Tasks** ([tasks.md](tasks.md)): work in the background that survives a crash and never does anything twice.
 2. **Triggers:** a task starts at a time or when something Pippa may read changes, once or for good, with an end. They
    replace the routines. Waiting costs no model call.
-3. **Profiles:** a role with its own instructions, knowledge, skills, memory and allowed AIs, where one Pippa for
-   everything is not enough.
+3. **Profiles**, put off on 2026-12-31: a role with its own instructions, knowledge, memory and allowed AIs. A task
+   already carries its own goal, rights and AI. Decided again once everyday use shows that this is not enough.
 
 ### After that: her own tools
 

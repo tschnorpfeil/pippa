@@ -30,6 +30,7 @@ enum PippaMCPTaskWait {
         let trigger = TaskTrigger(source: source, changes: true, repeats: false, until: until)
         var there: TaskReading?
         if trigger.isWatch {
+            if case .tool(PippaMCPWhatsAppTool.name, _) = source, await !gate.readsChats() { return PippaMCPTools.notDispatched("cancelled", tell: PippaMCPWriteTools.stoppedText) }
             there = await gate.read(source)
             guard let there else { return invalid("The source could not be read with these arguments. Call it yourself first and use the arguments that work.") }
             // What is there already is shown before the wait begins, and exactly that is what news are compared with: nothing
