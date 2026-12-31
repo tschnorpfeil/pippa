@@ -7,12 +7,14 @@ import SwiftUI
 struct ProactiveDeskView: View {
     enum DeskTab: Hashable {
         case today
+        case tasks
         case routines
     }
 
     @ObservedObject var chat: ChatModel
     @ObservedObject var setup: SetupModel
     @ObservedObject private var coordinator = ProactivityCoordinator.shared
+    @ObservedObject private var tasks = TaskEngine.shared
     @Environment(\.openRoutineEditor) private var openEditor
     private let tabState: State<DeskTab>
     private let activityOpen = State(initialValue: false)
@@ -21,8 +23,8 @@ struct ProactiveDeskView: View {
     init(chat: ChatModel, setup: SetupModel, tab: DeskTab? = nil) {
         self.chat = chat
         self.setup = setup
-        let coordinator = ProactivityCoordinator.shared
-        tabState = State(initialValue: tab ?? (coordinator.settings.enabled || coordinator.isPaused ? .today : .routines))
+        let coordinator = ProactivityCoordinator.shared, tasks = TaskEngine.shared
+        tabState = State(initialValue: tab ?? (tasks.opensTasks || tasks.waitingForPerson > 0 ? .tasks : coordinator.settings.enabled || coordinator.isPaused ? .today : .routines))
     }
 
     private var settings: ProactivitySettings { coordinator.settings }
@@ -52,7 +54,7 @@ struct ProactiveDeskView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: Space.x3) {
                         top
-                        routinesContent
+                        if selectedTab == .tasks { TasksView(chat: chat, engine: tasks) } else { routinesContent }
                     }
                     .animation(Theme.arrive, value: settings.enabled)
                     .frame(maxWidth: Layout.column, alignment: .leading)
@@ -67,10 +69,14 @@ struct ProactiveDeskView: View {
         .animation(Theme.quick, value: selectedTab)
         .background(Color(nsColor: Theme.chatTint))
         .onChange(of: coordinator.openDeskToken) { _, _ in
-            if settings.enabled || coordinator.isPaused { tabState.wrappedValue = .today }
+            if tasks.opensTasks { tabState.wrappedValue = .tasks; tasks.opensTasks = false }
+            else if settings.enabled || coordinator.isPaused { tabState.wrappedValue = .today }
         }
         // While paused no timer brings back what was put off until now.
-        .onAppear { if coordinator.isPaused { coordinator.readAgain() } }
+        .onAppear {
+            tasks.opensTasks = false
+            if coordinator.isPaused { coordinator.readAgain() }
+        }
     }
 
     private var top: some View {
@@ -141,6 +147,7 @@ struct ProactiveDeskView: View {
         let today = openCount > 0 ? T("Today (%lld)", table: "Today", openCount) : T("Today", table: "Today")
         return Picker(T("For You", table: "Views"), selection: tabState.projectedValue) {
             Text(today).tag(DeskTab.today)
+            Text(tasks.waitingForPerson > 0 ? T("Tasks (%lld)", table: "Tasks", tasks.waitingForPerson) : T("Tasks", table: "Tasks")).tag(DeskTab.tasks)
             Text(T("Routines", table: "Views")).tag(DeskTab.routines)
         }
         .pickerStyle(.segmented)

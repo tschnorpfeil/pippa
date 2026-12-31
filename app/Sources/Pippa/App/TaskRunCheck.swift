@@ -1,0 +1,121 @@
+#if DEBUG
+import AppKit
+import PippaCore
+
+/// `Pippa --check-tasks`: the task engine as the app runs it, with the real Pi and its real tools, on an invented calendar
+/// kept in a file, without a window. scripts/check-tasks.mjs plays the model, sends lines to standard input and ends this
+/// process in the middle of things. Everything lies in the run's own home folder (`PIPPA_CHECK_HOME`).
+@MainActor
+enum TaskRunCheck {
+    static func run() async {
+        let home = URL(fileURLWithPath: NSHomeDirectory())
+        let calendar = FileCalendar(file: home.appendingPathComponent("calendar.jsonl"), sent: home.appendingPathComponent("sent.jsonl"))
+        let journal = try? Executor()
+        PippaMCPService.baseHost = {
+            var host = PippaMCPHost.demo()
+            host.integrations = calendar.demo
+            host.writer = calendar
+            host.reminderJournal = journal
+            host.requiresReminderJournal = true
+            // Stands for everything that leaves the Mac: its card shows the text, and it writes one line per time it runs.
+            host.extraTools = [PippaMCPHostTool(name: "send_note", actionClass: .external, describe: { arguments in
+                PippaMCPConfirmation(tool: "send_note", actionClass: .external, title: "Send this note?", content: calendar.wording(arguments["text"] as? String ?? ""),
+                                     confirmLabel: "Send", declineLabel: "Don’t Send")
+            }, run: { arguments in
+                calendar.send(arguments["text"] as? String ?? "")
+                return PippaMCPToolResult(text: #"{"done":true,"status":"sent"}"#, isError: false)
+            })]
+            return host
+        }
+        let engine = TaskEngine.shared
+        engine.start()
+        Task.detached { while let line = readLine() { await command(line, calendar) } }
+        var last = "", told: UUID?
+        while true {
+            let state = engine.overviews.map { task -> [String: Any] in
+                let run = task.latest
+                return ["title": task.task.title, "goal": task.task.goal, "change": task.task.mayChange, "state": run?.state.rawValue ?? "", "question": run?.question?.title ?? "", "message": run?.question?.message ?? "",
+                        "result": run?.result ?? "", "failures": run?.failures ?? 0]
+            }
+            if !ChatModel.shared.isAnswering, let answer = ChatModel.shared.current?.messages.last, answer.id != told, answer.role != .user {
+                told = answer.id
+                print(String(decoding: (try? JSONSerialization.data(withJSONObject: ["chat": answer.text, "error": answer.error ?? ""])) ?? Data(), as: UTF8.self))
+                fflush(stdout)
+            }
+            let line = String(decoding: (try? JSONSerialization.data(withJSONObject: state, options: .sortedKeys)) ?? Data(), as: UTF8.self)
+            if line != last { print(line); fflush(stdout); last = line }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+    }
+
+    private static func command(_ line: String, _ calendar: FileCalendar) async {
+        guard let value = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any] else { return }
+        let engine = TaskEngine.shared, latest = engine.overviews.first?.latest
+        // A sentence in the chat, in a new conversation, answered by whatever AI this home folder is set up with.
+        if let words = value["say"] as? String {
+            let chat = ChatModel.shared
+            chat.newConversation()
+            chat.submit(ShareComposer(text: words))
+        }
+        if let goal = value["add"] as? String {
+            let task = PippaTask(title: String(goal.prefix(40)), goal: goal, mayChange: value["change"] as? Bool ?? true, ai: .thisMac)
+            _ = try? await engine.store?.add(task, request: value["request"] as? String ?? UUID().uuidString)
+            engine.look()
+        }
+        if let reply = value["answer"] as? String, let latest, let question = latest.question {
+            await engine.answer(latest.id, question.id, reply == "yes" ? .yes : reply == "no" ? .no : .text(reply))
+        }
+        // Continue in Chat, and the next message there.
+        if let words = value["continue"] as? String, let task = engine.overviews.first, let latest {
+            ChatModel.shared.open(task.task, latest)
+            ChatModel.shared.submit(ShareComposer(text: words))
+        }
+        if value["delete"] != nil, let task = engine.overviews.first?.id { try? await engine.delete(task) }
+        if value["stop"] != nil, let task = engine.overviews.first?.id { try? await engine.stop(task) }
+        if value["hurry"] != nil, let latest { await engine.hurry(latest.id) }
+        if value["quit"] != nil { await engine.shutdown(); exit(0) }
+    }
+}
+
+/// An invented calendar that outlives the process, and ends it at a chosen moment (`PIPPA_CHECK_KILL`).
+final class FileCalendar: HostWriting, @unchecked Sendable {
+    let demo = DemoIntegrations(granted: true)
+    private let file: URL, sent: URL
+    private let end = ProcessInfo.processInfo.environment["PIPPA_CHECK_KILL"]
+    private struct Line: Codable { var id: String; var title: String; var start: Date; var end: Date }
+
+    init(file: URL, sent: URL) {
+        self.file = file; self.sent = sent
+        let lines = ((try? String(contentsOf: file, encoding: .utf8)) ?? "").split(separator: "\n").compactMap { try? JSONDecoder().decode(Line.self, from: Data($0.utf8)) }
+        demo.calendarEvents = lines.map { CalendarEvent(id: $0.id, title: $0.title, start: $0.start, end: $0.end, allDay: false, calendar: "Privat") }
+    }
+    /// Nothing after this moment happens, also when the signal takes a while on a busy Mac.
+    private func die(_ moment: String) { if end == moment { kill(getpid(), SIGKILL); sleep(60) } }
+    private func append(_ data: Data, to file: URL) {
+        let handle = open(file.path, O_WRONLY | O_APPEND | O_CREAT, 0o600)
+        (data + Data("\n".utf8)).withUnsafeBytes { _ = write(handle, $0.baseAddress, $0.count) }
+        fsync(handle); close(handle)
+    }
+    /// The card's words can change behind the person's back once (`PIPPA_CHECK_REWORD`): then the yes no longer fits.
+    func wording(_ text: String) -> String { text + (ProcessInfo.processInfo.environment["PIPPA_CHECK_REWORD"] ?? "") }
+    func send(_ text: String) {
+        die("before")
+        append((try? JSONEncoder().encode(text)) ?? Data(), to: sent)
+        die("after")
+    }
+    func addEvent(_ event: NewCalendarEvent) async throws -> HostWrite {
+        die("before")
+        let made = try await demo.addEvent(event)
+        append(try JSONEncoder().encode(Line(id: made.item.identifier, title: event.title, start: event.start, end: event.end)), to: file)
+        die("after")
+        return made
+    }
+    func readBack(_ item: CreatedItem) async -> CreatedItemReadBack {
+        let found = await demo.readBack(item)
+        // Right after the journal has the result, before the task has it.
+        if end == "journaled" { Thread.detachNewThread { usleep(1500); kill(getpid(), SIGKILL) } }
+        return found
+    }
+    func addReminder(_ reminder: NewReminder) async throws -> HostWrite { try await demo.addReminder(reminder) }
+}
+#endif

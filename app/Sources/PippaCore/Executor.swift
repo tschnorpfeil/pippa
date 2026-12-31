@@ -137,6 +137,10 @@ public actor Executor {
             """)
         try db.exec(Self.nativeReminderSchema)
         try db.exec(Self.runActionSchema)
+        // Journals from before tasks.
+        if try !db.query("PRAGMA table_info(run_actions)").contains(where: { $0.count > 1 && $0[1].string == "step" }) {
+            try db.exec("ALTER TABLE run_actions ADD COLUMN step TEXT")
+        }
         try Self.pruneRunActions(db, now: now())
         // Older journals: the folder grant (bookmark) is missing; jobs without it continue with the path.
         let columns = try db.query("PRAGMA table_info(jobs)").compactMap { $0.count > 1 ? $0[1].string : nil }

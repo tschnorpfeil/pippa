@@ -29,7 +29,17 @@ gate each release, not the start of new work ([pippa-1.0.md](pippa-1.0.md#tools-
 payment totals and receipt-based deadlines remain open model-quality limits ([plan-0.6.md](plan-0.6.md),
 [omlx-switch.md](omlx-switch.md)).
 
-### Next: her own tools
+### Next: tasks that finish
+
+Decided on 2026-12-30, before her own tools. In three steps, each useful alone:
+
+1. **Tasks** ([tasks.md](tasks.md)): work in the background that survives a crash and never does anything twice.
+2. **Triggers:** a task starts at a time or when something Pippa may read changes, once or for good, with an end. They
+   replace the routines. Waiting costs no model call.
+3. **Profiles:** a role with its own instructions, knowledge, skills, memory and allowed AIs, where one Pippa for
+   everything is not enough.
+
+### After that: her own tools
 
 Decided on 2026-12-25. The overhaul ([pippa-10x.md](pippa-10x.md)) ships first; it already gives her a language on every
 Mac (the bundled Node), a check of what she wrote, and no lost text. Then Pippa keeps small programs she wrote and

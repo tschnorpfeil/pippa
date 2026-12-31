@@ -142,3 +142,5 @@
 "The server on this Mac is busy right now. Please try again in a moment." = "The server on this Mac is busy right now. Please try again in a moment.";
 "The server on this Mac turned the request down. Check the address and the model there." = "The server on this Mac turned the request down. Check the address and the model there.";
 "The server on this Mac sent an answer Pippa can’t use." = "The server on this Mac sent an answer Pippa can’t use.";
+"Pippa isn’t getting any further with this." = "Pippa isn’t getting any further with this.";
+"Tell her what to do differently, or stop the task." = "Tell her what to do differently, or stop the task.";

@@ -7,7 +7,8 @@ extension PippaMCPTools {
     /// values and unknown arguments are checked here (`ToolInput`, each tool), with an error the model can act on.
     public static func toolList() -> [[String: Any]] {
         func tool(_ name: String, _ title: String, _ description: String, _ properties: [String: Any] = [:], required: [String] = []) -> [String: Any] {
-            var schema: [String: Any] = ["type": "object", "properties": properties, "additionalProperties": false]
+            // No `additionalProperties: false`: `call` refuses unknown arguments itself, and the model pays for every word here.
+            var schema: [String: Any] = ["type": "object", "properties": properties]
             if !required.isEmpty { schema["required"] = required }
             return ["name": name, "title": title, "description": description, "inputSchema": schema,
                     "annotations": PippaActionClasses.annotations(name)]

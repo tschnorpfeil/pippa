@@ -30,7 +30,6 @@ public struct PippaMCPContactsTool: Sendable {
             "description": "Contacts by name/email/company. limit≤20.",
             "inputSchema": [
                 "type": "object",
-                "additionalProperties": false,
                 "required": ["query"],
                 "properties": ["query": ["type": "string"], "limit": ["type": "integer"], "id": ["type": "string"]],
             ],

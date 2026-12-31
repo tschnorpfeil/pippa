@@ -14,8 +14,12 @@ struct QuestionCard: View {
     private let takesEscapeState = State(initialValue: false)
     @FocusState private var fieldFocused: Bool
 
-    init(question: Approvals.Question, handlesKeys: Bool) {
+    /// A task's question (TasksView): its answer goes to the task, and it stays open until there is one, so nothing cancels it.
+    private let onAnswer: ((PiUIResponse) -> Void)?
+
+    init(question: Approvals.Question, handlesKeys: Bool, onAnswer: ((PiUIResponse) -> Void)? = nil) {
         self.question = question
+        self.onAnswer = onAnswer
         self.handlesKeys = handlesKeys
         textState = State(initialValue: question.request.prefill ?? "")
     }
@@ -128,9 +132,11 @@ struct QuestionCard: View {
                         .disabled(!canSubmitInput)
                     }
                 }
-                HStack(spacing: Space.m) {
-                    Spacer(minLength: 0)
-                    ActionPill(title: T("Cancel", table: "App"), shortcut: escape) { answer(.cancelled) }
+                if onAnswer == nil {
+                    HStack(spacing: Space.m) {
+                        Spacer(minLength: 0)
+                        ActionPill(title: T("Cancel", table: "App"), shortcut: escape) { answer(.cancelled) }
+                    }
                 }
             }
         case "password":
@@ -169,7 +175,7 @@ struct QuestionCard: View {
                     .overlay { RoundedRectangle(cornerRadius: Radius.control, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 1) }
                     .task(id: handlesKeys) { await takeKeyboard() }
                 HStack(spacing: Space.m) {
-                    ActionPill(title: T("Cancel", table: "App"), shortcut: escape) { answer(.cancelled) }
+                    if onAnswer == nil { ActionPill(title: T("Cancel", table: "App"), shortcut: escape) { answer(.cancelled) } }
                     ActionPill(title: T("OK", table: "App"), primary: true) { submitInput() }
                         .disabled(!canSubmitInput)
                 }
@@ -200,6 +206,7 @@ struct QuestionCard: View {
     }
 
     private func answer(_ response: PiUIResponse) {
+        if let onAnswer { return onAnswer(response) }
         withAnimation(Theme.leave) { Approvals.shared.answer(question.id, response) }
     }
 }

@@ -40,6 +40,14 @@ if CommandLine.arguments.dropFirst().contains("--mail-triage-probe") {
 }
 #endif
 let app = NSApplication.shared
+// `Pippa --check-tasks`: the task engine without a window, played by scripts/check-tasks.mjs.
+#if DEBUG
+if CommandLine.arguments.dropFirst().contains("--check-tasks") {
+    app.setActivationPolicy(.prohibited)
+    Task { @MainActor in await TaskRunCheck.run() }
+    app.run()
+}
+#endif
 if CommandLine.arguments.dropFirst().contains("--verify-runtime") {
     do { try BundleVerification.run(); exit(0) }
     catch { FileHandle.standardError.write(Data("Bundle verification failed: \(error)\n".utf8)); exit(1) }
@@ -87,6 +95,8 @@ if let index = CommandLine.arguments.firstIndex(of: "--snapshot-press"), Command
 // keyboard, `PIPPA_APP_USE_CHECKS=1` only using other apps, `PIPPA_SETTINGS_CHECKS=1` only the settings pages,
 // `PIPPA_TODAY_CHECKS=1` only the start page and For You, `PIPPA_ACCESSIBILITY_CHECKS=1` only what VoiceOver finds.
 if CommandLine.arguments.dropFirst().contains("--check-approvals") {
+    // Line by line, so that a run that is cut off shows where it was.
+    setvbuf(stdout, nil, _IOLBF, 0)
     Task { @MainActor in
         if ProcessInfo.processInfo.environment["PIPPA_KEYBOARD_CHECKS"] == "1" { exit(await KeyboardChecks.run()) }
         if ProcessInfo.processInfo.environment["PIPPA_APP_USE_CHECKS"] == "1" { exit(await AppUseUIChecks.run()) }

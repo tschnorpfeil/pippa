@@ -45,6 +45,12 @@ export const APP_TOOLS = ["app_use"];
  * after the person chose the folder (`PIPPA_WHATSAPP=1`); otherwise it must not be there. */
 export const CHAT_TOOLS = ["whatsapp_search"];
 
+/** Sets up tasks from the chat (app/Sources/PippaCore/Tasks/PippaMCPTasks.swift, `PIPPA_TASKS=1`). */
+export const TASKS_TOOLS = ["tasks"];
+
+/** Ends a task's own run (`PIPPA_TASK=reads` or `changes`, docs/tasks.md); nowhere else. */
+export const TASK_DONE_TOOLS = ["task_done"];
+
 /** Entry as in `mcp.json`, or `undefined` if the environment does not fit (then no server, no error). */
 export function serverConfig(env: Record<string, string | undefined>) {
 	const url = env.PIPPA_MCP_URL ?? "";
@@ -90,7 +96,9 @@ export const READINESS_COMMAND = "pippa-native-ready";
 export const READ_ONLY_TOOLS = TOOLS.map((name) => `mcp__${SERVER_NAME}__${name}`);
 const APP_USE = APP_TOOLS.map((name) => `mcp__${SERVER_NAME}__${name}`);
 const CHATS = CHAT_TOOLS.map((name) => `mcp__${SERVER_NAME}__${name}`);
-export const READ_ONLY_FORBIDDEN_TOOLS = [...WRITE_TOOLS, ...BROWSER_TOOLS, ...SEND_TOOLS, ...APP_TOOLS, ...CHAT_TOOLS].map((name) => `mcp__${SERVER_NAME}__${name}`);
+const TASKS = TASKS_TOOLS.map((name) => `mcp__${SERVER_NAME}__${name}`);
+const TASK_DONE = TASK_DONE_TOOLS.map((name) => `mcp__${SERVER_NAME}__${name}`);
+export const READ_ONLY_FORBIDDEN_TOOLS = [...WRITE_TOOLS, ...BROWSER_TOOLS, ...SEND_TOOLS, ...APP_TOOLS, ...CHAT_TOOLS, ...TASKS_TOOLS, ...TASK_DONE_TOOLS].map((name) => `mcp__${SERVER_NAME}__${name}`);
 export const REQUIRED_TOOLS = [...TOOLS, ...WRITE_TOOLS, ...BROWSER_TOOLS, ...SEND_TOOLS].map((name) => `mcp__${SERVER_NAME}__${name}`);
 
 /** The tools this process must have: all of them for the AI on this Mac; for a read-only routine only the readers
@@ -102,14 +110,22 @@ export function requiredTools(env: Record<string, string | undefined> = process.
 	const online = egress(env);
 	const readOnlyMode = isReadOnly(env);
 	// Read-only background routines never run against an online route; fail closed if both variables appear.
-	if (readOnlyMode && online) return { required: [], forbidden: [...REQUIRED_TOOLS, ...APP_USE, ...CHATS], codemode: false };
+	if (readOnlyMode && online) return { required: [], forbidden: [...REQUIRED_TOOLS, ...APP_USE, ...CHATS, ...TASKS, ...TASK_DONE], codemode: false };
 	if (readOnlyMode) return { required: READ_ONLY_TOOLS, forbidden: READ_ONLY_FORBIDDEN_TOOLS, codemode: false };
 	const codemode = !online && withCodemode(env);
 	const apps = env.PIPPA_APP_USE === "1";
 	const chats = env.PIPPA_WHATSAPP === "1";
-	if (!online) return { required: [...REQUIRED_TOOLS, ...(apps ? APP_USE : []), ...(chats ? CHATS : [])], forbidden: [...(apps ? [] : APP_USE), ...(chats ? [] : CHATS)], codemode };
+	if (env.PIPPA_TASK !== undefined) {
+		// Any value but the known one gets only the readers: a run never has more than the app meant.
+		const changes = env.PIPPA_TASK === "changes" && !online;
+		const own = changes ? REQUIRED_TOOLS.filter((name) => !BROWSER_TOOLS.some((tool) => name === `mcp__${SERVER_NAME}__${tool}`)) : online ? [] : READ_ONLY_TOOLS;
+		return { required: [...own, ...(online ? [] : TASK_DONE), ...(chats && !online ? CHATS : [])],
+			forbidden: [...REQUIRED_TOOLS.filter((name) => !own.includes(name)), ...APP_USE, ...TASKS, ...(chats && !online ? [] : CHATS)], codemode };
+	}
+	const tasks = env.PIPPA_TASKS === "1";
+	if (!online) return { required: [...REQUIRED_TOOLS, ...(tasks ? TASKS : []), ...(apps ? APP_USE : []), ...(chats ? CHATS : [])], forbidden: [...(tasks ? [] : TASKS), ...TASK_DONE, ...(apps ? [] : APP_USE), ...(chats ? [] : CHATS)], codemode };
 	const required = REQUIRED_TOOLS.filter((name) => online.tools.has(name));
-	return { required, forbidden: [...REQUIRED_TOOLS.filter((name) => !online.tools.has(name)), ...APP_USE, ...CHATS], codemode };
+	return { required, forbidden: [...REQUIRED_TOOLS.filter((name) => !online.tools.has(name)), ...APP_USE, ...CHATS, ...TASKS, ...TASK_DONE], codemode };
 }
 
 /** Background discovery may still be connecting when RPC starts accepting commands. No model call or mutation. */

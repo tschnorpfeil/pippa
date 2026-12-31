@@ -107,6 +107,13 @@ public struct PippaMCPHost: Sendable {
     /// Set for a background routine's Pi process: only `read` tools are listed and callable; everything else is refused
     /// before the class gate and before dispatch, so a routine can never change anything or reach anyone.
     public var readOnly: Bool = false
+    /// Set for an answer in the chat of an AI that may work on its own: `tasks` is listed. `nil`: it is not.
+    public var tasks: TaskDesk?
+    /// Set for a task's run: every call that changes something goes through it, `task_done` ends the run, and what needs
+    /// the screen (`browse`, `app_use`) is not listed.
+    public var task: TaskGate?
+    /// Before each tool of a run, so that an answer the person waits for goes first on the one AI of this Mac.
+    public var beforeCall: (@Sendable () async -> Void)?
     /// Resolves whether a host points to a private/local address (defaults to `PippaMCPBrowserTool.resolvesToPrivateAddress`).
     public var resolveHostIsPrivate: @Sendable (_ host: String) async -> Bool = { host in
         await PippaMCPBrowserTool.resolvesToPrivateAddress(host)
@@ -130,6 +137,7 @@ public struct PippaMCPHost: Sendable {
         host.requiresReminderJournal = true
         host.reminderJournal = try? Executor()
         host.filePreparationStore = try? DurableJobStore()
+        host.mailDrafts = MailSendDrafts(file: Pippa.supportDirectory.appendingPathComponent("mail-drafts.json"))
         return host
     }
 

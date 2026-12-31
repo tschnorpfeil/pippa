@@ -1485,15 +1485,15 @@ extension MCPCheckContext {
         }
         check("MCP tool list: mail_search and mail_read stay read-only with optional account, cursor and mail_ref; Mail's tools are search, read, folders, draft, move and send") {
             let tools = PippaMCPTools.toolList()
-            func schema(_ name: String) -> (properties: Set<String>, required: [String], closed: Bool, readOnly: Bool) {
+            func schema(_ name: String) -> (properties: Set<String>, required: [String], readOnly: Bool) {
                 let tool = tools.first { $0["name"] as? String == name } ?? [:]
                 let s = tool["inputSchema"] as? [String: Any] ?? [:]
-                return (Set((s["properties"] as? [String: Any] ?? [:]).keys), s["required"] as? [String] ?? [], s["additionalProperties"] as? Bool == false,
+                return (Set((s["properties"] as? [String: Any] ?? [:]).keys), s["required"] as? [String] ?? [],
                         (tool["annotations"] as? [String: Any])?["readOnlyHint"] as? Bool == true)
             }
             let search = schema("mail_search"), read = schema("mail_read")
-            return search.properties == ["query", "unread", "read_status", "mailbox", "limit", "account", "cursor"] && search.required.isEmpty && search.closed && search.readOnly
-                && read.properties == ["mail_ref", "message_id", "subject", "from"] && read.required.isEmpty && read.closed && read.readOnly
+            return search.properties == ["query", "unread", "read_status", "mailbox", "limit", "account", "cursor"] && search.required.isEmpty && search.readOnly
+                && read.properties == ["mail_ref", "message_id", "subject", "from"] && read.required.isEmpty && read.readOnly
                 && PippaMCPTools.toolNames.filter { $0.hasPrefix("mail") } == ["mail_search", "mail_read", "mail_folders", "mail_draft", "mail_move", "mail_send"]
         }
         await checkAsync("MCP mail_search: account and cursor of the wrong type are refused; without the account reader they never widen") {

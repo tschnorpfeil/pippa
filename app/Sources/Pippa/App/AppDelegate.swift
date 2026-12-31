@@ -25,17 +25,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task { await ChatModel.shared.offerEarlierDeletions() }
         NSApp.mainMenu = mainMenu()
         statusItem = makeStatusItem()
-        unreadWatch = Publishers.CombineLatest3(ChatModel.shared.$unseen, ChatModel.shared.$unseenIDs,
-                                                ProactivityCoordinator.shared.$activeNudge.map { $0 != nil })
-            .sink { [weak self] unseen, conversations, hasNudge in
+        unreadWatch = Publishers.CombineLatest4(ChatModel.shared.$unseen, ChatModel.shared.$unseenIDs,
+                                                ProactivityCoordinator.shared.$activeNudge.map { $0 != nil }, TaskEngine.shared.$news.map { !$0.isEmpty })
+            .sink { [weak self] unseen, conversations, hasNudge, hasNews in
                 // A quiet Dock badge replaces focus stealing when a background answer is ready.
                 switch unseen {
                 case .failed: NSApp.dockTile.badgeLabel = "!"
                 case .answer: NSApp.dockTile.badgeLabel = "•"
-                case nil: NSApp.dockTile.badgeLabel = conversations.isEmpty ? nil : "•"
+                case nil: NSApp.dockTile.badgeLabel = conversations.isEmpty && !hasNews ? nil : "•"
                 }
                 // A calm notice waiting in the island lights only the menu bar dot: no Dock badge, no focus.
-                self?.unreadDot.isHidden = unseen == nil && conversations.isEmpty && !hasNudge
+                self?.unreadDot.isHidden = unseen == nil && conversations.isEmpty && !hasNudge && !hasNews
             }
         // The shortcut opens the island's question field; with the island switched off, the chat.
         HotkeyCenter.shared.onPress = { Island.shared.isShown ? Island.shared.ask() : AppActions.callPippa() }
@@ -46,6 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Updates.shared.start()
         // Watches nothing unless For You is switched on in Settings.
         ProactivityCoordinator.shared.start()
+        TaskEngine.shared.start()
         // Before the window, so the start page has its layout from the first frame.
         TodayModel.shared.start()
         // Ordinary launches show the chat; respect a hidden launch requested by macOS.
@@ -87,7 +88,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         let menu = NSMenu()
         let noticeItem = MenuAction.item("") {
-            if let nudge = ProactivityCoordinator.shared.activeNudge {
+            if TaskEngine.shared.notice != nil {
+                TaskEngine.shared.show()
+            } else if let nudge = ProactivityCoordinator.shared.activeNudge {
                 ProactivityCoordinator.shared.openInChat(nudge)
             } else if ProactivityCoordinator.shared.openMatters.first != nil {
                 ProactivityCoordinator.shared.openDesk()
@@ -108,8 +111,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(MenuAction.item(T("Quit Pippa", table: "App")) { NSApp.terminate(nil) })
         menu.delegate = MenuAction.stateUpdater {
             island.state = Island.shared.isShown ? .on : .off
-            let notice = ProactivityCoordinator.shared.menuNotice
-            noticeItem.title = notice?.title ?? ""
+            let notice = TaskEngine.shared.notice ?? ProactivityCoordinator.shared.menuNotice?.title
+            noticeItem.title = notice ?? ""
             noticeItem.isHidden = notice == nil
             noticeSeparator.isHidden = notice == nil
         }
@@ -202,9 +205,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let server = PiSession.shared.ownedServer
         let reply = TerminateReply()
         Task { @MainActor in
-            async let stoppingLocalModel: Void? = server?.stop()
             async let stoppingProactivity: Void = ProactivityCoordinator.shared.shutdown()
+            // Before the AI on this Mac goes, or a task would take its end for a failure.
+            async let stoppingTasks: Void = TaskEngine.shared.shutdown()
             await PiSession.shared.shutdown()
+            await stoppingTasks
+            async let stoppingLocalModel: Void? = server?.stop()
             await ChatModel.shared.filesSettled(within: .seconds(5))
             await stoppingProactivity
             _ = await stoppingLocalModel

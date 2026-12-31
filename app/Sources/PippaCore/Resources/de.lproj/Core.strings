@@ -142,3 +142,5 @@
 "The server on this Mac is busy right now. Please try again in a moment." = "Der Server auf diesem Mac ist gerade ausgelastet. Versuch es gleich noch einmal.";
 "The server on this Mac turned the request down. Check the address and the model there." = "Der Server auf diesem Mac hat die Anfrage abgelehnt. Prüf die Adresse und das Modell dort.";
 "The server on this Mac sent an answer Pippa can’t use." = "Der Server auf diesem Mac hat eine Antwort geschickt, mit der Pippa nichts anfangen kann.";
+"Pippa isn’t getting any further with this." = "Pippa kommt hier nicht weiter.";
+"Tell her what to do differently, or stop the task." = "Sag ihr, was sie anders machen soll, oder stopp den Auftrag.";

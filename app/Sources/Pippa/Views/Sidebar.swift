@@ -12,6 +12,7 @@ struct Sidebar: View {
     /// "For You" shows in the middle instead of a conversation.
     var showingForYou: Binding<Bool>
     @ObservedObject private var proactivity = ProactivityCoordinator.shared
+    @ObservedObject private var tasks = TaskEngine.shared
     @ObservedObject private var approvals = Approvals.shared
     /// What the search found, and the words it answers.
     private let foundState = State<Found?>(initialValue: nil)
@@ -50,7 +51,7 @@ struct Sidebar: View {
                 .listRowInsets(EdgeInsets(top: Space.xxs, leading: 0, bottom: 0, trailing: 0))
                 .selectionDisabled()
             ForYouRow(selected: showingForYou.wrappedValue,
-                      count: proactivity.settings.enabled ? proactivity.openMatters.count : 0) {
+                      count: (proactivity.settings.enabled ? proactivity.openMatters.count : 0) + tasks.waitingForPerson) {
                 showingForYou.wrappedValue = true
             }
             .listRowInsets(EdgeInsets(top: Space.xxs, leading: 0, bottom: Space.s, trailing: 0))

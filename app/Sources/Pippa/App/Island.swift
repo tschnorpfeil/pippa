@@ -202,6 +202,7 @@ final class Island: ObservableObject {
         let changes = Publishers.MergeMany(
             chat.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             SetupModel.shared.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
+            TaskEngine.shared.$news.map { _ in () }.eraseToAnyPublisher(),
             Approvals.shared.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             DropFeedback.island.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             VoiceInputModel.shared.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
@@ -390,7 +391,7 @@ final class Island: ObservableObject {
         var facts = IslandStatus.facts(chat: .shared, setup: .shared, questions: Approvals.shared.questions.count, flash: flash,
                                        targeted: DropFeedback.island.targeted, activities: activities)
         // Open, the island has the notice's card; until it has closed, nobody knows whether the notice was seen.
-        facts.notice = isOpen || endsOpening ? nil : ProactivityCoordinator.shared.activeNudge?.title
+        facts.notice = isOpen || endsOpening ? nil : TaskEngine.shared.notice ?? ProactivityCoordinator.shared.activeNudge?.title
         let activity = IslandActivity.current(facts, now: now)
         let next = IslandActivity.event(facts, now: now).map { Upcoming(event: $0, minutes: IslandActivity.minutes($0, now)) }
         if next != upcoming { upcoming = next }

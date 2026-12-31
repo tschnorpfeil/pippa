@@ -42,19 +42,44 @@ public enum PippaMCPMailSend {
 /// The drafts `mail_draft` saved, each under an opaque id for its owner (a conversation, else one answer). A draft
 /// is sent at most once: after the send event it is `sent` or `unclear` for good.
 public final class MailSendDrafts: @unchecked Sendable {
-    public enum State: String, Sendable { case open, sending, sent, unclear }
+    public enum State: String, Codable, Sendable { case open, sending, sent, unclear }
     /// `process`: the Mail process that has the window `outgoingID`; Mail numbers windows anew after a restart.
     /// `created`: when `mail_draft` recorded it, on `PippaMCPHost.mailSendSettle`'s clock (only differences count).
     private struct Entry { let outgoingID: Int; let process: Int32; let owner: String; let created: Duration; var state: State }
+    /// An entry on disk. Without `created`: a draft from before a restart is old enough (`waitForDraftAge`).
+    private struct Saved: Codable { let token: String; let outgoingID: Int; let process: Int32; let owner: String; let state: State; let day: Date }
     enum Claim: Equatable { case claimed(Int, process: Int32, created: Duration), unknown, sending, sent, unclear }
 
     private let lock = NSLock()
-    private var entries: [String: Entry] = [:]
-    public init() {}
+    private var entries: [String: Entry] = [:] { didSet { save() } }
+    private var days: [String: Date] = [:]
+    private let file: URL?
+
+    /// `file`: keeps the drafts across a restart, so that a task's yes to send still finds its draft, and one that was
+    /// being sent when Pippa ended is never sent again. `nil`: only in memory.
+    public init(file: URL? = nil) {
+        self.file = file
+        guard let file, let data = try? Data(contentsOf: file), let saved = try? JSONDecoder().decode([Saved].self, from: data) else { return }
+        let oldest = Date().addingTimeInterval(-Double(Executor.runRetentionDays) * 86_400)
+        for item in saved where item.day > oldest {
+            days[item.token] = item.day
+            entries[item.token] = Entry(outgoingID: item.outgoingID, process: item.process, owner: item.owner, created: .seconds(-86_400),
+                                        state: item.state == .sending ? .unclear : item.state)
+        }
+    }
+    /// Under the lock. A draft that cannot be written down can still be sent in this run of the app.
+    private func save() {
+        guard let file else { return }
+        let saved = entries.map { token, entry in
+            Saved(token: token, outgoingID: entry.outgoingID, process: entry.process, owner: entry.owner, state: entry.state, day: days[token] ?? Date())
+        }
+        try? JSONEncoder().encode(saved).write(to: file, options: .atomic)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+    }
 
     func register(outgoingID: Int, process: Int32, owner: String, created: Duration) -> String {
         let token = "d" + UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(12).lowercased()
-        lock.withLock { entries[token] = Entry(outgoingID: outgoingID, process: process, owner: owner, created: created, state: .open) }
+        lock.withLock { days[token] = Date(); entries[token] = Entry(outgoingID: outgoingID, process: process, owner: owner, created: created, state: .open) }
         return token
     }
 

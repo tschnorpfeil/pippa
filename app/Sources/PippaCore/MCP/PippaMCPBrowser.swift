@@ -350,7 +350,7 @@ public struct PippaMCPBrowserTool: Sendable {
                   "description": restricted
                     ? "Browser for this answer. Open url for page and refs; click/fill/select with ref and snapshot_id; wait text; scroll value=down|up; press value=Enter|Escape. Sign-in and verification stay on this Mac."
                     : "Web: open url→@eN refs; click/fill/select ref+snapshot_id; form fields[{ref,text|value}]+submit; read from=more_from; wait text; press value=Enter|Escape. Login: person.",
-                  "inputSchema": ["type": "object", "additionalProperties": false, "required": ["action"], "properties": [
+                  "inputSchema": ["type": "object", "required": ["action"], "properties": [
                     "action": ["enum": actions], "url": string, "ref": ref,
                     "text": string, "value": string, "snapshot_id": string,
                     "fields": ["type": "array", "maxItems": maxFormFields, "items": ["type": "object"]], "submit": ref,

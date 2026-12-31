@@ -36,7 +36,6 @@ public struct PippaMCPNotesTool: Sendable {
             "description": "Notes (unlocked). omit=newest; query; id=full; limit≤50.",
             "inputSchema": [
                 "type": "object",
-                "additionalProperties": false,
                 "properties": ["query": string, "id": string, "limit": integer],
             ],
             "annotations": PippaActionClasses.annotations(name),

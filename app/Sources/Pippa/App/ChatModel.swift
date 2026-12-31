@@ -60,6 +60,8 @@ struct ChatMessage: Codable, Identifiable, Equatable {
     /// Answer: what its tools read on this Mac, from the tools' own names (`SharingSource.read(byTool:)`). `nil` in
     /// answers saved before 0.8: their origin is unknown.
     var provenance: [SharingSource]?
+    /// Answer: a tool gave it words others wrote (a mail, a file, a page). Only Pippa's own tools do not (`TaskDesk.ownTools`).
+    var readOthers: Bool?
     /// Answer: the online AI that wrote it. Question: the online AI it went to. `nil`: the AI on this Mac.
     var destination: String?
     /// Question: when it was asked, to find it again in Pi's session (`PiSessionFiles.beginning`).
@@ -195,7 +197,9 @@ final class ChatModel: ObservableObject {
     /// bar symbol and the Dock badge until the chat opens.
     @Published var unseen: Unseen?
     enum Unseen { case answer, failed }
-    @Published private(set) var isAnswering = false
+    @Published private(set) var isAnswering = false { didSet { if isAnswering != oldValue { taskCalls = 0 } } }
+    /// Calls of `tasks` Pi has reported in this answer and that were not looked at yet (`hasReadOthersBeforeTasks`).
+    private var taskCalls = 0
     /// The conversation the running answer belongs to. The person may look at another one meanwhile.
     @Published private(set) var answeringID: String?
     /// Conversations whose answer arrived while the person looked at another one: a dot in the sidebar.
@@ -327,6 +331,24 @@ final class ChatModel: ObservableObject {
     var current: Conversation? { conversations.first { $0.id == currentID } }
     /// The conversation with the running answer (not necessarily the one on screen).
     var answering: Conversation? { answeringID.flatMap { id in conversations.first { $0.id == id } } }
+    /// `hasReadOthers` for a call of `tasks`, which reaches the app on another way than Pi's report of what it called before:
+    /// a script can read a file and start a task at once. Pi reports in order, so once this call is reported, so is all
+    /// before it. Without a report in time the answer is the careful one.
+    func hasReadOthersBeforeTasks(_ id: String?) async -> Bool {
+        for _ in 0..<200 where taskCalls == 0 { try? await Task.sleep(for: .milliseconds(10)) }
+        guard taskCalls > 0 else { return true }
+        taskCalls -= 1
+        return hasReadOthers(id)
+    }
+    /// Whether words of others are in this conversation: read by a tool, attached or quoted. Then they could be behind what
+    /// Pi asks for, and a task needs a yes. An unknown conversation counts.
+    func hasReadOthers(_ id: String?) -> Bool {
+        guard let id, let conversation = conversations.first(where: { $0.id == id }) else { return true }
+        return conversation.retriedSources?.isEmpty == false || conversation.messages.contains { message in
+            message.role == .user ? !message.files.isEmpty || message.along != nil || message.selection != nil
+                : message.readOthers == true || message.provenance != [] || message.sources?.isEmpty == false
+        }
+    }
     /// The running answer belongs to the conversation on screen (Stop shows there, not elsewhere).
     var isAnsweringHere: Bool { isAnswering && (answeringID == nil || answeringID == currentID) }
     /// One PDF is being made in the conversation on screen (Stop shows there when nothing is typed).
@@ -1142,6 +1164,8 @@ final class ChatModel: ObservableObject {
             }
             if let source = SourceLog.source(tool: name, arguments: arguments) { pendingSources[call] = source }
             // What the answer may rest on, from the tool's name; counted when it starts, read or not.
+            if SourceLog.bareToolName(name) == PippaMCPTasks.name { taskCalls += 1 }
+            if TaskDesk.readsOthers(SourceLog.bareToolName(name), arguments: arguments) { updateLast(in: id) { $0.readOthers = true } }
             let read = SharingSource.read(byTool: name)
             if !read.isEmpty { updateLast(in: id) { $0.provenance = Array(Set($0.provenance ?? []).union(read)).sorted() } }
         case .toolProgress(let call, let part, let of, let merging):
