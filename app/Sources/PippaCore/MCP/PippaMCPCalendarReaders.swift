@@ -15,7 +15,7 @@ extension PippaMCPTools {
         let list = "calendar_read without id"
         if let id = input.id, id.allSatisfy(\.isWhitespace) { return invalid(GivenIDs.unknown(id, list: list)) }
         if case .blocked(let reply) = await ensure(.calendar) { return reply }
-        let request = CalendarToolRequest(period: period, start: input.start, end: input.end, days: input.days)
+        let request = CalendarToolRequest(period: period, start: input.start, end: input.end, days: input.days, minutes: input.minutes)
         var reply = await CalendarReader.toolReply(request, from: host.integrations, now: host.now(), calendar: host.calendar, id: input.id, query: query)
         // One more look with the singular, as mail_search does ("Zahnarzttermine").
         if let query, reply.isEmpty, let singular = Self.mailSingular(query) {
@@ -35,6 +35,16 @@ extension PippaMCPTools {
                 } else {
                     next = "These are the appointments in range with these words in title, place, notes or people. The person sees them as a card under your answer: do not list them again; answer in one or two sentences. Copy any day, time or state exactly; do not compute them."
                     if input.period == nil { next += " Of a repeating appointment (recurring) only the last date and the next two are here: never count them." }
+                }
+            }
+            if period == CalendarRange.soon {
+                // Each day of a series is an appointment of its own here, and what has begun is not about to begin.
+                digest["range"] = nil
+                digest["days"] = (digest["days"] as? [[String: Any]] ?? []).map { day in
+                    var day = day
+                    day["events"] = (day["events"] as? [[String: Any]] ?? []).filter { ["active", "tentative"].contains($0["state"] as? String) }
+                        .map { event in event.merging(["occurrence": [event["id"], day["date"], event["time"]].compactMap { $0 as? String }.joined(separator: " ")]) { $1 } }
+                    return day
                 }
             }
             let source = digest.removeValue(forKey: "source") as? String ?? "Calendar on this Mac"

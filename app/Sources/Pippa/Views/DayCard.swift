@@ -26,7 +26,7 @@ struct DayCard: View {
         HStack(spacing: Space.m) {
             Text(T("Today", table: "Today")).font(Typo.callout.weight(.semibold)).foregroundStyle(Theme.ink)
                 .accessibilityAddTraits(.isHeader)
-            Text(Date().formatted(Date.FormatStyle(locale: RoutineUI.locale).weekday(.wide).day().month(.wide)))
+            Text(Date().formatted(Date.FormatStyle(locale: DeskWords.locale).weekday(.wide).day().month(.wide)))
                 .font(Typo.footnote).foregroundStyle(Theme.ink2).lineLimit(1)
             Spacer(minLength: Space.m)
             Menu {

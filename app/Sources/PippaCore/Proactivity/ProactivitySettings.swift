@@ -5,30 +5,19 @@ public enum ProactiveMatterKind: String, Codable, Sendable, Equatable, Hashable,
     case morningBrief = "morning_brief"
     case watchedFile = "watched_file"
     case followUp = "follow_up"
-    /// A person-defined or built-in proactive routine (`ProactiveRoutine`).
+    /// What a task prepared, or a question it brought back.
     case routine = "routine"
-    /// A reactive watcher noticed new or moved appointments (`CalendarRadarBuilder`).
+    /// New or moved appointments.
     case calendarChange = "calendar_change"
-    /// A reactive watcher noticed reminders that came due (`ReminderRadarBuilder`).
+    /// Reminders that came due.
     case reminderDue = "reminder_due"
 }
 
-/// Opt-in configuration for Pippa's calm proactivity contract.
-/// Off by default (`enabled == false`), with a hard daily nudge cap in `1...2`.
+/// When Pippa may show a notice. What she does by herself is a task (docs/tasks.md); `dailyCap` is for suggestions nobody
+/// ordered.
 public struct ProactivitySettings: Codable, Sendable, Equatable {
     public static let validDailyCapRange = 1...2
-    public static let defaultDisabled = ProactivitySettings()
 
-    public var enabled: Bool
-    public var morningBriefEnabled: Bool
-    public var morningBriefHour: Int {
-        didSet { morningBriefHour = Self.clampHour(morningBriefHour) }
-    }
-    public var morningBriefMinute: Int {
-        didSet { morningBriefMinute = Self.clampMinute(morningBriefMinute) }
-    }
-    public var watchedFolderPath: String?
-    public var watchedFolderBookmark: Data?
     public var quietHoursEnabled: Bool
     public var quietStartHour: Int {
         didSet { quietStartHour = Self.clampHour(quietStartHour) }
@@ -42,24 +31,12 @@ public struct ProactivitySettings: Codable, Sendable, Equatable {
     public var mutedKinds: Set<ProactiveMatterKind>
 
     public init(
-        enabled: Bool = false,
-        morningBriefEnabled: Bool = true,
-        morningBriefHour: Int = 8,
-        morningBriefMinute: Int = 0,
-        watchedFolderPath: String? = nil,
-        watchedFolderBookmark: Data? = nil,
         quietHoursEnabled: Bool = true,
         quietStartHour: Int = 22,
         quietEndHour: Int = 8,
         dailyCap: Int = 2,
         mutedKinds: Set<ProactiveMatterKind> = []
     ) {
-        self.enabled = enabled
-        self.morningBriefEnabled = morningBriefEnabled
-        self.morningBriefHour = Self.clampHour(morningBriefHour)
-        self.morningBriefMinute = Self.clampMinute(morningBriefMinute)
-        self.watchedFolderPath = watchedFolderPath
-        self.watchedFolderBookmark = watchedFolderBookmark
         self.quietHoursEnabled = quietHoursEnabled
         self.quietStartHour = Self.clampHour(quietStartHour)
         self.quietEndHour = Self.clampHour(quietEndHour)
@@ -69,12 +46,6 @@ public struct ProactivitySettings: Codable, Sendable, Equatable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
-        self.morningBriefEnabled = try container.decodeIfPresent(Bool.self, forKey: .morningBriefEnabled) ?? true
-        self.morningBriefHour = Self.clampHour(try container.decodeIfPresent(Int.self, forKey: .morningBriefHour) ?? 8)
-        self.morningBriefMinute = Self.clampMinute(try container.decodeIfPresent(Int.self, forKey: .morningBriefMinute) ?? 0)
-        self.watchedFolderPath = try container.decodeIfPresent(String.self, forKey: .watchedFolderPath)
-        self.watchedFolderBookmark = try container.decodeIfPresent(Data.self, forKey: .watchedFolderBookmark)
         self.quietHoursEnabled = try container.decodeIfPresent(Bool.self, forKey: .quietHoursEnabled) ?? true
         self.quietStartHour = Self.clampHour(try container.decodeIfPresent(Int.self, forKey: .quietStartHour) ?? 22)
         self.quietEndHour = Self.clampHour(try container.decodeIfPresent(Int.self, forKey: .quietEndHour) ?? 8)

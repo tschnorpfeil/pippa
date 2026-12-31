@@ -118,8 +118,10 @@ func handleReadinessFixture(_ request: [String: Any]) -> Bool {
     let appLaunch = PippaPiLaunch.configuration(launcher: launcher, workingDirectory: temporary, paths: paths, sessionID: nil, language: "en", capabilities: on)
     var inherited = launcher
     inherited.environment[PippaPiLaunch.appUseVariable] = "1"
-    let restricted: [PippaPiLaunch.Capabilities] = [.all, .init(online: .init(mcpTools: ["calendar_add"]), apps: true), .init(readOnly: true, apps: true)]
-    check("app_use is required exactly while the person's switch is on, and never for a restricted online AI or a routine",
+    var running = on
+    running.task = .changes
+    let restricted: [PippaPiLaunch.Capabilities] = [.all, .init(online: .init(mcpTools: ["calendar_add"]), apps: true), running]
+    check("app_use is required exactly while the person's switch is on, and never for a restricted online AI or a task",
           PippaPiLaunch.nativeTools(on) == PiNativeReadiness.tools + ["mcp__pippa__app_use"] && appLaunch.environment[PippaPiLaunch.appUseVariable] == "1"
           && on.key == "web=1,memory=1,apps=1" && !PiNativeReadiness.tools.contains(PiNativeReadiness.appTool)
           && restricted.allSatisfy { capabilities in
@@ -130,10 +132,10 @@ func handleReadinessFixture(_ request: [String: Any]) -> Bool {
     var chats = PippaPiLaunch.Capabilities()
     chats.whatsApp = true
     inherited.environment[PippaPiLaunch.whatsAppVariable] = "1"
-    var barred: [PippaPiLaunch.Capabilities] = [.init(online: .init(mcpTools: ["calendar_add"])), .init(readOnly: true)]
+    var barred: [PippaPiLaunch.Capabilities] = [.init(online: .init(mcpTools: ["calendar_add"]))]
     for i in barred.indices { barred[i].whatsApp = true }
     barred.append(.all)
-    check("whatsapp_search is required exactly while WhatsApp is on for the AI on this Mac, and never for a restricted online AI or a routine",
+    check("whatsapp_search is required exactly while WhatsApp is on for the AI on this Mac, and never for a restricted online AI",
           PippaPiLaunch.nativeTools(chats) == PiNativeReadiness.tools + ["mcp__pippa__whatsapp_search"]
           && PippaPiLaunch.configuration(launcher: launcher, workingDirectory: temporary, paths: paths, sessionID: nil, language: "en", capabilities: chats).environment[PippaPiLaunch.whatsAppVariable] == "1"
           && chats.key.contains("whatsapp=1") && barred.allSatisfy { capabilities in

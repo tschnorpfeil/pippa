@@ -14,7 +14,7 @@ public struct TaskDesk: Sendable {
     public var delete: @Sendable (_ task: UUID) async throws -> Void
     public var changed: @Sendable () -> Void
     /// The entries of a source now. `nil`: it cannot be read.
-    public var read: @Sendable (_ source: TaskTrigger.Source) async -> [TaskEntry]?
+    public var read: @Sendable (_ source: TaskTrigger.Source) async -> TaskReading?
 
     /// Whether the result of a call may hold words of others. A task's result may quote a mail; its title may not.
     public static func readsOthers(_ tool: String, arguments: String) -> Bool {
@@ -26,7 +26,7 @@ public struct TaskDesk: Sendable {
     public init(store: TaskStore, ai: @escaping @Sendable () async -> TaskAI?, hasReadOthers: @escaping @Sendable (String?) async -> Bool,
                 stop: @escaping @Sendable (UUID) async throws -> Void, delete: @escaping @Sendable (UUID) async throws -> Void,
                 changed: @escaping @Sendable () -> Void,
-                read: @escaping @Sendable (TaskTrigger.Source) async -> [TaskEntry]?) {
+                read: @escaping @Sendable (TaskTrigger.Source) async -> TaskReading?) {
         self.store = store; self.ai = ai; self.hasReadOthers = hasReadOthers; self.stop = stop; self.delete = delete; self.changed = changed; self.read = read
     }
 }
@@ -41,7 +41,7 @@ public struct PippaMCPTasks {
     public static func toolList() -> [[String: Any]] {
         let text: [String: Any] = ["type": "string"]
         return [["name": name, "title": "Tasks",
-          "description": "Background work: now, at a time or on news. start: goal=all it needs to know, may_change unless it only reads; when=daily 08:00 | mon,thu 18:00 | monthly 1 09:00 | every 60 | date time, or watch=reading tool (with=its arguments), path or task id. Others: id from list; list+id: result.",
+          "description": "Background work, now or later. start: goal=everything it needs (none: tell news only), may_change unless only reading; when=daily 08:00 | mon,thu 18:00 | monthly 1 09:00 | every 60 | date time | before 30 (appointments), or watch=read tool (with=arguments), path or task id. list+id: result.",
           "inputSchema": ["type": "object", "properties": ["action": ["enum": ["start", "list", "change", "pause", "resume", "stop", "delete"]], "id": text,
                                                            "title": text, "goal": text, "may_change": ["type": "boolean"], "when": text, "watch": text, "with": ["type": "object"], "changes": ["type": "boolean"], "once": ["type": "boolean"], "until": text], "required": ["action"]],
           "annotations": PippaActionClasses.annotations(name)]]
@@ -83,16 +83,17 @@ public struct PippaMCPTasks {
     }
 
     private func start(_ arguments: [String: Any], others: Bool) async throws -> PippaMCPToolResult {
-        guard let goal = (arguments["goal"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !goal.isEmpty else { return invalid("goal is required.") }
-        guard let ai = await desk.ai() else {
+        let goal = (arguments["goal"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines), conversation = context.turn?.writes.conversation
+        let trigger = try await trigger(arguments), prepares: TaskPrepared? = goal.isEmpty && trigger?.isWatch == true ? .news : nil
+        guard !goal.isEmpty || prepares != nil else { return invalid("goal is required.") }
+        guard let ai = prepares == nil ? await desk.ai() : .thisMac else {
             return PippaMCPTools.notDispatched("unavailable", error: "This AI has no Mac access, so it cannot work on a task by itself. The person can allow it in Settings, AI.")
         }
-        let conversation = context.turn?.writes.conversation
-        let trigger = try await trigger(arguments)
-        let task = PippaTask(title: (arguments["title"] as? String) ?? goal, goal: goal, doneWhen: arguments["done_when"] as? String,
-                             mayChange: arguments["may_change"] as? Bool ?? false, ai: ai, trigger: trigger, conversation: conversation)
+        let task = PippaTask(title: (arguments["title"] as? String) ?? (goal.isEmpty ? trigger?.words ?? "" : goal), goal: goal, doneWhen: arguments["done_when"] as? String,
+                             mayChange: arguments["may_change"] as? Bool ?? false, ai: ai, prepares: prepares, trigger: trigger, conversation: conversation)
+        guard !Self.sharesChats(task) else { return invalid(Self.chatsStay) }
         // The first reading is what is there now; only what comes later is new. It also shows at once whether the source can be read.
-        var there: [TaskEntry]?
+        var there: TaskReading?
         if let trigger, trigger.isWatch {
             there = await desk.read(trigger.source)
             guard there != nil else { return invalid("The source could not be read with these arguments. Call it yourself first and use the arguments that work.") }
@@ -106,7 +107,7 @@ public struct PippaMCPTasks {
         desk.changed()
         if let trigger {
             var data: [String: Any] = ["id": Self.short(made.task.id), "title": made.task.title, "may_change": made.task.mayChange, "starts": trigger.words, "once": !trigger.repeats]
-            data["already_there"] = there?.count
+            data["already_there"] = there?.entries.count
             return done(data, next: "It is set up and starts by itself; what is there already does not count as new. Say in one or two sentences when it starts and what it then does.")
         }
         return done(["id": Self.short(made.task.id), "title": made.task.title, "may_change": made.task.mayChange],
@@ -119,13 +120,21 @@ public struct PippaMCPTasks {
         let trigger = try await trigger(arguments, from: old.trigger)
         var task = old
         if let title = arguments["title"] as? String { task.title = title }
-        if let goal = arguments["goal"] as? String { task.goal = goal }
+        if let goal = arguments["goal"] as? String {
+            task.goal = goal
+            // What Pippa did without an AI becomes work for the one that answers here.
+            if task.prepares != nil, task.prepares != .question {
+                guard let ai = await desk.ai() else { return invalid("This AI has no Mac access, so it cannot work on a task by itself.") }
+                task.prepares = nil; task.ai = ai
+            }
+        }
         if let doneWhen = arguments["done_when"] as? String { task.doneWhen = doneWhen }
         if let change = arguments["may_change"] as? Bool { task.mayChange = change }
         task.trigger = trigger
         guard task != old else { return invalid("Nothing to change: name what should be different.") }
+        guard !Self.sharesChats(task) else { return invalid(Self.chatsStay) }
         guard old.trigger != nil || trigger != nil else { return invalid("This task was started once. Start a new one instead.") }
-        var there: [TaskEntry]?
+        var there: TaskReading?
         if let trigger, trigger != old.trigger, trigger.isWatch {
             there = await desk.read(trigger.source)
             guard there != nil else { return invalid("The source could not be read with these arguments. Nothing changed.") }
@@ -141,6 +150,13 @@ public struct PippaMCPTasks {
         return done(data, next: "Say in one short sentence what is different now.")
     }
 
+    /// Chats never go to an online AI, not as news either.
+    private static func sharesChats(_ task: PippaTask) -> Bool {
+        guard case .tool(PippaMCPWhatsAppTool.name, _)? = task.trigger?.source else { return false }
+        return task.prepares == nil && task.ai != .thisMac
+    }
+    private static let chatsStay = "WhatsApp chats stay on this Mac, so an online AI cannot work on them. Without goal Pippa herself says what is new there."
+
     /// The whole task on a card: its name, what starts it, what it may do, and its goal.
     private func ask(_ title: String, _ task: PippaTask, confirm: String) async -> PippaMCPToolResult? {
         let rights = task.mayChange ? L("It may change what Pippa can undo. Sending always asks.", table: "MCP") : L("It only reads.", table: "MCP")
@@ -154,7 +170,8 @@ public struct PippaMCPTasks {
         let when = arguments["when"] as? String, watch = arguments["watch"] as? String
         guard when == nil || watch == nil else { throw TaskWhen.Wrong(why: "Use when or watch, not both.") }
         var source = old?.source
-        if let when { source = .time(try TaskWhen.schedule(when, calendar: host.calendar)) }
+        if let when, let minutes = TaskWhen.before(when) { source = .before(minutes: minutes)
+        } else if let when { source = .time(try TaskWhen.schedule(when, calendar: host.calendar)) }
         if let watch {
             if watch.hasPrefix("/") || watch.hasPrefix("~") {
                 source = .path((watch as NSString).expandingTildeInPath)

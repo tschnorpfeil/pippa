@@ -16,7 +16,7 @@ final class TaskEngine: ObservableObject {
     @Published private(set) var doing: [UUID: String] = [:]
 
     /// Questions and results nobody has seen yet, once there is a good moment for them: never during Focus, behind the lock
-    /// screen or in the quiet hours. They do not count against the suggestions a day, because the person ordered them.
+    /// screen or in the quiet hours, unless the person chose the time. They do not count against the suggestions a day, because the person ordered them.
     @Published private(set) var news: [TaskOverview] = []
     /// The next time For You opens, it shows the tasks.
     @Published var opensTasks = false
@@ -30,6 +30,14 @@ final class TaskEngine: ObservableObject {
     }
     /// What the list counts beside For You: open questions, and results nobody has seen.
     var waitingForPerson: Int { overviews.count { $0.latest.map { $0.state == .needsYou || $0.state == .done && !$0.seen } ?? false } }
+
+    /// The next time something starts by itself, in one line.
+    var next: String? {
+        overviews.compactMap { item in
+            guard !(item.watch?.paused ?? true), case .time? = item.task.trigger?.source, let date = item.watch?.next else { return nil }
+            return (date, item.task.title + " · " + DeskWords.dayAndTime(date))
+        }.min { (a: (Date, String), b: (Date, String)) in a.0 < b.0 }?.1
+    }
 
     func show() {
         opensTasks = true
@@ -85,7 +93,7 @@ final class TaskEngine: ObservableObject {
     var runs: Bool { started }
 
     /// A run on the AI of this Mac is working: its server has to stay.
-    var usesLocalServer: Bool { active.values.contains { $0.task.ai == .thisMac } }
+    var usesLocalServer: Bool { active.values.contains { $0.task.ai == .thisMac && $0.task.prepares == nil } }
 
     /// Once per app start, before anything else asks for a run.
     func start() {
@@ -95,6 +103,10 @@ final class TaskEngine: ObservableObject {
         ChatModel.shared.$isAnswering.removeDuplicates().filter { !$0 }.sink { [weak self] _ in Task { self?.look() } }.store(in: &watching)
         NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification).sink { [weak self] _ in Task { @MainActor in self?.look() } }.store(in: &watching)
         Task {
+            do {
+                let old = try await store.takeOverRoutines(from: PiSession.settingsDirectory, language: DeskWords.language)
+                if old > 0 { DiagnosticsLog.shared.event("tasks-from-routines", ["count": String(old)]) }
+            } catch { UserMessage.record(error, context: "tasks-routines") }
             do {
                 let back = try await store.recover()
                 if !back.isEmpty { DiagnosticsLog.shared.event("task-recovered", ["runs": String(back.count)]) }
@@ -126,8 +138,9 @@ final class TaskEngine: ObservableObject {
                         changed: { Task { @MainActor in self.look() } }, read: { await self.read($0) })
     }
 
-    /// At once and for good: first nothing more is written, then the file says so, then its Pi ends.
-    func stop(_ task: UUID) async throws {
+    /// At once and for good: first nothing more is written, then the file says so, then its Pi ends. `thisRun`: what starts
+    /// the task stays, for the next time.
+    func stop(_ task: UUID, thisRun: Bool = false) async throws {
         guard let store else { throw TaskStoreError.unreadable }
         for run in try await store.openRuns() where run.taskID == task {
             let turn = active[run.id]
@@ -136,7 +149,7 @@ final class TaskEngine: ObservableObject {
             await turn?.session.stop()
         }
         // Nothing starts it again either.
-        try await store.end(task)
+        if !thisRun { try await store.end(task) }
         await refresh()
     }
 
@@ -178,14 +191,28 @@ final class TaskEngine: ObservableObject {
                 let local = !usesLocalServer && !Self.chatUsesThisMac
                 let online = active.values.filter { $0.task.ai != .thisMac }.count < Self.onlineAtOnce
                 do {
-                    if local || online, let next = try await store.claimNext(except: Set(active.keys), allows: { $0 == .thisMac ? local : online }) {
-                        if quitting { try await store.release(next.claim) } else { begin(next.task, next.run, next.claim); again = true }
+                    if let next = try await store.claimNext(except: Set(active.keys), allows: { $0.prepares != nil || ($0.ai == .thisMac ? local : online) }) {
+                        if quitting { try await store.release(next.claim) }
+                        else if next.task.prepares != nil { await prepare(next.task, next.run, next.claim, store); again = true }
+                        else { begin(next.task, next.run, next.claim); again = true }
                     }
                 } catch { UserMessage.record(error, context: "tasks-claim") }
             } while again && !quitting
             claiming = nil
             await refresh()
             setClock(try? await store.nextWake())
+        }
+    }
+
+    /// What needs no AI. Nothing to say leaves no run behind; what there is stands in For You, which also tells about it.
+    private func prepare(_ task: PippaTask, _ run: TaskRun, _ claim: TaskClaim, _ store: TaskStore) async {
+        do {
+            if let words = try await ProactivityCoordinator.shared.prepare(task, run) { try await store.finish(claim, result: words, quietly: true) }
+            else if task.trigger?.repeats == true { try await store.drop(claim) }
+            else { try await store.finish(claim, result: T("Nothing new came up.", table: "Tasks"), quietly: true) }
+        } catch {
+            UserMessage.record(error, context: "tasks-prepare")
+            _ = try? await store.pause(claim, progressed: false)
         }
     }
 
@@ -203,7 +230,7 @@ final class TaskEngine: ObservableObject {
     }
 
     /// The entries of a source, with the chat's readers and the permissions macOS has given. It never asks for one.
-    private func read(_ source: TaskTrigger.Source) async -> [TaskEntry]? {
+    func read(_ source: TaskTrigger.Source) async -> TaskReading? {
         switch source {
         case .tool(let tool, let arguments):
             var host = PippaMCPService.currentHost
@@ -215,10 +242,10 @@ final class TaskEngine: ObservableObject {
                 host.whatsApp = WhatsAppChats(bookmark: folder)
             }
             let answer = await PippaMCPTools(host: host).run(tool, json: arguments)
-            return answer.isError ? nil : TaskEntry.list(answer.text)
+            return answer.isError ? nil : TaskReading(answer: answer.text)
         case .path(let path):
             guard let url = try? ProtectedPaths.app().authorizedURL(URL(fileURLWithPath: path)) else { return nil }
-            return await Task.detached { TaskEntry.files(at: url.path) }.value
+            return await Task.detached { TaskReading(path: url.path) }.value
         case .time, .task: return []
         }
     }
@@ -252,10 +279,11 @@ final class TaskEngine: ObservableObject {
     }
 
     private func tell() {
-        let unseen = overviews.filter { $0.latest.map { !$0.seen } ?? false }
+        // A question always shows; what is done only if the person did not ask for silence.
+        let unseen = overviews.filter { item in item.latest.map { !$0.seen && ($0.state == .needsYou || item.task.isSilent != true) } ?? false }
         let settings = ProactivityCoordinator.shared.settings, focus = SystemFocusStatusReader().currentStatus()
         let quiet = settings.quietHoursEnabled && ProactivityGate.isInQuietHours(now: Date(), startHour: settings.quietStartHour, endHour: settings.quietEndHour, calendar: .autoupdatingCurrent)
-        let now = focus.isFocusActive || focus.isScreenLocked || quiet ? [] : unseen
+        let now = focus.isFocusActive || focus.isScreenLocked ? [] : unseen.filter { !quiet || $0.task.startsAtChosenTime }
         if now != news { news = now }
         newsWatch?.cancel()
         // Held back: looked at again until the moment is good.

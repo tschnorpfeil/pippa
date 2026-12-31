@@ -335,7 +335,7 @@ struct CalendarFormat {
         case .nextWeek: L("Next week", table: "Calendar")
         case .lastWeek: L("Last week", table: "Calendar")
         case .weekend: L("Weekend", table: "Calendar")
-        case .day: dayLabel(range.start, now: now)
+        case .day, .soon: dayLabel(range.start, now: now)
         case .days: L("Your appointments", table: "Calendar")
         case .nextDays: L("Until %@", table: "Calendar", shortDay.string(from: range.lastMoment))
         }

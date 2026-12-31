@@ -7,17 +7,12 @@ extension SnapshotArea {
     static let today = SnapshotArea("today") {
         let chat = ChatModel.shared, setup = SetupModel.shared
         @MainActor func today(_ day: Day?, matters: [ProactiveMatter] = [], isSettled: Bool = true) {
-            if !matters.isEmpty { ProactivityCoordinator.shared.configureForSnapshot(enabled: true, openMatters: matters) }
+            if !matters.isEmpty { ProactivityCoordinator.shared.configureForSnapshot(openMatters: matters) }
             TodayModel.shared.day.show(.on, day: day, isSettled: isSettled)
         }
-        @MainActor func forYou(_ matters: [ProactiveMatter], snoozed: [ProactiveMatter] = [], routines: [ProactiveRoutine]? = nil, couldNotRead: Bool = false) {
-            ProactivityCoordinator.shared.configureForSnapshot(
-                enabled: true, openMatters: matters, snoozedMatters: snoozed, routines: routines ?? Snapshots.sampleRoutines(),
-                recentRuns: Snapshots.sampleRoutineRuns(), deliveredTodayCount: 1, nextScheduledSummary: RoutineUI.language == "de" ? "Abendvorschau um 18:00" : "Evening Preview at 18:00",
-                suggestedTemplates: [.reminderRadar], couldNotRead: couldNotRead)
-        }
-        @MainActor func paused(_ matters: [ProactiveMatter]) {
-            ProactivityCoordinator.shared.configureForSnapshot(enabled: false, openMatters: matters, routines: Snapshots.sampleRoutines(), suggestedTemplates: [.reminderRadar])
+        @MainActor func forYou(_ matters: [ProactiveMatter], snoozed: [ProactiveMatter] = [], tasks: [TaskOverview]? = nil, couldNotRead: Bool = false) {
+            ProactivityCoordinator.shared.configureForSnapshot(openMatters: matters, snoozedMatters: snoozed, couldNotRead: couldNotRead)
+            Snapshots.showTasks(tasks ?? Snapshots.sampleAutomatic())
         }
         @MainActor func desk(_ name: String, width: CGFloat = 1240, height: CGFloat = 860, prepare: @escaping @MainActor () -> Void) -> SnapshotScene {
             SnapshotScene(name, size: NSSize(width: width, height: height), prepare: prepare) { ChatView(chat: chat, setup: setup, showingForYou: true) }
@@ -49,36 +44,23 @@ extension SnapshotArea {
                 TodayModel.shared.showForSnapshot(offer: .init(question: "Weather in Cologne tomorrow?", schedule: .weekdays(hour: 8, minute: 15), conversation: "weather"))
             }) { Composer(chat: chat, setup: setup).background(Color(nsColor: Theme.chatTint)) },
             SnapshotScene("today-offer-editor", size: NSSize(width: 540, height: 640), chrome: false) {
-                RoutineEditorSheet(seed: .learned("Weather in Cologne tomorrow?", .weekdays(hour: 8, minute: 15)), onDismiss: {})
-            },
-            SnapshotScene("today-offer-editor-local", size: NSSize(width: 540, height: 640), chrome: false) {
-                RoutineEditorSheet(seed: .edit(Snapshots.sampleRoutines().first { $0.executionMode == .localAIReadOnly } ?? Snapshots.sampleRoutines()[0]), onDismiss: {})
+                TaskEditor(seed: .new(goal: "Weather in Cologne tomorrow?", schedule: .weekdays(hour: 8, minute: 15)), onDismiss: {})
             },
             SnapshotScene("today-settings", size: NSSize(width: 560, height: 400), chrome: false, fits: true) { StartPageSettings().padding(Space.x3).frame(width: 560) },
-            // For You: first visit (off, starter routines), then every state of a morning.
-            SnapshotScene("for-you-off", size: NSSize(width: 1240, height: 1180), prepare: {
-                ProactivityCoordinator.shared.configureForSnapshot(enabled: false, suggestedTemplates: [.morningBrief, .meetingPrep, .calendarRadar, .reminderRadar, .folderWatch])
-            }) { ChatView(chat: chat, setup: setup, showingForYou: true) },
-            desk("for-you-paused") { paused(Snapshots.sampleMatters()) },
-            desk("for-you-paused-empty") { paused([]) },
-            SnapshotScene("for-you-paused-routines", size: NSSize(width: 900, height: 860), prepare: { paused([]) }) { ProactiveDeskView(chat: chat, setup: setup, tab: .routines) },
+            // For You: first visit, then every state of a morning.
+            desk("for-you-off", height: 1180) { forYou([], tasks: []) },
             desk("for-you-morning") { forYou(Snapshots.sampleMatters(), snoozed: Snapshots.sampleSnoozed()) },
             desk("for-you-one") { forYou(Array(Snapshots.sampleMatters().suffix(1))) },
             desk("for-you-empty") { forYou([]) },
-            SnapshotScene("tasks", size: NSSize(width: 900, height: 1500), prepare: { forYou([]); Snapshots.showTasks(Snapshots.sampleTasks()) }) { ProactiveDeskView(chat: chat, setup: setup, tab: .tasks) },
-            SnapshotScene("tasks-narrow", size: NSSize(width: 460, height: 1500), prepare: { forYou([]); Snapshots.showTasks(Snapshots.sampleTasks()) }) { ProactiveDeskView(chat: chat, setup: setup, tab: .tasks) },
-            SnapshotScene("tasks-empty", size: NSSize(width: 900, height: 500), prepare: { forYou([]); Snapshots.showTasks([]) }) { ProactiveDeskView(chat: chat, setup: setup, tab: .tasks) },
+            SnapshotScene("tasks", size: NSSize(width: 900, height: 2300), prepare: { forYou([], tasks: Snapshots.sampleTasks() + Snapshots.sampleAutomatic()) }) { ProactiveDeskView(chat: chat, setup: setup, tab: .tasks) },
+            SnapshotScene("tasks-narrow", size: NSSize(width: 460, height: 2600), prepare: { forYou([], tasks: Snapshots.sampleTasks() + Snapshots.sampleAutomatic()) }) { ProactiveDeskView(chat: chat, setup: setup, tab: .tasks) },
+            SnapshotScene("tasks-empty", size: NSSize(width: 900, height: 860), prepare: { forYou([], tasks: []) }) { ProactiveDeskView(chat: chat, setup: setup, tab: .tasks) },
             desk("for-you-many", height: 1180) { forYou(Snapshots.manyMatters()) },
-            desk("for-you-failed") {
-                var routines = Snapshots.sampleRoutines()
-                routines[0].lastOutcome = .failed
-                forYou([], routines: routines, couldNotRead: true)
-            },
+            desk("for-you-failed") { forYou([], couldNotRead: true) },
             desk("for-you-narrow", width: 640) { forYou(Snapshots.manyMatters()) },
             desk("for-you-wide", width: 1800, height: 1000) { forYou(Snapshots.sampleMatters(), snoozed: Snapshots.sampleSnoozed()) },
-            SnapshotScene("routine-editor", size: NSSize(width: 540, height: 640), chrome: false) {
-                RoutineEditorSheet(seed: .fromText("Every weekday at 8:30 check my unread invoices"), onDismiss: {})
-            },
+            SnapshotScene("task-editor", size: NSSize(width: 540, height: 640), chrome: false) { TaskEditor(seed: .new(), onDismiss: {}) },
+            SnapshotScene("task-editor-kept", size: NSSize(width: 540, height: 640), chrome: false) { TaskEditor(seed: .edit(Snapshots.sampleAutomatic()[2].task), onDismiss: {}) },
         ]
     }
 }
@@ -88,7 +70,7 @@ extension Snapshots {
     /// Thursday, 24 December 2026, made up. `minute`: of the day.
     static func sampleDay(minute: Int = 9 * 60 + 30, matters: [ProactiveMatter]? = nil, events: [CalendarEvent]? = nil, reminders: [ReminderItem]? = nil,
                           failed: Bool = false, long: Bool = false, invited: Bool = false) -> Day {
-        let calendar = Calendar.current, german = RoutineUI.language == "de"
+        let calendar = Calendar.current, german = DeskWords.language == "de"
         func at(_ minute: Int, day: Int = 24) -> Date {
             calendar.date(from: DateComponents(year: 2026, month: 12, day: day, hour: minute / 60, minute: minute % 60)) ?? Date()
         }
@@ -116,11 +98,11 @@ extension Snapshots {
             return matter
         }
         let facts = DayFacts(events: failed ? .failed : .items((invited ? [stranger] : []) + made.filter { $0.start < at(0, day: 26) }), reminders: .items(failed ? [] : due), readAt: at(minute))
-        return Day.make(facts, matters: prepared, now: at(minute), calendar: calendar, language: RoutineUI.language)
+        return Day.make(facts, matters: prepared, now: at(minute), calendar: calendar, language: DeskWords.language)
     }
 
     static func sampleTasks() -> [TaskOverview] {
-        let german = RoutineUI.language == "de", online = TaskAI.online(ShareDestination(key: "sample", label: "OpenAI · GPT-6.1 Terra", provider: "OpenAI"), model: nil, connection: nil)
+        let german = DeskWords.language == "de", online = TaskAI.online(ShareDestination(key: "sample", label: "OpenAI · GPT-6.1 Terra", provider: "OpenAI"), model: nil, connection: nil)
         func made(_ de: String, _ en: String, change: Bool = false, ai: TaskAI = .thisMac, _ run: (UUID) -> TaskRun) -> TaskOverview {
             let task = PippaTask(title: german ? de : en, goal: german ? de : en, mayChange: change, ai: ai)
             return TaskOverview(task: task, runs: [run(task.id)])
@@ -190,34 +172,18 @@ extension Snapshots {
                                 state: .snoozed, snoozedUntil: tomorrow)]
     }
 
-    static func sampleRoutines() -> [ProactiveRoutine] {
-        let now = Date()
-        var packs = ProactiveRoutine.starterPacks(language: RoutineUI.language, now: now)
-        packs = packs.filter { [.morningBrief, .eveningPreview, .calendarRadar].contains($0.template) }
-        for index in packs.indices {
-            packs[index].enabled = true
-            switch packs[index].template {
-            case .morningBrief:
-                packs[index].lastOutcome = .prepared; packs[index].lastRunAt = now.addingTimeInterval(-2 * 3600)
-            case .calendarRadar:
-                packs[index].lastOutcome = .silent; packs[index].lastRunAt = now.addingTimeInterval(-25 * 60)
-            default:
-                packs[index].nextRunAt = Calendar.current.date(bySettingHour: 18, minute: 0, second: 0, of: now)
-            }
+    /// What starts by itself: a time, a paused one, new mail with an AI, a folder that cannot be read.
+    static func sampleAutomatic() -> [TaskOverview] {
+        let german = DeskWords.language == "de", soon = Calendar.current.date(bySettingHour: 8, minute: 0, second: 0, of: Date().addingTimeInterval(86_400))
+        func made(_ title: String, _ goal: String = "", _ prepares: TaskPrepared? = nil, _ source: TaskTrigger.Source, last: TimeInterval? = nil, next: Date? = nil, paused: Bool = false, failures: Int = 0) -> TaskOverview {
+            let task = PippaTask(title: title, goal: goal, mayChange: false, ai: .thisMac, prepares: prepares, trigger: TaskTrigger(source: source, repeats: true))
+            let run = last.map { TaskRun(task: task.id, event: "sample", state: .done, result: german ? "Die Hausverwaltung möchte den Zählerstand bis Freitag." : "The landlord wants the meter reading by Friday.", now: Date().addingTimeInterval(-$0)) }
+            return TaskOverview(task: task, runs: run.map { [$0] } ?? [], watch: .sample(next: next, failures: failures, paused: paused))
         }
-        let invoices = ProactiveRoutine(title: "Unread invoices", instruction: "Check my unread mail for invoices.", template: .customCheck,
-                                        trigger: .schedule(.weekdays(hour: 8, minute: 30)), executionMode: .localAIReadOnly,
-                                        deliveryMode: .deskOnly, lastRunAt: now.addingTimeInterval(-26 * 3600), lastOutcome: .silent, createdAt: now)
-        let folder = ProactiveRoutine.watchedFolder(path: "/Users/sample/Downloads", language: RoutineUI.language, enabled: false, now: now)
-        return packs + [invoices, folder]
-    }
-
-    static func sampleRoutineRuns() -> [RoutineRunRecord] {
-        let now = Date()
-        func run(_ title: String, _ outcome: RoutineRunOutcome, _ ago: TimeInterval) -> RoutineRunRecord {
-            RoutineRunRecord(routineID: UUID(), routineTitle: title, slotKey: "snapshot", outcome: outcome,
-                             startedAt: now.addingTimeInterval(-ago - 2), finishedAt: now.addingTimeInterval(-ago))
-        }
-        return [run("Calendar Radar", .silent, 25 * 60), run("Morning Brief", .prepared, 2 * 3600), run("Unread invoices", .silent, 26 * 3600)]
+        return [made(german ? "Morgenüberblick" : "Morning Overview", .init(), .morning, .time(.daily(hour: 8, minute: 0)), last: 7200, next: soon),
+                made(german ? "Vor Terminen" : "Before Meetings", .init(), .news, .before(minutes: 30), paused: true),
+                made(german ? "Post von der Hausverwaltung" : "Mail from the landlord", german ? "Lies neue Mails der Hausverwaltung und sag mir, was ich tun muss." : "Read new mails from the landlord and tell me what I have to do.",
+                     nil, .tool("mail_search", arguments: german ? #"{"query":"Hausverwaltung"}"# : #"{"query":"landlord"}"#), last: 1500),
+                made(german ? "Rechnungen und Briefe" : "Invoices and letters", .init(), .letters, .path("/Volumes/Archiv/Scans"), failures: 3)]
     }
 }

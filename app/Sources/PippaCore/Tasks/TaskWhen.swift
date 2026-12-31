@@ -4,7 +4,7 @@ import Foundation
 /// refused with the forms that do.
 enum TaskWhen {
     struct Wrong: Error { let why: String }
-    private static let forms = "Use daily 08:00, weekdays 08:00, mon,thu 18:00, monthly 1 09:00, every 60 (minutes) or 2027-01-05 08:00."
+    private static let forms = "Use daily 08:00, weekdays 08:00, mon,thu 18:00, monthly 1 09:00, every 60 (minutes), before 30 (minutes before each appointment) or 2027-01-05 08:00."
     private static let days = ["sun": 1, "mon": 2, "tue": 3, "wed": 4, "thu": 5, "fri": 6, "sat": 7]
 
     static func schedule(_ text: String, calendar: Calendar) throws -> ProactiveSchedule {
@@ -31,6 +31,12 @@ enum TaskWhen {
         throw Wrong(why: "when is not clear. " + forms)
     }
 
+    /// "before 30": minutes before each appointment.
+    static func before(_ text: String) -> Int? {
+        let words = text.lowercased().split(whereSeparator: \.isWhitespace)
+        return words.count >= 2 && words[0] == "before" ? Int(words[1]) : nil
+    }
+
     /// A day counts to its end.
     static func end(_ text: String, now: Date, calendar: Calendar) throws -> Date {
         let words = text.split(whereSeparator: { $0.isWhitespace || $0 == "T" }).map(String.init)
@@ -51,9 +57,10 @@ extension TaskTrigger {
     public var words: String {
         var text: String
         switch source {
-        case .time(let schedule): text = ProactiveTrigger.schedule(schedule).humanSummary(language: Locale.preferredLanguages.first ?? "en")
+        case .time(let schedule): text = schedule.humanSummary(language: Locale.preferredLanguages.first ?? "en")
         case .path(let path): text = L("When something is new in %@", table: "MCP", (path as NSString).lastPathComponent)
         case .task: text = L("When another task is done", table: "MCP")
+        case .tool where source.minutesBefore != nil: text = L("%lld minutes before appointments", table: "MCP", source.minutesBefore ?? 0)
         case .tool(let tool, let arguments):
             let values = (try? JSONSerialization.jsonObject(with: Data(arguments.utf8))) as? [String: Any] ?? [:]
             let filter = values.keys.sorted().compactMap { values[$0] as? String }.filter { !$0.isEmpty }.joined(separator: ", ")

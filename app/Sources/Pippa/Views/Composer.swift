@@ -21,15 +21,10 @@ struct Composer: View {
     /// The height the question needs; the field follows it calmly.
     private let fieldHeightState = State<CGFloat?>(initialValue: nil)
     @FocusState private var focused: Bool
-    @Environment(\.openRoutineEditor) private var openRoutineEditor
     @Environment(\.underPalette) private var underPalette
     /// The Photos picker for one picture (attached locally in local/Mac-access mode, or OCR-reviewed in restricted online mode).
     private let pickingPhoto = State(initialValue: false)
     private let pickedPhoto = State<PhotosPickerItem?>(initialValue: nil)
-    /// Cached routine detection updated once per draft/answering change so `body` never re-runs regexes repeatedly.
-    private let offersRoutineState = State(initialValue: false)
-    /// Dismissed draft text for the contextual routine bar so dismissing stays dismissed until the user changes it.
-    private let dismissedRoutineDraftState = State<String?>(initialValue: nil)
 
     /// How far the drawer reaches under the body.
     private let tuck: CGFloat = 16
@@ -51,19 +46,10 @@ struct Composer: View {
               !app.isEmpty else { return nil }
         return app
     }
-    private var showsRoutineBar: Bool {
-        offersRoutine && dismissedRoutineDraftState.wrappedValue != chat.draft
-    }
 
     var body: some View {
         VStack(spacing: 0) {
-            if showsRoutineBar {
-                routineBar
-                    .padding(.bottom, Space.s)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            } else {
-                LearnedRoutineBar(chat: chat)
-            }
+            LearnedRoutineBar(chat: chat)
             if !chat.attachments.isEmpty {
                 drawer
                     .padding(.bottom, -tuck)
@@ -72,16 +58,12 @@ struct Composer: View {
             card.zIndex(1)
         }
         .animation(Theme.arrive, value: chat.attachments.isEmpty)
-        .animation(Theme.arrive, value: showsRoutineBar)
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { topState.wrappedValue = $0 }
         .overlay(alignment: opensUp ? .top : .bottom) { menuList }
         .frame(maxWidth: Layout.column)
         .padding(.horizontal, Layout.gutter).padding(.top, Space.s).padding(.bottom, Space.xl)
         .frame(maxWidth: .infinity)
-        .onAppear {
-            focused = true
-            updateOffersRoutine()
-        }
+        .onAppear { focused = true }
         .onChange(of: chat.composerFocus) { focused = true }
         .onChange(of: focused) { _, on in
             chat.composerHasKeyboard = on
@@ -90,7 +72,6 @@ struct Composer: View {
         .onChange(of: menu.cursor) { _, cursor in if let cursor { place(cursor) } }
         .onDisappear { menu.close() }
         .onChange(of: focusTrigger) { _, _ in focused = true }
-        .onChange(of: chat.isAnswering) { _, _ in updateOffersRoutine() }
         .photosPicker(isPresented: pickingPhoto.projectedValue, selection: pickedPhoto.projectedValue, matching: .images,
                       preferredItemEncoding: .compatible)
         .onChange(of: pickedPhoto.wrappedValue) { _, item in
@@ -132,43 +113,6 @@ struct Composer: View {
         }
     }
 
-    private var routineBar: some View {
-        HStack(spacing: Space.m) {
-            Image(systemName: "repeat")
-                .font(Typo.caption.weight(.semibold))
-                .foregroundStyle(Theme.accent)
-                .accessibilityHidden(true)
-            Text(T("Want Pippa to do this regularly?", table: "App"))
-                .font(Typo.footnote)
-                .foregroundStyle(Theme.ink2)
-                .lineLimit(1)
-            Spacer(minLength: Space.s)
-            ActionPill(title: T("Save as routine…", table: "App")) {
-                openRoutineEditor(.fromText(chat.draft))
-            }
-            .help(T("Let Pippa do this regularly and place the result in For You", table: "App"))
-            Button {
-                withAnimation(Theme.leave) { dismissedRoutineDraftState.wrappedValue = chat.draft }
-            } label: {
-                Image(systemName: "xmark")
-                    .font(Typo.caption.weight(.bold)).imageScale(.small)
-                    .foregroundStyle(Theme.ink3)
-                    .frame(width: 22, height: 22).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help(T("Close", table: "App"))
-            .accessibilityLabel(T("Close", table: "App"))
-        }
-        .padding(.horizontal, Space.l)
-        .padding(.vertical, Space.s)
-        .background(Theme.fill, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
-                .strokeBorder(Theme.hairline, lineWidth: 1)
-        }
-        .accessibilityElement(children: .contain)
-    }
-
     private var drawer: some View {
         AttachmentStrip(chat: chat)
         .padding(.horizontal, Space.ml).padding(.top, Space.ml).padding(.bottom, Space.ml + tuck)
@@ -195,13 +139,7 @@ struct Composer: View {
                 .frame(height: fieldHeightState.wrappedValue, alignment: .top).clipped()
                 .onChange(of: chat.draft) { _, text in
                     if focused { menu.update(text, cursor: Self.typing(in: text)) } else { menu.close() }
-                    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !trimmed.isEmpty {
-                        PiSession.shared.prewarmForInput()
-                    } else if dismissedRoutineDraftState.wrappedValue != nil {
-                        dismissedRoutineDraftState.wrappedValue = nil
-                    }
-                    updateOffersRoutine()
+                    if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { PiSession.shared.prewarmForInput() }
                 }
                 .onSubmit(returnPressed)
                 .padding(.horizontal, Space.xs)
@@ -395,14 +333,6 @@ struct Composer: View {
         .padding(.horizontal, Space.xs)
         .accessibilityElement(children: .contain)
         .help(T("Goes out when Pippa has finished the other answer", table: "App"))
-    }
-
-    /// The words ask for something regular ("every weekday at 8 …"): offer to keep it as a routine instead.
-    private var offersRoutine: Bool { offersRoutineState.wrappedValue }
-
-    private func updateOffersRoutine() {
-        let next = !chat.isAnswering && RoutineNaturalLanguageParser.looksLikeRoutineRequest(chat.draft)
-        if offersRoutineState.wrappedValue != next { offersRoutineState.wrappedValue = next }
     }
 
     private var plus: some View {

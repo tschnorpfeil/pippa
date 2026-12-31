@@ -64,8 +64,7 @@ export function serverConfig(env: Record<string, string | undefined>) {
 	}
 	if (parsed.protocol !== "http:" || parsed.hostname !== "127.0.0.1" || parsed.pathname !== "/mcp") return undefined;
 	// `direct+codemode` keeps the server `direct`; the codemode tool is the extension's own (`withCodemode`).
-	// A read-only background routine always stays `direct`.
-	const exposure = !isReadOnly(env) && env.PIPPA_MCP_EXPOSURE === "codemode" ? "codemode" : "direct";
+	const exposure = env.PIPPA_MCP_EXPOSURE === "codemode" ? "codemode" : "direct";
 	return {
 		url: parsed.toString(),
 		headers: { Authorization: `Bearer ${token}` },
@@ -81,15 +80,10 @@ export function serverConfig(env: Record<string, string | undefined>) {
 export const CODEMODE_EXPOSURE = "direct+codemode";
 export const CODEMODE_TOOL = "codemode";
 
-/** Whether this Pi runs a read-only background routine (`PIPPA_READ_ONLY=1`). */
-export function isReadOnly(env: Record<string, string | undefined> = process.env): boolean {
-	return env.PIPPA_READ_ONLY === "1";
-}
-
 /** Whether this Pi gets Pi's `codemode` tool next to the declared tools. Only by the app's switch; the person's
- * settings (`defaultTools`, `codemode.mode`) never decide it, and this process alone is affected. Never in read-only mode. */
+ * settings (`defaultTools`, `codemode.mode`) never decide it, and this process alone is affected. */
 export function withCodemode(env: Record<string, string | undefined> = process.env): boolean {
-	return !isReadOnly(env) && env.PIPPA_MCP_EXPOSURE === CODEMODE_EXPOSURE;
+	return env.PIPPA_MCP_EXPOSURE === CODEMODE_EXPOSURE;
 }
 
 export const READINESS_COMMAND = "pippa-native-ready";
@@ -98,20 +92,15 @@ const APP_USE = APP_TOOLS.map((name) => `mcp__${SERVER_NAME}__${name}`);
 const CHATS = CHAT_TOOLS.map((name) => `mcp__${SERVER_NAME}__${name}`);
 const TASKS = TASKS_TOOLS.map((name) => `mcp__${SERVER_NAME}__${name}`);
 const TASK_DONE = TASK_DONE_TOOLS.map((name) => `mcp__${SERVER_NAME}__${name}`);
-export const READ_ONLY_FORBIDDEN_TOOLS = [...WRITE_TOOLS, ...BROWSER_TOOLS, ...SEND_TOOLS, ...APP_TOOLS, ...CHAT_TOOLS, ...TASKS_TOOLS, ...TASK_DONE_TOOLS].map((name) => `mcp__${SERVER_NAME}__${name}`);
 export const REQUIRED_TOOLS = [...TOOLS, ...WRITE_TOOLS, ...BROWSER_TOOLS, ...SEND_TOOLS].map((name) => `mcp__${SERVER_NAME}__${name}`);
 
-/** The tools this process must have: all of them for the AI on this Mac; for a read-only routine only the readers
- * (`PIPPA_READ_ONLY=1`); for an online AI exactly the app's list (egress.ts), and none of the others may even be
+/** The tools this process must have: all of them for the AI on this Mac; for a task that only reads the readers
+ * (`PIPPA_TASK`); for an online AI exactly the app's list (egress.ts), and none of the others may even be
  * registered (the app's server lists only those). `app_use` is required with the person's switch and forbidden without
- * it, and always for a routine or a restricted online AI. `codemode`: whether the codemode tool must be active
+ * it, and always for a task or a restricted online AI. `codemode`: whether the codemode tool must be active
  * (`withCodemode`); otherwise it must not be. */
 export function requiredTools(env: Record<string, string | undefined> = process.env): { required: string[]; forbidden: string[]; codemode: boolean } {
 	const online = egress(env);
-	const readOnlyMode = isReadOnly(env);
-	// Read-only background routines never run against an online route; fail closed if both variables appear.
-	if (readOnlyMode && online) return { required: [], forbidden: [...REQUIRED_TOOLS, ...APP_USE, ...CHATS, ...TASKS, ...TASK_DONE], codemode: false };
-	if (readOnlyMode) return { required: READ_ONLY_TOOLS, forbidden: READ_ONLY_FORBIDDEN_TOOLS, codemode: false };
 	const codemode = !online && withCodemode(env);
 	const apps = env.PIPPA_APP_USE === "1";
 	const chats = env.PIPPA_WHATSAPP === "1";

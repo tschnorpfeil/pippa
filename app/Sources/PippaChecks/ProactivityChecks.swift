@@ -36,7 +36,7 @@ private func runSQL(_ databaseURL: URL, _ sql: String) throws {
 /// Offline checks for Pippa's calm opt-in proactivity core (`Proactivity/*` and `LocalReflex.triage`).
 public func runProactivityChecks() async {
     // 1. PippaSettings backwards compatibility & ProactivitySettings clamping
-    check("Proactivity: legacy settings.json without proactivity decodes cleanly with proactivity off") {
+    check("Proactivity: legacy settings.json without proactivity decodes cleanly with the usual quiet hours") {
         let base = try proactivityFixtureDirectory()
         defer { try? FileManager.default.removeItem(at: base) }
         let legacyJSON = #"{"llamaPort": 51432, "piInlineShortText": false, "downloadConsent": "ornith-1.5-9b-mlx-4bit"}"#
@@ -46,7 +46,6 @@ public func runProactivityChecks() async {
               loaded.piInlineShortText == false,
               loaded.downloadConsent == "ornith-1.5-9b-mlx-4bit",
               loaded.proactivity == nil,
-              loaded.effectiveProactivity.enabled == false,
               loaded.effectiveProactivity.dailyCap == 2,
               loaded.effectiveProactivity.quietHoursEnabled == true,
               loaded.effectiveProactivity.quietStartHour == 22,
@@ -54,7 +53,7 @@ public func runProactivityChecks() async {
         else { return false }
 
         // Clamping via init, direct mutation, and untrusted JSON decode.
-        var clamped = ProactivitySettings(enabled: true, dailyCap: 99)
+        var clamped = ProactivitySettings(dailyCap: 99)
         guard clamped.dailyCap == 2 else { return false }
         clamped.dailyCap = 0
         guard clamped.dailyCap == 1 else { return false }
@@ -63,17 +62,15 @@ public func runProactivityChecks() async {
 
         let weirdJSON = #"{"enabled": true, "dailyCap": 7, "quietStartHour": 99, "quietEndHour": -3}"#
         let decoded = try JSONDecoder().decode(ProactivitySettings.self, from: Data(weirdJSON.utf8))
-        guard decoded.enabled == true,
-              decoded.dailyCap == 2,
+        guard decoded.dailyCap == 2,
               decoded.quietStartHour == 23,
               decoded.quietEndHour == 0
         else { return false }
 
-        var roundTrip = PippaSettings(serverPort: 51432, proactivity: ProactivitySettings(enabled: true, dailyCap: 1, mutedKinds: [.watchedFile]))
+        var roundTrip = PippaSettings(serverPort: 51432, proactivity: ProactivitySettings(dailyCap: 1, mutedKinds: [.watchedFile]))
         try roundTrip.save(to: base)
         roundTrip = PippaSettings.load(from: base)
-        return roundTrip.proactivity?.enabled == true
-            && roundTrip.proactivity?.dailyCap == 1
+        return roundTrip.proactivity?.dailyCap == 1
             && roundTrip.proactivity?.mutedKinds == [.watchedFile]
     }
 
@@ -101,7 +98,7 @@ public func runProactivityChecks() async {
             title: "Rechnung B", summary: "Fällig bald", preparedPrompt: "Prüfen"
         ), now: day1).matter!
 
-        let settings = ProactivitySettings(enabled: true, dailyCap: 2)
+        let settings = ProactivitySettings(dailyCap: 2)
 
         // Delivery 1 & 2 succeed (even if caller tries to pass cap=10, hard cap stays 2).
         let d1 = try await store.recordDelivery(matterID: m1.id, kind: m1.kind, dayKey: day1Key, cap: 2, shownAt: day1)
@@ -143,6 +140,22 @@ public func runProactivityChecks() async {
         return true
     }
 
+    await checkAsync("Proactivity: what a task was asked for uses none of the two suggestions a day, and comes in quiet hours only at a time the person chose") {
+        let base = try proactivityFixtureDirectory()
+        defer { try? FileManager.default.removeItem(at: base) }
+        let store = try ProactiveMatterStore(baseDirectory: base), cal = proactivityCalendar(), night = makeDate(2026, 11, 24, 6, 0, calendar: cal)
+        let key = ProactiveMatterStore.dayKey(for: night, calendar: cal)
+        for n in 1...3 {
+            let made = try await store.upsertPrepared(ProactiveMatterDraft(kind: .routine, matterKey: "news:\(n)", sourceRef: "task:" + UUID().uuidString, sourceVersion: "v", title: "T", summary: "S", preparedPrompt: "P"), now: night).matter!
+            guard made.isOrdered, case .recorded = try await store.recordDelivery(matterID: made.id, kind: made.kind, dayKey: key, cap: 2, shownAt: night) else { return false }
+            func gate(chosen: Bool = false, silent: Bool = false) -> ProactivityDecision {
+                ProactivityGate.evaluate(matter: made, settings: ProactivitySettings(), deliveredToday: 2, focusStatus: FocusStatus(), now: night, calendar: cal, isSilent: silent, atChosenTime: chosen)
+            }
+            guard gate() == .hold(reason: .quietHours), gate(chosen: true) == .deliver, gate(chosen: true, silent: true) == .drop(reason: .silent) else { return false }
+        }
+        return try await store.deliveredCount(forDayKey: key) == 0
+    }
+
     // 3. Focus, Quiet Hours, Answering, Snooze (hold without consuming daily budget; deliver afterwards)
     await checkAsync("Proactivity: Focus, quiet hours, answering, and snooze hold without spending budget") {
         let base = try proactivityFixtureDirectory()
@@ -160,7 +173,7 @@ public func runProactivityChecks() async {
             title: "Brief", summary: "Frist", preparedPrompt: "Prüfen"
         ), now: morning).matter!
 
-        let settings = ProactivitySettings(enabled: true, quietHoursEnabled: true, quietStartHour: 22, quietEndHour: 8, dailyCap: 2)
+        let settings = ProactivitySettings(quietHoursEnabled: true, quietStartHour: 22, quietEndHour: 8, dailyCap: 2)
 
         let focusHold = ProactivityGate.evaluate(
             matter: matter, settings: settings, deliveredToday: 0,
@@ -291,8 +304,8 @@ public func runProactivityChecks() async {
         }
     }
 
-    // 5. 1-Click Mute per kind & Master Off switch
-    check("Proactivity: 1-click mute drops only muted kind; master off drops everything") {
+    // 5. 1-Click Mute per kind
+    check("Proactivity: 1-click mute drops only muted kind; the others still come") {
         let cal = proactivityCalendar()
         let now = makeDate(2026, 11, 24, 10, 0, calendar: cal)
         let brief = ProactiveMatter(
@@ -304,7 +317,7 @@ public func runProactivityChecks() async {
             title: "File", summary: "S", preparedPrompt: "P"
         )
 
-        var settings = ProactivitySettings(enabled: true, dailyCap: 2)
+        var settings = ProactivitySettings(dailyCap: 2)
         settings.mute(.watchedFile)
         let watchedMuted = ProactivityGate.evaluate(
             matter: watched, settings: settings, deliveredToday: 0, focusStatus: FocusStatus(), now: now, calendar: cal
@@ -313,120 +326,30 @@ public func runProactivityChecks() async {
             matter: brief, settings: settings, deliveredToday: 0, focusStatus: FocusStatus(), now: now, calendar: cal
         )
 
-        // Turning off morningBriefEnabled disables only morning briefs.
-        settings.unmute(.watchedFile)
-        settings.morningBriefEnabled = false
-        let briefDisabled = ProactivityGate.evaluate(
-            matter: brief, settings: settings, deliveredToday: 0, focusStatus: FocusStatus(), now: now, calendar: cal
-        )
-        let watchedAllowed = ProactivityGate.evaluate(
-            matter: watched, settings: settings, deliveredToday: 0, focusStatus: FocusStatus(), now: now, calendar: cal
-        )
-
-        // Master switch off drops every kind.
-        settings.enabled = false
-        settings.morningBriefEnabled = true
-        let masterDropsBrief = ProactivityGate.evaluate(
-            matter: brief, settings: settings, deliveredToday: 0, focusStatus: FocusStatus(), now: now, calendar: cal
-        )
-        let masterDropsWatched = ProactivityGate.evaluate(
-            matter: watched, settings: settings, deliveredToday: 0, focusStatus: FocusStatus(), now: now, calendar: cal
-        )
-
         return watchedMuted == .drop(reason: .muted)
             && briefStillAllowed == .deliver
-            && briefDisabled == .drop(reason: .disabled)
-            && watchedAllowed == .deliver
-            && masterDropsBrief == .drop(reason: .disabled)
-            && masterDropsWatched == .drop(reason: .disabled)
     }
 
-    // 6. Morning Brief idempotence + silence on empty day + formatted brief with events & reminders
-    await checkAsync("Proactivity: Morning Brief is silent on empty day, idempotent in DurableJobStore, and formats DE/EN") {
-        let base = try proactivityFixtureDirectory()
-        defer { try? FileManager.default.removeItem(at: base) }
-        let jobStore = try DurableJobStore(baseDirectory: base)
-        let matterStore = try ProactiveMatterStore(baseDirectory: base)
+    // 6. Morning Brief: silent on an empty day, the same words for the same day, DE/EN
+    check("Proactivity: Morning Brief is silent on an empty day, says what is on, and formats DE/EN") {
         let cal = proactivityCalendar(localeID: "de_DE")
-
-        // Empty day (cancelled event + tomorrow reminder do not count -> silent).
-        let emptyDay = makeDate(2026, 11, 24, 8, 0, calendar: cal)
-        let cancelledEvent = CalendarEvent(
-            id: "ev-cancelled", title: "Abgesagt",
-            start: makeDate(2026, 11, 24, 11, 0, calendar: cal),
-            end: makeDate(2026, 11, 24, 12, 0, calendar: cal),
-            calendar: "Privat", status: .cancelled
-        )
-        let futureReminder = ReminderItem(
-            title: "Erst morgen", list: "Privat",
-            due: makeDate(2026, 11, 25, 10, 0, calendar: cal)
-        )
-        let emptyResult = try await MorningBriefBuilder.build(
-            input: MorningBriefInput(day: emptyDay, events: [cancelledEvent], reminders: [futureReminder], calendar: cal, language: "de"),
-            jobStore: jobStore,
-            matterStore: matterStore,
-            now: emptyDay
-        )
-        guard case .silent(let emptyJob, let emptyDayKey) = emptyResult,
-              emptyDayKey == "2026-11-24",
-              emptyJob.kind == .morningBriefing,
-              emptyJob.requestKey == "morning-brief-2026-11-24",
-              emptyJob.state == .completed,
-              try await matterStore.matter(key: MorningBriefBuilder.matterKey(for: emptyDayKey)) == nil
-        else { return false }
-
-        // Next day with appointment, overdue reminder, and open matter -> creates brief matter and durable job.
-        let busyDay = makeDate(2026, 11, 25, 8, 0, calendar: cal)
-        let dentist = CalendarEvent(
-            id: "ev-dentist", title: "Zahnarzt",
-            start: makeDate(2026, 11, 25, 10, 30, calendar: cal),
-            end: makeDate(2026, 11, 25, 11, 15, calendar: cal),
-            calendar: "Privat", status: .confirmed
-        )
-        let overdue = ReminderItem(
-            title: "Steuerbelege prüfen", list: "Finanzen",
-            due: makeDate(2026, 11, 24, 18, 0, calendar: cal)
-        )
-        let openFileMatter = ProactiveMatter(
-            kind: .watchedFile, matterKey: "file-x", sourceRef: "/tmp/x.pdf", sourceVersion: "v1",
-            title: "Prüfen: Nebenkostenabrechnung", summary: "Frist", preparedPrompt: "Prüfen"
-        )
-        let busyInput = MorningBriefInput(
-            day: busyDay, events: [dentist], reminders: [overdue], openMatters: [openFileMatter],
-            calendar: cal, language: "de"
-        )
-        let firstBuild = try await MorningBriefBuilder.build(
-            input: busyInput, jobStore: jobStore, matterStore: matterStore, now: busyDay
-        )
-        guard case .prepared(let busyJob, let briefMatter, let busyDayKey) = firstBuild,
-              busyDayKey == "2026-11-25",
-              busyJob.kind == .morningBriefing,
-              busyJob.requestKey == "morning-brief-2026-11-25",
-              busyJob.state == .completed,
-              briefMatter.kind == .morningBrief,
-              briefMatter.title.contains("Morgenbrief"),
-              briefMatter.summary.contains("Zahnarzt"),
-              briefMatter.summary.contains("Steuerbelege prüfen"),
-              briefMatter.summary.contains("überfällig"),
-              briefMatter.summary.contains("Nebenkostenabrechnung")
-        else { return false }
-
-        // Second run on the same day is strictly idempotent (same job ID, no duplicate).
-        let secondBuild = try await MorningBriefBuilder.build(
-            input: busyInput, jobStore: jobStore, matterStore: matterStore, now: busyDay.addingTimeInterval(300)
-        )
-        guard case .alreadyBuilt(let repeatedJob, let repeatedMatter, _) = secondBuild,
-              repeatedJob.id == busyJob.id,
-              repeatedMatter?.id == briefMatter.id
-        else { return false }
-
-        // English formatting check (0-token pure formatter).
-        let enContent = MorningBriefBuilder.format(MorningBriefInput(
-            day: busyDay, events: [dentist], reminders: [overdue], calendar: cal, language: "en"
-        ))
-        return enContent?.title.contains("Morning Brief") == true
-            && enContent?.summary.contains("1 appointment") == true
-            && enContent?.summary.contains("overdue") == true
+        let day = makeDate(2026, 11, 25, 8, 0, calendar: cal)
+        func appointment(_ title: String, _ status: CalendarEvent.Status) -> CalendarEvent {
+            CalendarEvent(id: title, title: title, start: makeDate(2026, 11, 25, 10, 30, calendar: cal), end: makeDate(2026, 11, 25, 11, 15, calendar: cal), calendar: "Privat", status: status)
+        }
+        let tomorrow = ReminderItem(title: "Erst morgen", list: "Privat", due: makeDate(2026, 11, 26, 10, 0, calendar: cal))
+        let overdue = ReminderItem(title: "Steuerbelege prüfen", list: "Finanzen", due: makeDate(2026, 11, 24, 18, 0, calendar: cal))
+        let open = ProactiveMatter(kind: .watchedFile, matterKey: "file-x", sourceRef: "/tmp/x.pdf", sourceVersion: "v1", title: "Prüfen: Nebenkostenabrechnung", summary: "Frist", preparedPrompt: "Prüfen")
+        func brief(_ events: [CalendarEvent], _ reminders: [ReminderItem], _ matters: [ProactiveMatter] = [], _ language: String = "de") -> ProactiveMatterDraft? {
+            MorningBriefBuilder.draft(MorningBriefInput(day: day, events: events, reminders: reminders, openMatters: matters, calendar: cal, language: language))
+        }
+        let dentist = appointment("Zahnarzt", .confirmed)
+        guard brief([appointment("Abgesagt", .cancelled)], [tomorrow]) == nil, let german = brief([dentist], [overdue], [open]),
+              let english = brief([dentist], [overdue], [], "en") else { return false }
+        return german.kind == .morningBrief && german.matterKey == "morning-brief:2026-11-25" && german.title.contains("Morgenbrief")
+            && ["Zahnarzt", "Steuerbelege prüfen", "überfällig", "Nebenkostenabrechnung"].allSatisfy(german.summary.contains) && !german.preparedPrompt.contains("Zahnarzt")
+            && brief([dentist], [overdue], [open])?.sourceVersion == german.sourceVersion
+            && english.title.contains("Morning Brief") && english.summary.contains("1 appointment") && english.summary.contains("overdue")
     }
 
     // 7. Watched Folder: Zero-token dedup, ignore rules, noise silence, deadline hit, prompt-injection safety

@@ -12,15 +12,12 @@ public struct PippaSettings: Codable, Sendable, Equatable {
     public var downloadConsent: String?
     /// The stronger model the person put off ("Not Now"): the start page no longer offers it, Settings still does.
     public var postponedModel: String?
-    /// Opt-in settings for calm proactivity (`nil` = completely off by default).
+    /// When notices may show (`nil` = as Pippa comes).
     public var proactivity: ProactivitySettings?
     /// The day on the start page and learned routines (`nil` = nothing chosen yet).
     public var today: TodaySettings?
 
-    /// Resolved proactivity settings; defaults to disabled when unset.
-    public var effectiveProactivity: ProactivitySettings {
-        proactivity ?? .defaultDisabled
-    }
+    public var effectiveProactivity: ProactivitySettings { proactivity ?? ProactivitySettings() }
 
     enum CodingKeys: String, CodingKey {
         case serverPort = "llamaPort", piInlineShortText, downloadConsent, postponedModel, proactivity, today

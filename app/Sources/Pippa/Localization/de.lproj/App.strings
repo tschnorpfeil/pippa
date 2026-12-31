@@ -294,9 +294,7 @@
 /* Proactive Pippa: For You, routines. */
 "%lld ready" = "%lld bereit";
 "For You" = "Für dich";
-"Let Pippa do this regularly and place the result in For You" = "Pippa macht das regelmäßig und legt das Ergebnis in „Für dich“";
-"Make routine" = "Als Routine";
-"Save as routine…" = "Als Routine sichern …";
+"Do regularly" = "Regelmäßig machen";
 "What Pippa prepared for you" = "Was Pippa für dich vorbereitet hat";
 
 /* Sending while another conversation answers, follow-ups and One PDF beside an answer (ChatModel, Composer). */
@@ -391,7 +389,6 @@
 "Use Pippa with an Online AI" = "Pippa mit einer Online-KI nutzen";
 "Waiting for internet…" = "Wartet auf das Internet …";
 "Waiting for internet… Pippa will pick up where she left off." = "Wartet auf das Internet … Pippa macht dann genau hier weiter.";
-"Want Pippa to do this regularly?" = "Soll Pippa das regelmäßig machen?";
 "Welcome to Pippa" = "Willkommen bei Pippa";
 "Which mails still need a reply from me?" = "Welche Mails warten noch auf meine Antwort?";
 "You can keep using your Mac — progress stays visible at the top of your screen." = "Du kannst deinen Mac ganz normal weiter nutzen – den Fortschritt siehst du oben am Bildschirm.";

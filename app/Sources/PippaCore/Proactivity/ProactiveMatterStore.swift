@@ -36,6 +36,9 @@ public struct ProactiveMatter: Codable, Identifiable, Sendable, Equatable {
     public var snoozedUntil: Date?
     public let createdAt: Date
     public var updatedAt: Date
+    /// The task that prepared it (docs/tasks.md): the person set it up, so it is no suggestion.
+    public var task: UUID? { sourceRef.hasPrefix("task:") ? UUID(uuidString: String(sourceRef.dropFirst(5))) : nil }
+    public var isOrdered: Bool { task != nil }
 
     public init(
         id: UUID = UUID(),
@@ -491,7 +494,8 @@ public actor ProactiveMatterStore {
 
     // MARK: - Strict Daily Cap Accounting
 
-    /// Atomically checks the daily cap (strictly bounded to `<= 2`) and logs a nudge delivery in `BEGIN IMMEDIATE`.
+    /// Atomically checks the daily cap (strictly bounded to `<= 2`) and logs a nudge delivery in `BEGIN IMMEDIATE`. What the
+    /// person ordered (`isOrdered`) neither waits for the cap nor counts.
     /// Marks the matter as `.offered` in the same transaction. Never exceeds the daily budget.
     public func recordDelivery(
         matterID: UUID,
@@ -517,6 +521,18 @@ public actor ProactiveMatterStore {
                 return .staleSource
             }
 
+            let ts = shownAt.timeIntervalSince1970
+            func offer() throws {
+                current.state = .offered
+                current.snoozedUntil = nil
+                current.updatedAt = shownAt
+                try db.run("UPDATE matters SET state=?, snoozed_until=NULL, updated_at=? WHERE id=?", [.text(current.state.rawValue), .real(ts), .text(current.id.uuidString)])
+            }
+            if current.isOrdered {
+                try offer()
+                return .recorded(NudgeLogEntry(id: UUID(), dayKey: dayKey, matterID: matterID, kind: current.kind, shownAt: shownAt))
+            }
+
             let countRows = try db.query(
                 "SELECT COUNT(*) FROM nudge_log WHERE day_key=?",
                 [.text(dayKey)]
@@ -533,7 +549,6 @@ public actor ProactiveMatterStore {
                 kind: current.kind,
                 shownAt: shownAt
             )
-            let ts = shownAt.timeIntervalSince1970
             try db.run(
                 "INSERT INTO nudge_log(id, day_key, matter_id, kind, shown_at) VALUES(?,?,?,?,?)",
                 [
@@ -545,13 +560,7 @@ public actor ProactiveMatterStore {
                 ]
             )
 
-            current.state = .offered
-            current.snoozedUntil = nil
-            current.updatedAt = shownAt
-            try db.run(
-                "UPDATE matters SET state=?, snoozed_until=NULL, updated_at=? WHERE id=?",
-                [.text(current.state.rawValue), .real(ts), .text(current.id.uuidString)]
-            )
+            try offer()
             return .recorded(entry)
         }
     }

@@ -547,7 +547,7 @@ struct IslandPanelView: View {
             // Only what the field below does not offer already: it has the question, the microphone and the follow-up, and
             // files are dropped anywhere on the island. The invitation is for an island with nothing else to show.
             VStack(alignment: .leading, spacing: IslandStyle.buttonGap) {
-                let ready = proactivity.settings.enabled && proactivity.activeNudge == nil && !proactivity.openMatters.isEmpty
+                let ready = proactivity.activeNudge == nil && !proactivity.openMatters.isEmpty
                 selectionLine
                 if showsFrontAppPill { frontAppPill }
                 if ready { readyForYouPill }
@@ -1329,7 +1329,7 @@ struct IslandNudgeCard: View {
         case .morningBrief: T("Morning overview", table: "Island")
         case .watchedFile: T("New file", table: "Island")
         case .followUp: T("Follow-up", table: "Island")
-        case .routine: T("Routine", table: "Island")
+        case .routine: T("Task", table: "Island")
         case .calendarChange: T("Calendar change", table: "Island")
         case .reminderDue: T("Due reminder", table: "Island")
         }

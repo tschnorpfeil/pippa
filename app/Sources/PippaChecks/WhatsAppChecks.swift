@@ -111,9 +111,8 @@ func runWhatsAppChecks() async {
         let paths = ProtectedPaths.app(support: home.appendingPathComponent("support"), home: home, environment: [:])
         var rules = SourceSharing(); rules[.chats] = .ask
         var restricted = PippaPiLaunch.Capabilities(online: .init()); restricted.whatsApp = true
-        var background = PippaPiLaunch.Capabilities(readOnly: true); background.whatsApp = true
         return on && !off && !onlineLists && !routineLists && onlineCall.messages.isEmpty && routineCall.messages.isEmpty
-            && !restricted.whatsApp && !background.whatsApp
+            && !restricted.whatsApp
             && SharingSource.read(byTool: "mcp__pippa__whatsapp_search") == [.chats] && !rules.mayOffer([.chats]) && !rules.mayOffer([.mail, .chats]) && rules.mayOffer([.mail])
             && paths.contains(file) && paths.environment["PIPPA_PROTECTED_PATHS"]?.contains("WhatsApp") == true
     }

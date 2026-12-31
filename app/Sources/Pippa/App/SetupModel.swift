@@ -199,7 +199,7 @@ final class SetupModel: ObservableObject {
 
     /// No answer and no routine is being written by the AI on this Mac any more.
     private static func answersEnded() async {
-        while !Task.isCancelled, ChatModel.shared.isAnswering || RoutineAIRunner.shared.isRunning {
+        while !Task.isCancelled, ChatModel.shared.isAnswering || TaskEngine.shared.usesLocalServer {
             try? await Task.sleep(for: .seconds(1))
         }
     }

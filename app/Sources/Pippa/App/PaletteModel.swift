@@ -14,7 +14,7 @@ final class PaletteModel: ObservableObject {
     /// The words `sections` answer: "Nothing found" only once they were really looked for.
     @Published private(set) var answered = ""
     /// The routine editor belongs to the window (`ChatView`).
-    var openRoutine: (RoutineEditorSeed) -> Void = { _ in }
+    var openTask: (TaskEditorSeed) -> Void = { _ in }
     private let chat: ChatModel
     private var searching: Task<Void, Never>?
     /// Collected once per opening, not for every key: it goes through all conversations.
@@ -86,8 +86,8 @@ final class PaletteModel: ObservableObject {
         add(T("Actions", table: "Composer"), AppCommands.all(chat).filter { $0.enabled() && $0.id != "palette" }.compactMap { command in
             SearchEntry(id: command.id, title: command.title, names: command.words).score(query).map { ($0, row(command)) }
         }, limit: 5)
-        add(T("Routines", table: "Composer"), ProactivityCoordinator.shared.routines.compactMap { routine in
-            SearchEntry(id: routine.id.uuidString, title: routine.title, more: routine.instruction).score(query).map { ($0, row(routine)) }
+        add(T("Tasks", table: "Tasks"), TaskEngine.shared.overviews.filter { $0.watch != nil }.compactMap { item in
+            SearchEntry(id: item.id.uuidString, title: item.task.title, more: item.task.goal).score(query).map { ($0, row(item)) }
         }, limit: 4)
         add(T("Settings", table: "Composer"), SettingsTab.allCases.compactMap { tab in
             SearchEntry(id: tab.rawValue, title: tab.title, more: tab.searchWords).score(query).map { ($0, row(tab)) }
@@ -158,10 +158,10 @@ final class PaletteModel: ObservableObject {
                        other: (T("Ask about it", table: "Composer"), { chat.attach([url]); chat.composerFocus += 1 })) { NSWorkspace.shared.open(url) }
     }
 
-    private func row(_ routine: ProactiveRoutine) -> PickRow {
-        PickRow(id: "routine|" + routine.id.uuidString, icon: .symbol("repeat"), title: routine.title,
-                detail: routine.enabled ? "" : T("Paused", table: "Composer"),
-                other: (T("Run now", table: "Composer"), { ProactivityCoordinator.shared.runRoutineNow(routine.id) })) { [self] in openRoutine(.edit(routine)) }
+    private func row(_ item: TaskOverview) -> PickRow {
+        PickRow(id: "task|" + item.id.uuidString, icon: .symbol("repeat"), title: item.task.title,
+                detail: item.watch?.paused == true ? T("Paused", table: "Composer") : "",
+                other: (T("Run now", table: "Composer"), { Task { await TaskEngine.shared.now(item.id) } })) { [self] in openTask(.edit(item.task)) }
     }
 
     private func row(_ tab: SettingsTab) -> PickRow {

@@ -165,7 +165,7 @@ enum SettingsTab: String, CaseIterable {
         case .general: T("Shortcut, Pippa Island and start page.", table: "Settings")
         case .ai: T("Choose where Pippa thinks and what she can use.", table: "Settings")
         case .permissions: T("What Pippa may use on this Mac. Change it anytime.", table: "Settings")
-        case .forYou: T("Optional: routines, morning overview and quiet hours.", table: "Settings")
+        case .forYou: T("Optional: what Pippa does by herself, and quiet hours.", table: "Settings")
         case .vault: T("Private details Pippa fills into forms for you.", table: "Vault")
         case .updates: T("Your version and automatic updates.", table: "Settings")
         }

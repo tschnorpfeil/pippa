@@ -54,11 +54,11 @@ extension PippaMCPTools {
         var account: String?, cursor: String?, mailRef: String?, readStatus: String?, mailbox: String?
         /// Exactly one event, reminder or tab: what the person picked with @ (`Mention.open`).
         var id: String?
-        var days: Int?, limit: Int?
+        var days: Int?, limit: Int?, minutes: Int?
         var unread: Bool?, tabs: Bool?
         var unknown: [String]
         static let allowed: [String: Set<String>] = [
-            "calendar_read": ["period", "days", "start", "end", "id", "query"],
+            "calendar_read": ["period", "days", "minutes", "start", "end", "id", "query"],
             "reminders_read": ["days", "id"],
             "mail_search": ["query", "unread", "read_status", "mailbox", "limit", "account", "cursor"],
             "mail_read": ["subject", "from", "message_id", "mail_ref"],
@@ -73,7 +73,7 @@ extension PippaMCPTools {
                 return Int(exactly: n.doubleValue)
             }
             period = raw["period"] as? String; start = raw["start"] as? String; end = raw["end"] as? String
-            query = raw["query"] as? String; days = int("days"); limit = int("limit")
+            query = raw["query"] as? String; days = int("days"); limit = int("limit"); minutes = int("minutes")
             subject = raw["subject"] as? String; from = raw["from"] as? String; messageID = raw["message_id"] as? String
             account = raw["account"] as? String; cursor = raw["cursor"] as? String; mailRef = raw["mail_ref"] as? String
             readStatus = raw["read_status"] as? String; mailbox = raw["mailbox"] as? String; id = raw["id"] as? String

@@ -32,7 +32,7 @@ final class TodayModel: ObservableObject {
     private var ownWords: Set<String> = []
     private var watches: Set<AnyCancellable> = []
 
-    init(day: DayModel = DayModel(source: SystemDaySource(), language: RoutineUI.language), directory: URL = PiSession.settingsDirectory,
+    init(day: DayModel = DayModel(source: SystemDaySource(), language: DeskWords.language), directory: URL = PiSession.settingsDirectory,
          key: any LearnedQuestionKey = KeychainQuestionKey(), coordinator: ProactivityCoordinator = .shared, chat: ChatModel = .shared,
          isInFront: @escaping () -> Bool = { ChatWindow.shared.isKey }, now: @escaping () -> Date = { Date() }) {
         let settings = PippaSettings.load(from: directory).today ?? TodaySettings()
@@ -45,8 +45,8 @@ final class TodayModel: ObservableObject {
     func start() {
         guard !isStarted else { return }
         isStarted = true
-        coordinator.$settings.combineLatest(coordinator.$openMatters, $settings).sink { [day] calm, matters, settings in
-            day.update(choice: settings.showsDay, calmNotices: calm.enabled, matters: calm.enabled ? matters : [])
+        coordinator.$openMatters.combineLatest($settings).sink { [day] matters, settings in
+            day.update(choice: settings.showsDay, calmNotices: true, matters: matters)
         }.store(in: &watches)
         // The moments an offer can be seen: the answer is there, its conversation is back, the window is in front.
         let window = NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification).map { _ in () }
@@ -96,9 +96,8 @@ final class TodayModel: ObservableObject {
 
     private func isNoHabit(_ text: String) -> Bool {
         let normal = QuestionDigest.normalize(text)
-        // The last two: in the person's own words already a routine.
-        return ownWords.contains(normal) || RoutineNaturalLanguageParser.looksLikeRoutineRequest(text)
-            || coordinator.routines.contains { QuestionDigest.normalize($0.instruction) == normal }
+        // The last one: it is a task already.
+        return ownWords.contains(normal) || TaskEngine.shared.overviews.contains { QuestionDigest.normalize($0.task.goal) == normal }
     }
 
     /// Written down as offered first, then shown: whatever happens next, it never comes a second time.

@@ -1,5 +1,6 @@
 import Foundation
 import PippaCore
+import SQLite3
 
 /// Tasks without Pi: the yes that outlives a restart, and `tasks` in the chat. What a crash, a restart or Stop does to a
 /// running task is checked with the real Pi by scripts/check-tasks.mjs.
@@ -112,7 +113,7 @@ func runTaskChecks() async {
         return !first && news && !again && !back && !own && runs.count == 1 && runs[0].entryCount == 3 && runs[0].entries?.count == 3
     }
     check("Trigger: entries are found in groups, by name; a cut list brings up nothing old, one thing counts when it says something else") {
-        func read(_ data: String) -> [TaskEntry] { TaskEntry.list("{\"data\":\(data)}") ?? [] }
+        func read(_ data: String) -> TaskReading { TaskReading(answer: "{\"data\":\(data)}") ?? [] }
         func day(_ label: String, _ events: String) -> String { "{\"days\":[{\"date\":\"2027-03-04\",\"label\":\"\(label)\",\"events\":[\(events)]}]}" }
         let one = #"{"id":"e1","title":"A"}"#, two = #"{"id":"e2","title":"B"}"#
         var calendar = TaskWatch(), mails = TaskWatch(), note = TaskWatch(), nameless = TaskWatch()
@@ -186,6 +187,55 @@ func runTaskChecks() async {
         let now = try await store.overviews().first { $0.id.uuidString.lowercased().hasPrefix(String(id)) }
         return taken.allSatisfy { $0 } && !refused.contains(true) && watch && !wrong && !writes && quiet && changing && cards.value.count == 1 && cards.value[0].objects.count == 3
             && paused.json["done"] as? Bool == true && changed.json["done"] as? Bool == true && now?.task.trigger?.source == .time(.daily(hour: 9, minute: 0)) && now?.task.trigger?.until != nil
+    }
+
+    check("Trigger: a day that comes into view, a series that moves on and an answer without a reading are nothing new; a new appointment on a known day is") {
+        func read(_ end: String, _ days: [(String, String)]) -> TaskReading? {
+            TaskReading(answer: "{\"data\":{\"range\":{\"end\":\"\(end)\"},\"days\":[" + days.map { "{\"date\":\"\($0.0)\",\"events\":[\($0.1)]}" }.joined(separator: ",") + "]}}")
+        }
+        var watch = TaskWatch()
+        let old = #"{"id":"a","title":"A"}"#, series = #"{"id":"s","title":"S","recurring":true}"#, far = #"{"id":"f","title":"F"}"#, new = #"{"id":"n","title":"N"}"#
+        guard let one = read("2027-03-06", [("2027-03-04", series), ("2027-03-05", old)]), let two = read("2027-03-07", [("2027-03-05", old + "," + series), ("2027-03-06", far)]),
+              let three = read("2027-03-07", [("2027-03-05", old + "," + new), ("2027-03-06", far)]) else { return false }
+        _ = watch.take(one, changes: true)
+        return watch.take(two, changes: true).isEmpty && watch.take(three, changes: true).map(\.id) == ["n"] && TaskReading(answer: #"{"error":"no_access"}"#) == nil
+    }
+    await checkAsync("Takeover: old routines become tasks once, with their times, sources and pauses; their file stays as it was") {
+        let base = folder.appendingPathComponent("old", isDirectory: true), proactivity = base.appendingPathComponent("Proactivity", isDirectory: true)
+        try FileManager.default.createDirectory(at: proactivity, withIntermediateDirectories: true)
+        try Data(#"{"proactivity":{"enabled":true,"morningBriefEnabled":true}}"#.utf8).write(to: base.appendingPathComponent("settings.json"))
+        let file = proactivity.appendingPathComponent("routines.sqlite")
+        func routine(_ title: String, _ template: String, _ trigger: String, enabled: Bool = true, more: String = "") -> String {
+            #"{"id":"\#(UUID().uuidString)","title":"\#(title)","instruction":"Frag nach.","template":"\#(template)","trigger":\#(trigger),"enabled":\#(enabled),"executionMode":"deterministic","deliveryMode":"offer"\#(more)}"#
+        }
+        let rows = [
+            routine("Morgen", "morningBrief", #"{"schedule":{"_0":{"daily":{"hour":7,"minute":30}}}}"#, more: #","builtInKey":"m""#),
+            routine("Nie benutzt", "weeklyReview", #"{"schedule":{"_0":{"daily":{"hour":7,"minute":30}}}}"#, enabled: false, more: #","builtInKey":"w""#),
+            routine("Aus", "folderWatch", #"{"folder":{"path":"/tmp/Post"}}"#, enabled: false),
+            routine("Vorher", "meetingPrep", #"{"upcomingMeeting":{"leadMinutes":20}}"#),
+            routine("Termine", "calendarRadar", #"{"calendarChange":{"lookaheadHours":48}}"#),
+            routine("Selbst", "customCheck", #"{"schedule":{"_0":{"interval":{"minutes":120}}}}"#, more: #","x":1"#).replacingOccurrences(of: "deterministic", with: "localAIReadOnly").replacingOccurrences(of: "offer", with: "deskOnly"),
+            routine("Frage", "followUp", #"{"schedule":{"_0":{"weekly":{"weekdays":[6],"hour":9,"minute":0}}}}"#),
+            "not json",
+        ]
+        var db: OpaquePointer?
+        guard sqlite3_open(file.path, &db) == SQLITE_OK else { return false }
+        let sql = "CREATE TABLE routines(id TEXT, record_json TEXT);" + rows.map { "INSERT INTO routines VALUES('x','\($0)');" }.joined()
+        guard sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK else { return false }
+        sqlite3_close(db)
+        let before = try Data(contentsOf: file), store = try TaskStore(baseDirectory: base)
+        let taken = try await store.takeOverRoutines(from: base, language: "de")
+        let all = try await store.overviews(), by = Dictionary(uniqueKeysWithValues: all.map { ($0.task.title, $0) })
+        let untouched = try Data(contentsOf: file) == before
+        // Deleted by the person: another start does not bring it back.
+        if let id = by["Frage"]?.id { try await store.delete(id) }
+        let again = try await TaskStore(baseDirectory: base, process: UUID()).takeOverRoutines(from: base, language: "de"), left = try await store.overviews().count
+        return taken == 6 && again == 0 && left == 5 && all.allSatisfy { !$0.task.mayChange && $0.task.ai == .thisMac }
+            && by["Morgen"]?.task.prepares == .morning && by["Morgen"]?.task.trigger?.source == .time(.daily(hour: 7, minute: 30)) && by["Morgen"]?.watch?.paused == false
+            && by["Aus"]?.task.trigger?.source == .path("/tmp/Post") && by["Aus"]?.watch?.paused == true && by["Vorher"]?.task.trigger?.source.minutesBefore == 20
+            && by["Termine"]?.task.trigger?.changes == true && by["Termine"]?.task.prepares == .news
+            && by["Selbst"]?.task.prepares == nil && by["Selbst"]?.task.goal == "Frag nach." && by["Selbst"]?.task.isSilent == true && by["Frage"]?.task.prepares == .question
+            && untouched
     }
 
     await checkAsync("tasks: starts from the person's words, twice the same call is one task, and words of others need a yes that shows it") {

@@ -77,33 +77,19 @@
 
 /* Mac access for a trusted online AI (issue #196) */
 "The online AI changed. Check it and try again." = "The online AI changed. Check it and try again.";
-"From" = "From";
-"Preview now" = "Preview now";
-"Nothing on your calendar or reminders today. On a day like this Pippa stays quiet." = "Nothing on your calendar or reminders today. On a day like this Pippa stays quiet.";
-"Pippa reads only Calendar and Reminders you already allowed. You can allow them under Permissions." = "Pippa reads only Calendar and Reminders you already allowed. You can allow them under Permissions.";
-"Watched folder" = "Watched folder";
-"Watch Folder" = "Watch Folder";
 "Choose…" = "Choose…";
 "Pippa restarts and is back in a few seconds." = "Pippa restarts and is back in a few seconds.";
 
 /* Proactive Pippa: For You, routines. */
-"1 per day" = "1 per day";
-"2 per day" = "2 per day";
-"Daily Island limit" = "Daily Island limit";
-"Everything else waits quietly in For You." = "Everything else waits quietly in For You.";
 "No notices from %@ to %@." = "No notices from %@ to %@.";
 "Open For You…" = "Open For You…";
 
 "Microphone" = "Microphone";
 "%@ can read your Mac apps and files when you ask. Confirmations still apply." = "%@ can read your Mac apps and files when you ask. Confirmations still apply.";
-"%lld active routines" = "%lld active routines";
-"%lld items ready" = "%lld items ready";
 "%lld not allowed" = "%lld not allowed";
 "%lld of %lld Mac apps connected" = "%lld of %lld Mac apps connected";
 "%lld saved facts" = "%lld saved facts";
 "%lld types of notices are muted." = "%lld types of notices are muted.";
-"1 active routine" = "1 active routine";
-"1 item ready" = "1 item ready";
 "1 saved fact" = "1 saved fact";
 "1 type of notice is muted." = "1 type of notice is muted.";
 "Account & options" = "Account & options";
@@ -144,16 +130,12 @@
 "Mail, files, Calendar, Reminders, Notes, Contacts & Photos only after you review" = "Mail, files, Calendar, Reminders, Notes, Contacts & Photos only after you review";
 "Manage…" = "Manage…";
 "More online AIs…" = "More online AIs…";
-"Morning overview" = "Morning overview";
 "Muted updates" = "Muted updates";
 "No matching versions" = "No matching versions";
 "No options are available for this account yet. Refresh or reconnect to try again." = "No options are available for this account yet. Refresh or reconnect to try again.";
-"None. Pippa summarizes new files placed in a folder you choose." = "None. Pippa summarizes new files placed in a folder you choose.";
 "Not allowed · Turn on in System Settings to pause notices during Focus." = "Not allowed · Turn on in System Settings to pause notices during Focus.";
 "Not allowed yet" = "Not allowed yet";
 "Not set up yet" = "Not set up yet";
-"Notices pause during quiet hours, Focus, and while your Mac is locked." = "Notices pause during quiet hours, Focus, and while your Mac is locked.";
-"Off by default. Everything stays on this Mac." = "Off by default. Everything stays on this Mac.";
 "Off · Optional. Connect ChatGPT, Claude, or another service." = "Off · Optional. Connect ChatGPT, Claude, or another service.";
 "Online AIs aren’t available right now. Please try again." = "Online AIs aren’t available right now. Please try again.";
 "Online service" = "Online service";
@@ -168,7 +150,6 @@
 "For email and appointments, Pippa works with Apple’s Mail and Calendar. Add your Google, Outlook or Exchange account there and she can use it too." = "For email and appointments, Pippa works with Apple’s Mail and Calendar. Add your Google, Outlook or Exchange account there and she can use it too.";
 "Pippa never asks for Full Disk Access. You decide per app." = "Pippa never asks for Full Disk Access. You decide per app.";
 "Pippa only uses your apps when you ask or have switched it on. Changes can be undone, and sending always asks first." = "Pippa only uses your apps when you ask or have switched it on. Changes can be undone, and sending always asks first.";
-"Pippa prepares helpful updates quietly in the background." = "Pippa prepares helpful updates quietly in the background.";
 "Pippa will forget all %lld saved facts. You can always tell her again in chat." = "Pippa will forget all %lld saved facts. You can always tell her again in chat.";
 "Pippa will forget this saved fact. You can always tell her again in chat." = "Pippa will forget this saved fact. You can always tell her again in chat.";
 "Pippa will sign out of %@ and switch back to this Mac. You can reconnect anytime." = "Pippa will sign out of %@ and switch back to this Mac. You can reconnect anytime.";
@@ -181,10 +162,8 @@
 "Ready with the recommended setting" = "Ready with the recommended setting";
 "Ready · Chosen automatically for your Mac" = "Ready · Chosen automatically for your Mac";
 "Refresh list" = "Refresh list";
-"Schedule, folder & notice limits" = "Schedule, folder & notice limits";
 "Search services" = "Search services";
 "Search versions" = "Search versions";
-"See what Pippa prepared and choose what she checks regularly." = "See what Pippa prepared and choose what she checks regularly.";
 "Show all again" = "Show all again";
 "Sign in with %@" = "Sign in with %@";
 "Sign in with your ChatGPT subscription" = "Sign in with your ChatGPT subscription";
@@ -192,7 +171,6 @@
 "Sits at the top of your screen for quick questions and live status." = "Sits at the top of your screen for quick questions and live status.";
 "This online AI needs to be set up outside Pippa first. Once it’s ready, come back and try again." = "This online AI needs to be set up outside Pippa first. Once it’s ready, come back and try again.";
 "This service needs extra setup outside Pippa. Once it’s set up, refresh the list here." = "This service needs extra setup outside Pippa. Once it’s set up, refresh the list here.";
-"Today’s appointments and reminders from Calendar and Reminders." = "Today’s appointments and reminders from Calendar and Reminders.";
 "Unavailable" = "Unavailable";
 "Use your own access key" = "Use your own access key";
 "Using %@" = "Using %@";
@@ -248,7 +226,6 @@
 "Pippa keeps your access key on this Mac and uses it only for %@." = "Pippa keeps your access key on this Mac and uses it only for %@.";
 "More about this" = "More about this";
 "Others may see your screen, and macOS doesn’t tell Pippa when it is shared or recorded." = "Others may see your screen, and macOS doesn’t tell Pippa when it is shared or recorded.";
-"Turn on For You" = "Turn on For You";
 "With the AI on this Mac" = "With the AI on this Mac";
 "Nothing saved yet" = "Nothing saved yet";
 "Only the AI on this Mac can search your chats, never an online AI." = "Only the AI on this Mac can search your chats, never an online AI.";
@@ -290,7 +267,7 @@
 "Shortcut, Pippa Island and start page." = "Shortcut, Pippa Island and start page.";
 "Choose where Pippa thinks and what she can use." = "Choose where Pippa thinks and what she can use.";
 "What Pippa may use on this Mac. Change it anytime." = "What Pippa may use on this Mac. Change it anytime.";
-"Optional: routines, morning overview and quiet hours." = "Optional: routines, morning overview and quiet hours.";
+"Optional: what Pippa does by herself, and quiet hours." = "Optional: what Pippa does by herself, and quiet hours.";
 "Your version and automatic updates." = "Your version and automatic updates.";
 "Reads mails and saves drafts." = "Reads mails and saves drafts.";
 "Checks, adds and changes events." = "Checks, adds and changes events.";

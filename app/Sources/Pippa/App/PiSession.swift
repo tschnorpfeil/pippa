@@ -789,20 +789,10 @@ final class PiSession {
             .with(capabilities, apps: apps, whatsApp: whatsApp)
     }
 
-    /// Starts the local oMLX server for an isolated read-only routine without touching chat state or any online provider.
-    func ensureLocalModelForRoutine() async throws {
-        if let server = SettingsModel.shared.inferenceSettings.configuredLocalServer {
-            try server.validated()
-            return
-        }
-        let server = try await localModelServer()
-        try await server.ensureRunning()
-    }
-
     /// Stops Pippa's own oMLX server when the person switches to their own model server on this Mac,
-    /// waiting for any in-flight background routine to finish first.
+    /// waiting for any task in the background to finish first.
     func stopOwnedLocalServer() async {
-        while !Task.isCancelled, RoutineAIRunner.shared.isRunning || TaskEngine.shared.usesLocalServer {
+        while !Task.isCancelled, TaskEngine.shared.usesLocalServer {
             try? await Task.sleep(for: .milliseconds(250))
         }
         guard SettingsModel.shared.inferenceSettings.configuredLocalServer != nil else { return }

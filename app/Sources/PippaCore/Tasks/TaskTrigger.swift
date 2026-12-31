@@ -12,6 +12,16 @@ public struct TaskTrigger: Codable, Sendable, Equatable {
         case path(String)
         /// Another task came to its end.
         case task(UUID)
+
+        /// So many minutes before each appointment: then it enters the period that is read.
+        public static func before(minutes: Int) -> Source {
+            .tool("calendar_read", arguments: TaskStep.canonical(["period": CalendarRange.soon, "minutes": min(max(minutes, CalendarRange.soonMinutes.lowerBound), CalendarRange.soonMinutes.upperBound)]))
+        }
+        public var minutesBefore: Int? {
+            guard case .tool("calendar_read", let arguments) = self, let values = (try? JSONSerialization.jsonObject(with: Data(arguments.utf8))) as? [String: Any],
+                  values["period"] as? String == CalendarRange.soon else { return nil }
+            return values["minutes"] as? Int
+        }
     }
     public var source: Source
     /// Also entries that were there before and now say something else, not only new ones.
@@ -21,12 +31,10 @@ public struct TaskTrigger: Codable, Sendable, Equatable {
     /// Nothing starts after this moment.
     public var until: Date?
     /// Minutes between two looks at the source.
-    public var every: Int
-    public static let everyRange = 5...1440
+    public var every: Int { switch source { case .path: 1; case .tool(let tool, _): tool.hasPrefix("mail") ? 15 : 5; case .time, .task: 15 } }
 
-    public init(source: Source, changes: Bool = false, repeats: Bool, until: Date? = nil, every: Int = 15) {
+    public init(source: Source, changes: Bool = false, repeats: Bool, until: Date? = nil) {
         self.source = source; self.changes = changes; self.until = until
-        self.every = min(max(every, Self.everyRange.lowerBound), Self.everyRange.upperBound)
         if case .time(.once) = source { self.repeats = false } else { self.repeats = repeats }
     }
 }
@@ -39,29 +47,35 @@ public struct TaskEntry: Codable, Sendable, Equatable {
     public var content: String
     /// The answer was about this one thing, so only what it says can be new.
     var alone = false
-    /// From a list that was cut: behind entries seen before, an unknown one is old and only moved up.
-    var cut = false
+    /// The day it is on, if it has one.
+    var day: String?
 
     public init(id: String, digest: String, content: String) { self.id = id; self.digest = digest; self.content = content }
 
-    private static let names = ["id", "message_id", "path"]
+    private static let names = ["occurrence", "id", "message_id", "path"]
     /// Differ between two readings although nothing happened: a day's name ("Today") and names that hold for one answer only.
     private static let passing: Set<String> = ["label", "mail_ref"]
     /// What a person does with an entry does not make it another one.
     private static let handled: Set<String> = ["unread", "replied", "forwarded", "flagged"]
 
-    /// The entries of a reader's answer: the objects in the lists under `data`, or `data` itself if it is one thing. `nil`:
-    /// it did not read, so nothing can be said about what is new.
-    public static func list(_ answer: String) -> [TaskEntry]? {
+    static func reading(_ answer: String) -> TaskReading? {
         guard let value = (try? JSONSerialization.jsonObject(with: Data(answer.utf8))) as? [String: Any], value["error"] == nil,
               let data = value["data"] as? [String: Any], data["dataOmitted"] == nil else { return nil }
         guard name(data) == nil, let lists = lists(data) else {
             var entry = entry(data)
             entry.alone = true
-            return [entry]
+            return TaskReading([entry])
         }
         let cut = value["truncated"] as? Bool == true || data["truncated"] as? Bool == true
-        return lists.flatMap(entries).map { var entry = $0; entry.cut = cut; return entry }
+        return TaskReading(lists.flatMap(entries), cut: cut, horizon: ((data["range"] as? [String: Any])?["end"] as? String).map { String($0.prefix(10)) })
+    }
+
+    func marked(_ what: String) -> TaskEntry {
+        guard var value = (try? JSONSerialization.jsonObject(with: Data(content.utf8))) as? [String: Any] else { return self }
+        value[what] = true
+        var entry = self
+        entry.content = TaskStep.canonical(value)
+        return entry
     }
 
     /// An object without a name that holds a list of objects, such as a day with its appointments, is not an entry; they are.
@@ -81,11 +95,13 @@ public struct TaskEntry: Codable, Sendable, Equatable {
         // A series moves on by itself, and a longer appointment is listed on the first day that is asked for.
         if said["recurring"] as? Bool == true || said["span"] != nil { said["date"] = nil }
         let id = name(object) ?? TaskStep.digest(TaskStep.canonical(said.filter { !handled.contains($0.key) }))
-        return TaskEntry(id: id, digest: TaskStep.digest(TaskStep.canonical(said)), content: TaskStep.canonical(object))
+        var entry = TaskEntry(id: id, digest: TaskStep.digest(TaskStep.canonical(said)), content: TaskStep.canonical(object))
+        entry.day = object["date"] as? String
+        return entry
     }
 
     /// The files of a folder, or one file, by path, size and time. Hidden ones and ones still being written stay out.
-    public static func files(at path: String, now: Date = Date()) -> [TaskEntry]? {
+    static func files(at path: String, now: Date = Date()) -> [TaskEntry]? {
         let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath), keys: Set<URLResourceKey> = [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey]
         guard let own = try? url.resourceValues(forKeys: keys) else { return nil }
         let urls = own.isDirectory == true ? try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: Array(keys), options: .skipsHiddenFiles) : [url]
@@ -98,12 +114,30 @@ public struct TaskEntry: Codable, Sendable, Equatable {
     }
 }
 
+/// One look at a source.
+public struct TaskReading: Sendable, Equatable, ExpressibleByArrayLiteral {
+    public var entries: [TaskEntry]
+    /// The list was cut: behind entries seen before, an unknown one is old and only moved up.
+    var cut = false
+    /// The first day the answer no longer covers. A day that only now came into view brings nothing new with it.
+    var horizon: String?
+
+    init(_ entries: [TaskEntry], cut: Bool = false, horizon: String? = nil) { self.entries = entries; self.cut = cut; self.horizon = horizon }
+    public init(arrayLiteral elements: TaskEntry...) { self.init(elements) }
+    /// A reader's answer: the objects in the lists under `data`, or `data` itself if it is one thing. `nil`: it did not
+    /// read, so nothing can be said about what is new.
+    public init?(answer: String) { guard let reading = TaskEntry.reading(answer) else { return nil }; self = reading }
+    public init?(path: String, now: Date = Date()) { guard let files = TaskEntry.files(at: path, now: now) else { return nil }; self.init(files) }
+}
+
 /// Where a trigger stands. Saved together with the run it starts, so that no event is lost between the two or counted twice.
 public struct TaskWatch: Codable, Sendable, Equatable {
     /// What each entry said when it was last seen. `nil`: the source was not read yet; its first reading starts nothing.
     public internal(set) var seen: [String: String]?
     /// The order entries came in, so that the oldest are forgotten first.
     var order: [String] = []
+    /// How far the last reading looked (`TaskReading.horizon`).
+    var horizon: String?
     /// The last reading that worked.
     public internal(set) var read: Date?
     /// The next look, or the next time.
@@ -114,15 +148,25 @@ public struct TaskWatch: Codable, Sendable, Equatable {
     public internal(set) var paused = false
     static let kept = 5000
     public init() {}
+    /// For sample windows.
+    public static func sample(next: Date? = nil, failures: Int = 0, paused: Bool = false) -> TaskWatch {
+        var watch = TaskWatch()
+        watch.next = next; watch.failures = failures; watch.paused = paused; watch.seen = [:]
+        return watch
+    }
 
     /// Takes in a reading and says what is new in it.
-    public mutating func take(_ entries: [TaskEntry], changes: Bool) -> [TaskEntry] {
+    public mutating func take(_ reading: TaskReading, changes: Bool) -> [TaskEntry] {
+        let entries = reading.entries, before = horizon
         let first = seen == nil
         var known = seen ?? [:]
         let lastKnown = entries.lastIndex { known[$0.id] != nil } ?? entries.count
         let news = entries.enumerated().filter { index, entry in
-            guard let before = known[entry.id] else { return !entry.cut || index < lastKnown }
-            return (changes || entry.alone) && before != entry.digest
+            guard let digest = known[entry.id] else {
+                let cameIntoView = if let before, let day = entry.day { day >= before } else { false }
+                return (!reading.cut || index < lastKnown) && !cameIntoView
+            }
+            return (changes || entry.alone) && digest != entry.digest
         }.map(\.element)
         for entry in entries {
             if known.updateValue(entry.digest, forKey: entry.id) == nil { order.append(entry.id) }
@@ -134,6 +178,7 @@ public struct TaskWatch: Codable, Sendable, Equatable {
             for id in drop { known[id] = nil }
         }
         seen = known
+        if let end = reading.horizon { horizon = end }
         return first ? [] : news
     }
 }

@@ -77,33 +77,19 @@
 
 /* Mac access for a trusted online AI (issue #196) */
 "The online AI changed. Check it and try again." = "Die Online-KI hat sich geändert. Prüfe sie und versuch es noch einmal.";
-"From" = "Ab";
-"Preview now" = "Jetzt ansehen";
-"Nothing on your calendar or reminders today. On a day like this Pippa stays quiet." = "Heute steht nichts in Kalender oder Erinnerungen. An so einem Tag bleibt Pippa still.";
-"Pippa reads only Calendar and Reminders you already allowed. You can allow them under Permissions." = "Pippa liest nur Kalender und Erinnerungen, die du schon erlaubt hast. Erlauben kannst du sie unter „Zugriff“.";
-"Watched folder" = "Beobachteter Ordner";
-"Watch Folder" = "Ordner beobachten";
 "Choose…" = "Auswählen …";
 "Pippa restarts and is back in a few seconds." = "Pippa startet neu und ist in ein paar Sekunden zurück.";
 
 /* Proactive Pippa: For You, routines. */
-"1 per day" = "1 pro Tag";
-"2 per day" = "2 pro Tag";
-"Daily Island limit" = "Tageslimit in Pippa Island";
-"Everything else waits quietly in For You." = "Alles andere wartet still in „Für dich“.";
 "No notices from %@ to %@." = "Keine Hinweise von %@ bis %@.";
 "Open For You…" = "„Für dich“ öffnen …";
 
 "Microphone" = "Mikrofon";
 "%@ can read your Mac apps and files when you ask. Confirmations still apply." = "%@ kann deine Mac-Apps und Dateien lesen, wenn du fragst. Bestätigungen gelten weiterhin.";
-"%lld active routines" = "%lld aktive Routinen";
-"%lld items ready" = "%lld Einträge bereit";
 "%lld not allowed" = "%lld nicht erlaubt";
 "%lld of %lld Mac apps connected" = "%lld von %lld Mac-Apps verbunden";
 "%lld saved facts" = "Gemerktes: %lld";
 "%lld types of notices are muted." = "%lld Arten von Hinweisen sind stummgeschaltet.";
-"1 active routine" = "1 aktive Routine";
-"1 item ready" = "1 Eintrag bereit";
 "1 saved fact" = "Gemerktes: 1";
 "1 type of notice is muted." = "1 Art von Hinweis ist stummgeschaltet.";
 "Account & options" = "Konto & Optionen";
@@ -144,16 +130,12 @@
 "Mail, files, Calendar, Reminders, Notes, Contacts & Photos only after you review" = "Mail, Dateien, Kalender, Erinnerungen, Notizen, Kontakte & Fotos nur nach deiner Prüfung";
 "Manage…" = "Verwalten …";
 "More online AIs…" = "Weitere Online-KIs …";
-"Morning overview" = "Morgenüberblick";
 "Muted updates" = "Stummgeschaltete Hinweise";
 "No matching versions" = "Keine passenden Versionen";
 "No options are available for this account yet. Refresh or reconnect to try again." = "Für dieses Konto sind noch keine Optionen verfügbar. Aktualisiere die Liste oder verbinde das Konto erneut.";
-"None. Pippa summarizes new files placed in a folder you choose." = "Keiner. Pippa fasst neue Dateien zusammen, die in einem Ordner deiner Wahl landen.";
 "Not allowed · Turn on in System Settings to pause notices during Focus." = "Nicht erlaubt · In den Systemeinstellungen einschalten, damit Hinweise im Fokus pausieren.";
 "Not allowed yet" = "Noch nicht erlaubt";
 "Not set up yet" = "Noch nicht eingerichtet";
-"Notices pause during quiet hours, Focus, and while your Mac is locked." = "Hinweise pausieren nachts, bei Fokus und solange dein Mac gesperrt ist.";
-"Off by default. Everything stays on this Mac." = "Standardmäßig aus. Alles bleibt auf diesem Mac.";
 "Off · Optional. Connect ChatGPT, Claude, or another service." = "Aus · Optional. ChatGPT, Claude oder ein anderer Dienst.";
 "Online AIs aren’t available right now. Please try again." = "Online-KIs sind gerade nicht verfügbar. Bitte versuche es noch einmal.";
 "Online service" = "Online-Dienst";
@@ -168,7 +150,6 @@
 "For email and appointments, Pippa works with Apple’s Mail and Calendar. Add your Google, Outlook or Exchange account there and she can use it too." = "Für Mails und Termine arbeitet Pippa mit Mail und Kalender von Apple. Richte dein Google-, Outlook- oder Exchange-Konto dort ein, dann kann sie auch damit arbeiten.";
 "Pippa never asks for Full Disk Access. You decide per app." = "Pippa fragt nie nach Festplattenvollzugriff. Du entscheidest pro App.";
 "Pippa only uses your apps when you ask or have switched it on. Changes can be undone, and sending always asks first." = "Pippa nutzt deine Apps nur, wenn du fragst oder es eingeschaltet hast. Änderungen lassen sich rückgängig machen, und vor dem Senden fragt sie immer.";
-"Pippa prepares helpful updates quietly in the background." = "Pippa bereitet hilfreiche Hinweise ruhig im Hintergrund vor.";
 "Pippa will forget all %lld saved facts. You can always tell her again in chat." = "Pippa vergisst alles Gemerkte (%lld). Du kannst es ihr im Chat jederzeit wieder sagen.";
 "Pippa will forget this saved fact. You can always tell her again in chat." = "Pippa vergisst das. Du kannst es ihr im Chat jederzeit wieder sagen.";
 "Pippa will sign out of %@ and switch back to this Mac. You can reconnect anytime." = "Pippa meldet %@ ab und wechselt zurück zu diesem Mac. Du kannst das Konto jederzeit erneut verbinden.";
@@ -181,10 +162,8 @@
 "Ready with the recommended setting" = "Bereit mit der empfohlenen Einstellung";
 "Ready · Chosen automatically for your Mac" = "Bereit · Passend zu deinem Mac gewählt";
 "Refresh list" = "Liste aktualisieren";
-"Schedule, folder & notice limits" = "Zeitplan, Ordner & Hinweis-Limits";
 "Search services" = "Dienste suchen";
 "Search versions" = "Versionen suchen";
-"See what Pippa prepared and choose what she checks regularly." = "Sieh, was Pippa vorbereitet hat, und wähle, was sie regelmäßig prüft.";
 "Show all again" = "Alle wieder zeigen";
 "Sign in with %@" = "Mit %@ anmelden";
 "Sign in with your ChatGPT subscription" = "Mit deinem ChatGPT-Abo anmelden";
@@ -192,7 +171,6 @@
 "Sits at the top of your screen for quick questions and live status." = "Sitzt oben am Bildschirm für schnelle Fragen und den aktuellen Status.";
 "This online AI needs to be set up outside Pippa first. Once it’s ready, come back and try again." = "Diese Online-KI muss zuerst außerhalb von Pippa eingerichtet werden. Komm danach zurück und versuche es noch einmal.";
 "This service needs extra setup outside Pippa. Once it’s set up, refresh the list here." = "Dieser Dienst muss außerhalb von Pippa eingerichtet werden. Aktualisiere danach hier die Liste.";
-"Today’s appointments and reminders from Calendar and Reminders." = "Heutige Termine und Erinnerungen aus Kalender und Erinnerungen.";
 "Unavailable" = "Nicht verfügbar";
 "Use your own access key" = "Eigenen Zugangsschlüssel verwenden";
 "Using %@" = "Aktiv: %@";
@@ -248,7 +226,6 @@
 "Pippa keeps your access key on this Mac and uses it only for %@." = "Pippa speichert deinen Zugangsschlüssel auf diesem Mac und nutzt ihn nur für %@.";
 "More about this" = "Mehr dazu";
 "Others may see your screen, and macOS doesn’t tell Pippa when it is shared or recorded." = "Andere sehen vielleicht deinen Bildschirm, und macOS sagt Pippa nicht, wann er geteilt oder aufgenommen wird.";
-"Turn on For You" = "„Für dich“ einschalten";
 "With the AI on this Mac" = "Mit der KI auf diesem Mac";
 "Nothing saved yet" = "Noch nichts gemerkt";
 "Only the AI on this Mac can search your chats, never an online AI." = "Nur die KI auf diesem Mac kann deine Chats durchsuchen, nie eine Online-KI.";
@@ -290,7 +267,7 @@
 "Shortcut, Pippa Island and start page." = "Tastenkürzel, Pippa Island und Startseite.";
 "Choose where Pippa thinks and what she can use." = "Wähle, wo Pippa denkt und was sie nutzen darf.";
 "What Pippa may use on this Mac. Change it anytime." = "Was Pippa auf diesem Mac nutzen darf. Jederzeit änderbar.";
-"Optional: routines, morning overview and quiet hours." = "Optional: Routinen, Morgenüberblick und Ruhezeiten.";
+"Optional: what Pippa does by herself, and quiet hours." = "Optional: was Pippa von selbst macht, und Ruhezeiten.";
 "Your version and automatic updates." = "Deine Version und automatische Updates.";
 "Reads mails and saves drafts." = "Liest Mails und speichert Entwürfe.";
 "Checks, adds and changes events." = "Liest, erstellt und ändert Termine.";

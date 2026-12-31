@@ -54,16 +54,23 @@ public struct PippaTask: Codable, Sendable, Equatable, Identifiable {
     /// `false`: reading only. `true`: also what can be undone, as in the chat. What leaves the Mac or is final asks either way.
     public var mayChange: Bool
     public var ai: TaskAI
+    /// Done by Swift instead of an AI. `nil`: Pi works on `goal`.
+    public var prepares: TaskPrepared?
     /// What starts it instead of the person. `nil`: it was started once, when it was made.
     public var trigger: TaskTrigger?
+    /// No notice when it is done; it stands in For You.
+    public var isSilent: Bool?
     /// The conversation it was asked for in.
     public var conversation: String?
     public let created: Date
     public var updated: Date
+    /// The person chose when it starts, so what it brings may also come in the quiet hours.
+    public var startsAtChosenTime: Bool { if case .time? = trigger?.source { true } else { false } }
+    var isComplete: Bool { !title.isEmpty && goal.utf8.count <= 16_384 && (!goal.isEmpty || prepares != nil && prepares != .question) }
 
-    public init(id: UUID = UUID(), title: String, goal: String, doneWhen: String? = nil, mayChange: Bool, ai: TaskAI,
+    public init(id: UUID = UUID(), title: String, goal: String, doneWhen: String? = nil, mayChange: Bool, ai: TaskAI, prepares: TaskPrepared? = nil,
                 trigger: TaskTrigger? = nil, conversation: String? = nil, created: Date = Date()) {
-        self.id = id; self.title = title; self.goal = goal; self.doneWhen = doneWhen; self.mayChange = mayChange; self.ai = ai; self.trigger = trigger
+        self.id = id; self.title = title; self.goal = goal; self.doneWhen = doneWhen; self.mayChange = mayChange; self.ai = ai; self.prepares = prepares; self.trigger = trigger
         self.conversation = conversation; self.created = created; self.updated = created
     }
 }
@@ -116,7 +123,8 @@ public struct TaskRun: Codable, Sendable, Equatable, Identifiable {
 
     /// `state` and the rest: only for a sample window; a real run starts queued.
     public init(task: UUID, event: String, state: State = .queued, wait: Wait? = nil, wake: Date? = nil, question: TaskQuestion? = nil,
-                result: String? = nil, now: Date = Date()) {
+                result: String? = nil, entries: [String]? = nil, now: Date = Date()) {
+        self.entries = entries; entryCount = entries?.count
         id = UUID(); taskID = task; self.event = event; self.state = state; self.wait = wait; self.wake = wake; self.question = question; self.result = result
         seen = true; stalls = 0; turns = 0; failures = 0; interrupted = false; begun = false
         created = now; updated = now; ended = state.isFinal ? now : nil

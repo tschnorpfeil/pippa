@@ -48,11 +48,6 @@ extension ProactivityCoordinator {
         if !openURL(url) { ChatModel.shared.problem = T("“%@” is no longer where Pippa found it.", table: "Today", url.lastPathComponent) }
     }
 
-    /// Returns the owning routine for `matter`, if one exists in the loaded routine list.
-    func ownerRoutine(for matter: ProactiveMatter) -> ProactiveRoutine? {
-        resolveOwner(for: matter, in: routines)
-    }
-
     @discardableResult
     func markDone(_ matter: ProactiveMatter, surface: PersonAction.Surface = .island) -> Answer {
         apply(.resolve(surface: surface), to: matter)
@@ -86,12 +81,8 @@ extension ProactivityCoordinator {
             guard let self, let undo = await answer.saved.value, let store = await self.ensureMatterStore() else { return }
             if (try? await store.undo(undo)) == nil { DiagnosticsLog.shared.event("proaktiv-aktion-fehler", [:]) }
             await self.refreshPublishedState()
-            self.scheduleNextRoutineTimer()
         }
     }
-
-    /// "Try Again" after the store could not be read.
-    func readAgain() { trackTask { [weak self] in await self?.refreshPublishedState() } }
 
     @discardableResult
     private func apply(_ action: PersonAction, to matter: ProactiveMatter) -> Answer {
@@ -114,7 +105,7 @@ extension ProactivityCoordinator {
         trackTask { [weak self] in
             _ = await saved.value
             await self?.refreshPublishedState()
-            self?.scheduleNextRoutineTimer()
+            await self?.deliverNext()
         }
         return Answer(matter: matter, saved: saved)
     }

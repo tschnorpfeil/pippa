@@ -45,7 +45,6 @@ import PiRPC
             return value(arguments, after: "--system-prompt") ?? ""
         }
         let restricted = prompt(online)
-        let routine = prompt(.init(online: .init(), readOnly: true))
         let full = prompt(.all)
         let access = language == "de" ? "Mac-Zugriff" : "Mac access"
         let settings = language == "de" ? "Einstellungen → KI" : "Settings → AI"
@@ -53,9 +52,6 @@ import PiRPC
               restricted.contains(access) && !restricted.contains(settings) && restricted.contains("Mail")
               && restricted.contains("+") && !restricted.contains("mail_send") && !restricted.contains("~/")
               && !prompt(noWeb).contains("mail_send") && full.contains("mail_send") && !full.contains(settings))
-        check("Background routines (\(language)) describe read-only work without interactive or sending tools",
-              routine.contains(language == "de" ? "nur lesen" : "read-only")
-              && !routine.contains("ask") && !routine.contains("mail_send") && !routine.contains(settings))
         check("With web search turned off, the assistant does not promise it (\(language))",
               !prompt(.init(web: false)).contains(language == "de" ? "das Web" : "the web"))
     }

@@ -40,8 +40,8 @@ extension SnapshotArea {
             window("settings-window-permissions", .permissions),
             window("settings-window-small", .permissions, SettingsWindow.minSize),
             SnapshotScene("settings-forYou-on", size: NSSize(width: SettingsWindow.width, height: 400), chrome: false, fits: true, prepare: {
-                ProactivityCoordinator.shared.configureForSnapshot(enabled: true)
-            }) { ForYouSettings(showsDetails: true).tint(Theme.accent).frame(width: SettingsWindow.width) },
+                ProactivityCoordinator.shared.configureForSnapshot()
+            }) { ForYouSettings().tint(Theme.accent).frame(width: SettingsWindow.width) },
             SnapshotScene("providers", size: NSSize(width: SettingsWindow.width, height: 820)) {
                 SettingsView(tab: .ai, settings: .shared, setup: setup)
             },

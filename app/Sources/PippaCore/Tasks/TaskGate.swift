@@ -159,8 +159,8 @@ enum PippaMCPTaskDone {
     static let name = "task_done"
     static func toolList() -> [[String: Any]] {
         [["name": name, "title": "Auftrag abschließen",
-          "description": "Ends this task. Only when its goal is reached, or cannot be reached: then say why. result: what the person should know, in their language, with where you found or changed things.",
-          "inputSchema": ["type": "object", "properties": ["result": ["type": "string"]], "required": ["result"]],
+          "description": "Ends this task. Only when its goal is reached, or cannot be reached: then say why. result: what the person should know, in their language, with where you found or changed things. quiet=true: they asked to hear only in a certain case, and it is not that case.",
+          "inputSchema": ["type": "object", "properties": ["result": ["type": "string"], "quiet": ["type": "boolean"]], "required": ["result"]],
           "annotations": PippaActionClasses.annotations(name)]]
     }
     static func call(_ arguments: [String: Any], gate: TaskGate) async -> PippaMCPToolResult {
@@ -168,7 +168,7 @@ enum PippaMCPTaskDone {
             return PippaMCPTools.notDispatched("invalid_arguments", error: "result is required.", next: "Call task_done again with the result.")
         }
         await gate.heard()
-        do { try await gate.store.finish(gate.claim, result: result) }
+        do { try await gate.store.finish(gate.claim, result: result, quietly: arguments["quiet"] as? Bool ?? false) }
         catch { return PippaMCPTools.notDispatched("cancelled", tell: PippaMCPWriteTools.stoppedText) }
         gate.onHold(false)
         return PippaMCPToolResult(text: PippaMCPTools.json(["done": true, "next": "The task is over. End your turn."]), isError: false)
