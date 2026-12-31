@@ -180,7 +180,6 @@
 "You already said yes to this in this task. It may have happened." = "Du hast dem in diesem Auftrag schon einmal zugestimmt. Vielleicht ist es schon passiert.";
 "Start this task?" = "Diesen Auftrag starten?";
 "Start" = "Starten";
-"Don’t Start" = "Nicht starten";
 "It only reads." = "Er liest nur.";
 "It may change what Pippa can undo. Sending always asks." = "Er darf ändern, was Pippa rückgängig machen kann. Vor dem Senden fragt sie immer.";
 "Stop this task?" = "Diesen Auftrag stoppen?";
@@ -188,3 +187,19 @@
 "Stop" = "Stoppen";
 "Delete" = "Löschen";
 "Keep" = "Behalten";
+"Set up this task?" = "Diesen Auftrag einrichten?";
+"Set Up" = "Einrichten";
+"Change this task?" = "Diesen Auftrag ändern?";
+"Change" = "Ändern";
+"Not Now" = "Nicht jetzt";
+"Let this task start by itself again?" = "Diesen Auftrag wieder von selbst starten lassen?";
+"Resume" = "Fortsetzen";
+"When something is new in %@" = "Wenn es Neues gibt in %@";
+"When another task is done" = "Wenn ein anderer Auftrag fertig ist";
+"also changes" = "auch bei Änderungen";
+"until %@" = "bis %@";
+"Calendar" = "Kalender";
+"Reminders" = "Erinnerungen";
+"Notes" = "Notizen";
+"Contacts" = "Kontakte";
+"Photos" = "Fotos";

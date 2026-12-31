@@ -123,7 +123,7 @@ final class TaskEngine: ObservableObject {
         return TaskDesk(store: store, ai: { TaskAI(InferenceSettings.load(from: await PiSession.settingsDirectory)) },
                         hasReadOthers: { conversation in await ChatModel.shared.hasReadOthersBeforeTasks(conversation) },
                         stop: { try await self.stop($0) }, delete: { try await self.delete($0) },
-                        changed: { Task { @MainActor in self.look() } })
+                        changed: { Task { @MainActor in self.look() } }, read: { await self.read($0) })
     }
 
     /// At once and for good: first nothing more is written, then the file says so, then its Pi ends.
@@ -135,6 +135,8 @@ final class TaskEngine: ObservableObject {
             try await store.stop(run.id)
             await turn?.session.stop()
         }
+        // Nothing starts it again either.
+        try await store.end(task)
         await refresh()
     }
 
@@ -144,12 +146,7 @@ final class TaskEngine: ObservableObject {
         let runs = try await store.overviews().first { $0.id == task }?.runs ?? []
         for run in runs { await active[run.id]?.work?.value }
         try await store.delete(task)
-        let sessions = PiSession.sessionDirectory
-        for run in runs {
-            // It may be open in the chat (`ChatModel.open`).
-            await PiSession.shared.release(Self.conversation(run.id))
-            _ = PiSessionFiles.trash(conversation: PippaPiLaunch.piSessionID(Self.conversation(run.id)), in: sessions) { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
-        }
+        for run in runs { await dropSession(run.id) }
         await refresh()
     }
 
@@ -171,6 +168,7 @@ final class TaskEngine: ObservableObject {
         guard started, !quitting, let store else { return }
         guard claiming == nil else { again = true; return }
         claiming = Task {
+            await watch(store)
             repeat {
                 again = false
                 let local = !usesLocalServer && !Self.chatUsesThisMac
@@ -185,6 +183,53 @@ final class TaskEngine: ObservableObject {
             await refresh()
             setClock(try? await store.nextWake())
         }
+    }
+
+    /// Reads the sources whose turn it is and notes what is new. No model is asked.
+    private func watch(_ store: TaskStore) async {
+        do {
+            for task in try await store.due() where !quitting {
+                guard let trigger = task.trigger else { continue }
+                if case .time = trigger.source { try await store.ring(task.id); continue }
+                try await store.observe(task.id, await read(trigger.source), own: await ownWork(task.id, store))
+            }
+            try await store.expire()
+            for run in try await store.prune() { await dropSession(run) }
+        } catch { UserMessage.record(error, context: "tasks-watch") }
+    }
+
+    /// The entries of a source, with the chat's readers and the permissions macOS has given. It never asks for one.
+    private func read(_ source: TaskTrigger.Source) async -> [TaskEntry]? {
+        switch source {
+        case .tool(let tool, let arguments):
+            var host = PippaMCPService.currentHost
+            host.readOnly = tool != PippaMCPWhatsAppTool.name
+            host.turns = PippaMCPTurns()
+            host.askForAccess = false; host.explainAccess = nil; host.onRead = nil; host.askDocumentPassword = nil
+            if tool == PippaMCPWhatsAppTool.name {
+                guard let folder = InferenceSettings.load(from: PiSession.settingsDirectory).whatsAppFolder else { return nil }
+                host.whatsApp = WhatsAppChats(bookmark: folder)
+            }
+            let answer = await PippaMCPTools(host: host).run(tool, json: arguments)
+            return answer.isError ? nil : TaskEntry.list(answer.text)
+        case .path(let path):
+            guard let url = try? ProtectedPaths.app().authorizedURL(URL(fileURLWithPath: path)) else { return nil }
+            return await Task.detached { TaskEntry.files(at: url.path) }.value
+        case .time, .task: return []
+        }
+    }
+
+    /// What the task's own runs made or changed: it does not start itself again.
+    private func ownWork(_ task: UUID, _ store: TaskStore) async -> Set<String> {
+        guard let journal = PippaMCPService.currentHost.reminderJournal,
+              let runs = try? await store.overviews().first(where: { $0.id == task })?.runs.map(\.id), let rows = try? await journal.runActions(runs: runs) else { return [] }
+        return Set(rows.values.joined().flatMap { Array($0.object.fields.values) + Array(($0.after ?? [:]).values) })
+    }
+
+    private func dropSession(_ run: UUID) async {
+        // It may be open in the chat (`ChatModel.open`).
+        await PiSession.shared.release(Self.conversation(run))
+        _ = PiSessionFiles.trash(conversation: PippaPiLaunch.piSessionID(Self.conversation(run)), in: PiSession.sessionDirectory) { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
     }
 
     private func setClock(_ date: Date?) {
@@ -226,7 +271,7 @@ final class TaskEngine: ObservableObject {
     private func begin(_ task: PippaTask, _ run: TaskRun, _ claim: TaskClaim) {
         guard let store else { return }
         let turn = Turn(task: task, run: run, claim: claim)
-        turn.gate = TaskGate(store: store, claim: claim, mayChange: task.mayChange) { [weak self] atOnce in
+        turn.gate = TaskGate(store: store, claim: claim, mayChange: task.mayChange, news: run.entries ?? [], newsCount: run.entryCount ?? 0) { [weak self] atOnce in
             Task { @MainActor in await self?.end(run.id, atOnce: atOnce) }
         }
         turn.host = Self.host(turn.gate, turns: turn.turns, local: task.ai == .thisMac)

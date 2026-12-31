@@ -54,14 +54,16 @@ public struct PippaTask: Codable, Sendable, Equatable, Identifiable {
     /// `false`: reading only. `true`: also what can be undone, as in the chat. What leaves the Mac or is final asks either way.
     public var mayChange: Bool
     public var ai: TaskAI
+    /// What starts it instead of the person. `nil`: it was started once, when it was made.
+    public var trigger: TaskTrigger?
     /// The conversation it was asked for in.
     public var conversation: String?
     public let created: Date
     public var updated: Date
 
     public init(id: UUID = UUID(), title: String, goal: String, doneWhen: String? = nil, mayChange: Bool, ai: TaskAI,
-                conversation: String? = nil, created: Date = Date()) {
-        self.id = id; self.title = title; self.goal = goal; self.doneWhen = doneWhen; self.mayChange = mayChange; self.ai = ai
+                trigger: TaskTrigger? = nil, conversation: String? = nil, created: Date = Date()) {
+        self.id = id; self.title = title; self.goal = goal; self.doneWhen = doneWhen; self.mayChange = mayChange; self.ai = ai; self.trigger = trigger
         self.conversation = conversation; self.created = created; self.updated = created
     }
 }
@@ -84,6 +86,9 @@ public struct TaskRun: Codable, Sendable, Equatable, Identifiable {
     public let taskID: UUID
     /// What started it. A task runs once per event.
     public let event: String
+    /// The new entries that set it off (`TaskEntry.content`), as many as fit, and how many there were.
+    public internal(set) var entries: [String]?
+    public internal(set) var entryCount: Int?
     public internal(set) var state: State
     public internal(set) var wait: Wait?
     public internal(set) var wake: Date?
@@ -212,7 +217,9 @@ public struct TaskOverview: Sendable, Equatable, Identifiable {
     public var task: PippaTask
     /// Newest first.
     public var runs: [TaskRun]
+    /// Where its trigger stands. `nil`: it has none, or its trigger is over.
+    public var watch: TaskWatch?
     public var id: UUID { task.id }
     public var latest: TaskRun? { runs.first }
-    public init(task: PippaTask, runs: [TaskRun]) { self.task = task; self.runs = runs }
+    public init(task: PippaTask, runs: [TaskRun], watch: TaskWatch? = nil) { self.task = task; self.runs = runs; self.watch = watch }
 }

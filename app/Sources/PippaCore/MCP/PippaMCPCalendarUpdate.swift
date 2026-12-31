@@ -20,12 +20,12 @@ extension PippaMCPWriteTools {
         let text: [String: Any] = ["type": "string"], flag: [String: Any] = ["type": "boolean"]
         return [
             tool("calendar_update", "Termin ändern",
-                 "Update event by id (given fields only). date/time/end/minutes. No attendees/repeats.",
+                 "Only given fields change. date/time/end/minutes. No attendees/repeats.",
                  ["id": text, "title": text, "date": text, "end_date": text, "time": text, "minutes": ["type": "integer"], "end": text,
                   "location": text, "notes": text],
                  required: ["id"]),
             tool("reminder_update", "Erinnerung ändern",
-                 "Update reminder by id (given fields only). completed=true; date/time; clear_due.",
+                 "Only given fields change. completed=true; date/time; clear_due.",
                  ["id": text, "title": text, "date": text, "time": text, "clear_due": flag, "notes": text, "completed": flag],
                  required: ["id"]),
         ]

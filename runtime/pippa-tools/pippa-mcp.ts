@@ -48,8 +48,8 @@ export const CHAT_TOOLS = ["whatsapp_search"];
 /** Sets up tasks from the chat (app/Sources/PippaCore/Tasks/PippaMCPTasks.swift, `PIPPA_TASKS=1`). */
 export const TASKS_TOOLS = ["tasks"];
 
-/** Ends a task's own run (`PIPPA_TASK=reads` or `changes`, docs/tasks.md); nowhere else. */
-export const TASK_DONE_TOOLS = ["task_done"];
+/** Ends a task's own run, and says what started it (`PIPPA_TASK=reads` or `changes`, docs/tasks.md); nowhere else. */
+export const TASK_DONE_TOOLS = ["task_done", "task_news"];
 
 /** Entry as in `mcp.json`, or `undefined` if the environment does not fit (then no server, no error). */
 export function serverConfig(env: Record<string, string | undefined>) {

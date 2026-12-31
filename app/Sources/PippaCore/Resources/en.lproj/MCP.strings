@@ -180,7 +180,6 @@
 "You already said yes to this in this task. It may have happened." = "You already said yes to this in this task. It may have happened.";
 "Start this task?" = "Start this task?";
 "Start" = "Start";
-"Don’t Start" = "Don’t Start";
 "It only reads." = "It only reads.";
 "It may change what Pippa can undo. Sending always asks." = "It may change what Pippa can undo. Sending always asks.";
 "Stop this task?" = "Stop this task?";
@@ -188,3 +187,19 @@
 "Stop" = "Stop";
 "Delete" = "Delete";
 "Keep" = "Keep";
+"Set up this task?" = "Set up this task?";
+"Set Up" = "Set Up";
+"Change this task?" = "Change this task?";
+"Change" = "Change";
+"Not Now" = "Not Now";
+"Let this task start by itself again?" = "Let this task start by itself again?";
+"Resume" = "Resume";
+"When something is new in %@" = "When something is new in %@";
+"When another task is done" = "When another task is done";
+"also changes" = "also changes";
+"until %@" = "until %@";
+"Calendar" = "Calendar";
+"Reminders" = "Reminders";
+"Notes" = "Notes";
+"Contacts" = "Contacts";
+"Photos" = "Photos";

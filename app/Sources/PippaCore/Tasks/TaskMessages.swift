@@ -6,10 +6,17 @@ public enum TaskMessages {
     /// `run` as it was claimed, `steps` after the call the person allowed was made.
     public static func next(_ task: PippaTask, _ run: TaskRun, _ steps: [TaskStep]) -> String {
         guard run.begun else {
-            return [task.goal, task.doneWhen.map { "Done when: " + $0 }, notes(run, steps)].compactMap { $0 }.joined(separator: "\n\n")
+            return [task.goal, task.doneWhen.map { "Done when: " + $0 }, started(task, run), notes(run, steps)].compactMap { $0 }.joined(separator: "\n\n")
         }
         return [notes(run, steps), "Go on with the task: " + task.title + ". When its goal is reached, call task_done with the whole result."]
             .compactMap { $0 }.joined(separator: "\n\n")
+    }
+
+    /// Why it starts now. What is new itself comes from `task_news`: it holds words of others.
+    private static func started(_ task: PippaTask, _ run: TaskRun) -> String? {
+        guard task.trigger != nil else { return nil }
+        guard let count = run.entryCount else { return "This task starts by itself at its time. It is that time now." }
+        return "This task starts by itself when something is new. \(count) new now: call task_news first. Handle only these."
     }
 
     private static func notes(_ run: TaskRun, _ steps: [TaskStep]) -> String? {

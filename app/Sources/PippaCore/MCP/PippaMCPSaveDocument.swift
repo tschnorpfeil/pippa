@@ -18,7 +18,7 @@ public struct PippaMCPSaveDocument: Sendable {
 
     public static func toolList() -> [[String: Any]] {
         [["name": name, "title": "Save document",
-          "description": "New file by name's ending: Markdown→.pdf/.docx/.rtf, table or CSV→.csv/.xlsx, text as is→.html/.md/.txt/.ics/.vcf/.svg/.json …. folder: ~/Documents.",
+          "description": "New file by name's ending: Markdown→.pdf/.docx/.rtf, table or CSV→.csv/.xlsx, text as is→.html/.md/.txt/.ics/…. folder: ~/Documents.",
           "inputSchema": ["type": "object", "required": ["name", "content"], "properties": [
             "name": ["type": "string"], "content": ["type": "string"], "folder": ["type": "string"],
           ]],

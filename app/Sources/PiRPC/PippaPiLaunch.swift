@@ -229,7 +229,7 @@ public enum PippaPiLaunch {
         guard let online = capabilities.online else {
             if let task = capabilities.task {
                 return (task == .reads ? PiNativeReadiness.readOnlyTools : PiNativeReadiness.tools.filter { $0 != PiNativeReadiness.screenTool })
-                    + [PiNativeReadiness.taskDoneTool] + (capabilities.whatsApp ? [PiNativeReadiness.whatsAppTool] : [])
+                    + [PiNativeReadiness.taskDoneTool, PiNativeReadiness.taskNewsTool] + (capabilities.whatsApp ? [PiNativeReadiness.whatsAppTool] : [])
             }
             return PiNativeReadiness.tools + (capabilities.tasks ? [PiNativeReadiness.tasksTool] : []) + (capabilities.apps ? [PiNativeReadiness.appTool] : []) + (capabilities.whatsApp ? [PiNativeReadiness.whatsAppTool] : [])
         }

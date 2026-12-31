@@ -94,6 +94,83 @@ func runTaskChecks() async {
         return steps.count == 1 && steps[0].state == .finished && steps[0].arguments.contains("Eins")
     }
 
+    let day = DateComponents(calendar: .current, year: 2027, month: 3, day: 1, hour: 9).date!
+    @Sendable func entry(_ id: String, _ text: String = "") -> TaskEntry { TaskEntry(id: id, digest: text, content: #"{"id":"\#(id)"}"#) }
+    await checkAsync("Trigger: what was there does not count, news start one run, the same again none, also after a restart") {
+        let base = folder.appendingPathComponent("watch", isDirectory: true), store = try TaskStore(baseDirectory: base)
+        let id = try await store.add(PippaTask(title: "Post", goal: "Fass neue Post zusammen.", mayChange: false, ai: .thisMac, trigger: TaskTrigger(source: .tool("mail_search", arguments: "{}"), repeats: true)), request: "r", now: day).id
+        let first = try await store.observe(id, [entry("a")], now: day)
+        let news = try await store.observe(id, [entry("a", "read"), entry("b")], now: day + 900)
+        let again = try await TaskStore(baseDirectory: base, process: UUID()).observe(id, [entry("a"), entry("b")], now: day + 1800)
+        // Gone and back is not new, a failed reading says nothing, and its own work does not start it.
+        try await store.observe(id, [], now: day + 2700); try await store.observe(id, nil, now: day + 3600)
+        let back = try await store.observe(id, [entry("b")], now: day + 9000), own = try await store.observe(id, [entry("mine")], own: ["mine"], now: day + 9900)
+        // Two more before the first run had its turn: one run that knows all of them.
+        try await store.observe(id, [entry("c"), entry("d")], now: day + 10800)
+        let runs = try await store.openRuns()
+        return !first && news && !again && !back && !own && runs.count == 1 && runs[0].entryCount == 3 && runs[0].entries?.count == 3
+    }
+    await checkAsync("Trigger: once is once, an end without an event is told, a pause makes nothing up, another task's end starts it") {
+        let store = try TaskStore(baseDirectory: folder.appendingPathComponent("ends", isDirectory: true))
+        func add(_ title: String, _ trigger: TaskTrigger?) async throws -> UUID {
+            try await store.add(PippaTask(title: title, goal: "Tu es.", mayChange: false, ai: .thisMac, trigger: trigger), request: title, now: day).id
+        }
+        let once = try await add("once", TaskTrigger(source: .tool("mail_search", arguments: "{}"), repeats: false))
+        try await store.observe(once, [], now: day)
+        let one = try await store.observe(once, [entry("a")], now: day + 900), two = try await store.observe(once, [entry("b")], now: day + 1800)
+        let ends = try await add("ends", TaskTrigger(source: .path("/tmp"), repeats: true, until: day + 3600))
+        try await store.observe(ends, [], now: day); try await store.expire(now: day + 3600); try await store.expire(now: day + 7200)
+        let told = try await store.overviews().first { $0.id == ends }
+        let held = try await add("held", TaskTrigger(source: .path("/tmp"), repeats: true))
+        try await store.observe(held, [], now: day); try await store.pause(held, true, now: day)
+        let paused = try await store.observe(held, [entry("x")], now: day + 900)
+        try await store.pause(held, false, now: day + 1800)
+        let made = try await store.observe(held, [entry("x")], now: day + 1800), later = try await store.observe(held, [entry("x"), entry("y")], now: day + 2700)
+        let source = try await add("source", nil), next = try await add("next", TaskTrigger(source: .task(source), repeats: false))
+        guard let claimed = try await store.claimNext(now: day, except: Set(try await store.openRuns().filter { $0.taskID != source }.map(\.id))) else { return false }
+        try await store.finish(claimed.claim, result: "42")
+        let after = try await store.overviews().first { $0.id == next }
+        return one && !two && told?.runs.count == 1 && told?.latest?.seen == false && told?.watch == nil && !paused && !made && later && after?.runs.count == 1 && after?.latest?.entries?.first?.contains("42") == true
+    }
+    await checkAsync("Trigger: a time rings once per time, after sleep only the newest, and a single one also late") {
+        let store = try TaskStore(baseDirectory: folder.appendingPathComponent("times", isDirectory: true))
+        func add(_ when: ProactiveSchedule) async throws -> UUID {
+            try await store.add(PippaTask(title: "\(when)", goal: "Tu es.", mayChange: false, ai: .thisMac, trigger: TaskTrigger(source: .time(when), repeats: true)), request: "\(when)", now: day).id
+        }
+        let daily = try await add(.daily(hour: 10, minute: 0)), once = try await add(.once(at: day + 60)), every = try await add(.interval(minutes: 60))
+        let early = try await store.due(now: day + 30).count
+        let rang = try await store.ring(daily, now: day + 3600), twice = try await store.ring(daily, now: day + 3601)
+        // Three days asleep: the one of this morning, not three.
+        let woke = try await store.ring(daily, now: day + 3 * 86_400 + 7200), late = try await store.ring(once, now: day + 3 * 86_400)
+        let hour = try await store.ring(every, now: day + 3 * 86_400)
+        let counts = try await store.overviews().map(\.runs.count).sorted()
+        return early == 0 && rang && !twice && woke && late && hour && counts == [1, 1, 2]
+    }
+    await checkAsync("tasks: exact times are taken, others refused with the forms that work; the source is read before it is promised") {
+        let store = try TaskStore(baseDirectory: folder.appendingPathComponent("setup", isDirectory: true)), cards = LockedBox<[PippaMCPConfirmation]>([])
+        let demo = DemoIntegrations(granted: true)
+        var host = PippaMCPHost(integrations: demo, sheets: DemoSheetReader(granted: true), hostData: DemoHostData(integrations: demo), askForAccess: false)
+        host.turns = PippaMCPTurns(); host.confirmAction = { card in cards.mutate { $0.append(card) }; return true }
+        host.tasks = TaskDesk(store: store, ai: { .thisMac }, hasReadOthers: { _ in false }, stop: { try await store.end($0) }, delete: { try await store.delete($0) }, changed: {},
+                              read: { source in if case .tool(_, let arguments) = source, arguments.contains("falsch") { nil } else { [entry("a")] } })
+        host.turns.begin(PippaMCPTurn(conversation: "c"))
+        let tools = PippaMCPTools(host: host)
+        func start(_ more: [String: Any]) async -> Bool { await context.call(tools, "tasks", ["action": "start", "goal": "Tu es \(more)."].merging(more) { $1 }).json["done"] as? Bool == true }
+        var taken: [Bool] = []
+        for when in ["daily 08:00", "weekdays 7:30", "tue,sat 18:00", "monthly 31 09:00", "every 60", "2099-01-05 08:00", "2099-01-05T08:00"] { taken.append(await start(["when": when])) }
+        var refused: [Bool] = []
+        for when in ["morgens", "daily", "every 5", "2020-01-01 08:00", "mon 25:00"] { refused.append(await start(["when": when])) }
+        let watch = await start(["watch": "mail_search", "with": ["query": "Berger"], "until": "2099-01-01"]), wrong = await start(["watch": "mail_search", "with": ["query": "falsch"]])
+        let writes = await start(["watch": "mail_send"]), quiet = cards.value.isEmpty
+        // Changing things again and again by itself needs a yes that shows it.
+        let changing = await start(["when": "daily 08:00", "may_change": true])
+        guard let id = try await store.overviews().first(where: { $0.task.trigger?.words.contains("Berger") == true })?.id.uuidString.lowercased().prefix(8) else { return false }
+        let paused = await context.call(tools, "tasks", ["action": "pause", "id": String(id)]), changed = await context.call(tools, "tasks", ["action": "change", "id": String(id), "when": "daily 09:00"])
+        let now = try await store.overviews().first { $0.id.uuidString.lowercased().hasPrefix(String(id)) }
+        return taken.allSatisfy { $0 } && !refused.contains(true) && watch && !wrong && !writes && quiet && changing && cards.value.count == 1 && cards.value[0].objects.count == 3
+            && paused.json["done"] as? Bool == true && changed.json["done"] as? Bool == true && now?.task.trigger?.source == .time(.daily(hour: 9, minute: 0)) && now?.task.trigger?.until != nil
+    }
+
     await checkAsync("tasks: starts from the person's words, twice the same call is one task, and words of others need a yes that shows it") {
         let store = try TaskStore(baseDirectory: folder.appendingPathComponent("tool", isDirectory: true))
         let others = LockedBox(false), mac = LockedBox(true), cards = LockedBox<[PippaMCPConfirmation]>([])
@@ -103,7 +180,7 @@ func runTaskChecks() async {
         host.confirmAction = { card in cards.mutate { $0.append(card) }; return false }
         host.tasks = TaskDesk(store: store, ai: { mac.value ? .thisMac : nil }, hasReadOthers: { _ in others.value },
                               stop: { task in for run in try await store.openRuns() where run.taskID == task { try await store.stop(run.id) } },
-                              delete: { try await store.delete($0) }, changed: {})
+                              delete: { try await store.delete($0) }, changed: {}, read: { _ in [] })
         host.turns.begin(PippaMCPTurn(conversation: "c"))
         let tools = PippaMCPTools(host: host), wish: [String: Any] = ["action": "start", "title": "Rechnungen", "goal": "Liste die offenen Rechnungen in Downloads auf."]
         let first = await context.call(tools, "tasks", wish)

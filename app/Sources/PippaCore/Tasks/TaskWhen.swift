@@ -1,0 +1,76 @@
+import Foundation
+
+/// The times `tasks` takes: few exact forms, because the AI has already understood the sentence. What does not fit is
+/// refused with the forms that do.
+enum TaskWhen {
+    struct Wrong: Error { let why: String }
+    private static let forms = "Use daily 08:00, weekdays 08:00, mon,thu 18:00, monthly 1 09:00, every 60 (minutes) or 2027-01-05 08:00."
+    private static let days = ["sun": 1, "mon": 2, "tue": 3, "wed": 4, "thu": 5, "fri": 6, "sat": 7]
+
+    static func schedule(_ text: String, calendar: Calendar) throws -> ProactiveSchedule {
+        let words = text.lowercased().replacingOccurrences(of: "([0-9])t([0-9])", with: "$1 $2", options: .regularExpression)
+            .split(whereSeparator: \.isWhitespace).map(String.init)
+        guard let first = words.first, let last = words.last, words.count >= 2 else { throw Wrong(why: "when is not clear. " + forms) }
+        if first == "every", words.count == 2, let minutes = Int(last) {
+            guard ProactiveSchedule.intervalRange.contains(minutes) else { throw Wrong(why: "every takes 15 to 1440 minutes.") }
+            return .interval(minutes: minutes)
+        }
+        let clock = last.split(separator: ":").compactMap { Int($0) }
+        guard clock.count >= 2, (0...23).contains(clock[0]), (0...59).contains(clock[1]) else { throw Wrong(why: "The time is missing. " + forms) }
+        let (hour, minute) = (clock[0], clock[1])
+        switch (first, words.count) {
+        case ("daily", 2): return .daily(hour: hour, minute: minute)
+        case ("weekdays", 2): return .weekdays(hour: hour, minute: minute)
+        case ("monthly", 3): if let day = Int(words[1]), (1...31).contains(day) { return .monthly(day: day, hour: hour, minute: minute) }
+        case (_, 2):
+            if let day = DayDate(iso: first), let date = calendar.date(from: DateComponents(year: day.year, month: day.month, day: day.day, hour: hour, minute: minute)) { return .once(at: date) }
+            let named = first.split(separator: ",").map { days[String($0.prefix(3))] }
+            if !named.isEmpty, !named.contains(nil) { return .weekly(weekdays: named.compactMap { $0 }, hour: hour, minute: minute) }
+        default: break
+        }
+        throw Wrong(why: "when is not clear. " + forms)
+    }
+
+    /// A day counts to its end.
+    static func end(_ text: String, now: Date, calendar: Calendar) throws -> Date {
+        let words = text.split(whereSeparator: { $0.isWhitespace || $0 == "T" }).map(String.init)
+        guard let first = words.first, let day = DayDate(iso: first), let start = calendar.date(from: DateComponents(year: day.year, month: day.month, day: day.day)) else {
+            throw Wrong(why: "until is a day, YYYY-MM-DD, or with a time, YYYY-MM-DD HH:MM.")
+        }
+        let clock = words.dropFirst().first?.split(separator: ":").compactMap { Int($0) } ?? []
+        let end = clock.count >= 2 ? calendar.date(bySettingHour: min(clock[0], 23), minute: min(clock[1], 59), second: 0, of: start) : calendar.date(byAdding: .day, value: 1, to: start)
+        guard let end, end > now else { throw Wrong(why: "until is already over.") }
+        return end
+    }
+}
+
+extension TaskTrigger {
+    var isWatch: Bool { switch source { case .tool, .path: true; case .time, .task: false } }
+
+    /// What starts the task, for a card, the page and Pi.
+    public var words: String {
+        var text: String
+        switch source {
+        case .time(let schedule): text = ProactiveTrigger.schedule(schedule).humanSummary(language: Locale.preferredLanguages.first ?? "en")
+        case .path(let path): text = L("When something is new in %@", table: "MCP", (path as NSString).lastPathComponent)
+        case .task: text = L("When another task is done", table: "MCP")
+        case .tool(let tool, let arguments):
+            let values = (try? JSONSerialization.jsonObject(with: Data(arguments.utf8))) as? [String: Any] ?? [:]
+            let filter = values.keys.sorted().compactMap { values[$0] as? String }.filter { !$0.isEmpty }.joined(separator: ", ")
+            let place = switch tool {
+            case let name where name.hasPrefix("mail"): "Mail"
+            case let name where name.hasPrefix("calendar"): L("Calendar", table: "MCP")
+            case let name where name.hasPrefix("reminders"): L("Reminders", table: "MCP")
+            case let name where name.hasPrefix("notes"): L("Notes", table: "MCP")
+            case let name where name.hasPrefix("contacts"): L("Contacts", table: "MCP")
+            case let name where name.hasPrefix("photos"): L("Photos", table: "MCP")
+            case PippaMCPWhatsAppTool.name: "WhatsApp"
+            default: tool
+            }
+            text = L("When something is new in %@", table: "MCP", place) + (filter.isEmpty ? "" : " (" + filter + ")")
+        }
+        if changes { text += " · " + L("also changes", table: "MCP") }
+        if let until { text += " · " + L("until %@", table: "MCP", until.formatted(date: .abbreviated, time: .shortened)) }
+        return text
+    }
+}
