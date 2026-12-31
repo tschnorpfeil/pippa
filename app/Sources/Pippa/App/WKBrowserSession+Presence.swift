@@ -214,7 +214,8 @@ extension WKBrowserSession {
         publish()
     }
 
-    func endWork() { for tab in tabs.values { endWork(in: tab) } }
+    /// The answer in the chat is over. A task's tab is none of its business.
+    func endWork() { for tab in tabs.values where !isTask(tab) { endWork(in: tab) } }
 
     /// The person asked for something new in this conversation: that may be the very file they said no to before.
     func beginWork(conversation: String?) {

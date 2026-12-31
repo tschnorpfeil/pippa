@@ -564,7 +564,7 @@ scripts/while-away.sh app/.build/debug/Pippa --bench-answer           # main-thr
 PIPPA_KEYBOARD_CHECKS=1 scripts/while-away.sh app/.build/debug/Pippa --check-approvals        # only ⌘K, @, /, what may leave the Mac, deleting with Undo
 scripts/while-away.sh app/.build/debug/Pippa --check-artifacts [files|guards|dark|work|panel|answers|room|speed|reading|list|questions|reminders]    # its artifact part alone (list: beside a wide conversation list; questions: one that comes under the panel); PIPPA_ARTIFACT_PICTURES=<folder> keeps the pictures
 PIPPA_TASK_CHECKS=1 app/.build/debug/PippaChecks                        # only tasks: the store, no call twice, what a yes is worth
-scripts/bundle-pi-payload.sh .build/pi-payload --with-node && .build/pi-payload/bin/node scripts/check-tasks.mjs [name …]  # tasks killed, restarted, stopped and without their AI: real engine and Pi, scripted model, no window
+scripts/bundle-pi-payload.sh .build/pi-payload --with-node && .build/pi-payload/bin/node scripts/check-tasks.mjs [name …]  # tasks killed, restarted, stopped and without their AI: real engine and Pi, scripted model, no window; browser*: a task in the browser on invented pages
 PIPPA_PAGE_CHECK_CHECKS=1 app/.build/debug/PippaChecks                  # only the look at a page the AI has written: what it finds, each guard alone, nothing leaves the page
 scripts/while-away.sh app/.build/debug/Pippa --check-browser          # only the browser part of it: invented and hostile pages, no network, and filling in from the Vault
 PIPPA_VAULT_CHECKS=1 app/.build/debug/PippaChecks                       # only the Vault: the filter, every road out of a page, each way a filling can go wrong

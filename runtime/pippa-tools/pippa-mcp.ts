@@ -88,6 +88,7 @@ export function withCodemode(env: Record<string, string | undefined> = process.e
 
 export const READINESS_COMMAND = "pippa-native-ready";
 export const READ_ONLY_TOOLS = TOOLS.map((name) => `mcp__${SERVER_NAME}__${name}`);
+const BROWSER = BROWSER_TOOLS.map((name) => `mcp__${SERVER_NAME}__${name}`);
 const APP_USE = APP_TOOLS.map((name) => `mcp__${SERVER_NAME}__${name}`);
 const CHATS = CHAT_TOOLS.map((name) => `mcp__${SERVER_NAME}__${name}`);
 const TASKS = TASKS_TOOLS.map((name) => `mcp__${SERVER_NAME}__${name}`);
@@ -95,7 +96,7 @@ const TASK_DONE = TASK_DONE_TOOLS.map((name) => `mcp__${SERVER_NAME}__${name}`);
 export const REQUIRED_TOOLS = [...TOOLS, ...WRITE_TOOLS, ...BROWSER_TOOLS, ...SEND_TOOLS].map((name) => `mcp__${SERVER_NAME}__${name}`);
 
 /** The tools this process must have: all of them for the AI on this Mac; for a task that only reads the readers
- * (`PIPPA_TASK`); for an online AI exactly the app's list (egress.ts), and none of the others may even be
+ * (`PIPPA_TASK`), with the browser where the app says so (`PIPPA_TASK_BROWSER=1`); for an online AI exactly the app's list (egress.ts), and none of the others may even be
  * registered (the app's server lists only those). `app_use` is required with the person's switch and forbidden without
  * it, and always for a task or a restricted online AI. `codemode`: whether the codemode tool must be active
  * (`withCodemode`); otherwise it must not be. */
@@ -107,7 +108,9 @@ export function requiredTools(env: Record<string, string | undefined> = process.
 	if (env.PIPPA_TASK !== undefined) {
 		// Any value but the known one gets only the readers: a run never has more than the app meant.
 		const changes = env.PIPPA_TASK === "changes" && !online;
-		const own = changes ? REQUIRED_TOOLS.filter((name) => !BROWSER_TOOLS.some((tool) => name === `mcp__${SERVER_NAME}__${tool}`)) : online ? [] : READ_ONLY_TOOLS;
+		// The browser only for work the person started once, and only with both values as the app writes them.
+		const browses = env.PIPPA_TASK_BROWSER === "1" && !online && (changes || env.PIPPA_TASK === "reads");
+		const own = [...(changes ? REQUIRED_TOOLS.filter((name) => !BROWSER.includes(name)) : online ? [] : READ_ONLY_TOOLS), ...(browses ? BROWSER : [])];
 		return { required: [...own, ...(online ? [] : TASK_DONE), ...(chats && !online ? CHATS : [])],
 			forbidden: [...REQUIRED_TOOLS.filter((name) => !own.includes(name)), ...APP_USE, ...TASKS, ...(chats && !online ? [] : CHATS)], codemode };
 	}

@@ -113,6 +113,11 @@ extension Snapshots {
                     message: german ? "An: anna@example.test\nBetreff: Angebot\n\nHallo Anna,\n\nanbei das Angebot. Passt dir Freitag um 10 Uhr?" : "To: anna@example.test\nSubject: Offer\n\nHi Anna,\n\nhere is the offer. Does Friday at 10 suit you?",
                     options: german ? ["Nicht senden", "Senden"] : ["Don’t Send", "Send"]))
             },
+            made("Zählerstand bei den Stadtwerken eintragen", "Enter the meter reading at the utility", change: true) {
+                TaskRun(task: $0, event: "start", state: .needsYou, question: TaskQuestion(kind: .page(.signIn), title: german ? "Bitte melde dich selbst an oder schließ die Prüfung ab" : "Please sign in or finish the check yourself",
+                    message: german ? "Zeig die Seite von example.org, erledige es dort und klick dann auf Fertig. Danach macht Pippa weiter. Sie fragt nie nach deinem Passwort." : "Show the page on example.org, do it there, then click Done. Pippa goes on after that. She never asks for your password.",
+                    options: [german ? "Fertig" : "Done"], takesText: true, page: "https://example.org/login"))
+            },
             made("Fotos vom Umzug sortieren", "Sort the moving photos", change: true) {
                 TaskRun(task: $0, event: "start", state: .needsYou, question: TaskQuestion(kind: .pi(key: "k", method: "select"), title: german ? "Nach Tag oder nach Raum?" : "By day or by room?",
                     options: german ? ["Nach Tag", "Nach Raum"] : ["By day", "By room"], takesText: true))

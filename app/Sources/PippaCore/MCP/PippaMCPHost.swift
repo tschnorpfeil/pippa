@@ -112,8 +112,8 @@ public struct PippaMCPHost: Sendable {
     /// Notes that this conversation holds something from WhatsApp chats, before a word of them is in it. `false`: that could
     /// not be written down, so nothing is read.
     public var readsChats: @Sendable (_ conversation: String?) async -> Bool = { _ in true }
-    /// Set for a task's run: every call that changes something goes through it, `task_done` ends the run, and what needs
-    /// the screen (`browse`, `app_use`) is not listed.
+    /// Set for a task's run: every call that changes something goes through it, `task_done` ends the run. `app_use`
+    /// is not listed, `browse` only for a run that has it (`PippaTask.browses`).
     public var task: TaskGate?
     /// Before each tool of a run, so that an answer the person waits for goes first on the one AI of this Mac.
     public var beforeCall: (@Sendable () async -> Void)?

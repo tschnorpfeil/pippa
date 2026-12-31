@@ -178,6 +178,12 @@
 "Don’t Repeat" = "Nicht wiederholen";
 "Do It Again" = "Noch einmal";
 "You already said yes to this in this task. It may have happened." = "Du hast dem in diesem Auftrag schon einmal zugestimmt. Vielleicht ist es schon passiert.";
+"It may open these websites: %@. Clicks, forms and every other website ask." = "Er darf diese Websites öffnen: %@. Klicks, Formulare und jede andere Website fragen nach.";
+"Please sign in or finish the check yourself" = "Bitte melde dich selbst an oder schließ die Prüfung ab";
+"Show the page on %@, do it there, then click Done. Pippa goes on after that. She never asks for your password." = "Zeig die Seite von %@, erledige es dort und klick dann auf Fertig. Danach macht Pippa weiter. Sie fragt nie nach deinem Passwort.";
+"You have the page" = "Du hast die Seite";
+"Click Done when Pippa may go on with it." = "Klick auf Fertig, wenn Pippa damit weitermachen darf.";
+"Done" = "Fertig";
 "Start this task?" = "Diesen Auftrag starten?";
 "Start" = "Starten";
 "It only reads." = "Er liest nur.";

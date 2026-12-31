@@ -75,6 +75,9 @@ public enum PippaPiLaunch {
         /// A task's run and what it may do: the chat's tools without those that need the person at the screen, without
         /// `remember` (nobody sees what would stay), and with `task_done`. `nil`: an answer in the chat.
         public var task: TaskRights?
+        /// This run has `browse`: only work the person started once. Never for a restricted online AI, nor outside a run.
+        public var taskBrowses: Bool { get { switchedTaskBrowses && online == nil && task != nil } set { switchedTaskBrowses = newValue } }
+        private var switchedTaskBrowses = false
         public init(web: Bool = true, memory: Bool = true, online: Online? = nil, apps: Bool = false) {
             self.web = web; self.memory = memory; self.online = online; switchedApps = apps
         }
@@ -83,7 +86,7 @@ public enum PippaPiLaunch {
         public var key: String {
             "web=\(web ? 1 : 0),memory=\(memory && online == nil ? 1 : 0)" + (online.map { ",online=" + $0.mcpTools.joined(separator: "+") } ?? "")
                 + (apps ? ",apps=1" : "") + (whatsApp ? ",whatsapp=1" : "")
-                + (tasks ? ",tasks=1" : "") + (task.map { ",task=" + $0.rawValue } ?? "")
+                + (tasks ? ",tasks=1" : "") + (task.map { ",task=" + $0.rawValue } ?? "") + (taskBrowses ? ",browser=1" : "")
         }
     }
 
@@ -110,6 +113,8 @@ public enum PippaPiLaunch {
     public static let tasksVariable = "PIPPA_TASKS"
     /// Tells pippa-mcp.ts that a task runs, and which tools must and must not be there (`TaskRights`).
     public static let taskVariable = "PIPPA_TASK"
+    /// Tells it that this run has `browse`; without it the tool must not be there.
+    public static let taskBrowserVariable = "PIPPA_TASK_BROWSER"
 
     /// Tells the extensions that the person's own model server on this Mac answers, and the only origin Pi may ask for it.
     public static let loopbackOriginVariable = "PIPPA_LOOPBACK_ORIGIN"
@@ -135,6 +140,7 @@ public enum PippaPiLaunch {
         env[whatsAppVariable] = capabilities.whatsApp ? "1" : nil
         env[tasksVariable] = capabilities.tasks ? "1" : nil
         env[taskVariable] = capabilities.task?.rawValue
+        env[taskBrowserVariable] = capabilities.taskBrowses ? "1" : nil
         let origin = capabilities.online == nil ? loopbackOrigin : nil
         env[loopbackOriginVariable] = origin
         if origin != nil {
@@ -219,7 +225,7 @@ public enum PippaPiLaunch {
         guard let online = capabilities.online else {
             if let task = capabilities.task {
                 return (task == .reads ? PiNativeReadiness.readOnlyTools : PiNativeReadiness.tools.filter { $0 != PiNativeReadiness.screenTool })
-                    + [PiNativeReadiness.taskDoneTool, PiNativeReadiness.taskNewsTool, PiNativeReadiness.taskWaitTool] + (capabilities.whatsApp ? [PiNativeReadiness.whatsAppTool] : [])
+                    + (capabilities.taskBrowses ? [PiNativeReadiness.screenTool] : []) + [PiNativeReadiness.taskDoneTool, PiNativeReadiness.taskNewsTool, PiNativeReadiness.taskWaitTool] + (capabilities.whatsApp ? [PiNativeReadiness.whatsAppTool] : [])
             }
             return PiNativeReadiness.tools + (capabilities.tasks ? [PiNativeReadiness.tasksTool] : []) + (capabilities.apps ? [PiNativeReadiness.appTool] : []) + (capabilities.whatsApp ? [PiNativeReadiness.whatsAppTool] : [])
         }
@@ -266,7 +272,7 @@ public enum PippaPiLaunch {
         let chats = !capabilities.whatsApp ? "" : de ? "\nWas ein Mensch geschickt haben kann, such auch in WhatsApp und Mail, bevor du sagst, dass es fehlt."
             : "\nWhat a person may have sent, search in WhatsApp and Mail too before you say it is missing."
         if let task = capabilities.task {
-            return (de ? german : english) + chats + "\n" + (de ? germanTask : englishTask) + (task == .reads ? (de ? germanReads : englishReads) : "")
+            return (de ? german : english) + chats + "\n" + (de ? germanTask : englishTask) + (capabilities.taskBrowses ? (de ? germanBrowses : englishBrowses) : "") + (task == .reads ? (de ? germanReads : englishReads) : "")
         }
         // What is to happen later is set up, not done now.
         let later = !capabilities.tasks ? "" : de ? "\nWas später, wiederholt, bei einem Ereignis oder im Hintergrund geschehen soll, erledigst du nicht jetzt, sondern richtest es mit tasks ein; dann hast du dort alle Werkzeuge."
@@ -287,6 +293,8 @@ public enum PippaPiLaunch {
     If you can only go on when something happens, such as an answer arriving, wait with task_wait instead of finishing.
     If you were interrupted, first look what has already happened before you repeat anything.
     """
+    static let germanBrowses = "\nWebsites öffnest du mit browse. Was die Person dort erlauben oder selbst tun muss, etwa sich anmelden, fragt Pippa sie: Beende dann deinen Zug, danach geht es hier weiter."
+    static let englishBrowses = "\nOpen websites with browse. What the person has to allow or do there themselves, such as signing in, Pippa asks them: end your turn then, and it goes on here afterwards."
     static let germanReads = "\nDieser Auftrag darf nur lesen, nichts ändern."
     static let englishReads = "\nThis task may only read, not change anything."
 

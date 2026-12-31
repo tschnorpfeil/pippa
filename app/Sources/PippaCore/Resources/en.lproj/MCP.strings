@@ -178,6 +178,12 @@
 "Don’t Repeat" = "Don’t Repeat";
 "Do It Again" = "Do It Again";
 "You already said yes to this in this task. It may have happened." = "You already said yes to this in this task. It may have happened.";
+"It may open these websites: %@. Clicks, forms and every other website ask." = "It may open these websites: %@. Clicks, forms and every other website ask.";
+"Please sign in or finish the check yourself" = "Please sign in or finish the check yourself";
+"Show the page on %@, do it there, then click Done. Pippa goes on after that. She never asks for your password." = "Show the page on %@, do it there, then click Done. Pippa goes on after that. She never asks for your password.";
+"You have the page" = "You have the page";
+"Click Done when Pippa may go on with it." = "Click Done when Pippa may go on with it.";
+"Done" = "Done";
 "Start this task?" = "Start this task?";
 "Start" = "Start";
 "It only reads." = "It only reads.";

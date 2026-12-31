@@ -103,6 +103,8 @@ Contract: [Vision, section 5](VISION.md#5-calm-proactivity-12). Opt-in, one or t
 - **Real-portal browser sign-in matrix.** Multi-tab local browsing and OAuth child popups are implemented; manual
   AutoFill/Passkey testing across 5 real portals on macOS 26.2 remains open.
 
+Built, not released: a task started once can use Pippa's browser. Its start card names the websites, every step asks as in the chat, and the person signs in. Left for later: saving files from websites in a task.
+
 Released in 1.8.0: `whatsapp_search` finds messages in the person's WhatsApp chats and reads what was said around them. Off until they choose WhatsApp's folder in Settings, read only, and only for the AI on this Mac.
 
 Released in 1.7.0: `mail_search` looks through every folder of every account, `calendar_read` finds appointments by words a year back and two ahead, `calendar_add` sets an alert, and Settings and the website say that email and appointments work through Apple's Mail and Calendar. Fixed: the window's column widths no longer crash Pippa on macOS 27.0 with Details open.

@@ -66,11 +66,16 @@ public struct PippaTask: Codable, Sendable, Equatable, Identifiable {
     public var without: [String]?
     /// That conversation had read WhatsApp chats, so its title and goal may hold some of them.
     public var chats: Bool?
+    /// The websites the person allowed on the card that started it, as exact hosts. Every other one is a question of the run.
+    public var sites: [String]?
     public let created: Date
     public var updated: Date
     /// The person chose when it starts, so what it brings may also come in the quiet hours.
     public var startsAtChosenTime: Bool { if case .time? = trigger?.source { true } else { false } }
     var isComplete: Bool { !title.isEmpty && goal.utf8.count <= 16_384 && (goal.contains { !$0.isWhitespace } || prepares != nil && prepares != .question) }
+
+    /// Pippa's browser is only for work the person started once: what starts by itself again has nobody who expects a question.
+    public var browses: Bool { trigger == nil && prepares == nil }
 
     public var restsOnChats: Bool { chats == true || readsChats }
     var readsChats: Bool { if case .tool(PippaMCPWhatsAppTool.name, _)? = trigger?.source { true } else { false } }
@@ -79,7 +84,8 @@ public struct PippaTask: Codable, Sendable, Equatable, Identifiable {
     var isOnline: Bool { ai != .thisMac && prepares == nil }
 
     public init(id: UUID = UUID(), title: String, goal: String, doneWhen: String? = nil, mayChange: Bool, ai: TaskAI, prepares: TaskPrepared? = nil,
-                trigger: TaskTrigger? = nil, conversation: String? = nil, created: Date = Date()) {
+                trigger: TaskTrigger? = nil, sites: [String]? = nil, conversation: String? = nil, created: Date = Date()) {
+        self.sites = sites
         self.id = id; self.title = title; self.goal = goal; self.doneWhen = doneWhen; self.mayChange = mayChange; self.ai = ai; self.prepares = prepares; self.trigger = trigger
         self.conversation = conversation; self.created = created; self.updated = created
     }
@@ -96,7 +102,8 @@ public struct TaskRun: Codable, Sendable, Equatable, Identifiable {
         public var isFinal: Bool { self == .done || self == .stopped }
     }
     /// Why a waiting run waits.
-    public enum Wait: String, Codable, Sendable { case ai, event }
+    /// `browser`: as many tasks as may have a page open have one.
+    public enum Wait: String, Codable, Sendable { case ai, event, browser }
     /// How a wait for something ended.
     public enum Arrival: String, Codable, Sendable { case news, time, nothing }
 
@@ -110,6 +117,12 @@ public struct TaskRun: Codable, Sendable, Equatable, Identifiable {
     public internal(set) var entryCount: Int?
     /// It holds something from WhatsApp chats, so nothing of it ever goes to an online AI, whatever becomes of the task or the setting.
     public internal(set) var chats: Bool?
+    /// Websites the person allowed while it ran, beside `PippaTask.sites`.
+    public internal(set) var sites: [String]?
+    /// Websites where the person said they are done with a sign-in or a check.
+    public internal(set) var signedIn: [String]?
+    /// The page it was on when it last asked, to load again after a restart.
+    public internal(set) var page: String?
     public internal(set) var state: State
     public internal(set) var wait: Wait?
     public internal(set) var wake: Date?
@@ -159,6 +172,9 @@ public struct TaskQuestion: Codable, Sendable, Equatable, Identifiable {
         case pi(key: String, method: String)
         /// It does not get further by itself.
         case stuck
+        /// The page in its tab is the person's: to sign in, to pass a check, or because they are using it (`hand`).
+        case page(Turn)
+        public enum Turn: String, Codable, Sendable { case signIn, hand }
     }
     public var id: UUID
     public var kind: Kind
@@ -170,8 +186,11 @@ public struct TaskQuestion: Codable, Sendable, Equatable, Identifiable {
     public var takesText: Bool
     /// How long a yes to one of Pi's questions holds, for its button (`PiUIRequest.Lasting`). `nil`: this once.
     public var lasting: String?
+    /// The page it is about, for the button that shows the task's tab.
+    public var page: String?
     public var asked: Date
-    public init(id: UUID = UUID(), kind: Kind, title: String, message: String = "", options: [String] = [], takesText: Bool = false, lasting: String? = nil, asked: Date = Date()) {
+    public init(id: UUID = UUID(), kind: Kind, title: String, message: String = "", options: [String] = [], takesText: Bool = false, lasting: String? = nil, page: String? = nil, asked: Date = Date()) {
+        self.page = page
         self.id = id; self.kind = kind; self.title = title; self.message = message; self.options = options
         self.takesText = takesText; self.lasting = lasting; self.asked = asked
     }
@@ -179,7 +198,7 @@ public struct TaskQuestion: Codable, Sendable, Equatable, Identifiable {
         switch kind {
         case .call: true
         case .pi(_, let method): method == "confirm"
-        case .stuck: false
+        case .stuck, .page: false
         }
     }
 }
@@ -211,6 +230,8 @@ public struct TaskStep: Codable, Sendable, Equatable {
     public var card: String?
     /// What the tool answered.
     public var result: String?
+    /// For Pi, instead of `arguments`: the card of a step in the browser, without the numbers of the Vault.
+    public var note: String?
     public var started: Date
 
     /// The call that is being made now, for the rows it writes in the run journal.

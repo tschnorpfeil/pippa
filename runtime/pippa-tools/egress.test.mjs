@@ -80,7 +80,7 @@ test("readiness online: exactly the allowed Pippa tools, and any other one regis
 		"registrationMismatch");
 });
 
-test("a task's run has task_done, no browser, no way to make more tasks, and only readers unless it may change things", () => {
+test("a task's run has task_done, the browser only where the app says so, no way to make more tasks, and only readers unless it may change things", () => {
 	const name = (tool) => `mcp__pippa__${tool}`;
 	const reads = requiredTools({ PIPPA_TASK: "reads", PIPPA_TASKS: "1", PIPPA_APP_USE: "1" }), changes = requiredTools({ PIPPA_TASK: "changes" });
 	assert.deepEqual(reads.required, [...READ_ONLY_TOOLS, name("task_done"), name("task_news"), name("task_wait")]);
@@ -89,6 +89,14 @@ test("a task's run has task_done, no browser, no way to make more tasks, and onl
 	for (const tool of ["browse", "tasks", "app_use"]) assert.ok(changes.forbidden.includes(name(tool)), tool);
 	assert.deepEqual(requiredTools({ PIPPA_TASK: "anything" }).required, reads.required, "an unknown value never means more");
 	assert.deepEqual(requiredTools({ ...online, PIPPA_TASK: "changes" }).required, [], "never with a restricted online AI");
+	for (const rights of ["reads", "changes"]) {
+		const browses = requiredTools({ PIPPA_TASK: rights, PIPPA_TASK_BROWSER: "1" });
+		assert.ok(browses.required.includes(name("browse")) && !browses.forbidden.includes(name("browse")), `${rights}: the browser where the app says so`);
+	}
+	for (const less of [{ PIPPA_TASK: "changes", PIPPA_TASK_BROWSER: "yes" }, { PIPPA_TASK: "anything", PIPPA_TASK_BROWSER: "1" }, { ...online, PIPPA_TASK: "changes", PIPPA_TASK_BROWSER: "1" }]) {
+		const tools = requiredTools(less);
+		assert.ok(!tools.required.includes(name("browse")) && tools.forbidden.includes(name("browse")), JSON.stringify(less));
+	}
 	const chat = requiredTools({ PIPPA_TASKS: "1" });
 	assert.ok(chat.required.includes(name("tasks")) && chat.forbidden.includes(name("task_done")));
 });

@@ -129,6 +129,15 @@ func handleReadinessFixture(_ request: [String: Any]) -> Bool {
                   && PippaPiLaunch.configuration(launcher: inherited, workingDirectory: temporary, paths: paths, sessionID: nil, language: "en",
                                                  capabilities: capabilities).environment[PippaPiLaunch.appUseVariable] == nil
           })
+    var browsing = running, chatting = on, barredOnline = PippaPiLaunch.Capabilities(online: .init(mcpTools: ["calendar_add"]))
+    browsing.taskBrowses = true; chatting.taskBrowses = true; barredOnline.task = .changes; barredOnline.taskBrowses = true
+    func browser(_ capabilities: PippaPiLaunch.Capabilities) -> Bool {
+        PippaPiLaunch.configuration(launcher: launcher, workingDirectory: temporary, paths: paths, sessionID: nil, language: "en", capabilities: capabilities).environment[PippaPiLaunch.taskBrowserVariable] == "1"
+    }
+    check("A task's run has the browser only where the app says so, and never with a restricted online AI",
+          PippaPiLaunch.nativeTools(browsing).contains(PiNativeReadiness.screenTool) && browser(browsing) && browsing.key != running.key
+          && !PippaPiLaunch.nativeTools(running).contains(PiNativeReadiness.screenTool) && !browser(running) && !browser(chatting)
+          && !PippaPiLaunch.nativeTools(barredOnline).contains(PiNativeReadiness.screenTool) && !browser(barredOnline))
     var chats = PippaPiLaunch.Capabilities()
     chats.whatsApp = true
     inherited.environment[PippaPiLaunch.whatsAppVariable] = "1"

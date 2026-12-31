@@ -6,6 +6,9 @@
 "Done: %@" = "Done: %@";
 "Pippa can’t reach this task’s AI." = "Pippa can’t reach this task’s AI.";
 "Try Again" = "Try Again";
+"Show the Page" = "Show the Page";
+"Waits until another task has closed its page" = "Waits until another task has closed its page";
+"Please sign in or finish the check here. Pippa never sees your password. Click Done, and the task goes on." = "Please sign in or finish the check here. Pippa never sees your password. Click Done, and the task goes on.";
 "Your tasks can’t be opened right now. Quit Pippa and open her again." = "Your tasks can’t be opened right now. Quit Pippa and open her again.";
 "Give Pippa something to finish while you do something else." = "Give Pippa something to finish while you do something else.";
 "Needs you" = "Needs you";

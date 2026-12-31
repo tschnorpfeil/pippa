@@ -217,6 +217,9 @@ private struct TaskCard: View {
                 .fixedSize(horizontal: false, vertical: true)
             }
             if let question = run.question, run.state == .needsYou {
+                if question.page != nil || run.page != nil {
+                    ActionPill(title: T("Show the Page", table: "Tasks")) { Task { await engine.showPage(run) } }
+                }
                 QuestionCard(question: .init(id: question.id.uuidString, request: Self.request(question), conversationID: nil, asked: question.asked), handlesKeys: false) { response in
                     guard let reply = Self.reply(response, to: question) else { return }
                     Task { await engine.answer(run.id, question.id, reply) }
@@ -263,6 +266,7 @@ private struct TaskCard: View {
         switch run.state {
         case .working: doing ?? T("Working…", table: "Tasks")
         case .queued: T("Starts as soon as the AI is free", table: "Tasks")
+        case .waiting where run.wait == .browser: T("Waits until another task has closed its page", table: "Tasks")
         case .waiting where run.wait == .event: T("Waiting: %@", table: "Tasks", run.awaits?.words ?? "")
         case .waiting: run.wake.map { T("Its AI can’t be reached. Next try at %@", table: "Tasks", $0.formatted(date: .omitted, time: .shortened)) } ?? ""
         case .needsYou: T("Waits for your answer", table: "Tasks")
@@ -283,7 +287,7 @@ private struct TaskCard: View {
 
     @ViewBuilder private var buttons: some View {
         HStack(spacing: Space.s) {
-            if run.state == .waiting, run.awaits?.isWatch != false { ActionPill(title: run.wait == .event ? T("Look Now", table: "Tasks") : T("Try Now", table: "Tasks")) { Task { await engine.hurry(run.id) } } }
+            if run.state == .waiting, run.awaits?.isWatch != false, run.wait != .browser { ActionPill(title: run.wait == .event ? T("Look Now", table: "Tasks") : T("Try Now", table: "Tasks")) { Task { await engine.hurry(run.id) } } }
             if run.state == .done { ActionPill(title: T("Continue in Chat", table: "Tasks")) { chat.open(task, run) } }
             if !run.state.isFinal { ActionPill(title: T("Stop", table: "Tasks")) { Task { try? await engine.stop(task.id, thisRun: startsAgain) } } }
             Menu { menu } label: { Image(systemName: "ellipsis").font(Typo.caption.weight(.semibold)).frame(width: 22, height: 22).contentShape(Rectangle()) }
@@ -315,8 +319,8 @@ private struct TaskCard: View {
     static func reply(_ response: PiUIResponse, to question: TaskQuestion) -> TaskAnswer.Reply? {
         switch response {
         case .confirmed(let yes): yes ? .yes : .no
-        // "Try Again" is the only choice that is not an answer in words.
-        case .value(let words): question.kind == .stuck && question.options.contains(words) ? .yes : .text(words)
+        // "Try Again" and "Done" are the only choices that are not an answer in words.
+        case .value(let words): question.options.contains(words) && [.stuck, .page(.signIn), .page(.hand)].contains(question.kind) ? .yes : .text(words)
         case .cancelled, .secret: nil
         }
     }

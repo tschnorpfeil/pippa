@@ -10,6 +10,10 @@ public final class TaskGate: Sendable {
     let mayChange: Bool
     let goal: String
     let isLocal: Bool
+    /// The run has Pippa's browser (`PippaTask.browses`), and the websites the start card named.
+    let browses: Bool
+    let sites: [String]
+    let recalled = OSAllocatedUnfairLock(initialState: false)
     /// The entries that set the run off (`TaskRun.entries`).
     let news: [String]
     let newsCount: Int
@@ -22,9 +26,10 @@ public final class TaskGate: Sendable {
     private let running = OSAllocatedUnfairLock(initialState: 0)
     private let sent = OSAllocatedUnfairLock(initialState: false)
 
-    public init(store: TaskStore, claim: TaskClaim, mayChange: Bool, goal: String = "", isLocal: Bool = true, news: [String] = [], newsCount: Int = 0,
+    public init(store: TaskStore, claim: TaskClaim, mayChange: Bool, goal: String = "", isLocal: Bool = true, browses: Bool = false, sites: [String] = [], news: [String] = [], newsCount: Int = 0,
                 read: @escaping @Sendable (TaskTrigger.Source) async -> TaskReading? = { _ in nil }, onHold: @escaping @Sendable (_ atOnce: Bool) -> Void) {
         self.store = store; self.claim = claim; self.mayChange = mayChange; self.news = news; self.newsCount = newsCount; self.onHold = onHold
+        self.browses = browses; self.sites = sites
         self.goal = goal; self.isLocal = isLocal; self.read = read
     }
 
@@ -58,7 +63,7 @@ public final class TaskGate: Sendable {
         return false
     }
 
-    private static let waiting = PippaMCPTools.notDispatched("waiting_for_person", isError: false,
+    static let waiting = PippaMCPTools.notDispatched("waiting_for_person", isError: false,
         next: "Nothing happened yet. The person has to say yes first; Pippa asks them and goes on here afterwards. End your turn now without more tools.")
 
     /// Waits until no call that changes something is running: what it did is written down before the run goes on or ends.
@@ -73,6 +78,14 @@ public final class TaskGate: Sendable {
     }
     /// The message goes out now.
     public func sending() { sent.withLock { $0 = true } }
+
+    /// A call of `browse`. Reading a page again reads it again, so only its steps with a yes are kept (TaskGate+Browser.swift).
+    func browsing(_ body: () async -> PippaMCPToolResult) async -> PippaMCPToolResult {
+        running.withLock { $0 += 1 }
+        defer { running.withLock { $0 -= 1 } }
+        await heard()
+        return await body()
+    }
 
     /// Runs `body` at most once for this tool and these arguments. `body` gives the tool's answer.
     func perform(_ tool: String, _ arguments: [String: Any], body: () async -> PippaMCPToolResult) async -> PippaMCPToolResult {

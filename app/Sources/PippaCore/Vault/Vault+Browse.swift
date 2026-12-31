@@ -65,7 +65,7 @@ extension PippaMCPBrowserTool {
     /// A placeholder anywhere but in the text of a field, or from an AI that has no Vault.
     func misplacesVault(_ raw: [String: Any]) -> Bool {
         var rest = raw
-        if host.egress == nil, !host.readOnly {
+        if host.egress == nil, !host.readOnly, host.task == nil {
             if raw["action"] as? String == "fill" { rest["text"] = nil }
             if raw["action"] as? String == "form" { rest["fields"] = (raw["fields"] as? [[String: Any]])?.map { $0.filter { $0.key != "text" } } }
         }

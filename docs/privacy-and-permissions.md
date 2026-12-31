@@ -123,7 +123,7 @@ Apart from the cases above, your files and conversations stay on your Mac.
 ## Pippa's browser
 
 With the AI on this Mac, or an online AI with **Mac access**, Pippa opens websites in a panel in her window. Each
-conversation keeps its own tab. Addresses on your Mac or your local network are never opened.
+conversation keeps its own tab, and so does each task that uses a website, until it is done or stopped. Addresses on your Mac or your local network are never opened.
 
 **What is stored.** Cookies, sign-ins and other website data stay on your Mac, in macOS's web storage for Pippa. All
 conversations share them, so a sign-in is still there later, also after a restart. Deleting a conversation closes its
@@ -347,7 +347,12 @@ given. Check results, especially for actions you didn't expect.
   conversation, she first shows you the whole task and starts it only after your yes.
 - **Never more than in the chat.** Each task shows whether it only reads or may change what can be undone. Sending a mail
   and everything else that asks in the chat asks here too, and your yes counts only for exactly what the card shows. In the
-  background Pippa uses neither her browser nor other apps, and opens no permission questions.
+  background Pippa uses no other apps and opens no permission questions.
+- **Websites only in a task you started once.** The card names the websites it may open; every other one is a question
+  first, also when a page leads there. Reading needs no question. Each click, text, choice and form asks, and after your yes
+  Pippa reads the page again and does that one step, or nothing if the page is no longer the same. You sign in yourself:
+  **Show the Page** opens the task's page, **Done** lets her go on. The Vault, files from websites and a longer yes for a
+  whole site are not available there. A task that starts by itself has no browser.
 - **What starts by itself.** You decide when, or what Pippa watches. She then reads that one thing again every few minutes,
   only what macOS already allows, and compares it on your Mac. No AI sees it until something is new. To compare she keeps a
   fingerprint of each entry, and of your appointments in view their text. A task that may change things
