@@ -213,8 +213,10 @@ public struct PippaMCPTools: Sendable {
         guard step.tool == PippaMCPBrowserTool.name else { _ = await run(step.tool, json: step.arguments); return }
         guard let task = host.task, allowsInTask(step.tool) else { await host.task?.lapse(step); return }
         let context = captureRequest()
-        _ = await task.browsing {
-            await PippaMCPBrowserTool(host: host, turn: context.turn?.id, conversation: context.turn?.writes.conversation, writes: context.writes).carryOut(step)
+        _ = await TaskStep.$current.withValue(step.key) {
+            await task.browsing {
+                await PippaMCPBrowserTool(host: host, turn: context.turn?.id, conversation: context.turn?.writes.conversation, writes: context.writes).carryOut(step)
+            }
         }
     }
 

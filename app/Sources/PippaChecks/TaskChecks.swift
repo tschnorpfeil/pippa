@@ -515,6 +515,16 @@ private func runTaskBrowserChecks(_ folder: URL) async {
         let again = await context.call(second.tools, "browse", ["action": "click", "ref": "@e4"])
         return opens(second.browser) == [page] && clicks(second.browser) == 1 && done == 1 && again.json["status"] as? String == "waiting_for_person" && clicks(second.browser) == 1
     }
+    await checkAsync("Task browser: an address that acts asks on an allowed website too, and is loaded once after the yes") {
+        let site = Site(), leave = "https://www.example.org/konto/logout", first = try await start("acts", site)
+        let asked = await context.call(first.tools, "browse", ["action": "open", "url": leave]), question = try await first.store.run(first.run.id).question
+        guard asked.json["status"] as? String == "waiting_for_person", first.browser.actions.isEmpty, let question else { return false }
+        let chat = PippaMCPBrowserTool.openHostPrompt(URL(string: leave)!)
+        try await first.store.answer(first.run.id, question: question.id, .yes)
+        let second = try await start("acts", site)
+        try await carryOut(second); try await carryOut(second)
+        return question.title == chat.title && question.message == chat.message && opens(second.browser) == [leave]
+    }
     let changes: [(String, @Sendable (inout [BrowserElementRef]) -> Void)] = [
         ("leads elsewhere", { $0[1].formAction = "https://www.example.org/loeschen" }), ("has another name", { $0[1].name = "Kaufen" }),
         ("is there twice", { var twin = $0[1]; twin.ref = "@e7"; $0.append(twin) }), ("stands under another text", { $0[0].value = "Kündigung" }), ("is gone", { $0.remove(at: 1) }),
