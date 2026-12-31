@@ -1146,7 +1146,9 @@ public struct PippaMCPBrowserTool: Sendable {
         if let page = URL(string: captured.url) { host.browserApprovals.arrived(at: page, conversation: conversation) }
         let page = await seen(captured)
         let site = Self.shortHost(URL(string: page.url)?.host(percentEncoded: false) ?? "")
-        if page.loginDetected || page.captchaDetected {
+        var isSignedIn = false
+        if let task = host.task { isSignedIn = await task.isSignedIn(at: captured.url) }
+        if page.loginDetected || page.captchaDetected, !isSignedIn {
             return (await handoff(page.captchaDetected ? "captcha" : "login", url: captured.url, snapshot: page, dispatched: false), site)
         }
         let value: [String: Any] = ["done": false, "status": "stale_ref", "dispatched": false, "untrusted": true, "source": Self.source(page.url), "rule": Self.rule,
@@ -1202,10 +1204,13 @@ public struct PippaMCPBrowserTool: Sendable {
     /// `lasts`: the yes is one to the whole site for this answer (`PippaMCPBrowserApprovals.approve`).
     public static func openHostPrompt(_ url: URL, lasts: Bool = false, inTask: Bool = false) -> (title: String, message: String) {
         let shown = url.absoluteString.count > 200 ? String(url.absoluteString.prefix(199)) + "…" : url.absoluteString
+        let host: String = normalizedHost(url) ?? ""
+        var covers = ""
+        if lasts, inTask { covers = "\n\n" + L("Your yes covers further pages of %@ in this task.", table: "Tools", host) }
+        else if lasts { covers = "\n\n" + L("Your yes covers further pages of %@ in this answer.", table: "Tools", shortHost(url.host(percentEncoded: false) ?? "")) }
         return (L("May Pippa open this web page?", table: "Tools"),
                 L("Pippa wants to open this page in her browser:\n\n%@", table: "Tools", shown)
-                    + (!lasts ? "" : "\n\n" + (inTask ? L("Your yes covers further pages of %@ in this task.", table: "Tools", normalizedHost(url) ?? "")
-                        : L("Your yes covers further pages of %@ in this answer.", table: "Tools", shortHost(url.host(percentEncoded: false) ?? ""))))
+                    + covers
                     + (BrowserClickRules.actingWord(in: url).map { "\n\n" + L("Its address says “%@”. Opening it may do more than show a page.", table: "Tools", BrowserWords.label($0, 40)) } ?? ""))
     }
 
