@@ -163,6 +163,8 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
     var taskTabs: [String: TaskTab] = [:]
     /// Done on the banner over a task's page.
     var onTaskHandoffDone: (@MainActor (_ key: String) -> Void)?
+    /// The person closed a task's page: another task may open one.
+    var onTaskTabClosed: (@MainActor () -> Void)?
     /// Tabs in the order they were opened, for the strip.
     private var order: [String] = []
     private var lastStamp = Date.distantPast
@@ -431,6 +433,7 @@ final class WKBrowserSession: NSObject, ObservableObject, BrowserOperating, WKNa
     func closeTab(_ key: String) {
         guard let tab = tabs[key], tab.modelActions == 0 else { return }
         discard(tab)
+        if taskTabs[key] != nil { onTaskTabClosed?() }
     }
 
     /// Closes the shown tab's popup and returns to its page.

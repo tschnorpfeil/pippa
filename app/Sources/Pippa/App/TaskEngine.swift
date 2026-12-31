@@ -103,6 +103,7 @@ final class TaskEngine: ObservableObject {
             guard let self, let run = overviews.lazy.compactMap(\.latest).first(where: { Self.conversation($0.id) == key }), let question = run.question, case .page = question.kind else { return }
             Task { await self.answer(run.id, question.id, .yes) }
         }
+        WKBrowserSession.shared.onTaskTabClosed = { [weak self] in Task { try? await self?.store?.browserIsFree(); self?.look() } }
         // After an answer in the chat the AI on this Mac is free again.
         ChatModel.shared.$isAnswering.removeDuplicates().filter { !$0 }.sink { [weak self] _ in Task { self?.look() } }.store(in: &watching)
         NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification).sink { [weak self] _ in Task { @MainActor in self?.look() } }.store(in: &watching)
@@ -115,6 +116,8 @@ final class TaskEngine: ObservableObject {
                 let back = try await store.recover()
                 if !back.isEmpty { DiagnosticsLog.shared.event("task-recovered", ["runs": String(back.count)]) }
             } catch { UserMessage.record(error, context: "tasks-recover") }
+            // No page is open yet.
+            try? await store.browserIsFree()
             look()
         }
     }
@@ -367,7 +370,13 @@ final class TaskEngine: ObservableObject {
     /// After a turn: a run that is over gives its page back, one that waits keeps it.
     private func rest(_ run: UUID) async {
         let key = Self.conversation(run)
-        guard let store, (try? await store.run(run))?.state.isFinal != false else { return WKBrowserSession.shared.restTask(key) }
+        guard let store else { return }
+        if let now = try? await store.run(run), !now.state.isFinal {
+            WKBrowserSession.shared.restTask(key)
+            // The room may have come before it was written down that this run waits for it.
+            if now.wait == .browser, WKBrowserSession.shared.hasRoom(for: key) { try? await store.browserIsFree() }
+            return
+        }
         WKBrowserSession.shared.leaveTask(key)
         try? await store.browserIsFree()
     }

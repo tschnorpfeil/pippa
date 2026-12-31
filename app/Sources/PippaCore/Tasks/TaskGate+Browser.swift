@@ -163,9 +163,9 @@ extension TaskGate {
             next: "The page needs the person. Pippa asks them and goes on here afterwards. End your turn now without more tools.")
     }
 
-    /// Two other tasks have a page open.
+    /// Two other tasks have a page open. No clock: each try would cost a turn of the AI, and they may wait for the person for days.
     func waitForBrowser() async -> PippaMCPToolResult {
-        do { try await store.wait(claim, .browser, until: Date().addingTimeInterval(600)) } catch { return PippaMCPTools.notDispatched("cancelled", tell: PippaMCPWriteTools.stoppedText) }
+        do { try await store.wait(claim, .browser, until: nil) } catch { return PippaMCPTools.notDispatched("cancelled", tell: PippaMCPWriteTools.stoppedText) }
         onHold(false)
         return PippaMCPTools.notDispatched("waiting_for_browser", isError: false,
             next: "Other tasks have their pages open. Pippa goes on here when there is room: then make this call again. End your turn now without more tools.")

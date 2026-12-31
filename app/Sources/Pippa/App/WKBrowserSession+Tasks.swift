@@ -48,7 +48,7 @@ extension WKBrowserSession {
 
     func isTask(_ tab: Tab) -> Bool { taskTabs[tab.key] != nil }
 
-    fileprivate func hasRoom(for key: String) -> Bool {
+    func hasRoom(for key: String) -> Bool {
         taskTabs.keys.count { $0 != key && tabs[$0]?.hasContent == true } < Self.maxTaskTabs
     }
 

@@ -393,10 +393,10 @@ public actor TaskStore {
     public func ask(_ claim: TaskClaim, _ question: TaskQuestion) throws {
         try owned(claim) { run in run.question = question; run.state = .needsYou; run.stalls = 0; run.page = question.page ?? run.page }
     }
-    public func wait(_ claim: TaskClaim, _ wait: TaskRun.Wait, until wake: Date) throws {
+    public func wait(_ claim: TaskClaim, _ wait: TaskRun.Wait, until wake: Date?) throws {
         try owned(claim) { run in run.wait = wait; run.wake = wake; run.state = .waiting; if wait == .ai { run.failures += 1 } }
     }
-    /// A task gave its page back: whoever waits for the browser tries again.
+    /// There is room again: whoever waits for the browser tries again. Nothing else wakes such a run.
     public func browserIsFree() throws { for run in try openRuns() where run.wait == .browser { try hurry(run.id) } }
     /// The person's yes to a website holds for this run.
     func allow(_ site: String, _ claim: TaskClaim) throws { try owned(claim) { $0.sites = Set($0.sites ?? []).union([site]).sorted() } }
