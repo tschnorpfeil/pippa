@@ -21,7 +21,9 @@ Pippa is a native Swift 6 / SwiftUI Mac app built on [Pi](https://github.com/ear
 - **No Full Disk Access:** Uses native Apple frameworks (EventKit, Contacts, PhotoKit, security-scoped file access), bounded in-process Apple Events (Mail, Notes, Safari), and optional read-only Accessibility via an in-process MCP server so macOS attributes every permission directly to Pippa.
 - **Touch ID Vault & locked PDFs:** Store IBANs, addresses, or customer numbers in the Vault; Pippa fills website forms only after confirmation and Touch ID / password, keeping long Vault numbers hidden from the AI. Locked PDF passwords are entered in a secure card the AI never sees.
 - **Hybrid AI in one shortcut (⇧⌘M):** Default is local offline AI on your Mac. Switch per question to ChatGPT, Claude, or another signed-in Pi provider, with per-source excerpt review by default or optional explicit Mac access.
-- **Pippa Island & everyday features:** Press ⌥ Space at the notch or menu bar, drop photos/PDFs to make one PDF without AI, dictate on-device, rewrite selected text in place, review morning briefs and zero-token watched folders in For You, sort generated tables, tick checklists, and watch or take over Pippa's built-in `WKWebView` browser.
+- **Pippa Island & everyday features:** Press ⌥ Space at the notch or menu bar, drop photos/PDFs to make one PDF without AI, dictate on-device, rewrite selected text in place, review morning briefs and watched folders in For You, sort generated tables, tick checklists, and watch or take over Pippa's built-in `WKWebView` browser.
+- **Background tasks:** Ask for work "in the background" and keep chatting. A task survives a restart, asks when it needs a yes, and can start once, at a time, when something new appears (mail, calendar, a folder, a public web page) or after another task. It never may do more than the chat. A task started once can use websites, with every click and entry confirmed; one that starts by itself has no browser.
+- **Existing model servers:** LM Studio, Ollama or another OpenAI-compatible server on the same Mac can replace the built-in AI (loopback addresses only).
 
 ## Honest limitations
 
@@ -30,12 +32,13 @@ Pippa is a native Swift 6 / SwiftUI Mac app built on [Pi](https://github.com/ear
 - Important amounts and deadlines should always be checked against the original document.
 - Email and appointments work only through Apple's Mail and Calendar (Google, Outlook and Exchange accounts work once added there). Other mail and messaging apps are never operated, not even with **Let Pippa use other apps**.
 - WhatsApp chats can be searched, read only, after the person turns it on and chooses WhatsApp's folder; only the local AI gets them. It relies on how WhatsApp for Mac stores chats, so a WhatsApp update can interrupt it.
+- Tasks run only while the Mac is awake and Pippa is open.
 - Pippa runs outside Apple's App Sandbox to interact with your chosen folders and Mac apps, while still enforcing per-app macOS permissions and never requesting Full Disk Access.
 
 ## Documentation
 
 - [README](https://github.com/tschnorpfeil/pippa/blob/main/README.md): Overview, features, requirements, and building from source without Xcode.
-- [What Pippa can do](https://github.com/tschnorpfeil/pippa/blob/main/docs/what-pippa-can-do.md): Complete user guide to everyday tasks, browser panel, Vault, and For You routines.
+- [What Pippa can do](https://github.com/tschnorpfeil/pippa/blob/main/docs/what-pippa-can-do.md): Complete user guide to everyday tasks, browser panel, Vault, and background tasks.
 - [Pippa's local AI](https://github.com/tschnorpfeil/pippa/blob/main/docs/models.md): Memory tiers, Qwen 4 35B / Ornith 1.5 9B benchmarks, oMLX setup, and APFS weight reuse.
 - [Privacy and permissions](https://github.com/tschnorpfeil/pippa/blob/main/docs/privacy-and-permissions.md): Exact data flow, online sharing review, Mac access grants, Vault boundaries, and uninstall instructions.
 - [Vision](https://github.com/tschnorpfeil/pippa/blob/main/docs/VISION.md): Product principles, Tier-0 Apple Foundation Models, and calm proactivity contract.
