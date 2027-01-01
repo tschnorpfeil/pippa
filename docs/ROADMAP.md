@@ -7,7 +7,7 @@ decided on 2026-11-19 and shipped in 1.0.0. Older plans and measurements are in 
 
 ## Where Pippa stands
 
-The last release is 1.8.0. Pippa is a plain native chat front end for Pi: Pippa Island and one chat window with a
+The last release is 1.9.0. Pippa is a plain native chat front end for Pi: Pippa Island and one chat window with a
 conversation sidebar, a first-run card offering local or online AI, optional **For You** (what she prepares and does by
 herself, nothing until chosen), and settings for the AI (on this Mac, or an online
 AI with per-source sharing review and optional Mac access), optional abilities, the shortcut, login item, permissions
@@ -103,7 +103,9 @@ Contract: [Vision, section 5](VISION.md#5-calm-proactivity-12). Opt-in, one or t
 - **Real-portal browser sign-in matrix.** Multi-tab local browsing and OAuth child popups are implemented; manual
   AutoFill/Passkey testing across 5 real portals on macOS 26.2 remains open.
 
-Built, not released: a task started once can use Pippa's browser. Its start card names the websites, every step asks as in the chat, and the person signs in. Left for later: saving files from websites in a task.
+Left for later: saving files from websites in a task.
+
+Released in 1.9.0: [tasks](tasks.md) that run in the background, survive a crash or restart and start once, at a time, on news or after another task, replacing the routines; Pippa's browser in a task started once, with every step asked as in the chat; LM Studio, Ollama or another model server on this Mac instead of the built-in AI; Settings with a sidebar; `mail_search` always includes very large folders; a waiting For You notice as a row on the closed island; no saved fact dropped without asking, and none from a conversation that read WhatsApp chats.
 
 Released in 1.8.0: `whatsapp_search` finds messages in the person's WhatsApp chats and reads what was said around them. Off until they choose WhatsApp's folder in Settings, read only, and only for the AI on this Mac.
 
